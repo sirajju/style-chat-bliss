@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { MessageCircle, Video, Users, Shield, Zap, Heart } from 'lucide-react';
+import { MessageCircle, Video, Users, Shield, Zap, Heart, Send, Smile } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const Landing = () => {
@@ -43,36 +43,99 @@ const Landing = () => {
       {/* Hero Section */}
       <div className="relative overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-          <div className="text-center">
-            <h1 className="text-4xl md:text-6xl font-bold text-gray-900 mb-6">
-              Connect with
-              <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">
-                {" "}Everyone
-              </span>
-            </h1>
-            <p className="text-xl text-gray-600 mb-8 max-w-3xl mx-auto leading-relaxed">
-              The modern way to stay connected. Send messages, make calls, and share moments 
-              with the people who matter most to you.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
-              <Link to="/register">
-                <Button size="lg" className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white px-8 py-3 text-lg">
-                  Get Started
-                </Button>
-              </Link>
-              <Link to="/login">
-                <Button variant="outline" size="lg" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50 px-8 py-3 text-lg">
-                  Sign In
-                </Button>
-              </Link>
+          <div className="text-center relative">
+            {/* Floating Chat Bubbles */}
+            <div className="absolute inset-0 pointer-events-none">
+              <div className="absolute top-10 left-10 animate-bounce">
+                <div className="bg-white/80 backdrop-blur-sm rounded-2xl p-3 shadow-lg">
+                  <div className="flex items-center space-x-2">
+                    <MessageCircle className="w-4 h-4 text-emerald-500" />
+                    <span className="text-sm text-gray-600">Hey there! 👋</span>
+                  </div>
+                </div>
+              </div>
+              
+              <div className="absolute top-32 right-16 animate-bounce delay-500">
+                <div className="bg-gradient-to-r from-emerald-500 to-teal-500 rounded-2xl p-3 shadow-lg">
+                  <div className="flex items-center space-x-2">
+                    <Send className="w-4 h-4 text-white" />
+                    <span className="text-sm text-white">Let's chat!</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="absolute bottom-20 left-20 animate-bounce delay-1000">
+                <div className="bg-white/80 backdrop-blur-sm rounded-2xl p-3 shadow-lg">
+                  <div className="flex items-center space-x-2">
+                    <Smile className="w-4 h-4 text-teal-500" />
+                    <span className="text-sm text-gray-600">😊 ❤️ 🚀</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="relative z-10">
+              <div className="inline-block mb-4">
+                <span className="bg-gradient-to-r from-emerald-100 to-teal-100 text-emerald-700 px-4 py-2 rounded-full text-sm font-medium">
+                  ✨ The Future of Communication
+                </span>
+              </div>
+              
+              <h1 className="text-4xl md:text-6xl font-bold text-gray-900 mb-6 leading-tight">
+                Connect with
+                <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent block md:inline">
+                  {" "}Everyone
+                </span>
+                <br />
+                <span className="text-3xl md:text-4xl text-gray-600 font-normal">
+                  Everywhere
+                </span>
+              </h1>
+              
+              <p className="text-xl text-gray-600 mb-8 max-w-3xl mx-auto leading-relaxed">
+                The modern way to stay connected. Send messages, make calls, and share moments 
+                with the people who matter most to you. Experience seamless communication like never before.
+              </p>
+              
+              <div className="flex flex-col sm:flex-row gap-4 justify-center mb-8">
+                <Link to="/register">
+                  <Button size="lg" className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white px-8 py-4 text-lg shadow-xl hover:shadow-2xl transition-all duration-300 hover:-translate-y-1">
+                    Get Started Free
+                    <MessageCircle className="ml-2 w-5 h-5" />
+                  </Button>
+                </Link>
+                <Link to="/login">
+                  <Button variant="outline" size="lg" className="border-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 px-8 py-4 text-lg shadow-lg hover:shadow-xl transition-all duration-300">
+                    Sign In
+                    <span className="ml-2">→</span>
+                  </Button>
+                </Link>
+              </div>
+
+              {/* Trust Indicators */}
+              <div className="flex flex-wrap justify-center items-center gap-6 text-sm text-gray-500">
+                <div className="flex items-center space-x-1">
+                  <Shield className="w-4 h-4" />
+                  <span>End-to-End Encrypted</span>
+                </div>
+                <div className="flex items-center space-x-1">
+                  <Zap className="w-4 h-4" />
+                  <span>Lightning Fast</span>
+                </div>
+                <div className="flex items-center space-x-1">
+                  <Heart className="w-4 h-4" />
+                  <span>10M+ Happy Users</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Background Decoration */}
+        {/* Enhanced Background Decoration */}
         <div className="absolute inset-0 -z-10">
-          <div className="absolute top-0 left-1/2 transform -translate-x-1/2 w-96 h-96 bg-gradient-to-r from-emerald-200 to-teal-200 rounded-full blur-3xl opacity-30"></div>
-          <div className="absolute bottom-0 right-0 w-64 h-64 bg-gradient-to-r from-cyan-200 to-blue-200 rounded-full blur-3xl opacity-20"></div>
+          <div className="absolute top-0 left-1/2 transform -translate-x-1/2 w-96 h-96 bg-gradient-to-r from-emerald-200 to-teal-200 rounded-full blur-3xl opacity-30 animate-pulse"></div>
+          <div className="absolute bottom-0 right-0 w-64 h-64 bg-gradient-to-r from-cyan-200 to-blue-200 rounded-full blur-3xl opacity-20 animate-pulse delay-1000"></div>
+          <div className="absolute top-1/2 left-0 w-32 h-32 bg-gradient-to-r from-purple-200 to-pink-200 rounded-full blur-2xl opacity-25 animate-pulse delay-500"></div>
         </div>
       </div>
 
