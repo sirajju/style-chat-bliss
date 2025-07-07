@@ -1,8 +1,8 @@
-
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Video, Users, Shield, Zap, Heart, Send, Smile } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import Navbar from '@/components/Navbar';
 
 const Landing = () => {
   const features = [
@@ -13,7 +13,7 @@ const Landing = () => {
     },
     {
       icon: Video,
-      title: "Video & Voice Calls",
+      title: "Video & Voice Calls", 
       description: "High-quality video and voice calls with your friends and family"
     },
     {
@@ -40,8 +40,10 @@ const Landing = () => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50">
+      <Navbar />
+      
       {/* Hero Section */}
-      <div className="relative overflow-hidden">
+      <div className="relative overflow-hidden pt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
           <div className="text-center relative">
             {/* Floating Chat Bubbles */}
@@ -140,7 +142,7 @@ const Landing = () => {
       </div>
 
       {/* Features Section */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20" id="features">
         <div className="text-center mb-16">
           <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-6">
             Why Choose Our Platform?
@@ -171,7 +173,7 @@ const Landing = () => {
       </div>
 
       {/* Stats Section */}
-      <div className="bg-white/40 backdrop-blur-sm py-20">
+      <div className="bg-white/40 backdrop-blur-sm py-20" id="about">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8 text-center">
             <div>
@@ -191,7 +193,7 @@ const Landing = () => {
       </div>
 
       {/* CTA Section */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20" id="contact">
         <div className="bg-gradient-to-r from-emerald-500 to-teal-500 rounded-3xl p-12 text-center text-white">
           <h2 className="text-3xl md:text-4xl font-bold mb-6">
             Ready to Get Started?
