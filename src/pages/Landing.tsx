@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import LoadingButton from '@/components/LoadingButton';
 import { useLoader } from '@/contexts/LoaderContext';
 import Navbar from '@/components/Navbar';
+import BackgroundDecorations from '@/components/shared/BackgroundDecorations';
 
 const Landing = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -179,12 +180,7 @@ const Landing = () => {
           </div>
         </div>
 
-        {/* Enhanced Background Decoration */}
-        <div className="absolute inset-0 -z-10">
-          <div className="absolute top-0 left-1/2 transform -translate-x-1/2 w-64 sm:w-96 h-64 sm:h-96 bg-gradient-to-r from-emerald-200 to-teal-200 rounded-full blur-3xl opacity-30 animate-pulse"></div>
-          <div className="absolute bottom-0 right-0 w-48 sm:w-64 h-48 sm:h-64 bg-gradient-to-r from-cyan-200 to-blue-200 rounded-full blur-3xl opacity-20 animate-pulse delay-1000"></div>
-          <div className="absolute top-1/2 left-0 w-24 sm:w-32 h-24 sm:h-32 bg-gradient-to-r from-purple-200 to-pink-200 rounded-full blur-2xl opacity-25 animate-pulse delay-500"></div>
-        </div>
+        <BackgroundDecorations variant="landing" />
       </div>
 
       {/* Features Section */}

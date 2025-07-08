@@ -1,0 +1,40 @@
+
+import React from 'react';
+
+interface ContactInfoProps {
+  email: string;
+  phone?: string;
+  address?: string;
+  className?: string;
+}
+
+const ContactInfo: React.FC<ContactInfoProps> = ({
+  email,
+  phone,
+  address,
+  className = "text-gray-500 text-sm"
+}) => {
+  return (
+    <div className={className}>
+      <p className="mb-2">Need help? Contact us at</p>
+      <div className="space-x-4">
+        <a href={`mailto:${email}`} className="text-blue-600 hover:text-blue-700 font-medium">
+          {email}
+        </a>
+        {phone && (
+          <>
+            <span>•</span>
+            <a href={`tel:${phone}`} className="text-blue-600 hover:text-blue-700 font-medium">
+              {phone}
+            </a>
+          </>
+        )}
+      </div>
+      {address && (
+        <p className="mt-2 text-xs">{address}</p>
+      )}
+    </div>
+  );
+};
+
+export default ContactInfo;
