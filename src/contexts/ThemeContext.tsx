@@ -33,6 +33,8 @@ export function ThemeProvider({
 
   useEffect(() => {
     const root = window.document.documentElement;
+    
+    console.log('Theme changing to:', theme);
 
     root.classList.remove('light', 'dark');
 
@@ -42,6 +44,7 @@ export function ThemeProvider({
         ? 'dark'
         : 'light';
 
+      console.log('System theme detected:', systemTheme);
       root.classList.add(systemTheme);
       return;
     }
@@ -52,6 +55,7 @@ export function ThemeProvider({
   const value = {
     theme,
     setTheme: (theme: Theme) => {
+      console.log('Setting theme to:', theme);
       localStorage.setItem(storageKey, theme);
       setTheme(theme);
     },

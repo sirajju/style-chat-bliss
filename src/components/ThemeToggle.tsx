@@ -22,16 +22,16 @@ export function ThemeToggle() {
           <span className="sr-only">Toggle theme</span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="bg-background border shadow-lg">
-        <DropdownMenuItem onClick={() => setTheme('light')} className="cursor-pointer">
+      <DropdownMenuContent align="end" className="bg-background border border-border shadow-lg z-50">
+        <DropdownMenuItem onClick={() => setTheme('light')} className="cursor-pointer hover:bg-accent">
           <Sun className="mr-2 h-4 w-4" />
           Light
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme('dark')} className="cursor-pointer">
+        <DropdownMenuItem onClick={() => setTheme('dark')} className="cursor-pointer hover:bg-accent">
           <Moon className="mr-2 h-4 w-4" />
           Dark
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme('system')} className="cursor-pointer">
+        <DropdownMenuItem onClick={() => setTheme('system')} className="cursor-pointer hover:bg-accent">
           <Monitor className="mr-2 h-4 w-4" />
           System
         </DropdownMenuItem>

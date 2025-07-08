@@ -23,13 +23,13 @@ const ContactInfo: React.FC<ContactInfoProps> = ({
         children
       ) : (
         <div className="space-x-4">
-          <a href={`mailto:${email}`} className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-medium">
+          <a href={`mailto:${email}`} className="text-primary hover:text-primary/80 font-medium transition-colors">
             {email}
           </a>
           {phone && (
             <>
-              <span>•</span>
-              <a href={`tel:${phone}`} className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-medium">
+              <span className="text-muted-foreground">•</span>
+              <a href={`tel:${phone}`} className="text-primary hover:text-primary/80 font-medium transition-colors">
                 {phone}
               </a>
             </>
@@ -37,7 +37,7 @@ const ContactInfo: React.FC<ContactInfoProps> = ({
         </div>
       )}
       {address && (
-        <p className="mt-2 text-xs">{address}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{address}</p>
       )}
     </div>
   );
