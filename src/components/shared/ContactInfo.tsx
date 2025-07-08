@@ -13,7 +13,7 @@ const ContactInfo: React.FC<ContactInfoProps> = ({
   email,
   phone,
   address,
-  className = "text-gray-500 text-sm",
+  className = "text-muted-foreground text-sm",
   children
 }) => {
   return (
@@ -23,13 +23,13 @@ const ContactInfo: React.FC<ContactInfoProps> = ({
         children
       ) : (
         <div className="space-x-4">
-          <a href={`mailto:${email}`} className="text-blue-600 hover:text-blue-700 font-medium">
+          <a href={`mailto:${email}`} className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-medium">
             {email}
           </a>
           {phone && (
             <>
               <span>•</span>
-              <a href={`tel:${phone}`} className="text-blue-600 hover:text-blue-700 font-medium">
+              <a href={`tel:${phone}`} className="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-medium">
                 {phone}
               </a>
             </>
