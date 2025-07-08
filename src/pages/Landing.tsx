@@ -1,11 +1,35 @@
-
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Video, Users, Shield, Zap, Heart, Send, Smile, Mail, Phone, MapPin, Twitter, Github, Linkedin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import LoadingButton from '@/components/LoadingButton';
+import { useLoader } from '@/contexts/LoaderContext';
 import Navbar from '@/components/Navbar';
 
 const Landing = () => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { setLoading, setLoadingText } = useLoader();
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    
+    // Simulate form submission
+    setTimeout(() => {
+      setIsSubmitting(false);
+      // You could show a success message here
+    }, 2000);
+  };
+
+  const handleGlobalLoaderDemo = () => {
+    setLoadingText('Processing your request...');
+    setLoading(true);
+    
+    setTimeout(() => {
+      setLoading(false);
+    }, 3000);
+  };
+
   const features = [
     {
       icon: MessageCircle,
@@ -111,6 +135,27 @@ const Landing = () => {
                   <Button variant="outline" size="lg" className="w-full sm:w-auto border-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 px-6 sm:px-8 py-3 sm:py-4 text-base sm:text-lg shadow-lg hover:shadow-xl transition-all duration-300">
                     Sign In
                     <span className="ml-2">→</span>
+                  </Button>
+                </Link>
+              </div>
+
+              {/* Demo buttons for loaders */}
+              <div className="flex flex-col sm:flex-row gap-3 justify-center mb-6 px-4 sm:px-0">
+                <Button 
+                  variant="outline" 
+                  onClick={handleGlobalLoaderDemo}
+                  className="text-sm"
+                >
+                  Demo Global Loader
+                </Button>
+                <Link to="/maintenance">
+                  <Button variant="outline" className="text-sm">
+                    View Maintenance Page
+                  </Button>
+                </Link>
+                <Link to="/banned">
+                  <Button variant="outline" className="text-sm">
+                    View Banned Page
                   </Button>
                 </Link>
               </div>
@@ -272,10 +317,10 @@ const Landing = () => {
               </div>
             </div>
 
-            {/* Enhanced Contact Form */}
+            {/* Enhanced Contact Form with LoadingButton */}
             <div className="bg-white/80 backdrop-blur-sm rounded-3xl p-6 sm:p-8 shadow-2xl border border-white/20">
               <h3 className="text-xl sm:text-2xl font-semibold text-gray-900 mb-6 sm:mb-8">Send us a message</h3>
-              <form className="space-y-4 sm:space-y-6">
+              <form className="space-y-4 sm:space-y-6" onSubmit={handleFormSubmit}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="firstName" className="block text-sm font-semibold text-gray-700 mb-2">
@@ -337,10 +382,15 @@ const Landing = () => {
                   ></textarea>
                 </div>
                 
-                <Button className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white py-3 sm:py-4 text-base sm:text-lg font-semibold rounded-xl shadow-xl hover:shadow-2xl transition-all duration-300 hover:-translate-y-1">
+                <LoadingButton 
+                  type="submit"
+                  loading={isSubmitting}
+                  loadingText="Sending..."
+                  className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white py-3 sm:py-4 text-base sm:text-lg font-semibold rounded-xl shadow-xl hover:shadow-2xl transition-all duration-300 hover:-translate-y-1"
+                >
                   Send Message
                   <Send className="ml-2 w-4 h-4 sm:w-5 sm:h-5" />
-                </Button>
+                </LoadingButton>
               </form>
             </div>
           </div>
