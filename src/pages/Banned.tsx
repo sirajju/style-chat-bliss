@@ -54,16 +54,6 @@ const Banned = () => {
               </div>
             </div>
           </div>
-
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-8">
-            <h3 className="font-semibold text-blue-800 mb-2">What happens next?</h3>
-            <ul className="text-blue-700 text-sm space-y-1 text-left max-w-md mx-auto">
-              <li>• Review our community guidelines</li>
-              <li>• Your account will be automatically reinstated after the suspension period</li>
-              <li>• You can appeal this decision if you believe it's incorrect</li>
-              <li>• Repeated violations may result in permanent suspension</li>
-            </ul>
-          </div>
         </div>
 
         {/* Actions */}
