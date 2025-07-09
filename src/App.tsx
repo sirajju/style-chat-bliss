@@ -49,7 +49,8 @@ const AppContent = () => {
         />
       )}
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<Index />} />
+        <Route path="/landing" element={<Landing />} />
         <Route path="/chat" element={<Index />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
