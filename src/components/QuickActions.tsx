@@ -22,8 +22,9 @@ export const QuickActions = ({ activePanel, onPanelChange }: QuickActionsProps) 
     {
       label: 'Profile',
       icon: User,
-      href: '/profile',
-      type: 'link' as const
+      action: () => onPanelChange('profile'),
+      isActive: activePanel === 'profile',
+      type: 'panel' as const
     },
     {
       label: 'Calls',

@@ -1,8 +1,10 @@
+
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
+import { ProfilePanel } from "@/components/ProfilePanel";
 import { useState } from "react";
 
 export interface Chat {
@@ -23,7 +25,7 @@ export interface Message {
   status: 'sent' | 'delivered' | 'read';
 }
 
-export type ActivePanel = 'chat' | 'settings' | 'new-chat';
+export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 
 const Index = () => {
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
@@ -83,6 +85,8 @@ const Index = () => {
     switch (activePanel) {
       case 'settings':
         return <SettingsPanel onBack={() => setActivePanel('chat')} />;
+      case 'profile':
+        return <ProfilePanel onBack={() => setActivePanel('chat')} />;
       case 'new-chat':
         return <NewChatPanel onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
