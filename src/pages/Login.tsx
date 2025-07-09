@@ -179,7 +179,7 @@ const Login = () => {
                 <span>Back to email</span>
               </button>
             </div>
-          </div>
+          </form>
         </div>
       </AuthLayout>
     );

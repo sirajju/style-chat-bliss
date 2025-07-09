@@ -190,7 +190,7 @@ const Register = () => {
                 <span>Back to details</span>
               </button>
             </div>
-          </div>
+          </form>
         </div>
       </AuthLayout>
     );
