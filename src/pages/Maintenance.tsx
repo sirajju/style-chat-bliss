@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { Settings, Clock, ArrowLeft } from 'lucide-react';
+import { Settings, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import PageHeader from '@/components/shared/PageHeader';
 import StatusCard from '@/components/shared/StatusCard';
@@ -8,6 +8,7 @@ import ActionButtons from '@/components/shared/ActionButtons';
 import InfoCard from '@/components/shared/InfoCard';
 import BackgroundDecorations from '@/components/shared/BackgroundDecorations';
 import ContactInfo from '@/components/shared/ContactInfo';
+import MaintenanceTimer from '@/components/MaintenanceTimer';
 
 const Maintenance = () => {
   const actionButtons = [
@@ -26,7 +27,7 @@ const Maintenance = () => {
   ];
 
   const maintenanceItems = (
-    <ul className="text-emerald-700 text-sm space-y-1 text-left max-w-md mx-auto">
+    <ul className="text-emerald-700 dark:text-emerald-300 text-sm space-y-1 text-left max-w-md mx-auto">
       <li>• Performance improvements</li>
       <li>• Security updates</li>
       <li>• New feature deployments</li>
@@ -34,8 +35,13 @@ const Maintenance = () => {
     </ul>
   );
 
+  const handleTimerEnd = () => {
+    console.log('Maintenance timer ended');
+    // You can add logic here to check if maintenance is actually complete
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50/30 to-teal-50/50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50/30 to-teal-50/50 dark:from-slate-900 dark:via-emerald-950/30 dark:to-teal-950/50 flex items-center justify-center p-4">
       <div className="max-w-2xl w-full text-center">
         <BackgroundDecorations variant="maintenance" />
 
@@ -47,10 +53,11 @@ const Maintenance = () => {
           title="Under Maintenance"
           description="We're currently performing scheduled maintenance to improve your experience. We'll be back online soon!"
         >
-          <div className="flex items-center justify-center space-x-2 text-emerald-600 mb-8">
-            <Clock className="w-5 h-5" />
-            <span className="font-semibold">Estimated time: 30 minutes</span>
-          </div>
+          <MaintenanceTimer 
+            initialMinutes={30}
+            onTimerEnd={handleTimerEnd}
+            className="mb-8"
+          />
 
           <InfoCard
             icon={Settings}
@@ -64,7 +71,7 @@ const Maintenance = () => {
 
         <ContactInfo 
           email="support@stylechat.com"
-          className="mt-8 text-gray-500 text-sm"
+          className="mt-8 text-muted-foreground text-sm"
         />
       </div>
     </div>
