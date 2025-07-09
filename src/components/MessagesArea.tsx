@@ -32,7 +32,7 @@ export function MessagesArea({
   onDownloadMessage 
 }: MessagesAreaProps) {
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-background via-muted/5 to-accent/5">
+    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-background via-muted/5 to-accent/5 min-w-0">
       {messages.map((message) => (
         <MessageBubble
           key={message.id}

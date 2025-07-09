@@ -32,8 +32,8 @@ export function MessageBubble({
   onDownload 
 }: MessageBubbleProps) {
   return (
-    <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'}`}>
-      <div className="flex items-start space-x-2 max-w-[70%]">
+    <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
+      <div className="flex items-start space-x-2 max-w-[80%] min-w-0">
         {message.isOwn && (
           <MessageMenu
             messageId={message.id}
@@ -54,23 +54,25 @@ export function MessageBubble({
         )}
         
         <div
-          className={`px-4 py-2 rounded-lg ${
+          className={`px-4 py-2 rounded-lg min-w-0 break-words ${
             message.isOwn
               ? 'bg-emerald-500 text-white dark:bg-emerald-600'
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border'
           }`}
         >
-          <p className="text-sm">{message.text}</p>
+          <p className="text-sm whitespace-pre-wrap break-words overflow-wrap-anywhere">
+            {message.text}
+          </p>
           <div className={`flex items-center gap-1 mt-1 ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
-            <span className={`text-xs ${
+            <span className={`text-xs flex-shrink-0 ${
               message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
             }`}>
               {message.timestamp}
             </span>
             {message.isOwn && (
-              <div className="flex">
+              <div className="flex flex-shrink-0">
                 {message.status === 'sent' && (
                   <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
