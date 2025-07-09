@@ -3,11 +3,12 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { LoaderProvider } from "@/contexts/LoaderContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import GlobalLoader from "@/components/GlobalLoader";
 import LoadingBar from "@/components/LoadingBar";
+import GlobalMaintenanceTimer from "@/components/GlobalMaintenanceTimer";
 import { useLoader } from "@/contexts/LoaderContext";
 import Index from "./pages/Index";
 import Landing from "./pages/Landing";
@@ -29,10 +30,25 @@ const queryClient = new QueryClient();
 
 const AppContent = () => {
   const { isLoading } = useLoader();
+  const location = useLocation();
+  
+  const handleMaintenanceStart = () => {
+    console.log('Maintenance timer ended, redirecting to maintenance page');
+    window.location.href = '/maintenance';
+  };
+
+  // Show maintenance timer on all pages except maintenance and banned pages
+  const showMaintenanceTimer = !['/maintenance', '/banned'].includes(location.pathname);
   
   return (
     <>
       <LoadingBar isLoading={isLoading} progress={isLoading ? 75 : 0} />
+      {showMaintenanceTimer && (
+        <GlobalMaintenanceTimer 
+          initialMinutes={30}
+          onTimerEnd={handleMaintenanceStart}
+        />
+      )}
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/chat" element={<Index />} />

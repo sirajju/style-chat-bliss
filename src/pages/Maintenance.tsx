@@ -8,7 +8,6 @@ import ActionButtons from '@/components/shared/ActionButtons';
 import InfoCard from '@/components/shared/InfoCard';
 import BackgroundDecorations from '@/components/shared/BackgroundDecorations';
 import ContactInfo from '@/components/shared/ContactInfo';
-import MaintenanceTimer from '@/components/MaintenanceTimer';
 
 const Maintenance = () => {
   const actionButtons = [
@@ -35,11 +34,6 @@ const Maintenance = () => {
     </ul>
   );
 
-  const handleTimerEnd = () => {
-    console.log('Maintenance timer ended');
-    // You can add logic here to check if maintenance is actually complete
-  };
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50/30 to-teal-50/50 dark:from-slate-900 dark:via-emerald-950/30 dark:to-teal-950/50 flex items-center justify-center p-4">
       <div className="max-w-2xl w-full text-center">
@@ -53,17 +47,12 @@ const Maintenance = () => {
           title="Under Maintenance"
           description="We're currently performing scheduled maintenance to improve your experience. We'll be back online soon!"
         >
-          <MaintenanceTimer 
-            initialMinutes={30}
-            onTimerEnd={handleTimerEnd}
-            className="mb-8"
-          />
-
           <InfoCard
             icon={Settings}
             title="What we're working on:"
             content={maintenanceItems}
             variant="success"
+            className="mb-8"
           />
         </StatusCard>
 
