@@ -6,17 +6,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
-import { Mail, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
 const Login = () => {
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'email' | 'otp'>('email');
+  const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [canResend, setCanResend] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [has2FA, setHas2FA] = useState(false);
 
   useEffect(() => {
     if (step === 'otp' && timeLeft > 0) {
@@ -27,21 +30,34 @@ const Login = () => {
     }
   }, [timeLeft, step]);
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     
-    // Simulate sending OTP
+    // Simulate authentication check
     setTimeout(() => {
       setIsLoading(false);
-      setStep('otp');
-      setTimeLeft(60);
-      setCanResend(false);
-      console.log('OTP sent to:', email);
-      toast({
-        title: "Verification Code Sent",
-        description: `A 6-digit code has been sent to ${email}`,
-      });
+      // Simulate user has 2FA enabled
+      const userHas2FA = Math.random() > 0.5; // 50% chance for demo
+      setHas2FA(userHas2FA);
+      
+      if (userHas2FA) {
+        setStep('otp');
+        setTimeLeft(60);
+        setCanResend(false);
+        console.log('2FA required, OTP sent to:', email);
+        toast({
+          title: "2FA Required",
+          description: `A 6-digit verification code has been sent to ${email}`,
+        });
+      } else {
+        console.log('Login successful without 2FA');
+        toast({
+          title: "Login Successful!",
+          description: "Welcome back to your account.",
+        });
+        // Here you would typically redirect to the dashboard
+      }
     }, 1500);
   };
 
@@ -61,7 +77,7 @@ const Login = () => {
     // Simulate OTP verification
     setTimeout(() => {
       setIsLoading(false);
-      console.log('Login successful with OTP:', otp);
+      console.log('Login successful with 2FA:', otp);
       toast({
         title: "Login Successful!",
         description: "Welcome back to your account.",
@@ -91,8 +107,8 @@ const Login = () => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const handleBackToEmail = () => {
-    setStep('email');
+  const handleBackToCredentials = () => {
+    setStep('credentials');
     setOtp('');
     setTimeLeft(60);
     setCanResend(false);
@@ -101,13 +117,13 @@ const Login = () => {
   if (step === 'otp') {
     return (
       <AuthLayout 
-        title="Verify Your Email" 
+        title="Two-Factor Authentication" 
         subtitle="Enter the 6-digit code sent to your email"
       >
         <div className="space-y-6">
           <div className="text-center space-y-2">
             <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mx-auto">
-              <Mail className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
+              <Shield className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
             </div>
             <p className="text-sm text-muted-foreground">
               We've sent a verification code to:
@@ -166,17 +182,17 @@ const Login = () => {
               disabled={isLoading || otp.length !== 6}
               className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200 disabled:opacity-50"
             >
-              {isLoading ? 'Verifying...' : 'Sign In'}
+              {isLoading ? 'Verifying...' : 'Complete Sign In'}
             </Button>
 
             <div className="text-center space-y-4">
               <button
                 type="button"
-                onClick={handleBackToEmail}
+                onClick={handleBackToCredentials}
                 className="inline-flex items-center space-x-2 text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
               >
                 <ArrowLeft size={16} />
-                <span>Back to email</span>
+                <span>Back to login</span>
               </button>
             </div>
           </form>
@@ -188,11 +204,11 @@ const Login = () => {
   return (
     <AuthLayout 
       title="Welcome Back" 
-      subtitle="Enter your email to receive a verification code"
+      subtitle="Sign in to your account"
     >
-      <form onSubmit={handleEmailSubmit} className="space-y-6">
+      <form onSubmit={handleCredentialsSubmit} className="space-y-6">
         <div className="space-y-2">
-          <Label htmlFor="email" className="text-gray-700 font-medium">
+          <Label htmlFor="email" className="text-gray-700 dark:text-gray-300 font-medium">
             Email Address
           </Label>
           <Input
@@ -201,9 +217,57 @@ const Login = () => {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Enter your email"
-            className="h-12 bg-white/50 border-gray-200 focus:border-emerald-400 focus:ring-emerald-400"
+            className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
             required
           />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="password" className="text-gray-700 dark:text-gray-300 font-medium">
+            Password
+          </Label>
+          <div className="relative">
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400 pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div className="flex items-center">
+            <input
+              id="remember-me"
+              name="remember-me"
+              type="checkbox"
+              className="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded"
+            />
+            <label htmlFor="remember-me" className="ml-2 block text-sm text-gray-700 dark:text-gray-300">
+              Remember me
+            </label>
+          </div>
+          <Link 
+            to="/forgot-password" 
+            className="text-sm text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
+          >
+            Forgot password?
+          </Link>
         </div>
 
         <Button
@@ -211,14 +275,14 @@ const Login = () => {
           disabled={isLoading}
           className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200"
         >
-          {isLoading ? 'Sending Code...' : 'Send Verification Code'}
+          {isLoading ? 'Signing In...' : 'Sign In'}
         </Button>
 
         <div className="text-center pt-4">
-          <span className="text-gray-600">Don't have an account? </span>
+          <span className="text-gray-600 dark:text-gray-400">Don't have an account? </span>
           <Link 
             to="/register" 
-            className="text-emerald-600 hover:text-emerald-700 font-medium"
+            className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
           >
             Sign up
           </Link>

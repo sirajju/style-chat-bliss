@@ -6,14 +6,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
-import { Mail, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
 const Register = () => {
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
-    email: ''
+    email: '',
+    password: '',
+    confirmPassword: ''
   });
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'details' | 'otp'>('details');
@@ -21,6 +23,8 @@ const Register = () => {
   const [isResending, setIsResending] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [canResend, setCanResend] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     if (step === 'otp' && timeLeft > 0) {
@@ -40,18 +44,37 @@ const Register = () => {
 
   const handleDetailsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    if (formData.password !== formData.confirmPassword) {
+      toast({
+        title: "Password Mismatch",
+        description: "Passwords do not match. Please try again.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (formData.password.length < 8) {
+      toast({
+        title: "Weak Password",
+        description: "Password must be at least 8 characters long.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsLoading(true);
     
-    // Simulate sending OTP
+    // Simulate account creation and OTP sending
     setTimeout(() => {
       setIsLoading(false);
       setStep('otp');
       setTimeLeft(60);
       setCanResend(false);
-      console.log('Registration OTP sent to:', formData.email);
+      console.log('Registration initiated, OTP sent to:', formData.email);
       toast({
-        title: "Verification Code Sent",
-        description: `A 6-digit code has been sent to ${formData.email}`,
+        title: "Verification Required",
+        description: `A 6-digit verification code has been sent to ${formData.email}`,
       });
     }, 2000);
   };
@@ -204,7 +227,7 @@ const Register = () => {
       <form onSubmit={handleDetailsSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
-            <Label htmlFor="firstName" className="text-gray-700 font-medium">
+            <Label htmlFor="firstName" className="text-gray-700 dark:text-gray-300 font-medium">
               First Name
             </Label>
             <Input
@@ -214,12 +237,12 @@ const Register = () => {
               value={formData.firstName}
               onChange={handleInputChange}
               placeholder="John"
-              className="h-12 bg-white/50 border-gray-200 focus:border-emerald-400 focus:ring-emerald-400"
+              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
               required
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="lastName" className="text-gray-700 font-medium">
+            <Label htmlFor="lastName" className="text-gray-700 dark:text-gray-300 font-medium">
               Last Name
             </Label>
             <Input
@@ -229,14 +252,14 @@ const Register = () => {
               value={formData.lastName}
               onChange={handleInputChange}
               placeholder="Doe"
-              className="h-12 bg-white/50 border-gray-200 focus:border-emerald-400 focus:ring-emerald-400"
+              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
               required
             />
           </div>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="email" className="text-gray-700 font-medium">
+          <Label htmlFor="email" className="text-gray-700 dark:text-gray-300 font-medium">
             Email Address
           </Label>
           <Input
@@ -246,9 +269,67 @@ const Register = () => {
             value={formData.email}
             onChange={handleInputChange}
             placeholder="john.doe@example.com"
-            className="h-12 bg-white/50 border-gray-200 focus:border-emerald-400 focus:ring-emerald-400"
+            className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
             required
           />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="password" className="text-gray-700 dark:text-gray-300 font-medium">
+            Password
+          </Label>
+          <div className="relative">
+            <Input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              value={formData.password}
+              onChange={handleInputChange}
+              placeholder="Create a strong password"
+              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400 pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="confirmPassword" className="text-gray-700 dark:text-gray-300 font-medium">
+            Confirm Password
+          </Label>
+          <div className="relative">
+            <Input
+              id="confirmPassword"
+              name="confirmPassword"
+              type={showConfirmPassword ? "text" : "password"}
+              value={formData.confirmPassword}
+              onChange={handleInputChange}
+              placeholder="Confirm your password"
+              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400 pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+            >
+              {showConfirmPassword ? (
+                <EyeOff className="h-4 w-4" />
+              ) : (
+                <Eye className="h-4 w-4" />
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-start space-x-2 pt-2">
@@ -258,13 +339,13 @@ const Register = () => {
             className="mt-1 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500" 
             required
           />
-          <label htmlFor="terms" className="text-sm text-gray-600">
+          <label htmlFor="terms" className="text-sm text-gray-600 dark:text-gray-400">
             I agree to the{' '}
-            <Link to="/terms" className="text-emerald-600 hover:text-emerald-700 font-medium">
+            <Link to="/terms" className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium">
               Terms of Service
             </Link>
             {' '}and{' '}
-            <Link to="/privacy" className="text-emerald-600 hover:text-emerald-700 font-medium">
+            <Link to="/privacy" className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium">
               Privacy Policy
             </Link>
           </label>
@@ -275,14 +356,14 @@ const Register = () => {
           disabled={isLoading}
           className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200"
         >
-          {isLoading ? 'Sending Code...' : 'Continue'}
+          {isLoading ? 'Creating Account...' : 'Create Account'}
         </Button>
 
         <div className="text-center pt-4">
-          <span className="text-gray-600">Already have an account? </span>
+          <span className="text-gray-600 dark:text-gray-400">Already have an account? </span>
           <Link 
             to="/login" 
-            className="text-emerald-600 hover:text-emerald-700 font-medium"
+            className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
           >
             Sign in
           </Link>
