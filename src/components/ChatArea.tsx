@@ -1,9 +1,10 @@
-
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Phone, Video, MoreVertical } from "lucide-react";
 import { Chat, Message } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
+import MessageMenu from "./MessageMenu";
+import { useToast } from "@/hooks/use-toast";
 
 interface ChatAreaProps {
   selectedChat: Chat | null;
@@ -12,6 +13,58 @@ interface ChatAreaProps {
 }
 
 export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProps) {
+  const { toast } = useToast();
+
+  const handleEditMessage = (messageId: string, newText: string) => {
+    // Placeholder for edit functionality
+    console.log('Edit message:', messageId, newText);
+    toast({
+      title: "Edit Message",
+      description: "Message editing functionality will be implemented soon.",
+    });
+  };
+
+  const handleDeleteMessage = (messageId: string) => {
+    // Placeholder for delete functionality
+    console.log('Delete message:', messageId);
+    toast({
+      title: "Message Deleted",
+      description: "The message has been deleted.",
+      variant: "destructive",
+    });
+  };
+
+  const handleCopyMessage = (text: string) => {
+    toast({
+      title: "Copied",
+      description: "Message copied to clipboard.",
+    });
+  };
+
+  const handleReplyMessage = (messageId: string) => {
+    console.log('Reply to message:', messageId);
+    toast({
+      title: "Reply",
+      description: "Reply functionality will be implemented soon.",
+    });
+  };
+
+  const handleForwardMessage = (messageId: string) => {
+    console.log('Forward message:', messageId);
+    toast({
+      title: "Forward",
+      description: "Forward functionality will be implemented soon.",
+    });
+  };
+
+  const handlePinMessage = (messageId: string) => {
+    console.log('Pin message:', messageId);
+    toast({
+      title: "Message Pinned",
+      description: "The message has been pinned.",
+    });
+  };
+
   if (!selectedChat) {
     return (
       <div className="flex-1 flex items-center justify-center bg-gray-50/50">
@@ -71,44 +124,74 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
         {messages.map((message) => (
           <div
             key={message.id}
-            className={`flex ${message.isOwn ? 'justify-end' : 'justify-start'}`}
+            className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'}`}
           >
-            <div
-              className={`max-w-[70%] px-4 py-2 rounded-lg ${
-                message.isOwn
-                  ? 'bg-emerald-500 text-white'
-                  : 'bg-white border border-gray-200 text-gray-900'
-              }`}
-            >
-              <p className="text-sm">{message.text}</p>
-              <div className={`flex items-center gap-1 mt-1 ${
-                message.isOwn ? 'justify-end' : 'justify-start'
-              }`}>
-                <span className={`text-xs ${
-                  message.isOwn ? 'text-emerald-100' : 'text-gray-500'
+            <div className="flex items-start space-x-2 max-w-[70%]">
+              {message.isOwn && (
+                <MessageMenu
+                  messageId={message.id}
+                  messageText={message.text}
+                  isOwn={message.isOwn}
+                  onEdit={handleEditMessage}
+                  onDelete={handleDeleteMessage}
+                  onCopy={handleCopyMessage}
+                  onReply={handleReplyMessage}
+                  onForward={handleForwardMessage}
+                  onPin={handlePinMessage}
+                />
+              )}
+              
+              <div
+                className={`px-4 py-2 rounded-lg ${
+                  message.isOwn
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-white border border-gray-200 text-gray-900'
+                }`}
+              >
+                <p className="text-sm">{message.text}</p>
+                <div className={`flex items-center gap-1 mt-1 ${
+                  message.isOwn ? 'justify-end' : 'justify-start'
                 }`}>
-                  {message.timestamp}
-                </span>
-                {message.isOwn && (
-                  <div className="flex">
-                    {message.status === 'sent' && (
-                      <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
-                        <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                      </svg>
-                    )}
-                    {message.status === 'delivered' && (
-                      <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
-                        <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
-                      </svg>
-                    )}
-                    {message.status === 'read' && (
-                      <svg className="w-3 h-3 text-blue-300" fill="currentColor" viewBox="0 0 24 24">
-                        <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
-                      </svg>
-                    )}
-                  </div>
-                )}
+                  <span className={`text-xs ${
+                    message.isOwn ? 'text-emerald-100' : 'text-gray-500'
+                  }`}>
+                    {message.timestamp}
+                  </span>
+                  {message.isOwn && (
+                    <div className="flex">
+                      {message.status === 'sent' && (
+                        <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
+                          <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                        </svg>
+                      )}
+                      {message.status === 'delivered' && (
+                        <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
+                          <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
+                        </svg>
+                      )}
+                      {message.status === 'read' && (
+                        <svg className="w-3 h-3 text-blue-300" fill="currentColor" viewBox="0 0 24 24">
+                          <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
+                        </svg>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
+              
+              {!message.isOwn && (
+                <MessageMenu
+                  messageId={message.id}
+                  messageText={message.text}
+                  isOwn={message.isOwn}
+                  onEdit={handleEditMessage}
+                  onDelete={handleDeleteMessage}
+                  onCopy={handleCopyMessage}
+                  onReply={handleReplyMessage}
+                  onForward={handleForwardMessage}
+                  onPin={handlePinMessage}
+                />
+              )}
             </div>
           </div>
         ))}

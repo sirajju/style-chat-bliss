@@ -19,7 +19,7 @@ const LoadingBar: React.FC<LoadingBarProps> = ({
     <div className={`fixed top-0 left-0 right-0 z-50 ${className}`}>
       <Progress 
         value={progress} 
-        className="h-1 rounded-none bg-muted"
+        className="h-1 rounded-none bg-muted [&>div]:bg-gradient-to-r [&>div]:from-emerald-500 [&>div]:to-emerald-600"
       />
     </div>
   );
