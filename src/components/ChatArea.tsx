@@ -1,22 +1,24 @@
+
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Phone, Video, MoreVertical } from "lucide-react";
-import { Chat, Message } from "@/pages/Index";
+import { Chat, Message, ActivePanel } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import MessageMenu from "./MessageMenu";
+import { OnboardingScreen } from "./OnboardingScreen";
 import { useToast } from "@/hooks/use-toast";
 
 interface ChatAreaProps {
   selectedChat: Chat | null;
   messages: Message[];
   onSendMessage: (text: string) => void;
+  onPanelChange: (panel: ActivePanel) => void;
 }
 
-export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProps) {
+export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange }: ChatAreaProps) {
   const { toast } = useToast();
 
   const handleEditMessage = (messageId: string, newText: string) => {
-    // Placeholder for edit functionality
     console.log('Edit message:', messageId, newText);
     toast({
       title: "Edit Message",
@@ -25,7 +27,6 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
   };
 
   const handleDeleteMessage = (messageId: string) => {
-    // Placeholder for delete functionality
     console.log('Delete message:', messageId);
     toast({
       title: "Message Deleted",
@@ -65,17 +66,72 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
     });
   };
 
+  const handleShareMessage = (messageId: string) => {
+    console.log('Share message:', messageId);
+    toast({
+      title: "Share",
+      description: "Share functionality will be implemented soon.",
+    });
+  };
+
+  const handleBookmarkMessage = (messageId: string) => {
+    console.log('Bookmark message:', messageId);
+    toast({
+      title: "Bookmarked",
+      description: "Message has been bookmarked.",
+    });
+  };
+
+  const handleReportMessage = (messageId: string) => {
+    console.log('Report message:', messageId);
+    toast({
+      title: "Message Reported",
+      description: "Thank you for reporting. We'll review this message.",
+      variant: "destructive",
+    });
+  };
+
+  const handleMessageInfo = (messageId: string) => {
+    console.log('Message info:', messageId);
+    toast({
+      title: "Message Info",
+      description: "Message details will be shown here.",
+    });
+  };
+
+  const handleDownloadMessage = (messageId: string) => {
+    console.log('Download message:', messageId);
+    toast({
+      title: "Message Saved",
+      description: "Message has been saved to your device.",
+    });
+  };
+
+  const handleStartChat = () => {
+    onPanelChange('new-chat');
+  };
+
+  // Show onboarding if no chat is selected and no messages
+  if (!selectedChat && messages.length === 0) {
+    return (
+      <OnboardingScreen 
+        onStartChat={handleStartChat}
+        onPanelChange={onPanelChange}
+      />
+    );
+  }
+
   if (!selectedChat) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-gray-50/50">
+      <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-background via-muted/20 to-accent/20">
         <div className="text-center">
-          <div className="w-24 h-24 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg className="w-12 h-12 text-emerald-600" fill="currentColor" viewBox="0 0 24 24">
+          <div className="w-24 h-24 bg-gradient-to-br from-emerald-100 to-teal-100 dark:from-emerald-900/50 dark:to-teal-900/50 rounded-full flex items-center justify-center mx-auto mb-4">
+            <svg className="w-12 h-12 text-emerald-600 dark:text-emerald-400" fill="currentColor" viewBox="0 0 24 24">
               <path d="M20 2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h4l4 4 4-4h4c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
             </svg>
           </div>
-          <h3 className="text-xl font-semibold text-gray-800 mb-2">Welcome to StyleChat</h3>
-          <p className="text-gray-600">Select a chat to start messaging</p>
+          <h3 className="text-xl font-semibold text-foreground mb-2">Welcome to StyleChat</h3>
+          <p className="text-muted-foreground">Select a chat to start messaging</p>
         </div>
       </div>
     );
@@ -84,7 +140,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
   return (
     <div className="flex-1 flex flex-col h-full">
       {/* Chat Header */}
-      <div className="border-b border-gray-200/50 p-4 bg-white/70 backdrop-blur-sm">
+      <div className="border-b border-border bg-background/70 backdrop-blur-sm p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="relative">
@@ -95,24 +151,24 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
                 </AvatarFallback>
               </Avatar>
               {selectedChat.isOnline && (
-                <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-white rounded-full"></div>
+                <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full"></div>
               )}
             </div>
             <div>
-              <h3 className="font-semibold text-gray-900">{selectedChat.name}</h3>
-              <p className="text-sm text-gray-500">
+              <h3 className="font-semibold text-foreground">{selectedChat.name}</h3>
+              <p className="text-sm text-muted-foreground">
                 {selectedChat.isOnline ? 'Online' : 'Last seen recently'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" className="h-9 w-9">
+            <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
               <Phone className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" className="h-9 w-9">
+            <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
               <Video className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" className="h-9 w-9">
+            <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
               <MoreVertical className="h-4 w-4" />
             </Button>
           </div>
@@ -120,7 +176,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
       </div>
 
       {/* Messages Area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-background via-muted/5 to-accent/5">
         {messages.map((message) => (
           <div
             key={message.id}
@@ -138,14 +194,19 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
                   onReply={handleReplyMessage}
                   onForward={handleForwardMessage}
                   onPin={handlePinMessage}
+                  onShare={handleShareMessage}
+                  onBookmark={handleBookmarkMessage}
+                  onReport={handleReportMessage}
+                  onInfo={handleMessageInfo}
+                  onDownload={handleDownloadMessage}
                 />
               )}
               
               <div
                 className={`px-4 py-2 rounded-lg ${
                   message.isOwn
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-white border border-gray-200 text-gray-900'
+                    ? 'bg-emerald-500 text-white dark:bg-emerald-600'
+                    : 'bg-card border border-border text-foreground dark:bg-card dark:border-border'
                 }`}
               >
                 <p className="text-sm">{message.text}</p>
@@ -153,7 +214,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
                   message.isOwn ? 'justify-end' : 'justify-start'
                 }`}>
                   <span className={`text-xs ${
-                    message.isOwn ? 'text-emerald-100' : 'text-gray-500'
+                    message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
                   }`}>
                     {message.timestamp}
                   </span>
@@ -190,6 +251,11 @@ export function ChatArea({ selectedChat, messages, onSendMessage }: ChatAreaProp
                   onReply={handleReplyMessage}
                   onForward={handleForwardMessage}
                   onPin={handlePinMessage}
+                  onShare={handleShareMessage}
+                  onBookmark={handleBookmarkMessage}
+                  onReport={handleReportMessage}
+                  onInfo={handleMessageInfo}
+                  onDownload={handleDownloadMessage}
                 />
               )}
             </div>

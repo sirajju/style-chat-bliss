@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin } from 'lucide-react';
+import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Bookmark, Download } from 'lucide-react';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -27,6 +27,11 @@ interface MessageMenuProps {
   onReply?: (messageId: string) => void;
   onForward?: (messageId: string) => void;
   onPin?: (messageId: string) => void;
+  onShare?: (messageId: string) => void;
+  onBookmark?: (messageId: string) => void;
+  onReport?: (messageId: string) => void;
+  onInfo?: (messageId: string) => void;
+  onDownload?: (messageId: string) => void;
 }
 
 const MessageMenu: React.FC<MessageMenuProps> = ({
@@ -38,7 +43,12 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   onCopy,
   onReply,
   onForward,
-  onPin
+  onPin,
+  onShare,
+  onBookmark,
+  onReport,
+  onInfo,
+  onDownload
 }) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
 
@@ -55,37 +65,74 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <button className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
-          <MoreVertical className="w-4 h-4 text-gray-500" />
+        <button className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
+          <MoreVertical className="w-4 h-4 text-muted-foreground" />
         </button>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-48">
-        <ContextMenuItem onClick={() => onReply?.(messageId)} className="cursor-pointer">
+      <ContextMenuContent className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
+        <ContextMenuItem onClick={() => onReply?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Reply className="w-4 h-4 mr-2" />
           Reply
         </ContextMenuItem>
         
-        <ContextMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer">
+        <ContextMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Forward className="w-4 h-4 mr-2" />
           Forward
         </ContextMenuItem>
         
-        <ContextMenuItem onClick={handleCopy} className="cursor-pointer">
+        <ContextMenuItem onClick={handleCopy} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Copy className="w-4 h-4 mr-2" />
-          Copy
+          Copy Text
         </ContextMenuItem>
         
-        <ContextMenuItem onClick={() => onPin?.(messageId)} className="cursor-pointer">
+        <ContextMenuItem onClick={() => onShare?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+          <Share2 className="w-4 h-4 mr-2" />
+          Share
+        </ContextMenuItem>
+        
+        <ContextMenuSeparator className="bg-border dark:bg-border" />
+        
+        <ContextMenuItem onClick={() => onPin?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Pin className="w-4 h-4 mr-2" />
           Pin Message
         </ContextMenuItem>
         
-        <ContextMenuSeparator />
+        <ContextMenuItem onClick={() => onBookmark?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+          <Bookmark className="w-4 h-4 mr-2" />
+          Bookmark
+        </ContextMenuItem>
+        
+        <ContextMenuItem onClick={() => onDownload?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+          <Download className="w-4 h-4 mr-2" />
+          Save Message
+        </ContextMenuItem>
+        
+        <ContextMenuSeparator className="bg-border dark:bg-border" />
+        
+        <ContextMenuItem onClick={() => onInfo?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+          <Info className="w-4 h-4 mr-2" />
+          Message Info
+        </ContextMenuItem>
         
         {isOwn && (
-          <ContextMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer">
-            <Edit className="w-4 h-4 mr-2" />
-            Edit
+          <>
+            <ContextMenuSeparator className="bg-border dark:bg-border" />
+            <ContextMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+              <Edit className="w-4 h-4 mr-2" />
+              Edit Message
+            </ContextMenuItem>
+          </>
+        )}
+        
+        <ContextMenuSeparator className="bg-border dark:bg-border" />
+        
+        {!isOwn && (
+          <ContextMenuItem 
+            onClick={() => onReport?.(messageId)} 
+            className="cursor-pointer text-orange-600 dark:text-orange-400 focus:text-orange-600 focus:bg-orange-50 dark:focus:bg-orange-950/50"
+          >
+            <Flag className="w-4 h-4 mr-2" />
+            Report Message
           </ContextMenuItem>
         )}
         
@@ -96,30 +143,32 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
                 e.preventDefault();
                 setIsDeleteDialogOpen(true);
               }}
-              className="cursor-pointer text-red-600 dark:text-red-400 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950"
+              className="cursor-pointer text-destructive dark:text-destructive focus:text-destructive focus:bg-destructive/10 dark:focus:bg-destructive/10"
             >
               <Trash2 className="w-4 h-4 mr-2" />
-              Delete
+              Delete Message
             </ContextMenuItem>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="bg-background dark:bg-background border-border dark:border-border">
             <DialogHeader>
-              <DialogTitle>Delete Message</DialogTitle>
+              <DialogTitle className="text-foreground dark:text-foreground">Delete Message</DialogTitle>
             </DialogHeader>
             <div className="py-4">
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+              <p className="text-sm text-muted-foreground dark:text-muted-foreground mb-4">
                 Are you sure you want to delete this message? This action cannot be undone.
               </p>
               <div className="flex justify-end space-x-2">
                 <Button 
                   variant="outline" 
                   onClick={() => setIsDeleteDialogOpen(false)}
+                  className="border-border dark:border-border hover:bg-accent dark:hover:bg-accent"
                 >
                   Cancel
                 </Button>
                 <Button 
                   variant="destructive" 
                   onClick={handleDelete}
+                  className="bg-destructive dark:bg-destructive hover:bg-destructive/90 dark:hover:bg-destructive/90"
                 >
                   Delete
                 </Button>
