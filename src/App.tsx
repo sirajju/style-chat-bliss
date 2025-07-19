@@ -49,8 +49,7 @@ const AppContent = () => {
         />
       )}
       <Routes>
-        <Route path="/" element={<Index />} />
-        <Route path="/landing" element={<Landing />} />
+        <Route path="/" element={<Landing />} />
         <Route path="/chat" element={<Index />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
@@ -63,7 +62,6 @@ const AppContent = () => {
         <Route path="/call" element={<VideoCall />} />
         <Route path="/maintenance" element={<Maintenance />} />
         <Route path="/banned" element={<Banned />} />
-        {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
         <Route path="*" element={<NotFound />} />
       </Routes>
     </>

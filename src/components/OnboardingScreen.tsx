@@ -99,24 +99,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             {' '}to get started
           </p>
         </div>
-
-        {/* Bottom Stats */}
-        <div className="mt-16 pt-8 border-t border-border">
-          <div className="grid grid-cols-3 gap-8">
-            <div>
-              <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">1M+</div>
-              <div className="text-sm text-muted-foreground">Active Users</div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">99.9%</div>
-              <div className="text-sm text-muted-foreground">Uptime</div>
-            </div>
-            <div>
-              <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">24/7</div>
-              <div className="text-sm text-muted-foreground">Support</div>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );
