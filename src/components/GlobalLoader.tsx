@@ -1,13 +1,8 @@
+import React from "react";
+import { useLoader } from "@/contexts/LoaderContext";
+import { Loader2 } from "lucide-react";
 
-import React from 'react';
-import { useLoader } from '@/contexts/LoaderContext';
-import { Loader2 } from 'lucide-react';
-
-const GlobalLoader = () => {
-  const { isLoading, loadingText } = useLoader();
-
-  if (!isLoading) return null;
-
+const GlobalLoader = ({ loadingText }: any) => {
   return (
     <div className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center">
       <div className="bg-white rounded-2xl p-8 shadow-2xl flex flex-col items-center space-y-4 max-w-sm mx-4">

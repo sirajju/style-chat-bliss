@@ -119,7 +119,7 @@ const NewChat = () => {
         {/* Contacts List */}
         <div className="p-4">
           <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">
-            Contacts on StyleChat
+            Contacts on Whatsapp
           </h2>
           <div className="space-y-1">
             {filteredContacts.map((contact) => (

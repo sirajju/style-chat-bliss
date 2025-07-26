@@ -1,28 +1,36 @@
-
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { AuthLayout } from '@/components/AuthLayout';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
-import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
-import { toast } from '@/hooks/use-toast';
+import React, { useState, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { AuthLayout } from "@/components/AuthLayout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
+import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
+import LoadingButton from "@/components/LoadingButton";
+import { useAxios } from "@/hooks/use-axios";
+import { useLoader } from "@/contexts/LoaderContext";
 
 const Login = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
-  const [isLoading, setIsLoading] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [step, setStep] = useState<"credentials" | "otp">("credentials");
   const [isResending, setIsResending] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [canResend, setCanResend] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [has2FA, setHas2FA] = useState(false);
+  const { fetch, loading } = useAxios();
+  const { setLoading } = useLoader();
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
 
   useEffect(() => {
-    if (step === 'otp' && timeLeft > 0) {
+    if (step === "otp" && timeLeft > 0) {
       const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
       return () => clearTimeout(timer);
     } else if (timeLeft === 0) {
@@ -32,33 +40,63 @@ const Login = () => {
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-    
-    // Simulate authentication check
-    setTimeout(() => {
-      setIsLoading(false);
-      // Simulate user has 2FA enabled
-      const userHas2FA = Math.random() > 0.5; // 50% chance for demo
-      setHas2FA(userHas2FA);
-      
-      if (userHas2FA) {
-        setStep('otp');
+    setLoading(true);
+
+    const { data, status } = await fetch("/auth/login", {
+      method: "POST",
+      data: {
+        email,
+        password,
+      },
+      withCredentials: true,
+    });
+    if ([401, 404].includes(status)) {
+      return setError("Invalid email or password");
+    }
+    setError("");
+    manageResponse(data?.code || data.status || "UNKNOWN_ERROR");
+    setLoading(false);
+  };
+
+  const manageResponse = (code) => {
+    switch (code) {
+      case "INVALID_EMAIL_OR_PASSWORD":
+        setError("Invalid email or password");
+        break;
+      case "OTP_SENT":
+      case "OTP_ALREADY_SENT":
         setTimeLeft(60);
         setCanResend(false);
-        console.log('2FA required, OTP sent to:', email);
         toast({
           title: "2FA Required",
           description: `A 6-digit verification code has been sent to ${email}`,
         });
-      } else {
-        console.log('Login successful without 2FA');
+        setStep("otp");
+        break;
+      case "LOGIN_SUCCESS":
         toast({
           title: "Login Successful!",
           description: "Welcome back to your account.",
         });
-        // Here you would typically redirect to the dashboard
-      }
-    }, 1500);
+        navigate("/chat");
+        break;
+      case "UNAUTHORIZED":
+        setStep(null);
+        setTimeLeft(60);
+        setCanResend(false);
+        break;
+      case "USER_BANNED":
+      case 403:
+        navigate("/banned");
+        break;
+      default:
+        toast({
+          title: "Oops!",
+          description: "Something went wrong",
+          variant: "destructive",
+        });
+        break;
+    }
   };
 
   const handleOTPSubmit = async (e: React.FormEvent) => {
@@ -72,23 +110,38 @@ const Login = () => {
       return;
     }
 
-    setIsLoading(true);
-    
-    // Simulate OTP verification
-    setTimeout(() => {
-      setIsLoading(false);
-      console.log('Login successful with 2FA:', otp);
+    const { data, status, ...rest } = await fetch("/auth/verify-otp", {
+      data: {
+        code: otp,
+      },
+      method: "PUT",
+      withCredentials: true,
+    });
+
+    console.log(data, rest, status);
+
+    if (!data) {
+      setError("");
+      return setStep(null);
+    }
+
+    manageResponse(data.code || data.status || "UNKNOWN_ERROR");
+
+    if (status >= 200 && status < 300) {
       toast({
-        title: "Login Successful!",
-        description: "Welcome back to your account.",
+        title: data.messsage,
+        description: "You have successfully logged in.",
       });
-      // Here you would typically redirect to the dashboard
-    }, 1500);
+      navigate("/chat");
+      return;
+    } else {
+      setError(data.message || "Invalid verification code");
+    }
   };
 
   const handleResend = async () => {
     setIsResending(true);
-    
+
     // Simulate resend OTP
     setTimeout(() => {
       setIsResending(false);
@@ -104,20 +157,20 @@ const Login = () => {
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
   };
 
   const handleBackToCredentials = () => {
-    setStep('credentials');
-    setOtp('');
+    setStep("credentials");
+    setOtp("");
     setTimeLeft(60);
     setCanResend(false);
   };
 
-  if (step === 'otp') {
+  if (step === "otp") {
     return (
-      <AuthLayout 
-        title="Two-Factor Authentication" 
+      <AuthLayout
+        title="Two-Factor Authentication"
         subtitle="Enter the 6-digit code sent to your email"
       >
         <div className="space-y-6">
@@ -141,12 +194,12 @@ const Login = () => {
                   className="gap-2"
                 >
                   <InputOTPGroup>
-                    <InputOTPSlot index={0} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={1} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={2} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={3} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={4} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={5} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    {Array.from({ length: 6 }).map((_, index) => (
+                      <InputOTPSlot
+                        index={index}
+                        className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background"
+                      />
+                    ))}
                   </InputOTPGroup>
                 </InputOTP>
               </div>
@@ -170,19 +223,22 @@ const Login = () => {
                         Resending...
                       </>
                     ) : (
-                      'Resend Code'
+                      "Resend Code"
                     )}
                   </Button>
                 )}
               </div>
+              {error && (
+                <div className="text-red-500 text-sm text-center">{error}</div>
+              )}
             </div>
 
             <Button
               type="submit"
-              disabled={isLoading || otp.length !== 6}
+              disabled={loading || otp.length !== 6}
               className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200 disabled:opacity-50"
             >
-              {isLoading ? 'Verifying...' : 'Complete Sign In'}
+              {loading ? "Verifying..." : "Complete Sign In"}
             </Button>
 
             <div className="text-center space-y-4">
@@ -202,13 +258,13 @@ const Login = () => {
   }
 
   return (
-    <AuthLayout 
-      title="Welcome Back" 
-      subtitle="Sign in to your account"
-    >
+    <AuthLayout title="Welcome Back" subtitle="Sign in to your account">
       <form onSubmit={handleCredentialsSubmit} className="space-y-6">
         <div className="space-y-2">
-          <Label htmlFor="email" className="text-gray-700 dark:text-gray-300 font-medium">
+          <Label
+            htmlFor="email"
+            className="text-gray-700 dark:text-gray-300 font-medium"
+          >
             Email Address
           </Label>
           <Input
@@ -223,7 +279,10 @@ const Login = () => {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="password" className="text-gray-700 dark:text-gray-300 font-medium">
+          <Label
+            htmlFor="password"
+            className="text-gray-700 dark:text-gray-300 font-medium"
+          >
             Password
           </Label>
           <div className="relative">
@@ -249,39 +308,35 @@ const Login = () => {
             </button>
           </div>
         </div>
-
-        <div className="flex items-center justify-between">
-          <div className="flex items-center">
-            <input
-              id="remember-me"
-              name="remember-me"
-              type="checkbox"
-              className="h-4 w-4 text-emerald-600 focus:ring-emerald-500 border-gray-300 rounded"
-            />
-            <label htmlFor="remember-me" className="ml-2 block text-sm text-gray-700 dark:text-gray-300">
-              Remember me
-            </label>
-          </div>
-          <Link 
-            to="/forgot-password" 
-            className="text-sm text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
+        <div className="flex justify-between">
+          {!!error && (
+            // @ts-ignore
+            <div className="flex items-center text-red-500">{error}</div>
+          )}
+          <Link
+            to="/forgot-password"
+            className="text-sm self-end text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
           >
             Forgot password?
           </Link>
         </div>
 
-        <Button
-          type="submit"
-          disabled={isLoading}
+        <LoadingButton
           className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200"
+          disabled={loading}
+          loading={loading}
+          loadingText=""
+          type="submit"
         >
-          {isLoading ? 'Signing In...' : 'Sign In'}
-        </Button>
+          Sign In
+        </LoadingButton>
 
         <div className="text-center pt-4">
-          <span className="text-gray-600 dark:text-gray-400">Don't have an account? </span>
-          <Link 
-            to="/register" 
+          <span className="text-gray-600 dark:text-gray-400">
+            Don't have an account?{" "}
+          </span>
+          <Link
+            to="/register"
             className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
           >
             Sign up

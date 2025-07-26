@@ -8,7 +8,7 @@ export function EmptyChat() {
             <path d="M20 2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h4l4 4 4-4h4c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
           </svg>
         </div>
-        <h3 className="text-xl font-semibold text-foreground mb-2">Welcome to StyleChat</h3>
+        <h3 className="text-xl font-semibold text-foreground mb-2">Welcome to Whatsapp</h3>
         <p className="text-muted-foreground">Select a chat to start messaging</p>
       </div>
     </div>

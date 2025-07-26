@@ -23,7 +23,7 @@ const Navbar = () => {
             <div className="w-7 h-7 sm:w-8 sm:h-8 bg-gradient-to-r from-emerald-500 to-teal-500 rounded-lg flex items-center justify-center group-hover:shadow-lg transition-all duration-300 group-hover:scale-105">
               <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
             </div>
-            <span className="text-lg sm:text-xl font-bold text-gray-900">StyleChat</span>
+            <span className="text-lg sm:text-xl font-bold text-gray-900">Whatsapp</span>
           </Link>
 
           {/* Desktop Navigation */}

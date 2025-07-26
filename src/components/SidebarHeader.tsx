@@ -30,7 +30,7 @@ export const SidebarHeader = ({
             <div className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-green-500 border-2 border-white rounded-full animate-pulse"></div>
           </div>
           <div>
-            <h1 className="font-bold text-xl text-gray-900 tracking-tight">StyleChat</h1>
+            <h1 className="font-bold text-xl text-gray-900 tracking-tight">Whatsapp</h1>
             <p className="text-xs text-gray-600 font-medium">{chatCount} active chats</p>
           </div>
         </div>

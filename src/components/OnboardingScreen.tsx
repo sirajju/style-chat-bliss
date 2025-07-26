@@ -50,7 +50,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           </div>
           
           <h1 className="text-4xl font-bold text-foreground mb-4 bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent dark:from-emerald-400 dark:to-teal-400">
-            Welcome to StyleChat
+            Welcome to Whatsapp
           </h1>
           <p className="text-xl text-muted-foreground leading-relaxed">
             Connect with friends, family, and colleagues in a beautiful, 

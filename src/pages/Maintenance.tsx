@@ -59,7 +59,7 @@ const Maintenance = () => {
         <ActionButtons buttons={actionButtons} />
 
         <ContactInfo 
-          email="support@stylechat.com"
+          email="support@Whatsapp.com"
           className="mt-8 text-muted-foreground text-sm"
         />
       </div>

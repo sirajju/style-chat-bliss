@@ -53,7 +53,7 @@ const ContactSection = () => {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold text-gray-900 text-sm sm:text-base">Email</div>
-                    <div className="text-gray-600 text-sm sm:text-base break-all">hello@stylechat.com</div>
+                    <div className="text-gray-600 text-sm sm:text-base break-all">hello@Whatsapp.com</div>
                   </div>
                 </div>
                 

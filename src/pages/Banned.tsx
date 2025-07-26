@@ -19,7 +19,7 @@ const Banned = () => {
     },
     {
       label: 'Appeal Decision',
-      onClick: () => window.open('mailto:appeals@stylechat.com'),
+      onClick: () => window.open('mailto:appeals@Whatsapp.com'),
       icon: Mail,
       className: 'bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-600 hover:to-indigo-600 text-white px-6 py-3'
     }
@@ -65,7 +65,7 @@ const Banned = () => {
         <ActionButtons buttons={actionButtons} />
 
         <ContactInfo 
-          email="appeals@stylechat.com"
+          email="appeals@Whatsapp.com"
           className="text-gray-500 text-sm"
         >
           <div className="space-x-4">
@@ -73,8 +73,8 @@ const Banned = () => {
               Community Guidelines
             </a>
             <span>•</span>
-            <a href="mailto:appeals@stylechat.com" className="text-blue-600 hover:text-blue-700 font-medium">
-              appeals@stylechat.com
+            <a href="mailto:appeals@Whatsapp.com" className="text-blue-600 hover:text-blue-700 font-medium">
+              appeals@Whatsapp.com
             </a>
           </div>
         </ContactInfo>
