@@ -1,15 +1,18 @@
 
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AuthLayout } from '@/components/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
+import { useAxios } from '@/hooks/use-axios';
 import { toast } from '@/hooks/use-toast';
 
 const Register = () => {
+  const {fetch} = useAxios();
+  const navigate = useNavigate();
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -65,18 +68,11 @@ const Register = () => {
 
     setIsLoading(true);
     
-    // Simulate account creation and OTP sending
-    setTimeout(() => {
-      setIsLoading(false);
-      setStep('otp');
-      setTimeLeft(60);
-      setCanResend(false);
-      console.log('Registration initiated, OTP sent to:', formData.email);
-      toast({
-        title: "Verification Required",
-        description: `A 6-digit verification code has been sent to ${formData.email}`,
-      });
-    }, 2000);
+    try {
+      const {status, data} = await fetch("/auth/register", {method: "POST", data: {firstName: formData.firstName, lastName: formData.lastName, email: formData.email, password: formData.password}});
+      if (status === 201 && data?.code === "REGISTER_SUCCESS") {toast({title: "Account created"}); navigate("/chat");}
+      else toast({title: "Registration failed", description: "Check your details or try signing in.", variant: "destructive"});
+    } finally { setIsLoading(false); }
   };
 
   const handleOTPSubmit = async (e: React.FormEvent) => {
@@ -92,31 +88,15 @@ const Register = () => {
 
     setIsLoading(true);
     
-    // Simulate account creation
-    setTimeout(() => {
-      setIsLoading(false);
-      console.log('Account created successfully:', formData);
-      toast({
-        title: "Account Created!",
-        description: "Welcome! Your account has been successfully created.",
-      });
-      // Here you would typically redirect to the dashboard
-    }, 2000);
+    setIsLoading(false);
+    toast({title: "Email verification is not configured", variant: "destructive"});
   };
 
   const handleResend = async () => {
     setIsResending(true);
     
-    // Simulate resend OTP
-    setTimeout(() => {
-      setIsResending(false);
-      setTimeLeft(60);
-      setCanResend(false);
-      toast({
-        title: "Code Resent",
-        description: "A new verification code has been sent to your email.",
-      });
-    }, 1000);
+    setIsResending(false);
+    toast({title: "Email verification is not configured", variant: "destructive"});
   };
 
   const formatTime = (seconds: number) => {

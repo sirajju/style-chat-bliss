@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useTheme } from "@/contexts/ThemeContext";
+import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
@@ -30,6 +31,7 @@ interface SettingsPanelProps {
 export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => {
   const {theme, setTheme} = useTheme();
   const {toast} = useToast();
+  const {fetch, loading} = useAxios();
   const navigate = useNavigate();
   const [section, setSection] = useState<string | null>(null);
   const [notifications, setNotifications] = useState(true);
@@ -166,7 +168,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
           <Button 
             variant="destructive" 
             className="w-full py-3 bg-red-500 hover:bg-red-600"
-            onClick={() => toast({title: "Sign out unavailable", description: "The server logout endpoint has not been configured."})}
+            disabled={loading} onClick={async () => {const {status} = await fetch("/auth/logout", {method:"POST"}); if(status===200) navigate("/login", {replace:true}); else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>

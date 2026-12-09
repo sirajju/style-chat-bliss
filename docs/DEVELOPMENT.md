@@ -20,3 +20,6 @@ Work exclusively on development; main is the original design reference. Preserve
 - Structured reply metadata, edited/pinned/bookmark markers, grouped spacing, searchable forward picker, scroll-to-latest control, mobile drawer dismissal, original sidebar dark palette refinements.
 - Development-only /preview route renders actual Index without authentication; never enabled in production. Demo state is in-memory and not server-backed.
 - Local execution blocked by unavailable GitHub DNS/dependency installation; build/browser tests remain pending.
+
+## Go backend first pass
+Added backend HTTP + SQLite schema, registration/login/session/logout, direct chat creation, member-only message history/send/edit/delete, bounded auth concurrency and HTTP limits. Frontend registration and logout now use real endpoints; Axios error handling and Vite proxy wired. Chat data still mock pending authenticated Index integration. No email verification, production rate limits, realtime, call signaling or attachment storage yet. Build/tests not executed in connector environment; go.sum pending go mod tidy. See backend/README.md.
