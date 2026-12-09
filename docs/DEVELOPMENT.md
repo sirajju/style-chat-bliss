@@ -26,3 +26,6 @@ Added backend HTTP + SQLite schema, registration/login/session/logout, direct ch
 
 ## Authenticated chat integration
 Real routes load server conversations and message history, create direct chats by email, send/edit/delete/forward with server acknowledgements, preserve failed composer drafts, and store reply references in SQLite. Preview stays local. Added five-second visible-tab polling as temporary synchronization; SSE/WebSocket, pins/bookmarks, pagination UI, session expiry UX and full integration tests remain pending. Maintenance timer is opt-in. Source-only changes; build and runtime verification pending.
+
+## Realtime invalidation transport
+Added authenticated SSE with coalesced per-user notifications on committed chat/message changes, 512 total / four per-user streams, one pending event per stream, 20-second heartbeat, 10-minute reconnect, session revalidation and per-write deadlines. React uses EventSource with disconnected polling fallback and visible-tab refresh. Single-process only; no broker. No delivery/read receipts yet. Verification: local Go 1.23.2 exists, but git ls-remote failed with "Could not resolve host: github.com"; dependencies unavailable locally. Added event hub unit test, not executed. Next: compile and run tests, fix session expiry UI, add persistent pins/bookmarks and signaling. Reverse proxy must disable SSE buffering.

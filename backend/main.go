@@ -20,7 +20,7 @@ import (
  "golang.org/x/crypto/bcrypt"
 )
 
-type server struct { db *sql.DB; secure bool; authSlots chan struct{} }
+type server struct { db *sql.DB; secure bool; authSlots chan struct{}; events eventHub }
 type user struct { ID string `json:"id"`; Name string `json:"name"`; Email string `json:"email"` }
 func token() string { b:=make([]byte,32); if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b) }
 func digest(s string) string { h:=sha256.Sum256([]byte(s));return hex.EncodeToString(h[:]) }
@@ -77,7 +77,7 @@ func(s *server) createChat(w http.ResponseWriter,r *http.Request,u user){
  if s.db.QueryRowContext(r.Context(),"SELECT id FROM users WHERE email=?",strings.ToLower(strings.TrimSpace(x.Email))).Scan(&peer)!=nil||peer==u.ID{fail(w,404,"CONTACT_NOT_FOUND");return}
  a,b:=u.ID,peer;if a>b{a,b=b,a};id:=token()
  if _,err:=s.db.ExecContext(r.Context(),"INSERT INTO chats VALUES(?,?,?) ON CONFLICT(a,b) DO NOTHING",id,a,b);err!=nil{fail(w,500,"CHAT_FAILED");return}
- if s.db.QueryRowContext(r.Context(),"SELECT id FROM chats WHERE a=? AND b=?",a,b).Scan(&id)!=nil{fail(w,500,"CHAT_FAILED");return};send(w,200,map[string]string{"id":id})
+ if s.db.QueryRowContext(r.Context(),"SELECT id FROM chats WHERE a=? AND b=?",a,b).Scan(&id)!=nil{fail(w,500,"CHAT_FAILED");return};s.events.notify(a,b);send(w,200,map[string]string{"id":id})
 }
 func(s *server) chats(w http.ResponseWriter,r *http.Request,u user){
  rows,err:=s.db.QueryContext(r.Context(),`SELECT c.id,p.name,COALESCE((SELECT body FROM messages WHERE chat_id=c.id AND deleted=0 ORDER BY id DESC LIMIT 1),''),COALESCE((SELECT created FROM messages WHERE chat_id=c.id AND deleted=0 ORDER BY id DESC LIMIT 1),0) FROM chats c JOIN users p ON p.id=CASE WHEN c.a=? THEN c.b ELSE c.a END WHERE c.a=? OR c.b=? ORDER BY 4 DESC LIMIT 200`,u.ID,u.ID,u.ID)
@@ -94,17 +94,17 @@ func(s *server) messages(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) writeMessage(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};var x struct{Text string;ReplyID string};if !decode(w,r,&x){return};x.Text=strings.TrimSpace(x.Text);if len(x.Text)==0||len(x.Text)>16000{fail(w,400,"INVALID_MESSAGE");return}
  tx,err:=s.db.BeginTx(r.Context(),nil);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};defer tx.Rollback();var rid int64;if x.ReplyID!=""{rid,err=strconv.ParseInt(x.ReplyID,10,64);var found int;if err!=nil||tx.QueryRowContext(r.Context(),"SELECT 1 FROM messages WHERE id=? AND chat_id=? AND deleted=0",rid,id).Scan(&found)!=nil{fail(w,400,"INVALID_REPLY");return}}
- now:=time.Now().Unix();res,err:=tx.ExecContext(r.Context(),"INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)",id,u.ID,x.Text,now);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};mid,err:=res.LastInsertId();if err!=nil{fail(w,500,"MESSAGE_FAILED");return};if rid!=0{if _,err=tx.ExecContext(r.Context(),"INSERT INTO message_replies VALUES(?,?)",mid,rid);err!=nil{fail(w,500,"MESSAGE_FAILED");return}};if tx.Commit()!=nil{fail(w,500,"MESSAGE_FAILED");return};send(w,201,map[string]any{"id":strconv.FormatInt(mid,10),"text":x.Text,"timestamp":now,"isOwn":true,"status":"sent"})
+ now:=time.Now().Unix();res,err:=tx.ExecContext(r.Context(),"INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)",id,u.ID,x.Text,now);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};mid,err:=res.LastInsertId();if err!=nil{fail(w,500,"MESSAGE_FAILED");return};if rid!=0{if _,err=tx.ExecContext(r.Context(),"INSERT INTO message_replies VALUES(?,?)",mid,rid);err!=nil{fail(w,500,"MESSAGE_FAILED");return}};if tx.Commit()!=nil{fail(w,500,"MESSAGE_FAILED");return};s.notifyChat(r.Context(),id);send(w,201,map[string]any{"id":strconv.FormatInt(mid,10),"text":x.Text,"timestamp":now,"isOwn":true,"status":"sent"})
 }
 func(s *server) mutateMessage(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};mid,err:=strconv.ParseInt(r.PathValue("message"),10,64);if err!=nil{fail(w,400,"INVALID_MESSAGE");return}
  var res sql.Result
  if r.Method=="DELETE"{res,err=s.db.ExecContext(r.Context(),"UPDATE messages SET deleted=1 WHERE id=? AND chat_id=? AND sender_id=? AND deleted=0",mid,id,u.ID)}else{var x struct{Text string};if !decode(w,r,&x){return};x.Text=strings.TrimSpace(x.Text);if len(x.Text)==0||len(x.Text)>16000{fail(w,400,"INVALID_MESSAGE");return};res,err=s.db.ExecContext(r.Context(),"UPDATE messages SET body=?,edited=1 WHERE id=? AND chat_id=? AND sender_id=? AND deleted=0",x.Text,mid,id,u.ID)}
- if err!=nil{fail(w,500,"MESSAGE_FAILED");return};n,_:=res.RowsAffected();if n==0{fail(w,404,"MESSAGE_NOT_FOUND");return};send(w,200,map[string]bool{"ok":true})
+ if err!=nil{fail(w,500,"MESSAGE_FAILED");return};n,_:=res.RowsAffected();if n==0{fail(w,404,"MESSAGE_NOT_FOUND");return};s.notifyChat(r.Context(),id);send(w,200,map[string]bool{"ok":true})
 }
 func(s *server) routes() http.Handler{
  m:=http.NewServeMux();m.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if s.db.PingContext(r.Context())!=nil{fail(w,503,"DATABASE_UNAVAILABLE");return};send(w,200,map[string]bool{"ok":true})})
- m.HandleFunc("POST /auth/register",s.authBound(s.register));m.HandleFunc("POST /auth/login",s.authBound(s.login));m.HandleFunc("GET /auth/get-session",s.authenticated(func(w http.ResponseWriter,r *http.Request,u user){send(w,200,u)}));m.HandleFunc("POST /auth/logout",s.authenticated(s.logout));m.HandleFunc("GET /chats",s.authenticated(s.chats));m.HandleFunc("POST /chats",s.authenticated(s.createChat));m.HandleFunc("GET /chats/{chat}/messages",s.authenticated(s.messages));m.HandleFunc("POST /chats/{chat}/messages",s.authenticated(s.writeMessage));m.HandleFunc("PATCH /chats/{chat}/messages/{message}",s.authenticated(s.mutateMessage));m.HandleFunc("DELETE /chats/{chat}/messages/{message}",s.authenticated(s.mutateMessage))
+ m.HandleFunc("POST /auth/register",s.authBound(s.register));m.HandleFunc("POST /auth/login",s.authBound(s.login));m.HandleFunc("GET /auth/get-session",s.authenticated(func(w http.ResponseWriter,r *http.Request,u user){send(w,200,u)}));m.HandleFunc("POST /auth/logout",s.authenticated(s.logout));m.HandleFunc("GET /events",s.authenticated(s.stream));m.HandleFunc("GET /chats",s.authenticated(s.chats));m.HandleFunc("POST /chats",s.authenticated(s.createChat));m.HandleFunc("GET /chats/{chat}/messages",s.authenticated(s.messages));m.HandleFunc("POST /chats/{chat}/messages",s.authenticated(s.writeMessage));m.HandleFunc("PATCH /chats/{chat}/messages/{message}",s.authenticated(s.mutateMessage));m.HandleFunc("DELETE /chats/{chat}/messages/{message}",s.authenticated(s.mutateMessage))
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");if r.Method!="GET"&&r.Method!="HEAD"{if r.Header.Get("Sec-Fetch-Site")=="cross-site"{fail(w,403,"CROSS_SITE_REQUEST");return};if origin:=r.Header.Get("Origin");origin!=""&&origin!=os.Getenv("BLISS_ORIGIN"){fail(w,403,"ORIGIN_NOT_ALLOWED");return}};m.ServeHTTP(w,r)})
 }
 func main(){

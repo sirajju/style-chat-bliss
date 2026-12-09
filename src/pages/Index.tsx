@@ -44,6 +44,7 @@ const Index = () => {
   const [busy, setBusy] = useState(false);
   const mutation = useRef(false);
   const generation = useRef(0);
+  const refreshPending = useRef(false);
   const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
@@ -63,10 +64,23 @@ const Index = () => {
   }, [fetch]);
   useEffect(() => {
     if(preview) return;
-    let stopped=false;
-    const tick=async()=>{if(!stopped && !mutation.current && !document.hidden){await refreshChats(); if(selectedChat && !stopped && !mutation.current) await refreshMessages(selectedChat.id);}};
-    void tick(); const timer=window.setInterval(tick,5000);
-    return()=>{stopped=true;window.clearInterval(timer);generation.current++;};
+    let stopped=false, running=false, queued=false;
+    const tick=async()=>{
+      if(stopped || document.hidden)return;
+      if(mutation.current){refreshPending.current=true;return;}
+      if(running){queued=true;return;}
+      running=true;
+      try{do{queued=false;await refreshChats();if(selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
+      finally{running=false;}
+    };
+    const base=(import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/,"");
+    const stream=new EventSource(base+"/events",{withCredentials:true});
+    stream.addEventListener("change",tick);
+    const visible=()=>{if(!document.hidden)void tick();};
+    document.addEventListener("visibilitychange",visible);
+    const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
+    void tick();
+    return()=>{stopped=true;stream.close();document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
   }, [preview,selectedChat?.id,refreshChats,refreshMessages]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
