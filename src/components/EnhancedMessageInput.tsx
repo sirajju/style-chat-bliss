@@ -3,6 +3,7 @@ import React, { useState, useRef } from 'react';
 import { Send, Paperclip, Mic, Image, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
 
 interface EnhancedMessageInputProps {
@@ -11,6 +12,7 @@ interface EnhancedMessageInputProps {
 }
 
 export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessageInputProps) => {
+  const { toast } = useToast();
   const [message, setMessage] = useState('');
   const [showAttachments, setShowAttachments] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -65,7 +67,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
               className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
               onClick={() => {
                 setShowAttachments(false);
-                // Handle attachment type selection
+                toast({title: "Attachments unavailable", description: "File upload service is not connected."});
               }}
             >
               <option.icon size={16} />
@@ -120,7 +122,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
             variant="ghost"
             size="icon"
             className={`h-9 w-9 flex-shrink-0 ${isRecording ? 'bg-red-100 text-red-600' : ''}`}
-            onClick={() => setIsRecording(!isRecording)}
+            onClick={() => toast({title: "Voice messages unavailable", description: "Audio upload service is not connected."})}
           >
             <Mic className="h-4 w-4" />
           </Button>

@@ -3,6 +3,9 @@ import React, { useState } from 'react';
 import { ArrowLeft, Search, UserPlus, Users, MessageSquarePlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useToast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Chat } from '@/pages/Index';
 
 interface Contact {
@@ -19,6 +22,9 @@ interface NewChatPanelProps {
 }
 
 export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => {
+  const {toast} = useToast();
+  const [createType, setCreateType] = useState<string | null>(null);
+  const [name, setName] = useState("");
   const [searchQuery, setSearchQuery] = useState('');
 
   const contacts: Contact[] = [
@@ -36,39 +42,39 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
       lastSeen: '2 hours ago'
     },
     {
-      id: '3',
+      id: 'contact-3',
       name: 'Emma Davis',
       avatar: '/placeholder.svg',
       isOnline: true
     },
     {
-      id: '4',
+      id: 'contact-4',
       name: 'Alex Rivera',
       avatar: '/placeholder.svg',
       isOnline: false,
       lastSeen: '1 day ago'
     },
     {
-      id: '5',
+      id: 'contact-5',
       name: 'Lisa Wang',
       avatar: '/placeholder.svg',
       isOnline: true
     },
     {
-      id: '6',
+      id: 'contact-6',
       name: 'James Wilson',
       avatar: '/placeholder.svg',
       isOnline: false,
       lastSeen: '3 hours ago'
     },
     {
-      id: '7',
+      id: 'contact-7',
       name: 'Maria Garcia',
       avatar: '/placeholder.svg',
       isOnline: true
     },
     {
-      id: '8',
+      id: 'contact-8',
       name: 'Tom Anderson',
       avatar: '/placeholder.svg',
       isOnline: false,
@@ -124,21 +130,21 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
         {/* Quick Actions */}
         <div className="p-4 border-b border-gray-100">
           <div className="space-y-3">
-            <button className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
+            <button onClick={() => setCreateType("Group")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
               <div className="w-12 h-12 bg-emerald-500 rounded-full flex items-center justify-center">
                 <Users className="text-white" size={20} />
               </div>
               <span className="font-medium text-gray-700">New Group</span>
             </button>
             
-            <button className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
+            <button onClick={() => setCreateType("Contact")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
               <div className="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center">
                 <UserPlus className="text-white" size={20} />
               </div>
               <span className="font-medium text-gray-700">New Contact</span>
             </button>
 
-            <button className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
+            <button onClick={() => toast({title: "Communities unavailable", description: "Community membership requires a connected backend."})} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
               <div className="w-12 h-12 bg-purple-500 rounded-full flex items-center justify-center">
                 <MessageSquarePlus className="text-white" size={20} />
               </div>
@@ -181,6 +187,9 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
           </div>
         </div>
       </div>
+      <Dialog open={!!createType} onOpenChange={open => {if (!open) {setCreateType(null); setName("");}}}>
+        <DialogContent><DialogHeader><DialogTitle>New {createType}</DialogTitle></DialogHeader><form className="space-y-3" onSubmit={e => {e.preventDefault(); if(!name.trim()) return; onContactSelect({id: crypto.randomUUID(), name: name.trim(), avatar: "/placeholder.svg", lastMessage: "Start a conversation...", timestamp: "", unreadCount: 0, isOnline: false}); setCreateType(null); setName("");}}><Input placeholder="Name" value={name} onChange={e => setName(e.target.value)} /><p className="text-xs text-muted-foreground">Creates a local conversation only; no invitations are sent.</p><Button className="bg-emerald-500 hover:bg-emerald-600" disabled={!name.trim()}>Create</Button></form></DialogContent>
+      </Dialog>
     </div>
   );
 };

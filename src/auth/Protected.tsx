@@ -3,7 +3,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { API } from "@/lib/api";
 import NotFound from "@/pages/NotFound";
 import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 
 function Protected({
   children,
@@ -29,11 +29,10 @@ function Protected({
 
   if (isLoading) return <GlobalLoader />;
 
-  if (!isAuth && !isPublic) return <NotFound />;
+  if (!isAuth && !isPublic) return <Navigate to="/login" replace />;
 
   if (isPublic && isAuth) {
-    navigate("/chat");
-    return;
+    return <Navigate to="/chat" replace />;
   }
 
   return children;

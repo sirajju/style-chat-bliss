@@ -2,6 +2,8 @@
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Phone, Video, MoreVertical } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { useToast } from "@/hooks/use-toast";
 import { Chat } from "@/pages/Index";
 
 interface ChatHeaderProps {
@@ -9,6 +11,9 @@ interface ChatHeaderProps {
 }
 
 export function ChatHeader({ selectedChat }: ChatHeaderProps) {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const call = (type: string) => navigate("/call?" + new URLSearchParams({type, contact: selectedChat.name}));
   return (
     <div className="border-b border-border bg-background/70 backdrop-blur-sm p-4">
       <div className="flex items-center justify-between">
@@ -32,13 +37,13 @@ export function ChatHeader({ selectedChat }: ChatHeaderProps) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button aria-label="Audio call preview" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button aria-label="Video call preview" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button aria-label="Contact information" onClick={() => toast({title: selectedChat.name, description: selectedChat.isOnline ? "Online (sample data)" : "Last seen recently (sample data)"})} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <MoreVertical className="h-4 w-4" />
           </Button>
         </div>

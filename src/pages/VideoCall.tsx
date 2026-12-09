@@ -30,13 +30,14 @@ const VideoCall = () => {
   const isIncoming = searchParams.get('incoming') === 'true';
 
   useEffect(() => {
-    // Simulate call connection
+    // Preview only: no remote call is placed.
+    if (isIncoming) return;
     const connectionTimer = setTimeout(() => {
       setCallStatus('connected');
     }, 2000);
 
     return () => clearTimeout(connectionTimer);
-  }, []);
+  }, [isIncoming]);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -57,7 +58,7 @@ const VideoCall = () => {
   const handleEndCall = () => {
     setCallStatus('ended');
     setTimeout(() => {
-      navigate('/');
+      navigate('/chat');
     }, 1000);
   };
 
@@ -68,7 +69,7 @@ const VideoCall = () => {
   const handleDeclineCall = () => {
     setCallStatus('ended');
     setTimeout(() => {
-      navigate('/');
+      navigate('/chat');
     }, 1000);
   };
 
@@ -108,6 +109,7 @@ const VideoCall = () => {
           
           <div>
             <h1 className="text-2xl font-semibold">{contactName}</h1>
+            <p className="text-sm text-white/70">Call UI preview · No real connection</p>
             <p className="text-white/70 text-lg">
               {callStatus === 'connecting' && isIncoming && 'Incoming call...'}
               {callStatus === 'connecting' && !isIncoming && 'Calling...'}
@@ -189,7 +191,7 @@ const VideoCall = () => {
 
               {/* Message Button */}
               <Button
-                onClick={() => navigate('/')}
+                onClick={() => navigate('/chat')}
                 size="lg"
                 variant="secondary"
                 className="w-14 h-14 rounded-full border-4 border-white/20"
@@ -208,6 +210,8 @@ const VideoCall = () => {
 
               {/* More Options */}
               <Button
+                disabled
+                title="Call service not connected"
                 size="lg"
                 variant="secondary"
                 className="w-14 h-14 rounded-full border-4 border-white/20"

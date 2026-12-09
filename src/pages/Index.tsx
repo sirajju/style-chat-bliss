@@ -6,6 +6,8 @@ import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { useState } from "react";
+import { mockChats } from "@/components/AppSidebar";
+import { useLocation } from "react-router-dom";
 
 export interface Chat {
   id: string;
@@ -29,72 +31,59 @@ export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 
 const Index = () => {
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
-  const [activePanel, setActivePanel] = useState<ActivePanel>('chat');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const location = useLocation();
+  const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
+  const [chats, setChats] = useState<Chat[]>(mockChats);
+  const [histories, setHistories] = useState<Record<string, Message[]>>(() => Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])));
+  const messages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const updateMessages = (next: Message[]) => {
+    if (!selectedChat) return;
+    const id = selectedChat.id;
+    setHistories(prev => ({...prev, [id]: next}));
+    const last = next[next.length - 1];
+    setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: last?.text || 'Start a conversation...', timestamp: last?.timestamp || ''} : c));
+  };
 
   const addMessage = (text: string) => {
     const newMessage: Message = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       text,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isOwn: true,
       status: 'sent'
     };
-    setMessages(prev => [...prev, newMessage]);
+    updateMessages([...messages, newMessage]);
   };
 
   const handleContactSelect = (contact: Chat) => {
     setSelectedChat(contact);
     setActivePanel('chat');
-    // Initialize messages for the selected chat
-    if (messages.length === 0) {
-      setMessages([
-        {
-          id: '1',
-          text: 'Hey! How are you doing today?',
-          timestamp: '10:30 AM',
-          isOwn: false,
-          status: 'read'
-        },
-        {
-          id: '2',
-          text: "I'm doing great! Just finished my morning workout 💪",
-          timestamp: '10:32 AM',
-          isOwn: true,
-          status: 'read'
-        },
-        {
-          id: '3',
-          text: "That's awesome! What kind of workout did you do?",
-          timestamp: '10:33 AM',
-          isOwn: false,
-          status: 'read'
-        },
-        {
-          id: '4',
-          text: 'Mostly cardio and some weight training. How about you? Any plans for today?',
-          timestamp: '10:35 AM',
-          isOwn: true,
-          status: 'delivered'
-        }
-      ]);
-    }
+    setChats(prev => prev.some(c => c.id === contact.id)
+      ? prev.map(c => c.id === contact.id ? {...c, unreadCount: 0} : c)
+      : [{...contact, unreadCount: 0}, ...prev]);
   };
 
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel onBack={() => setActivePanel('chat')} />;
+        return <SettingsPanel onBack={() => setActivePanel('chat')} onPanelChange={setActivePanel} />;
       case 'profile':
         return <ProfilePanel onBack={() => setActivePanel('chat')} />;
       case 'new-chat':
         return <NewChatPanel onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea 
+          <ChatArea key={selectedChat?.id || "empty"}
             selectedChat={selectedChat}
             messages={messages}
             onSendMessage={addMessage}
+            onMessagesChange={updateMessages}
+            chats={chats}
+            onForward={(id, text) => {
+              const message: Message = {id: crypto.randomUUID(), text, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), isOwn: true, status: "sent"};
+              setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
+              setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
+            }}
             onPanelChange={setActivePanel}
           />
         );
@@ -107,7 +96,8 @@ const Index = () => {
         <div className="flex w-full h-screen">
           <AppSidebar 
             selectedChat={selectedChat} 
-            onChatSelect={setSelectedChat}
+            onChatSelect={handleContactSelect}
+            chats={chats}
             activePanel={activePanel}
             onPanelChange={setActivePanel}
           />

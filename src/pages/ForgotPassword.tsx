@@ -8,21 +8,14 @@ import { Label } from '@/components/ui/label';
 import { ArrowLeft, Mail } from 'lucide-react';
 
 const ForgotPassword = () => {
+  const [error, setError] = useState('');
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
-    
-    // Simulate password reset process
-    setTimeout(() => {
-      setIsLoading(false);
-      setIsSubmitted(true);
-      console.log('Password reset requested for:', email);
-      // Here you would typically handle actual password reset
-    }, 1500);
+    setError("Password reset service is not connected yet.");
   };
 
   if (isSubmitted) {
@@ -73,6 +66,7 @@ const ForgotPassword = () => {
       subtitle="Enter your email to receive a reset link"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="space-y-2">
           <Label htmlFor="email" className="text-gray-700 font-medium">
             Email Address
