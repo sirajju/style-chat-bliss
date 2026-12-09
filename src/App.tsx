@@ -6,7 +6,6 @@ import { LoaderProvider } from "@/contexts/LoaderContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import GlobalLoader from "@/components/GlobalLoader";
 import LoadingBar from "@/components/LoadingBar";
-import GlobalMaintenanceTimer from "@/components/GlobalMaintenanceTimer";
 import { useLoader } from "@/contexts/LoaderContext";
 import Index from "./pages/Index";
 import Landing from "./pages/Landing";
@@ -26,29 +25,13 @@ import Protected from "./auth/Protected";
 
 const AppContent = () => {
   const { isLoading } = useLoader();
-  const location = useLocation();
-
-  const handleMaintenanceStart = () => {
-    console.log("Maintenance timer ended, redirecting to maintenance page");
-    window.location.href = "/maintenance";
-  };
-
-  // Show maintenance timer on all pages except maintenance and banned pages
-  const showMaintenanceTimer = !["/maintenance", "/banned"].includes(
-    location.pathname
-  );
 
   return (
     <>
       <LoadingBar isLoading={isLoading} progress={isLoading ? 75 : 0} />
-      {showMaintenanceTimer && (
-        <GlobalMaintenanceTimer
-          initialMinutes={30}
-          onTimerEnd={handleMaintenanceStart}
-        />
-      )}
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/demo" element={<Index />} />
         <Route
           path="/chat"
           element={
