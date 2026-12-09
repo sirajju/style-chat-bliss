@@ -12,3 +12,5 @@ Use the same localhost hostname for frontend and proxy. Production: HTTPS revers
 
 Endpoints: GET /health; POST /auth/register (firstName,lastName,email,password); POST /auth/login (email,password); GET /auth/get-session; POST /auth/logout; GET /chats; POST /chats (email); GET /chats/{chat}/messages?before=ID; POST /chats/{chat}/messages (text); PATCH/DELETE /chats/{chat}/messages/{message} (PATCH text).
 Timestamps are Unix seconds. All chat routes require session and membership; edit/delete limited to sender. Lists bounded to 200 chats/100 messages. No email verification yet; do not present email ownership as verified. No password reset, groups, realtime, attachments or calls yet. Authentication concurrency bounded to two bcrypt operations; per-client rate limiting and production security review still required. Not production ready. No benchmark claims before measurement.
+
+PUT /chats/{chat}/messages/{message}/flags accepts exactly one boolean field: pinned (shared by both participants) or bookmarked (private to current account). Idempotent updates; deleted messages excluded from history. Existing databases gain tables on startup.

@@ -101,7 +101,14 @@ const Index = () => {
     if(!preview) return run(async()=>{
       const removed=messages.find(m=>!next.some(n=>n.id===m.id));
       const edited=next.find(n=>messages.some(m=>m.id===n.id&&m.text!==n.text));
-      if(!removed&&!edited){toast({title:"Not available yet",description:"Server-side pins and bookmarks are pending."});return false;}
+      if(!removed&&!edited){
+        const changed=next.find(n=>messages.some(m=>m.id===n.id && (!!m.pinned!==!!n.pinned || !!m.bookmarked!==!!n.bookmarked)));
+        if(!changed)return false;
+        const old=messages.find(m=>m.id===changed.id)!;
+        const data=!!old.pinned!==!!changed.pinned?{pinned:!!changed.pinned}:{bookmarked:!!changed.bookmarked};
+        const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(changed.id)+"/flags",{method:"PUT",data});
+        if(status!==200)return requestFailed();await refreshMessages(id);return true;
+      }
       const target=removed||edited!;
       const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id),removed?{method:"DELETE"}:{method:"PATCH",data:{text:target.text}});
       if(status!==200)return requestFailed();await refreshMessages(id);await refreshChats();return true;
