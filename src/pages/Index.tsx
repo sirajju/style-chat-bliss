@@ -45,10 +45,13 @@ const Index = () => {
   const mutation = useRef(false);
   const generation = useRef(0);
   const refreshPending = useRef(false);
+  const receiptSent = useRef<Record<string,string>>({});
+  const visibleChat = useRef<string | null>(null);
   const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
+  visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
   const messages = selectedChat ? histories[selectedChat.id] || [] : [];
   const refreshChats = useCallback(async () => {
     const {status,data} = await fetch("/chats");
@@ -61,6 +64,11 @@ const Index = () => {
     const {status,data} = await fetch("/chats/"+encodeURIComponent(id)+"/messages");
     if(status !== 200 || !Array.isArray(data) || version !== generation.current) return;
     setHistories(prev => ({...prev,[id]: data.map(m=>({...m,timestamp:fmt(m.timestamp)}))}));
+    const incoming = data.filter(m=>!m.isOwn).at(-1);
+    if(incoming && !document.hidden && visibleChat.current===id && receiptSent.current[id]!==incoming.id){
+      const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
+      if(ack.status===200)receiptSent.current[id]=incoming.id;
+    }
   }, [fetch]);
   useEffect(() => {
     if(preview) return;
@@ -81,7 +89,7 @@ const Index = () => {
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
     void tick();
     return()=>{stopped=true;stream.close();document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
-  }, [preview,selectedChat?.id,refreshChats,refreshMessages]);
+  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);
