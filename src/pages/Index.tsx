@@ -19,6 +19,7 @@ export interface Chat {
   timestamp: string;
   unreadCount: number;
   isOnline: boolean;
+  pendingDelivery?: string;
 }
 
 export interface Message {
@@ -57,7 +58,13 @@ const Index = () => {
     const {status,data} = await fetch("/chats");
     if(status !== 200 || !Array.isArray(data)) return null;
     const next: Chat[] = data.map(c => ({...c,timestamp:fmt(c.timestamp)}));
-    setChats(next); return next;
+    setChats(next);
+    // Acknowledge receipt of conversation metadata, not reading message bodies.
+    const pending = next.filter(c=>c.pendingDelivery);
+    for(const c of pending){
+      await fetch("/chats/"+encodeURIComponent(c.id)+"/receipt",{method:"PUT",data:{messageId:c.pendingDelivery,read:false}});
+    }
+    return next;
   }, [fetch]);
   const refreshMessages = useCallback(async (id: string) => {
     const version = generation.current;
