@@ -19,9 +19,12 @@ interface Contact {
 interface NewChatPanelProps {
   onContactSelect: (contact: Chat) => void;
   onBack: () => void;
+  preview?: boolean;
+  busy?: boolean;
+  onCreateDirect?: (email:string)=>Promise<boolean>;
 }
 
-export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => {
+export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false, onCreateDirect }: NewChatPanelProps) => {
   const {toast} = useToast();
   const [createType, setCreateType] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -82,7 +85,7 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
     }
   ];
 
-  const filteredContacts = contacts.filter(contact =>
+  const filteredContacts = (preview ? contacts : []).filter(contact =>
     contact.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -130,7 +133,7 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
         {/* Quick Actions */}
         <div className="p-4 border-b border-gray-100 dark:border-border">
           <div className="space-y-3">
-            <button onClick={() => setCreateType("Group")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
+            <button onClick={() => preview ? setCreateType("Group") : toast({title:"Group creation is coming soon"})} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
               <div className="w-12 h-12 bg-emerald-500 rounded-full flex items-center justify-center">
                 <Users className="text-white" size={20} />
               </div>
@@ -156,9 +159,10 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
         {/* Contacts List */}
         <div className="p-4">
           <h2 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
-            Contacts on Whatsapp
+            {preview ? "Contacts on Whatsapp" : "Find a registered contact"}
           </h2>
           <div className="space-y-1">
+            {!preview && <p className="text-sm text-muted-foreground">Select New Contact and enter their registered email address.</p>}
             {filteredContacts.map((contact) => (
               <button
                 key={contact.id}
@@ -188,7 +192,7 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
         </div>
       </div>
       <Dialog open={!!createType} onOpenChange={open => {if (!open) {setCreateType(null); setName("");}}}>
-        <DialogContent><DialogHeader><DialogTitle>New {createType}</DialogTitle></DialogHeader><form className="space-y-3" onSubmit={e => {e.preventDefault(); if(!name.trim()) return; onContactSelect({id: crypto.randomUUID(), name: name.trim(), avatar: "/placeholder.svg", lastMessage: "Start a conversation...", timestamp: "", unreadCount: 0, isOnline: false}); setCreateType(null); setName("");}}><Input placeholder="Name" value={name} onChange={e => setName(e.target.value)} /><p className="text-xs text-muted-foreground">Creates a local conversation only; no invitations are sent.</p><Button className="bg-emerald-500 hover:bg-emerald-600" disabled={!name.trim()}>Create</Button></form></DialogContent>
+        <DialogContent><DialogHeader><DialogTitle>New {createType}</DialogTitle></DialogHeader><form className="space-y-3" onSubmit={async e => {e.preventDefault(); if(!name.trim()) return; if(!preview){if(await onCreateDirect?.(name.trim())){setCreateType(null);setName("");}return;} onContactSelect({id: crypto.randomUUID(), name: name.trim(), avatar: "/placeholder.svg", lastMessage: "Start a conversation...", timestamp: "", unreadCount: 0, isOnline: false}); setCreateType(null); setName("");}}><Input type={preview?"text":"email"} placeholder={preview?"Name":"Registered email"} value={name} onChange={e => setName(e.target.value)} /><p className="text-xs text-muted-foreground">{preview ? "Creates a local conversation only; no invitations are sent." : "Start a private conversation with a registered account."}</p><Button className="bg-emerald-500 hover:bg-emerald-600" disabled={busy || !name.trim()}>Create</Button></form></DialogContent>
       </Dialog>
     </div>
   );

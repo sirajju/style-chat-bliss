@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
 
 interface EnhancedMessageInputProps {
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string) => boolean | Promise<boolean> | void;
   disabled?: boolean;
 }
 
@@ -18,10 +18,11 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
   const [isRecording, setIsRecording] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (message.trim()) {
-      onSendMessage(message);
-      setMessage('');
+      const sent = await onSendMessage(message);
+      if(sent === false)return;
+      setMessage(prev => prev === message ? '' : prev);
     }
   };
 

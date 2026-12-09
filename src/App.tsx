@@ -34,7 +34,7 @@ const AppContent = () => {
   };
 
   // Show maintenance timer on all pages except maintenance and banned pages
-  const showMaintenanceTimer = !["/maintenance", "/banned"].includes(
+  const showMaintenanceTimer = import.meta.env.VITE_MAINTENANCE_TIMER === "1" && !["/maintenance", "/banned"].includes(
     location.pathname
   );
 

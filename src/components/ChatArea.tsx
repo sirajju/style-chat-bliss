@@ -15,14 +15,16 @@ import { useToast } from "@/hooks/use-toast";
 interface ChatAreaProps {
   selectedChat: Chat | null;
   messages: Message[];
-  onSendMessage: (text: string, replyTo?: Message["replyTo"]) => void;
-  onMessagesChange: (messages: Message[]) => void;
+  onSendMessage: (text: string, replyTo?: Message["replyTo"]) => boolean | Promise<boolean>;
+  onMessagesChange: (messages: Message[]) => boolean | Promise<boolean>;
   chats: Chat[];
-  onForward: (chatId: string, text: string) => void;
+  onForward: (chatId: string, text: string) => boolean | Promise<boolean>;
+  busy?: boolean;
+  preview?: boolean;
   onPanelChange: (panel: ActivePanel) => void;
 }
 
-export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward }: ChatAreaProps) {
+export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
 
   const [reply, setReply] = useState<Message | null>(null);
@@ -31,7 +33,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
   const [forwardSearch, setForwardSearch] = useState("");
   const find = (id: string) => messages.find(m => m.id === id);
   const handleEditMessage = (id: string, text: string) => { if (find(id)?.isOwn) setEdit({id, text}); };
-  const handleDeleteMessage = (id: string) => { if (find(id)) onMessagesChange(messages.filter(m => m.id !== id)); };
+  const handleDeleteMessage = (id: string) => { if (find(id) && (preview || find(id)?.isOwn)) onMessagesChange(messages.filter(m => m.id !== id)); };
   const handleCopyMessage = async (text: string) => {
     try { await navigator.clipboard.writeText(text); toast({title: "Copied"}); }
     catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }
@@ -94,9 +96,9 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
       />
 
       {reply && <div className="shrink-0 border-t border-emerald-100 dark:border-emerald-900 bg-background px-4 py-3 flex items-center gap-3"><div className="min-w-0 flex-1 border-l-4 border-emerald-500 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2"><p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{reply.isOwn ? "You" : selectedChat.name}</p><p className="truncate text-sm text-muted-foreground">{reply.text}</p></div><Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => setReply(null)}><X className="h-4 w-4"/></Button></div>}
-      <EnhancedMessageInput onSendMessage={text => {onSendMessage(text, reply ? {id: reply.id, text: reply.text, sender: reply.isOwn ? "You" : selectedChat.name} : undefined); setReply(null);}} />
-      <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={!edit?.text.trim()} onClick={() => {if(edit) onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m)); setEdit(null);}}>Save</Button></DialogContent></Dialog>
-      <Dialog open={!!forward} onOpenChange={open => !open && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>Forward message</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" onClick={() => {if(forward) onForward(c.id, forward.text); setForward(null);}}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
+      <EnhancedMessageInput disabled={busy} onSendMessage={async text => {const ok=await onSendMessage(text, reply ? {id: reply.id, text: reply.text, sender: reply.isOwn ? "You" : selectedChat.name} : undefined); if(ok)setReply(null); return ok;}} />
+      <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
+      <Dialog open={!!forward} onOpenChange={open => !open && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>Forward message</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy} onClick={async () => {if(forward && await onForward(c.id, forward.text)) setForward(null);}}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
   );
 }

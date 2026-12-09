@@ -5,8 +5,10 @@ import { ChatArea } from "@/components/ChatArea";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { mockChats } from "@/components/AppSidebar";
+import { useAxios } from "@/hooks/use-axios";
+import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "react-router-dom";
 
 export interface Chat {
@@ -36,19 +38,69 @@ export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 const Index = () => {
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const location = useLocation();
+  const preview = import.meta.env.DEV && location.pathname === "/preview";
+  const {fetch} = useAxios();
+  const {toast} = useToast();
+  const [busy, setBusy] = useState(false);
+  const mutation = useRef(false);
+  const generation = useRef(0);
+  const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
-  const [chats, setChats] = useState<Chat[]>(mockChats);
-  const [histories, setHistories] = useState<Record<string, Message[]>>(() => Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])));
+  const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
+  const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   const messages = selectedChat ? histories[selectedChat.id] || [] : [];
-  const updateMessages = (next: Message[]) => {
-    if (!selectedChat) return;
+  const refreshChats = useCallback(async () => {
+    const {status,data} = await fetch("/chats");
+    if(status !== 200 || !Array.isArray(data)) return null;
+    const next: Chat[] = data.map(c => ({...c,timestamp:fmt(c.timestamp)}));
+    setChats(next); return next;
+  }, [fetch]);
+  const refreshMessages = useCallback(async (id: string) => {
+    const version = generation.current;
+    const {status,data} = await fetch("/chats/"+encodeURIComponent(id)+"/messages");
+    if(status !== 200 || !Array.isArray(data) || version !== generation.current) return;
+    setHistories(prev => ({...prev,[id]: data.map(m=>({...m,timestamp:fmt(m.timestamp)}))}));
+  }, [fetch]);
+  useEffect(() => {
+    if(preview) return;
+    let stopped=false;
+    const tick=async()=>{if(!stopped && !mutation.current && !document.hidden){await refreshChats(); if(selectedChat && !stopped && !mutation.current) await refreshMessages(selectedChat.id);}};
+    void tick(); const timer=window.setInterval(tick,5000);
+    return()=>{stopped=true;window.clearInterval(timer);generation.current++;};
+  }, [preview,selectedChat?.id,refreshChats,refreshMessages]);
+  const run = async (fn:()=>Promise<boolean>) => {
+    if(mutation.current) return false;
+    mutation.current=true;generation.current++;setBusy(true);
+    try {return await fn();} catch {toast({title:"Request failed",variant:"destructive"});return false;}
+    finally {mutation.current=false;setBusy(false);}
+  };
+  const requestFailed = () => {toast({title:"Unable to save changes",description:"Check your connection and try again.",variant:"destructive"});return false;};
+  const createDirect = async (email:string) => run(async()=>{
+    const {status,data}=await fetch("/chats",{method:"POST",data:{email}});
+    if(status!==200){toast({title:"Contact unavailable",description:"Check the registered email address.",variant:"destructive"});return false;}
+    const rows=await refreshChats();const contact=rows?.find(c=>c.id===data.id);
+    if(!contact)return requestFailed();handleContactSelect(contact);return true;
+  });
+  const updateMessages = async (next: Message[]) => {
+    if (!selectedChat) return false;
     const id = selectedChat.id;
+    if(!preview) return run(async()=>{
+      const removed=messages.find(m=>!next.some(n=>n.id===m.id));
+      const edited=next.find(n=>messages.some(m=>m.id===n.id&&m.text!==n.text));
+      if(!removed&&!edited){toast({title:"Not available yet",description:"Server-side pins and bookmarks are pending."});return false;}
+      const target=removed||edited!;
+      const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id),removed?{method:"DELETE"}:{method:"PATCH",data:{text:target.text}});
+      if(status!==200)return requestFailed();await refreshMessages(id);await refreshChats();return true;
+    });
     setHistories(prev => ({...prev, [id]: next}));
     const last = next[next.length - 1];
     setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: last?.text || 'Start a conversation...', timestamp: last?.timestamp || ''} : c));
+    return true;
   };
 
-  const addMessage = (text: string, replyTo?: Message["replyTo"]) => {
+  const addMessage = async (text: string, replyTo?: Message["replyTo"]) => {
+    if(!selectedChat)return false;
+    if(!preview)return sendTo(selectedChat.id,text,replyTo);
     const newMessage: Message = {
       id: crypto.randomUUID(),
       text,
@@ -57,12 +109,17 @@ const Index = () => {
       isOwn: true,
       status: 'sent'
     };
-    updateMessages([...messages, newMessage]);
+    return updateMessages([...messages, newMessage]);
   };
 
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"]) => run(async()=>{
+    const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{text,...(replyTo?{replyId:replyTo.id}:{})}});
+    if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
+  });
   const handleContactSelect = (contact: Chat) => {
     setSelectedChat(contact);
     setActivePanel('chat');
+    if(!preview)return;
     setChats(prev => prev.some(c => c.id === contact.id)
       ? prev.map(c => c.id === contact.id ? {...c, unreadCount: 0} : c)
       : [{...contact, unreadCount: 0}, ...prev]);
@@ -75,7 +132,7 @@ const Index = () => {
       case 'profile':
         return <ProfilePanel onBack={() => setActivePanel('chat')} />;
       case 'new-chat':
-        return <NewChatPanel onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
+        return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
           <ChatArea key={selectedChat?.id || "empty"}
@@ -84,10 +141,14 @@ const Index = () => {
             onSendMessage={addMessage}
             onMessagesChange={updateMessages}
             chats={chats}
-            onForward={(id, text) => {
+            busy={busy}
+            preview={preview}
+            onForward={async (id, text) => {
+              if(!preview)return sendTo(id,text);
               const message: Message = {id: crypto.randomUUID(), text, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), isOwn: true, status: "sent"};
               setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
               setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
+              return true;
             }}
             onPanelChange={setActivePanel}
           />

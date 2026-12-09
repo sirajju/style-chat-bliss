@@ -23,3 +23,6 @@ Work exclusively on development; main is the original design reference. Preserve
 
 ## Go backend first pass
 Added backend HTTP + SQLite schema, registration/login/session/logout, direct chat creation, member-only message history/send/edit/delete, bounded auth concurrency and HTTP limits. Frontend registration and logout now use real endpoints; Axios error handling and Vite proxy wired. Chat data still mock pending authenticated Index integration. No email verification, production rate limits, realtime, call signaling or attachment storage yet. Build/tests not executed in connector environment; go.sum pending go mod tidy. See backend/README.md.
+
+## Authenticated chat integration
+Real routes load server conversations and message history, create direct chats by email, send/edit/delete/forward with server acknowledgements, preserve failed composer drafts, and store reply references in SQLite. Preview stays local. Added five-second visible-tab polling as temporary synchronization; SSE/WebSocket, pins/bookmarks, pagination UI, session expiry UX and full integration tests remain pending. Maintenance timer is opt-in. Source-only changes; build and runtime verification pending.

@@ -38,6 +38,7 @@ CREATE INDEX IF NOT EXISTS session_expiry ON sessions(expires);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,a TEXT NOT NULL REFERENCES users(id),b TEXT NOT NULL REFERENCES users(id),UNIQUE(a,b),CHECK(a<b));
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),sender_id TEXT NOT NULL REFERENCES users(id),body TEXT NOT NULL,created INTEGER NOT NULL,edited INTEGER NOT NULL DEFAULT 0,deleted INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id,id);
+CREATE TABLE IF NOT EXISTS message_replies(message_id INTEGER PRIMARY KEY REFERENCES messages(id), reply_id INTEGER NOT NULL REFERENCES messages(id));
 `);return err }
 func(s *server) session(w http.ResponseWriter,r *http.Request,id string) bool{
  raw:=token(); expires:=time.Now().Add(7*24*time.Hour)
@@ -86,13 +87,14 @@ func(s *server) chats(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) messages(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return}
  before:=int64(9223372036854775807);if q:=r.URL.Query().Get("before");q!=""{var err error;before,err=strconv.ParseInt(q,10,64);if err!=nil||before<1{fail(w,400,"INVALID_CURSOR");return}}
- rows,err:=s.db.QueryContext(r.Context(),"SELECT id,sender_id,body,created,edited FROM messages WHERE chat_id=? AND deleted=0 AND id<? ORDER BY id DESC LIMIT 100",id,before)
+ rows,err:=s.db.QueryContext(r.Context(),"SELECT m.id,m.sender_id,m.body,m.created,m.edited,COALESCE(q.id,0),COALESCE(q.body,\'\'),COALESCE(u.name,\'\'),COALESCE(q.sender_id,\'\') FROM messages m LEFT JOIN message_replies rr ON rr.message_id=m.id LEFT JOIN messages q ON q.id=rr.reply_id AND q.deleted=0 LEFT JOIN users u ON u.id=q.sender_id WHERE m.chat_id=? AND m.deleted=0 AND m.id<? ORDER BY m.id DESC LIMIT 100",id,before)
  if err!=nil{fail(w,500,"MESSAGE_FAILED");return};defer rows.Close();out:=[]map[string]any{}
- for rows.Next(){var mid,created,edited int64;var sender,body string;if rows.Scan(&mid,&sender,&body,&created,&edited)!=nil{fail(w,500,"MESSAGE_FAILED");return};out=append(out,map[string]any{"id":strconv.FormatInt(mid,10),"text":body,"timestamp":created,"isOwn":sender==u.ID,"edited":edited!=0,"status":"sent"})};if rows.Err()!=nil{fail(w,500,"MESSAGE_FAILED");return};for i,j:=0,len(out)-1;i<j;i,j=i+1,j-1{out[i],out[j]=out[j],out[i]};send(w,200,out)
+ for rows.Next(){var mid,created,edited,rid int64;var sender,body,quoted,name,quoteSender string;if rows.Scan(&mid,&sender,&body,&created,&edited,&rid,&quoted,&name,&quoteSender)!=nil{fail(w,500,"MESSAGE_FAILED");return};item:=map[string]any{"id":strconv.FormatInt(mid,10),"text":body,"timestamp":created,"isOwn":sender==u.ID,"edited":edited!=0,"status":"sent"};if rid!=0{if quoteSender==u.ID{name="You"};item["replyTo"]=map[string]string{"id":strconv.FormatInt(rid,10),"text":quoted,"sender":name}};out=append(out,item)};if rows.Err()!=nil{fail(w,500,"MESSAGE_FAILED");return};for i,j:=0,len(out)-1;i<j;i,j=i+1,j-1{out[i],out[j]=out[j],out[i]};send(w,200,out)
 }
 func(s *server) writeMessage(w http.ResponseWriter,r *http.Request,u user){
- id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};var x struct{Text string};if !decode(w,r,&x){return};x.Text=strings.TrimSpace(x.Text);if len(x.Text)==0||len(x.Text)>16000{fail(w,400,"INVALID_MESSAGE");return}
- now:=time.Now().Unix();res,err:=s.db.ExecContext(r.Context(),"INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)",id,u.ID,x.Text,now);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};mid,err:=res.LastInsertId();if err!=nil{fail(w,500,"MESSAGE_FAILED");return};send(w,201,map[string]any{"id":strconv.FormatInt(mid,10),"text":x.Text,"timestamp":now,"isOwn":true,"status":"sent"})
+ id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};var x struct{Text string;ReplyID string};if !decode(w,r,&x){return};x.Text=strings.TrimSpace(x.Text);if len(x.Text)==0||len(x.Text)>16000{fail(w,400,"INVALID_MESSAGE");return}
+ tx,err:=s.db.BeginTx(r.Context(),nil);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};defer tx.Rollback();var rid int64;if x.ReplyID!=""{rid,err=strconv.ParseInt(x.ReplyID,10,64);var found int;if err!=nil||tx.QueryRowContext(r.Context(),"SELECT 1 FROM messages WHERE id=? AND chat_id=? AND deleted=0",rid,id).Scan(&found)!=nil{fail(w,400,"INVALID_REPLY");return}}
+ now:=time.Now().Unix();res,err:=tx.ExecContext(r.Context(),"INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)",id,u.ID,x.Text,now);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};mid,err:=res.LastInsertId();if err!=nil{fail(w,500,"MESSAGE_FAILED");return};if rid!=0{if _,err=tx.ExecContext(r.Context(),"INSERT INTO message_replies VALUES(?,?)",mid,rid);err!=nil{fail(w,500,"MESSAGE_FAILED");return}};if tx.Commit()!=nil{fail(w,500,"MESSAGE_FAILED");return};send(w,201,map[string]any{"id":strconv.FormatInt(mid,10),"text":x.Text,"timestamp":now,"isOwn":true,"status":"sent"})
 }
 func(s *server) mutateMessage(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};mid,err:=strconv.ParseInt(r.PathValue("message"),10,64);if err!=nil{fail(w,400,"INVALID_MESSAGE");return}
