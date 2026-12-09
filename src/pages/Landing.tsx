@@ -1,44 +1,19 @@
+import { Link } from "react-router-dom";
+import { MessageCircle, ArrowUpRight, ArrowRight, MonitorSmartphone, Moon, Search, CheckCheck } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
-import React from 'react';
-import Navbar from '@/components/Navbar';
-import BackgroundDecorations from '@/components/shared/BackgroundDecorations';
-import HeroSection from '@/components/landing/HeroSection';
-import FeaturesSection from '@/components/landing/FeaturesSection';
-import StatsSection from '@/components/landing/StatsSection';
-import ContactSection from '@/components/landing/ContactSection';
-import CTASection from '@/components/landing/CTASection';
-import Footer from '@/components/landing/Footer';
-import { ThemeToggle } from '@/components/ThemeToggle';
-
-const Landing = () => {
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 transition-colors duration-300">
-      <div className="absolute top-4 right-4 z-50">
-        <ThemeToggle />
-      </div>
-      
-      <Navbar />
-      
-      {/* Hero Section */}
-      <HeroSection />
-      <BackgroundDecorations variant="landing" />
-
-      {/* Features Section */}
-      <FeaturesSection />
-
-      {/* Stats Section */}
-      <StatsSection />
-
-      {/* Contact Section */}
-      <ContactSection />
-
-      {/* CTA Section */}
-      <CTASection />
-
-      {/* Footer */}
-      <Footer />
-    </div>
-  );
-};
-
+const Landing = () => (
+ <div className="min-h-screen bg-background text-foreground">
+ <header className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-5 py-6 md:px-10">
+ <Link to="/" className="flex items-center gap-2 text-xl font-bold tracking-tight"><span className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-600 text-white"><MessageCircle size={22}/></span>bliss<span className="text-emerald-600">.</span></Link>
+ <nav className="flex items-center gap-3"><ThemeToggle/><Link to="/login" className="text-sm font-medium">Sign in</Link><Link to="/register" className="hidden rounded-xl bg-foreground px-4 py-2.5 text-sm font-semibold text-background sm:block">Get started</Link></nav>
+ </header>
+ <main className="mx-auto max-w-7xl px-5 md:px-10">
+ <section className="grid items-center gap-12 py-16 lg:grid-cols-2 lg:py-24">
+ <div><p className="mb-6 w-fit rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">A fresh take on messaging</p><h1 className="text-5xl font-bold leading-[1.05] tracking-[-.055em] sm:text-7xl">Life happens.<br/>Stay <span className="text-emerald-600">closer.</span></h1><p className="mt-6 max-w-md text-lg leading-relaxed text-muted-foreground">A thoughtful space for everyday conversations. Less clutter, more connection.</p><div className="mt-8 flex flex-wrap gap-3"><Link to="/demo" className="flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-3.5 font-semibold text-white hover:bg-emerald-800">Try the demo <ArrowRight size={18}/></Link><Link to="/register" className="flex items-center gap-2 rounded-xl border px-5 py-3.5 font-semibold hover:bg-muted">Create account <ArrowUpRight size={17}/></Link></div><p className="mt-4 text-xs text-muted-foreground">No account needed for the local interactive demo.</p></div>
+ <div className="rounded-[32px] border bg-emerald-500/10 p-4 sm:p-8"><div className="overflow-hidden rounded-2xl border bg-card shadow-xl"><div className="flex items-center gap-3 border-b p-4"><span className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-200 font-semibold text-violet-800">SJ</span><div><p className="font-semibold">Sarah Johnson</p><p className="text-xs text-muted-foreground">Sample conversation</p></div></div><div className="space-y-4 bg-muted/40 p-5 sm:p-8"><p className="text-center text-xs text-muted-foreground">Today</p><p className="w-fit rounded-2xl rounded-bl-sm border bg-card p-3 text-sm">Hey! Ready for something new? ✨</p><p className="ml-auto w-fit rounded-2xl rounded-br-sm bg-emerald-700 p-3 text-sm text-white">Always. Let's make it happen! <CheckCheck className="inline" size={14}/></p><p className="w-fit rounded-2xl rounded-bl-sm border bg-card p-3 text-sm">That's the spirit 🙌</p></div><div className="border-t p-4"><div className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">Write a message…</div></div></div></div>
+ </section>
+ <section className="grid gap-4 border-t py-12 sm:grid-cols-3">{[{icon:MonitorSmartphone,title:"Made for every screen",text:"A responsive workspace that feels natural on desktop and mobile."},{icon:Moon,title:"Make it yours",text:"Light, dark and system themes with a simple local profile."},{icon:Search,title:"Find your conversations",text:"Search, filter unread chats and manage messages in the demo."}].map(({icon:Icon,title,text})=><article key={title} className="rounded-2xl border bg-card p-6"><Icon className="mb-5 text-emerald-600" size={25}/><h2 className="font-semibold">{title}</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">{text}</p></article>)}</section>
+ </main><footer className="mx-auto flex max-w-7xl flex-wrap justify-between gap-3 border-t px-5 py-6 text-xs text-muted-foreground md:px-10"><span>Bliss · Messaging UI preview</span><div className="flex gap-4"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></div></footer></div>
+);
 export default Landing;
