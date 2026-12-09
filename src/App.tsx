@@ -78,6 +78,8 @@ const AppContent = () => {
         <Route path="/new-chat" element={<Protected><Index key="new-chat" /></Protected>} />
         <Route path="/settings" element={<Protected><Index key="settings" /></Protected>} />
         <Route path="/profile" element={<Protected><Index key="profile" /></Protected>} />
+        <Route path="/call" element={<Protected><VideoCall /></Protected>} />
+        <Route path="/forgot-password" element={<Protected isPublic><ForgotPassword /></Protected>} />
         <Route path="/maintenance" element={<Maintenance />} />
         <Route
           path="/banned"

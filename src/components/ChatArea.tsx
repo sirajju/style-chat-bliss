@@ -31,7 +31,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
   const [bookmarked, setBookmarked] = useState<string[]>([]);
   const find = (id: string) => messages.find(m => m.id === id);
   const handleEditMessage = (id: string, text: string) => { if (find(id)?.isOwn) setEdit({id, text}); };
-  const handleDeleteMessage = (id: string) => { if (find(id)?.isOwn) onMessagesChange(messages.filter(m => m.id !== id)); };
+  const handleDeleteMessage = (id: string) => { if (find(id)) onMessagesChange(messages.filter(m => m.id !== id)); };
   const handleCopyMessage = async (text: string) => {
     try { await navigator.clipboard.writeText(text); toast({title: "Copied"}); }
     catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }

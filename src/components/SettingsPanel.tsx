@@ -15,13 +15,23 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useTheme } from "@/contexts/ThemeContext";
+import { useToast } from "@/hooks/use-toast";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useNavigate } from "react-router-dom";
+import { ActivePanel } from "@/pages/Index";
 import { Switch } from '@/components/ui/switch';
 
 interface SettingsPanelProps {
   onBack: () => void;
+  onPanelChange?: (panel: ActivePanel) => void;
 }
 
-export const SettingsPanel = ({ onBack }: SettingsPanelProps) => {
+export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => {
+  const {theme, setTheme} = useTheme();
+  const {toast} = useToast();
+  const navigate = useNavigate();
+  const [section, setSection] = useState<string | null>(null);
   const [notifications, setNotifications] = useState(true);
   const [readReceipts, setReadReceipts] = useState(true);
   const [onlineStatus, setOnlineStatus] = useState(true);
@@ -74,14 +84,14 @@ export const SettingsPanel = ({ onBack }: SettingsPanelProps) => {
                   YO
                 </AvatarFallback>
               </Avatar>
-              <button className="absolute -bottom-1 -right-1 w-8 h-8 bg-emerald-500 rounded-full flex items-center justify-center shadow-lg hover:bg-emerald-600 transition-colors">
+              <button onClick={() => onPanelChange?.("profile")} className="absolute -bottom-1 -right-1 w-8 h-8 bg-emerald-500 rounded-full flex items-center justify-center shadow-lg hover:bg-emerald-600 transition-colors">
                 <Camera className="text-white" size={16} />
               </button>
             </div>
             <div className="flex-1">
               <div className="flex items-center space-x-2">
                 <h2 className="text-xl font-semibold text-gray-900">Your Name</h2>
-                <button className="p-1 hover:bg-gray-100 rounded">
+                <button onClick={() => onPanelChange?.("profile")} className="p-1 hover:bg-gray-100 rounded">
                   <Edit className="text-gray-400" size={16} />
                 </button>
               </div>
@@ -133,6 +143,7 @@ export const SettingsPanel = ({ onBack }: SettingsPanelProps) => {
                 {section.items.map((item, itemIndex) => (
                   <button
                     key={itemIndex}
+                    onClick={() => item.label === "Profile" ? onPanelChange?.("profile") : setSection(item.label)}
                     className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors text-left"
                   >
                     <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
@@ -155,12 +166,19 @@ export const SettingsPanel = ({ onBack }: SettingsPanelProps) => {
           <Button 
             variant="destructive" 
             className="w-full py-3 bg-red-500 hover:bg-red-600"
-            onClick={() => {/* Handle logout */}}
+            onClick={() => toast({title: "Sign out unavailable", description: "The server logout endpoint has not been configured."})}
           >
             Sign Out
           </Button>
         </div>
       </div>
+      <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
+        <DialogContent><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
+          {section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
+          section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
+          <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are local UI controls. Server synchronization is not connected."}</p>}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

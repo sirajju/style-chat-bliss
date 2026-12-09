@@ -66,7 +66,7 @@ const Index = () => {
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel onBack={() => setActivePanel('chat')} />;
+        return <SettingsPanel onBack={() => setActivePanel('chat')} onPanelChange={setActivePanel} />;
       case 'profile':
         return <ProfilePanel onBack={() => setActivePanel('chat')} />;
       case 'new-chat':

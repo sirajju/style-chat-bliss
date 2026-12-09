@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Camera, Edit, MapPin, Phone, Mail, Shield, Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -8,6 +8,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 
 export const ProfileContent = () => {
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const [avatar, setAvatar] = useState("/placeholder.svg");
   const [isEditing, setIsEditing] = useState(false);
   const [profileData, setProfileData] = useState({
     name: 'Your Name',
@@ -17,9 +19,14 @@ export const ProfileContent = () => {
     location: 'New York, NY'
   });
 
+  const saved = useRef(profileData);
+  const savedAvatar = useRef(avatar);
+  const cancel = () => { setProfileData(saved.current); setAvatar(savedAvatar.current); setIsEditing(false); };
   const handleSave = () => {
+    saved.current = profileData;
+    savedAvatar.current = avatar;
     setIsEditing(false);
-    // Handle save logic here
+
   };
 
   const stats = [
@@ -35,13 +42,14 @@ export const ProfileContent = () => {
       <div className="flex flex-col items-center space-y-4">
         <div className="relative">
           <Avatar className="w-32 h-32 shadow-lg">
-            <AvatarImage src="/placeholder.svg" alt="Profile" />
+            <AvatarImage src={avatar} alt="Profile" />
             <AvatarFallback className="bg-gradient-to-r from-emerald-400 to-teal-400 text-white text-3xl">
               {profileData.name.split(' ').map(n => n[0]).join('')}
             </AvatarFallback>
           </Avatar>
+          <input ref={avatarInput} type="file" accept="image/*" className="hidden" onChange={e => {const file = e.target.files?.[0]; if (!file || !file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) return; const reader = new FileReader(); reader.onload = () => setAvatar(String(reader.result)); reader.readAsDataURL(file);}} />
           {isEditing && (
-            <button className="absolute -bottom-2 -right-2 w-10 h-10 bg-emerald-500 rounded-full flex items-center justify-center shadow-lg hover:bg-emerald-600 transition-colors">
+            <button onClick={() => avatarInput.current?.click()} className="absolute -bottom-2 -right-2 w-10 h-10 bg-emerald-500 rounded-full flex items-center justify-center shadow-lg hover:bg-emerald-600 transition-colors">
               <Camera className="text-white" size={20} />
             </button>
           )}
@@ -56,7 +64,7 @@ export const ProfileContent = () => {
           variant="ghost"
           size="sm"
           className="text-emerald-600 hover:bg-emerald-50"
-          onClick={() => setIsEditing(!isEditing)}
+          onClick={() => isEditing ? cancel() : setIsEditing(true)}
         >
           <Edit size={16} className="mr-2" />
           {isEditing ? 'Cancel' : 'Edit Profile'}
@@ -149,7 +157,7 @@ export const ProfileContent = () => {
             <Button onClick={handleSave} className="flex-1 bg-emerald-500 hover:bg-emerald-600">
               Save Changes
             </Button>
-            <Button variant="outline" onClick={() => setIsEditing(false)} className="flex-1">
+            <Button variant="outline" onClick={cancel} className="flex-1">
               Cancel
             </Button>
           </div>
