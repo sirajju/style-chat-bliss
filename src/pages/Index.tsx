@@ -1,127 +1,80 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, CheckCheck, MessageCircle, Moon, Sun, Search, Plus, Settings, User, Send, Smile, MoreHorizontal, X, Menu } from "lucide-react";
+import { useTheme } from "@/contexts/ThemeContext";
+import { Link } from "react-router-dom";
 
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import { AppSidebar } from "@/components/AppSidebar";
-import { ChatArea } from "@/components/ChatArea";
-import { SettingsPanel } from "@/components/SettingsPanel";
-import { NewChatPanel } from "@/components/NewChatPanel";
-import { ProfilePanel } from "@/components/ProfilePanel";
-import { useState } from "react";
-
-export interface Chat {
-  id: string;
-  name: string;
-  avatar: string;
-  lastMessage: string;
-  timestamp: string;
-  unreadCount: number;
-  isOnline: boolean;
-}
-
-export interface Message {
-  id: string;
-  text: string;
-  timestamp: string;
-  isOwn: boolean;
-  status: 'sent' | 'delivered' | 'read';
-}
-
+export interface Chat { id: string; name: string; avatar: string; lastMessage: string; timestamp: string; unreadCount: number; isOnline: boolean }
+export interface Message { id: string; text: string; timestamp: string; isOwn: boolean; status: 'sent' | 'delivered' | 'read' }
 export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
-
-const Index = () => {
-  const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
-  const [activePanel, setActivePanel] = useState<ActivePanel>('chat');
-  const [messages, setMessages] = useState<Message[]>([]);
-
-  const addMessage = (text: string) => {
-    const newMessage: Message = {
-      id: Date.now().toString(),
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isOwn: true,
-      status: 'sent'
-    };
-    setMessages(prev => [...prev, newMessage]);
-  };
-
-  const handleContactSelect = (contact: Chat) => {
-    setSelectedChat(contact);
-    setActivePanel('chat');
-    // Initialize messages for the selected chat
-    if (messages.length === 0) {
-      setMessages([
-        {
-          id: '1',
-          text: 'Hey! How are you doing today?',
-          timestamp: '10:30 AM',
-          isOwn: false,
-          status: 'read'
-        },
-        {
-          id: '2',
-          text: "I'm doing great! Just finished my morning workout 💪",
-          timestamp: '10:32 AM',
-          isOwn: true,
-          status: 'read'
-        },
-        {
-          id: '3',
-          text: "That's awesome! What kind of workout did you do?",
-          timestamp: '10:33 AM',
-          isOwn: false,
-          status: 'read'
-        },
-        {
-          id: '4',
-          text: 'Mostly cardio and some weight training. How about you? Any plans for today?',
-          timestamp: '10:35 AM',
-          isOwn: true,
-          status: 'delivered'
-        }
-      ]);
-    }
-  };
-
-  const renderMainContent = () => {
-    switch (activePanel) {
-      case 'settings':
-        return <SettingsPanel onBack={() => setActivePanel('chat')} />;
-      case 'profile':
-        return <ProfilePanel onBack={() => setActivePanel('chat')} />;
-      case 'new-chat':
-        return <NewChatPanel onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
-      default:
-        return (
-          <ChatArea 
-            selectedChat={selectedChat}
-            messages={messages}
-            onSendMessage={addMessage}
-            onPanelChange={setActivePanel}
-          />
-        );
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 dark:from-slate-900 dark:via-slate-800/50 dark:to-slate-900">
-      <SidebarProvider>
-        <div className="flex w-full h-screen">
-          <AppSidebar 
-            selectedChat={selectedChat} 
-            onChatSelect={setSelectedChat}
-            activePanel={activePanel}
-            onPanelChange={setActivePanel}
-          />
-          <main className="flex-1 flex flex-col">
-            {/* Add sidebar trigger for mobile */}
-            <div className="md:hidden p-2 border-b border-border bg-background/70 backdrop-blur-sm">
-              <SidebarTrigger />
-            </div>
-            {renderMainContent()}
-          </main>
-        </div>
-      </SidebarProvider>
-    </div>
-  );
+const initialChats: Chat[] = [
+ {id:"1",name:"Sarah Johnson",avatar:"",lastMessage:"That sounds amazing! ✨",timestamp:"10:42 AM",unreadCount:2,isOnline:true},
+ {id:"2",name:"Mike Chen",avatar:"",lastMessage:"See you at the meeting tomorrow",timestamp:"Yesterday",unreadCount:0,isOnline:false},
+ {id:"3",name:"Team Project",avatar:"",lastMessage:"Alex: The new designs look great!",timestamp:"Yesterday",unreadCount:5,isOnline:true},
+ {id:"4",name:"Emily Rodriguez",avatar:"",lastMessage:"Thanks for your help today!",timestamp:"Monday",unreadCount:0,isOnline:true},
+ {id:"5",name:"David Park",avatar:"",lastMessage:"Let's catch up soon ☕",timestamp:"Sunday",unreadCount:1,isOnline:false}
+];
+const initialMessages: Record<string,Message[]> = Object.fromEntries(initialChats.map(c=>[c.id,[{id:c.id+"-seed",text:c.lastMessage,timestamp:c.timestamp,isOwn:false,status:"read"}]]));
+initialMessages["1"] = [
+ {id:"a",text:"Hey! Have you had a chance to look at the new designs?",timestamp:"10:30 AM",isOwn:false,status:"read"},
+ {id:"b",text:"Yes! I love the direction. The new layout feels so much cleaner.",timestamp:"10:32 AM",isOwn:true,status:"read"},
+ {id:"c",text:"I was thinking we could go through the final details tomorrow.",timestamp:"10:36 AM",isOwn:false,status:"read"},
+ {id:"d",text:"Absolutely. Let's make it happen 🙌",timestamp:"10:40 AM",isOwn:true,status:"read"},
+ {id:"e",text:"That sounds amazing! ✨",timestamp:"10:42 AM",isOwn:false,status:"read"}
+];
+function useLocal<T,>(key:string, fallback:T) {
+ const [value,setValue]=useState<T>(()=>{try{const v=localStorage.getItem(key);return v?JSON.parse(v):fallback}catch{return fallback}});
+ useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{/* storage unavailable */}},[key,value]);
+ return [value,setValue] as const;
+}
+const colors=["bg-violet-200 text-violet-800","bg-amber-200 text-amber-800","bg-teal-200 text-teal-800","bg-rose-200 text-rose-800","bg-sky-200 text-sky-800"];
+function Avatar({chat}:{chat:Chat}){return <span className={"relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl font-semibold "+colors[(chat.name.charCodeAt(0)||0)%colors.length]}>{chat.name.split(" ").map(n=>n[0]).slice(0,2).join("").toUpperCase()}{chat.isOnline&&<span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background bg-emerald-500"/>}</span>}
+const Index=()=>{
+ const [chats,setChats]=useLocal("bliss-chats-v1",initialChats);
+ const [histories,setHistories]=useLocal("bliss-messages-v1",initialMessages);
+ const [name,setName]=useLocal("bliss-name-v1","Your profile");
+ const [about,setAbout]=useLocal("bliss-about-v1","Available");
+ const [selected,setSelected]=useState<string|null>(null);
+ const [panel,setPanel]=useState<ActivePanel>("chat");
+ const [mobileOpen,setMobileOpen]=useState(false);
+ const [query,setQuery]=useState("");
+ const [unread,setUnread]=useState(false);
+ const [draft,setDraft]=useState("");
+ const [edit,setEdit]=useState<string|null>(null);
+ const [reply,setReply]=useState<Message|null>(null);
+ const [menu,setMenu]=useState<string|null>(null);
+ const [notice,setNotice]=useState("");
+ const [newName,setNewName]=useState("");
+ const [emoji,setEmoji]=useState(false);
+ const {theme,setTheme}=useTheme();
+ const end=useRef<HTMLDivElement>(null);
+ const chat=chats.find(c=>c.id===selected);
+ const messages=selected?histories[selected]||[]:[];
+ useEffect(()=>{end.current?.scrollIntoView({block:"end"})},[selected,messages.length]);
+ const choose=(id:string)=>{setSelected(id);setPanel("chat");setMobileOpen(true);setDraft("");setEdit(null);setReply(null);setMenu(null);setNotice("");setChats(old=>old.map(c=>c.id===id?{...c,unreadCount:0}:c))};
+ const openPanel=(p:ActivePanel)=>{setPanel(p);setMobileOpen(true);setNotice("")};
+ const updateHistory=(id:string,next:Message[])=>{setHistories(old=>({...old,[id]:next}));const last=next[next.length-1];setChats(old=>old.map(c=>c.id===id?{...c,lastMessage:last?.text||"Start a conversation",timestamp:last?.timestamp||""}:c))};
+ const send=()=>{if(!selected||!draft.trim())return;const text=draft.trim();const time=new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});updateHistory(selected,edit?messages.map(m=>m.id===edit?{...m,text}:m):[...messages,{id:crypto.randomUUID(),text:reply?"↪ "+reply.text+"\n"+text:text,timestamp:time,isOwn:true,status:"sent"}]);setDraft("");setEdit(null);setReply(null);setEmoji(false)};
+ const create=()=>{if(!newName.trim())return;const id=crypto.randomUUID();setChats(old=>[{id,name:newName.trim(),avatar:"",lastMessage:"Start a conversation",timestamp:"",unreadCount:0,isOnline:false},...old]);choose(id);setNewName("")};
+ const filtered=chats.filter(c=>(!unread||c.unreadCount>0)&&c.name.toLowerCase().includes(query.toLowerCase()));
+ const action="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500";
+ return <div className="flex h-[100dvh] overflow-hidden bg-background text-foreground">
+ <nav aria-label="Workspace" className="hidden w-[72px] shrink-0 flex-col items-center gap-3 border-r bg-card py-5 md:flex">
+ <Link to="/" aria-label="Home" className="mb-5 grid h-11 w-11 place-items-center rounded-2xl bg-emerald-600 text-white"><MessageCircle size={23}/></Link>
+ <button aria-label="Chats" className={action+" "+(panel==="chat"?"bg-emerald-500/10 text-emerald-600":"")} onClick={()=>openPanel("chat")}><MessageCircle size={21}/></button>
+ <button aria-label="New chat" className={action} onClick={()=>openPanel("new-chat")}><Plus size={22}/></button>
+ <div className="flex-1"/><button aria-label="Settings" className={action} onClick={()=>openPanel("settings")}><Settings size={21}/></button>
+ <button aria-label="Profile" className={action} onClick={()=>openPanel("profile")}><User size={21}/></button>
+ </nav>
+ <aside className={(mobileOpen?"hidden md:flex":"flex")+" w-full shrink-0 flex-col border-r bg-card md:w-[310px] lg:w-[340px]"}>
+ <div className="p-5"><div className="flex items-center justify-between"><div><p className="text-xs font-semibold uppercase tracking-[.22em] text-emerald-600">Bliss / Messenger</p><h1 className="mt-2 text-3xl font-bold tracking-tight">Messages</h1></div><button aria-label="New conversation" onClick={()=>openPanel("new-chat")} className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"><Plus size={22}/></button></div>
+ <div className="mt-5 flex items-center gap-2 rounded-xl bg-muted px-3 py-2.5"><Search size={17} className="text-muted-foreground"/><input aria-label="Search chats" placeholder="Search conversations" value={query} onChange={e=>setQuery(e.target.value)} className="w-full bg-transparent text-sm outline-none"/></div>
+ <div className="mt-4 flex gap-2">{[false,true].map(v=><button key={String(v)} onClick={()=>setUnread(v)} className={"rounded-full px-3 py-1.5 text-xs font-semibold "+(unread===v?"bg-emerald-500/15 text-emerald-700 dark:text-emerald-300":"text-muted-foreground hover:bg-muted")}>{v?"Unread":"All messages"}</button>)}</div></div>
+ <div className="flex-1 overflow-y-auto px-3">{filtered.map(c=><button key={c.id} onClick={()=>choose(c.id)} className={"mb-1 flex w-full items-center gap-3 rounded-2xl p-3 text-left "+(selected===c.id&&panel==="chat"?"bg-emerald-500/10":"hover:bg-muted")}><Avatar chat={c}/><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><strong className="truncate text-sm">{c.name}</strong><span className="shrink-0 text-[10px] text-muted-foreground">{c.timestamp}</span></span><span className="mt-1 flex items-center gap-2"><span className="flex-1 truncate text-xs text-muted-foreground">{c.lastMessage}</span>{c.unreadCount>0&&<span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] text-white">{c.unreadCount}</span>}</span></span></button>)}{!filtered.length&&<p className="p-6 text-center text-sm text-muted-foreground">No conversations found.</p>}</div>
+ <div className="flex items-center justify-between border-t p-4"><button className="flex items-center gap-2 text-sm font-medium" onClick={()=>openPanel("profile")}><span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-500/15 text-emerald-700"><User size={17}/></span>{name}</button><button aria-label="Settings" className={action} onClick={()=>openPanel("settings")}><Settings size={20}/></button></div></aside>
+ <main className={(mobileOpen?"flex":"hidden md:flex")+" min-w-0 flex-1 flex-col bg-muted/30"}>
+ {panel==="chat"&&chat?<><header className="flex h-[76px] shrink-0 items-center gap-3 border-b bg-card px-3 md:px-6"><button aria-label="Back to chats" className={action+" md:hidden"} onClick={()=>setMobileOpen(false)}><ArrowLeft size={20}/></button><Avatar chat={chat}/><div className="min-w-0 flex-1"><h2 className="truncate font-semibold">{chat.name}</h2><p className="text-xs text-muted-foreground">{chat.isOnline?"Online • demo":"Local conversation"}</p></div><button className={action} aria-label="Conversation information" onClick={()=>setNotice("This is a local demo conversation. Messages are stored on this device, not sent over a network.")}><MoreHorizontal size={22}/></button></header>
+ <div className="flex-1 overflow-y-auto px-4 py-6 md:px-10" style={{backgroundImage:"radial-gradient(hsl(var(--muted-foreground) / .10) 1px, transparent 1px)",backgroundSize:"22px 22px"}}><div className="mx-auto max-w-3xl"><p className="mx-auto mb-7 w-fit rounded-full bg-card px-4 py-1.5 text-xs text-muted-foreground">Local conversation · Today</p>{messages.map(m=><div key={m.id} className={"mb-4 flex items-center gap-2 "+(m.isOwn?"justify-end":"justify-start")}>{m.isOwn&&<button aria-label="Message actions" className={action} onClick={()=>setMenu(menu===m.id?null:m.id)}><MoreHorizontal size={16}/></button>}<div className={"max-w-[78%] rounded-2xl px-4 py-3 text-sm shadow-sm "+(m.isOwn?"rounded-br-sm bg-emerald-700 text-white":"rounded-bl-sm border bg-card")}><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p><span className={"mt-1 flex items-center justify-end gap-1 text-[10px] "+(m.isOwn?"text-emerald-100":"text-muted-foreground")}>{m.timestamp}{m.isOwn&&<CheckCheck size={13}/>}</span></div>{!m.isOwn&&<button aria-label="Message actions" className={action} onClick={()=>setMenu(menu===m.id?null:m.id)}><MoreHorizontal size={16}/></button>}{menu===m.id&&<div className="flex flex-col rounded-xl border bg-card p-1 text-xs shadow-lg"><button className="p-2 hover:bg-muted" onClick={()=>{setReply(m);setMenu(null)}}>Reply</button><button className="p-2 hover:bg-muted" onClick={async()=>{try{await navigator.clipboard.writeText(m.text);setNotice("Copied to clipboard.")}catch{setNotice("Clipboard unavailable.")}setMenu(null)}}>Copy</button>{m.isOwn&&<><button className="p-2 hover:bg-muted" onClick={()=>{setDraft(m.text);setEdit(m.id);setReply(null);setMenu(null)}}>Edit</button><button className="p-2 text-red-500 hover:bg-muted" onClick={()=>{updateHistory(chat.id,messages.filter(x=>x.id!==m.id));setMenu(null);if(edit===m.id){setEdit(null);setDraft("")}}}>Delete</button></>}</div>}</div>)}{!messages.length&&<p className="py-12 text-center text-sm text-muted-foreground">Say hello to start your conversation.</p>}<div ref={end}/></div></div>
+ <footer className="shrink-0 border-t bg-card p-3 md:p-5">{notice&&<div role="status" className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-muted p-2 text-xs">{notice}<button aria-label="Dismiss" onClick={()=>setNotice("")}><X size={16}/></button></div>}{(edit||reply)&&<div className="mb-2 flex justify-between rounded-lg bg-muted p-2 text-xs">{edit?"Editing message":"Replying to: "+reply?.text}<button aria-label="Cancel" onClick={()=>{setEdit(null);setReply(null);setDraft("")}}><X size={16}/></button></div>}{emoji&&<div className="mb-2 flex flex-wrap gap-2">{["😊","😂","❤️","👍","✨","🙌","🔥"].map(e=><button key={e} className="rounded-lg bg-muted p-2" onClick={()=>setDraft(d=>d+e)}>{e}</button>)}</div>}<form className="mx-auto flex max-w-3xl items-center gap-2" onSubmit={e=>{e.preventDefault();send()}}><button type="button" aria-label="Emoji picker" className={action} onClick={()=>setEmoji(!emoji)}><Smile size={22}/></button><input aria-label="Message" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Write a message…" className="min-w-0 flex-1 rounded-xl bg-muted px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-emerald-500"/><button aria-label="Send message" disabled={!draft.trim()} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white disabled:opacity-40"><Send size={19}/></button></form><p className="mt-2 text-center text-[10px] text-muted-foreground">Demo mode · Messages stay on this device</p></footer></>:panel==="chat"?<div className="flex flex-1 flex-col items-center justify-center p-8 text-center"><button className={action+" self-start md:hidden"} aria-label="Back" onClick={()=>setMobileOpen(false)}><ArrowLeft/></button><div className="mb-6 grid h-20 w-20 place-items-center rounded-[28px] bg-emerald-500/15 text-emerald-600"><MessageCircle size={40}/></div><h2 className="text-3xl font-bold tracking-tight">Good conversations start here.</h2><p className="mt-3 max-w-sm text-sm text-muted-foreground">Choose a conversation or start a new one. A little closer, wherever you are.</p><button onClick={()=>openPanel("new-chat")} className="mt-6 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white">Start a conversation</button></div>:<><header className="flex h-[76px] items-center gap-3 border-b bg-card px-5"><button aria-label="Back" className={action} onClick={()=>{setPanel("chat");setMobileOpen(false)}}><ArrowLeft size={20}/></button><h2 className="text-xl font-semibold">{panel==="new-chat"?"New conversation":panel==="profile"?"Your profile":"Settings"}</h2></header><div className="mx-auto w-full max-w-xl flex-1 overflow-y-auto p-6">{panel==="new-chat"?<form className="rounded-2xl border bg-card p-6" onSubmit={e=>{e.preventDefault();create()}}><label className="text-sm font-medium" htmlFor="new-name">Contact name</label><input id="new-name" value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Enter a name" className="mt-3 w-full rounded-xl bg-muted p-3"/><button disabled={!newName.trim()} className="mt-4 rounded-xl bg-emerald-600 px-4 py-3 text-sm text-white disabled:opacity-40">Create local conversation</button><p className="mt-3 text-xs text-muted-foreground">This does not invite or contact a real user.</p></form>:panel==="profile"?<div className="space-y-5 rounded-2xl border bg-card p-6"><label className="block text-sm">Display name<input value={name} onChange={e=>setName(e.target.value)} className="mt-2 block w-full rounded-xl bg-muted p-3"/></label><label className="block text-sm">About<input value={about} onChange={e=>setAbout(e.target.value)} className="mt-2 block w-full rounded-xl bg-muted p-3"/></label><p className="text-xs text-muted-foreground">Changes saved locally.</p></div>:<div className="space-y-4"><div className="rounded-2xl border bg-card p-6"><h3 className="font-semibold">Appearance</h3><p className="mt-1 text-sm text-muted-foreground">Choose your preferred theme.</p><div className="mt-4 flex gap-2">{(["light","dark","system"] as const).map(t=><button key={t} onClick={()=>setTheme(t)} className={"rounded-xl border px-4 py-2 text-sm capitalize "+(theme===t?"border-emerald-500 bg-emerald-500/10":"")}>{t}</button>)}</div></div><button onClick={()=>openPanel("profile")} className="w-full rounded-2xl border bg-card p-5 text-left text-sm font-semibold">Edit profile</button><div className="rounded-2xl border bg-card p-6 text-sm text-muted-foreground">Bliss preview • Local data only. Real messaging, calls and account synchronization are not connected.</div></div>}</div></>}
+ </main></div>
 };
-
 export default Index;
