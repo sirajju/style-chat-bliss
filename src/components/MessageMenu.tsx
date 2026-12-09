@@ -2,12 +2,12 @@
 import React from 'react';
 import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Bookmark, Download } from 'lucide-react';
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Dialog,
   DialogContent,
@@ -53,7 +53,6 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(messageText);
     onCopy?.(messageText);
   };
 
@@ -63,82 +62,82 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   };
 
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <button className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button aria-label="Message actions" className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
           <MoreVertical className="w-4 h-4 text-muted-foreground" />
         </button>
-      </ContextMenuTrigger>
-      <ContextMenuContent className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
-        <ContextMenuItem onClick={() => onReply?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
+        <DropdownMenuItem onClick={() => onReply?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Reply className="w-4 h-4 mr-2" />
           Reply
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Forward className="w-4 h-4 mr-2" />
           Forward
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuItem onClick={handleCopy} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={handleCopy} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Copy className="w-4 h-4 mr-2" />
           Copy Text
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuItem onClick={() => onShare?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={() => onShare?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Share2 className="w-4 h-4 mr-2" />
           Share
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuSeparator className="bg-border dark:bg-border" />
+        <DropdownMenuSeparator className="bg-border dark:bg-border" />
         
-        <ContextMenuItem onClick={() => onPin?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={() => onPin?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Pin className="w-4 h-4 mr-2" />
           Pin Message
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuItem onClick={() => onBookmark?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={() => onBookmark?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Bookmark className="w-4 h-4 mr-2" />
           Bookmark
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuItem onClick={() => onDownload?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={() => onDownload?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Download className="w-4 h-4 mr-2" />
           Save Message
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
-        <ContextMenuSeparator className="bg-border dark:bg-border" />
+        <DropdownMenuSeparator className="bg-border dark:bg-border" />
         
-        <ContextMenuItem onClick={() => onInfo?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        <DropdownMenuItem onClick={() => onInfo?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Info className="w-4 h-4 mr-2" />
           Message Info
-        </ContextMenuItem>
+        </DropdownMenuItem>
         
         {isOwn && (
           <>
-            <ContextMenuSeparator className="bg-border dark:bg-border" />
-            <ContextMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+            <DropdownMenuSeparator className="bg-border dark:bg-border" />
+            <DropdownMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
               <Edit className="w-4 h-4 mr-2" />
               Edit Message
-            </ContextMenuItem>
+            </DropdownMenuItem>
           </>
         )}
         
-        <ContextMenuSeparator className="bg-border dark:bg-border" />
+        <DropdownMenuSeparator className="bg-border dark:bg-border" />
         
         {!isOwn && (
-          <ContextMenuItem 
+          <DropdownMenuItem 
             onClick={() => onReport?.(messageId)} 
             className="cursor-pointer text-orange-600 dark:text-orange-400 focus:text-orange-600 focus:bg-orange-50 dark:focus:bg-orange-950/50"
           >
             <Flag className="w-4 h-4 mr-2" />
             Report Message
-          </ContextMenuItem>
+          </DropdownMenuItem>
         )}
         
         <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
           <DialogTrigger asChild>
-            <ContextMenuItem 
+            <DropdownMenuItem 
               onSelect={(e) => {
                 e.preventDefault();
                 setIsDeleteDialogOpen(true);
@@ -147,7 +146,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
             >
               <Trash2 className="w-4 h-4 mr-2" />
               Delete Message
-            </ContextMenuItem>
+            </DropdownMenuItem>
           </DialogTrigger>
           <DialogContent className="bg-background dark:bg-background border-border dark:border-border">
             <DialogHeader>
@@ -176,8 +175,8 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
             </div>
           </DialogContent>
         </Dialog>
-      </ContextMenuContent>
-    </ContextMenu>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 

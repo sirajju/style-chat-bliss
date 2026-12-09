@@ -13,12 +13,13 @@ import { ChatList } from "./ChatList";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
+  chats?: Chat[];
   onChatSelect: (chat: Chat) => void;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
 }
 
-const mockChats: Chat[] = [
+export const mockChats: Chat[] = [
   {
     id: '1',
     name: 'Sarah Johnson',
@@ -93,10 +94,10 @@ const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats }: AppSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
 
-  const filteredChats = mockChats.filter(chat =>
+  const filteredChats = chats.filter(chat =>
     chat.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 

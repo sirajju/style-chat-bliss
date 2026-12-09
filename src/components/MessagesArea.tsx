@@ -1,4 +1,5 @@
 
+import { useEffect, useRef } from "react";
 import { Message } from "@/pages/Index";
 import { MessageBubble } from "./MessageBubble";
 
@@ -31,6 +32,8 @@ export function MessagesArea({
   onMessageInfo, 
   onDownloadMessage 
 }: MessagesAreaProps) {
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView({block: "end"}); }, [messages.length]);
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-background via-muted/5 to-accent/5 min-w-0">
       {messages.map((message) => (
@@ -50,6 +53,7 @@ export function MessagesArea({
           onDownload={onDownloadMessage}
         />
       ))}
+      <div ref={end}/>
     </div>
   );
 }

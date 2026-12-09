@@ -36,39 +36,39 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
       lastSeen: '2 hours ago'
     },
     {
-      id: '3',
+      id: 'contact-3',
       name: 'Emma Davis',
       avatar: '/placeholder.svg',
       isOnline: true
     },
     {
-      id: '4',
+      id: 'contact-4',
       name: 'Alex Rivera',
       avatar: '/placeholder.svg',
       isOnline: false,
       lastSeen: '1 day ago'
     },
     {
-      id: '5',
+      id: 'contact-5',
       name: 'Lisa Wang',
       avatar: '/placeholder.svg',
       isOnline: true
     },
     {
-      id: '6',
+      id: 'contact-6',
       name: 'James Wilson',
       avatar: '/placeholder.svg',
       isOnline: false,
       lastSeen: '3 hours ago'
     },
     {
-      id: '7',
+      id: 'contact-7',
       name: 'Maria Garcia',
       avatar: '/placeholder.svg',
       isOnline: true
     },
     {
-      id: '8',
+      id: 'contact-8',
       name: 'Tom Anderson',
       avatar: '/placeholder.svg',
       isOnline: false,

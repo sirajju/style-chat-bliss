@@ -51,10 +51,11 @@ const Login = () => {
       withCredentials: true,
     });
     if ([401, 404].includes(status)) {
+      setLoading(false);
       return setError("Invalid email or password");
     }
     setError("");
-    manageResponse(data?.code || data.status || "UNKNOWN_ERROR");
+    manageResponse(data?.code || data?.status || "UNKNOWN_ERROR");
     setLoading(false);
   };
 
@@ -81,7 +82,7 @@ const Login = () => {
         navigate("/chat");
         break;
       case "UNAUTHORIZED":
-        setStep(null);
+        setStep("credentials");
         setTimeLeft(60);
         setCanResend(false);
         break;
@@ -122,7 +123,7 @@ const Login = () => {
 
     if (!data) {
       setError("");
-      return setStep(null);
+      return setStep("credentials");
     }
 
     manageResponse(data.code || data.status || "UNKNOWN_ERROR");
