@@ -29,7 +29,7 @@ export const QuickActions = ({ activePanel, onPanelChange }: QuickActionsProps) 
     {
       label: 'Calls',
       icon: Phone,
-      href: '/call',
+      href: '/call?type=audio',
       type: 'link' as const
     },
     {
@@ -50,7 +50,7 @@ export const QuickActions = ({ activePanel, onPanelChange }: QuickActionsProps) 
               className={`w-full rounded-xl transition-all duration-300 ${
                 item.isActive
                   ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-lg shadow-emerald-500/25'
-                  : 'hover:bg-emerald-100/80 text-gray-700'
+                  : 'hover:bg-emerald-100/80 dark:hover:bg-emerald-950/50 text-gray-700 dark:text-foreground'
               }`}
             >
               <item.icon className="h-4 w-4" />

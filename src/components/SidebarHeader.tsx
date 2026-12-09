@@ -1,4 +1,5 @@
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Search, MessageCircle, Plus, MoreVertical } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ export const SidebarHeader = ({
   onPanelChange 
 }: SidebarHeaderProps) => {
   return (
-    <div className="p-6 pb-4 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 border-b border-emerald-100/50">
+    <div className="p-4 pb-4 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-emerald-950/40 dark:via-teal-950/40 dark:to-cyan-950/40 border-b border-emerald-100/50 dark:border-emerald-900/50">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
           <div className="relative">
@@ -30,8 +31,8 @@ export const SidebarHeader = ({
             <div className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-green-500 border-2 border-white rounded-full animate-pulse"></div>
           </div>
           <div>
-            <h1 className="font-bold text-xl text-gray-900 tracking-tight">Whatsapp</h1>
-            <p className="text-xs text-gray-600 font-medium">{chatCount} active chats</p>
+            <h1 className="font-bold text-xl text-gray-900 dark:text-foreground tracking-tight">Whatsapp</h1>
+            <p className="text-xs text-gray-600 dark:text-muted-foreground font-medium">{chatCount} active chats</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -60,7 +61,7 @@ export const SidebarHeader = ({
           placeholder="Search conversations..."
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          className="pl-10 pr-4 py-3 bg-white/90 border-0 focus:bg-white focus:ring-2 focus:ring-emerald-200 transition-all duration-200 rounded-xl shadow-sm text-sm placeholder:text-gray-500"
+          className="pl-10 pr-4 py-3 bg-white/90 dark:bg-background/90 border-0 focus:bg-white dark:focus:bg-background focus:ring-2 focus:ring-emerald-200 transition-all duration-200 rounded-xl shadow-sm text-sm placeholder:text-gray-500"
         />
       </div>
     </div>

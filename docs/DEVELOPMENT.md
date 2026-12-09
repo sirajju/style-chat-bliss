@@ -15,3 +15,8 @@ Work exclusively on development; main is the original design reference. Preserve
 5. Real calls use browser WebRTC and authenticated signaling; TURN optional. No server-side video transcoding.
 6. Add integration tests, resource measurements (RSS, CPU, storage, throughput), docs and deployment instructions. No unmeasured performance claims.
 7. Keep each work iteration to one coherent commit where possible; maintain evidence and outstanding checks. Never merge to main automatically.
+
+## Message UX follow-up
+- Structured reply metadata, edited/pinned/bookmark markers, grouped spacing, searchable forward picker, scroll-to-latest control, mobile drawer dismissal, original sidebar dark palette refinements.
+- Development-only /preview route renders actual Index without authentication; never enabled in production. Demo state is in-memory and not server-backed.
+- Local execution blocked by unavailable GitHub DNS/dependency installation; build/browser tests remain pending.

@@ -25,6 +25,10 @@ export interface Message {
   timestamp: string;
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
+  replyTo?: { id: string; text: string; sender: string };
+  edited?: boolean;
+  pinned?: boolean;
+  bookmarked?: boolean;
 }
 
 export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
@@ -44,10 +48,11 @@ const Index = () => {
     setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: last?.text || 'Start a conversation...', timestamp: last?.timestamp || ''} : c));
   };
 
-  const addMessage = (text: string) => {
+  const addMessage = (text: string, replyTo?: Message["replyTo"]) => {
     const newMessage: Message = {
       id: crypto.randomUUID(),
       text,
+      replyTo,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isOwn: true,
       status: 'sent'

@@ -1,9 +1,11 @@
 
 import { Message } from "@/pages/Index";
+import { Bookmark, Pin } from "lucide-react";
 import MessageMenu from "./MessageMenu";
 
 interface MessageBubbleProps {
   message: Message;
+  grouped?: boolean;
   onEdit: (messageId: string, newText: string) => void;
   onDelete: (messageId: string) => void;
   onCopy: (text: string) => void;
@@ -18,7 +20,7 @@ interface MessageBubbleProps {
 }
 
 export function MessageBubble({ 
-  message, 
+  message, grouped,
   onEdit, 
   onDelete, 
   onCopy, 
@@ -54,12 +56,13 @@ export function MessageBubble({
         )}
         
         <div
-          className={`px-4 py-2 rounded-lg min-w-0 break-words ${
+          className={`px-3.5 py-2.5 rounded-2xl shadow-sm min-w-0 break-words ${
             message.isOwn
-              ? 'bg-emerald-500 text-white dark:bg-emerald-600'
-              : 'bg-card border border-border text-foreground dark:bg-card dark:border-border'
+              ? 'bg-emerald-500 text-white dark:bg-emerald-600 ' + (grouped ? '' : 'rounded-br-md')
+              : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
           }`}
         >
+          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
           <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.text}
           </p>
@@ -69,8 +72,9 @@ export function MessageBubble({
             <span className={`text-xs flex-shrink-0 ${
               message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
             }`}>
-              {message.timestamp}
+              {message.edited && "edited · "}{message.timestamp}
             </span>
+            {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Bookmark className="h-3 w-3" aria-label="Bookmarked"/>}
             {message.isOwn && (
               <div className="flex flex-shrink-0">
                 {message.status === 'sent' && (

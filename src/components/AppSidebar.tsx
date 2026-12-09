@@ -4,6 +4,7 @@ import {
   SidebarContent,
   SidebarHeader,
   SidebarFooter,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
 import { useState } from "react";
@@ -96,6 +97,9 @@ export const mockChats: Chat[] = [
 
 export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats }: AppSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const { setOpenMobile } = useSidebar();
+  const select = (chat: Chat) => { onChatSelect(chat); setOpenMobile(false); };
+  const change = (panel: ActivePanel) => { onPanelChange(panel); setOpenMobile(false); };
 
   const filteredChats = chats.filter(chat =>
     chat.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -109,7 +113,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           onSearchChange={setSearchQuery}
           chatCount={filteredChats.length}
           activePanel={activePanel}
-          onPanelChange={onPanelChange}
+          onPanelChange={change}
         />
       </SidebarHeader>
       
@@ -118,14 +122,14 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           chats={filteredChats}
           selectedChat={selectedChat}
           activePanel={activePanel}
-          onChatSelect={onChatSelect}
+          onChatSelect={select}
         />
       </SidebarContent>
 
       <SidebarFooter className="p-3 border-t border-emerald-100/50 bg-gradient-to-br from-emerald-50/50 via-teal-50/50 to-cyan-50/50 dark:from-emerald-950/30 dark:via-teal-950/30 dark:to-cyan-950/30">
         <QuickActions 
           activePanel={activePanel}
-          onPanelChange={onPanelChange}
+          onPanelChange={change}
         />
       </SidebarFooter>
     </Sidebar>

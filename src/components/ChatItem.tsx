@@ -21,13 +21,13 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick }: ChatItemPro
         className={`w-full p-0 rounded-xl transition-all duration-300 group relative overflow-hidden border-0 h-auto ${
           isActiveChat
             ? 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-lg shadow-emerald-500/25 transform scale-[1.01]' 
-            : 'hover:bg-gray-50/80 hover:shadow-md hover:shadow-gray-500/5'
+            : 'hover:bg-gray-50/80 dark:hover:bg-muted/70 hover:shadow-md hover:shadow-gray-500/5'
         }`}
       >
         <div className="flex items-center gap-3 w-full p-4 relative z-10">
           <div className="relative flex-shrink-0">
             <Avatar className={`h-12 w-12 shadow-md transition-all duration-300 ${
-              isActiveChat ? 'ring-3 ring-white/30' : 'ring-1 ring-gray-200'
+              isActiveChat ? 'ring-3 ring-white/30' : 'ring-1 ring-gray-200 dark:ring-border'
             }`}>
               <AvatarImage src={chat.avatar} alt={chat.name} />
               <AvatarFallback className={`font-semibold text-sm ${
@@ -48,12 +48,12 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick }: ChatItemPro
           <div className="flex-1 min-w-0">
             <div className="flex justify-between items-start mb-1">
               <h3 className={`font-semibold text-sm truncate ${
-                isActiveChat ? 'text-white' : 'text-gray-900'
+                isActiveChat ? 'text-white' : 'text-gray-900 dark:text-foreground'
               }`}>
                 {chat.name}
               </h3>
               <span className={`text-xs font-medium ml-2 flex-shrink-0 ${
-                isActiveChat ? 'text-emerald-100' : 'text-gray-500'
+                isActiveChat ? 'text-emerald-100' : 'text-gray-500 dark:text-muted-foreground'
               }`}>
                 {chat.timestamp}
               </span>
@@ -61,7 +61,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick }: ChatItemPro
             
             <div className="flex justify-between items-center">
               <p className={`text-sm truncate flex-1 ${
-                isActiveChat ? 'text-emerald-50' : 'text-gray-600'
+                isActiveChat ? 'text-emerald-50' : 'text-gray-600 dark:text-muted-foreground'
               }`}>
                 {chat.lastMessage}
               </p>
@@ -80,7 +80,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick }: ChatItemPro
         
         {/* Hover effect overlay */}
         {!isActiveChat && (
-          <div className="absolute inset-0 bg-gradient-to-r from-emerald-50/0 via-emerald-50/50 to-teal-50/30 opacity-0 group-hover:opacity-100 transition-all duration-300 rounded-xl"></div>
+          <div className="absolute inset-0 bg-gradient-to-r from-emerald-50/0 via-emerald-50/50 to-teal-50/30 dark:via-emerald-950/20 dark:to-teal-950/20 opacity-0 group-hover:opacity-100 transition-all duration-300 rounded-xl"></div>
         )}
       </SidebarMenuButton>
     </SidebarMenuItem>

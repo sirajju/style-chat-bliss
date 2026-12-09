@@ -49,6 +49,7 @@ const AppContent = () => {
       )}
       <Routes>
         <Route path="/" element={<Landing />} />
+        {import.meta.env.DEV && <Route path="/preview" element={<Index />} />}
         <Route
           path="/chat"
           element={
