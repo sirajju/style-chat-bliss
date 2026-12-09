@@ -26,7 +26,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -57,10 +57,10 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
   ];
 
   return (
-    <div className="border-t border-gray-200/50 p-4 bg-white/70 backdrop-blur-sm">
+    <div className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       {/* Attachment Menu */}
       {showAttachments && (
-        <div className="mb-3 flex space-x-2">
+        <div className="mb-3 flex flex-wrap gap-2">
           {attachmentOptions.map((option, index) => (
             <button
               key={index}
@@ -95,10 +95,10 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
             ref={inputRef}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            onKeyPress={handleKeyPress}
+            onKeyDown={handleKeyPress}
             placeholder="Type a message..."
             disabled={disabled}
-            className="pr-12 bg-gray-50/80 border-gray-200/50 focus:bg-white transition-colors"
+            className="pr-12 bg-gray-50/80 dark:bg-muted border-gray-200/50 dark:border-border focus:bg-white dark:focus:bg-background transition-colors"
           />
           
           {/* Emoji Picker */}

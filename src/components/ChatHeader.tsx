@@ -15,9 +15,9 @@ export function ChatHeader({ selectedChat }: ChatHeaderProps) {
   const { toast } = useToast();
   const call = (type: string) => navigate("/call?" + new URLSearchParams({type, contact: selectedChat.name}));
   return (
-    <div className="border-b border-border bg-background/70 backdrop-blur-sm p-4">
+    <div className="shrink-0 border-b border-border bg-background/70 backdrop-blur-sm p-2 sm:p-4">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <div className="relative">
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
@@ -29,14 +29,14 @@ export function ChatHeader({ selectedChat }: ChatHeaderProps) {
               <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full"></div>
             )}
           </div>
-          <div>
-            <h3 className="font-semibold text-foreground">{selectedChat.name}</h3>
+          <div className="min-w-0">
+            <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
             <p className="text-sm text-muted-foreground">
               {selectedChat.isOnline ? 'Online' : 'Last seen recently'}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <Button aria-label="Audio call preview" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>

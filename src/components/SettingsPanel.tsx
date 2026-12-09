@@ -62,9 +62,9 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
   ];
 
   return (
-    <div className="flex-1 bg-white/70 backdrop-blur-md">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white/70 dark:bg-background/70 backdrop-blur-md">
       {/* Header */}
-      <div className="bg-gradient-to-r from-emerald-500 to-teal-500 p-4 text-white">
+      <div className="shrink-0 bg-gradient-to-r from-emerald-500 to-teal-500 p-4 text-white">
         <div className="flex items-center space-x-3">
           <Button variant="ghost" size="icon" className="text-white hover:bg-white/20" onClick={onBack}>
             <ArrowLeft size={20} />
@@ -73,9 +73,9 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
         </div>
       </div>
 
-      <div className="h-full overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         {/* Profile Section */}
-        <div className="p-6 border-b border-gray-100">
+        <div className="p-6 border-b border-gray-100 dark:border-border">
           <div className="flex items-center space-x-4">
             <div className="relative">
               <Avatar className="w-16 h-16">
@@ -90,42 +90,42 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
             </div>
             <div className="flex-1">
               <div className="flex items-center space-x-2">
-                <h2 className="text-xl font-semibold text-gray-900">Your Name</h2>
+                <h2 className="text-xl font-semibold text-gray-900 dark:text-foreground">Your Name</h2>
                 <button onClick={() => onPanelChange?.("profile")} className="p-1 hover:bg-gray-100 rounded">
                   <Edit className="text-gray-400" size={16} />
                 </button>
               </div>
-              <p className="text-gray-500">Available</p>
+              <p className="text-gray-500 dark:text-muted-foreground">Available</p>
             </div>
           </div>
         </div>
 
         {/* Quick Settings */}
-        <div className="p-4 border-b border-gray-100">
-          <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">
+        <div className="p-4 border-b border-gray-100 dark:border-border">
+          <h3 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
             Quick Settings
           </h3>
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium text-gray-900">Notifications</p>
-                <p className="text-sm text-gray-500">Message and call alerts</p>
+                <p className="font-medium text-gray-900 dark:text-foreground">Notifications</p>
+                <p className="text-sm text-gray-500 dark:text-muted-foreground">Message and call alerts</p>
               </div>
               <Switch checked={notifications} onCheckedChange={setNotifications} />
             </div>
             
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium text-gray-900">Read Receipts</p>
-                <p className="text-sm text-gray-500">Send read receipts</p>
+                <p className="font-medium text-gray-900 dark:text-foreground">Read Receipts</p>
+                <p className="text-sm text-gray-500 dark:text-muted-foreground">Send read receipts</p>
               </div>
               <Switch checked={readReceipts} onCheckedChange={setReadReceipts} />
             </div>
             
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium text-gray-900">Online Status</p>
-                <p className="text-sm text-gray-500">Show when you're online</p>
+                <p className="font-medium text-gray-900 dark:text-foreground">Online Status</p>
+                <p className="text-sm text-gray-500 dark:text-muted-foreground">Show when you're online</p>
               </div>
               <Switch checked={onlineStatus} onCheckedChange={setOnlineStatus} />
             </div>
@@ -136,7 +136,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
         <div className="pb-6">
           {settingSections.map((section, sectionIndex) => (
             <div key={sectionIndex} className="p-4">
-              <h3 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">
+              <h3 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
                 {section.title}
               </h3>
               <div className="space-y-1">
@@ -144,14 +144,14 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
                   <button
                     key={itemIndex}
                     onClick={() => item.label === "Profile" ? onPanelChange?.("profile") : setSection(item.label)}
-                    className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors text-left"
+                    className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors text-left"
                   >
-                    <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
+                    <div className="w-10 h-10 bg-gray-100 dark:bg-muted rounded-full flex items-center justify-center">
                       <item.icon className="text-gray-600" size={20} />
                     </div>
                     <div className="flex-1">
-                      <div className="font-medium text-gray-900">{item.label}</div>
-                      <div className="text-sm text-gray-500">{item.description}</div>
+                      <div className="font-medium text-gray-900 dark:text-foreground">{item.label}</div>
+                      <div className="text-sm text-gray-500 dark:text-muted-foreground">{item.description}</div>
                     </div>
                     <ChevronRight className="text-gray-400" size={20} />
                   </button>
@@ -162,7 +162,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
         </div>
 
         {/* Logout Button */}
-        <div className="p-4 border-t border-gray-100">
+        <div className="p-4 border-t border-gray-100 dark:border-border">
           <Button 
             variant="destructive" 
             className="w-full py-3 bg-red-500 hover:bg-red-600"

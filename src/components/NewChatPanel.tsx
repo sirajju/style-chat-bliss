@@ -101,9 +101,9 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
   };
 
   return (
-    <div className="flex-1 bg-white/70 backdrop-blur-md">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white/70 dark:bg-background/70 backdrop-blur-md">
       {/* Header */}
-      <div className="bg-gradient-to-r from-emerald-500 to-teal-500 p-4 text-white">
+      <div className="shrink-0 bg-gradient-to-r from-emerald-500 to-teal-500 p-4 text-white">
         <div className="flex items-center space-x-3">
           <Button variant="ghost" size="icon" className="text-white hover:bg-white/20" onClick={onBack}>
             <ArrowLeft size={20} />
@@ -112,9 +112,9 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
         </div>
       </div>
 
-      <div className="h-full overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         {/* Search Bar */}
-        <div className="p-4 border-b border-gray-100">
+        <div className="p-4 border-b border-gray-100 dark:border-border">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
             <input
@@ -128,34 +128,34 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
         </div>
 
         {/* Quick Actions */}
-        <div className="p-4 border-b border-gray-100">
+        <div className="p-4 border-b border-gray-100 dark:border-border">
           <div className="space-y-3">
-            <button onClick={() => setCreateType("Group")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
+            <button onClick={() => setCreateType("Group")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
               <div className="w-12 h-12 bg-emerald-500 rounded-full flex items-center justify-center">
                 <Users className="text-white" size={20} />
               </div>
-              <span className="font-medium text-gray-700">New Group</span>
+              <span className="font-medium text-gray-700 dark:text-foreground">New Group</span>
             </button>
             
-            <button onClick={() => setCreateType("Contact")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
+            <button onClick={() => setCreateType("Contact")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
               <div className="w-12 h-12 bg-blue-500 rounded-full flex items-center justify-center">
                 <UserPlus className="text-white" size={20} />
               </div>
-              <span className="font-medium text-gray-700">New Contact</span>
+              <span className="font-medium text-gray-700 dark:text-foreground">New Contact</span>
             </button>
 
-            <button onClick={() => toast({title: "Communities unavailable", description: "Community membership requires a connected backend."})} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors">
+            <button onClick={() => toast({title: "Communities unavailable", description: "Community membership requires a connected backend."})} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
               <div className="w-12 h-12 bg-purple-500 rounded-full flex items-center justify-center">
                 <MessageSquarePlus className="text-white" size={20} />
               </div>
-              <span className="font-medium text-gray-700">New Community</span>
+              <span className="font-medium text-gray-700 dark:text-foreground">New Community</span>
             </button>
           </div>
         </div>
 
         {/* Contacts List */}
         <div className="p-4">
-          <h2 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-3">
+          <h2 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
             Contacts on Whatsapp
           </h2>
           <div className="space-y-1">
@@ -163,7 +163,7 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
               <button
                 key={contact.id}
                 onClick={() => handleContactSelect(contact)}
-                className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors text-left"
+                className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors text-left"
               >
                 <div className="relative">
                   <Avatar className="w-12 h-12">
@@ -177,8 +177,8 @@ export const NewChatPanel = ({ onContactSelect, onBack }: NewChatPanelProps) => 
                   )}
                 </div>
                 <div className="flex-1">
-                  <div className="font-medium text-gray-900">{contact.name}</div>
-                  <div className="text-sm text-gray-500">
+                  <div className="font-medium text-gray-900 dark:text-foreground">{contact.name}</div>
+                  <div className="text-sm text-gray-500 dark:text-muted-foreground">
                     {contact.isOnline ? 'Online' : `Last seen ${contact.lastSeen}`}
                   </div>
                 </div>

@@ -37,10 +37,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-background via-muted/20 to-accent/20 dark:from-background dark:via-muted/10 dark:to-accent/10">
-      <div className="max-w-2xl mx-auto px-8 text-center">
+    <div className="flex-1 min-h-0 overflow-y-auto flex bg-gradient-to-br from-background via-muted/20 to-accent/20 dark:from-background dark:via-muted/10 dark:to-accent/10">
+      <div className="max-w-2xl m-auto px-4 sm:px-8 py-8 text-center">
         {/* Welcome Header */}
-        <div className="mb-12">
+        <div className="mb-6 lg:mb-12">
           <div className="relative inline-block mb-6">
             <div className="w-20 h-20 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center shadow-2xl shadow-emerald-500/25 dark:shadow-emerald-500/20">
               <MessageCircle className="h-10 w-10 text-white" />
@@ -49,10 +49,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             <Sparkles className="absolute -top-2 -left-2 h-5 w-5 text-emerald-400 animate-pulse" />
           </div>
           
-          <h1 className="text-4xl font-bold mb-4 bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent dark:from-emerald-400 dark:to-teal-400">
+          <h1 className="text-3xl lg:text-4xl font-bold mb-4 bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent dark:from-emerald-400 dark:to-teal-400">
             Welcome to Whatsapp
           </h1>
-          <p className="text-xl text-muted-foreground leading-relaxed">
+          <p className="text-base lg:text-xl text-muted-foreground leading-relaxed">
             Connect with friends, family, and colleagues in a beautiful, 
             secure messaging experience designed for the modern world.
           </p>

@@ -33,9 +33,9 @@ export function MessagesArea({
   onDownloadMessage 
 }: MessagesAreaProps) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({block: "end"}); }, [messages.length]);
+  useEffect(() => { const viewport = end.current?.parentElement; if (viewport) viewport.scrollTop = viewport.scrollHeight; }, [messages.length]);
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-background via-muted/5 to-accent/5 min-w-0">
+    <div className="flex-1 min-h-0 overscroll-contain overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-background via-muted/5 to-accent/5 min-w-0">
       {messages.map((message) => (
         <MessageBubble
           key={message.id}

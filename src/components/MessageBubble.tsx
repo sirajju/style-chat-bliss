@@ -33,7 +33,7 @@ export function MessageBubble({
 }: MessageBubbleProps) {
   return (
     <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
-      <div className="flex items-start space-x-2 max-w-[80%] min-w-0">
+      <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
         {message.isOwn && (
           <MessageMenu
             messageId={message.id}
@@ -60,7 +60,7 @@ export function MessageBubble({
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border'
           }`}
         >
-          <p className="text-sm whitespace-pre-wrap break-words overflow-wrap-anywhere">
+          <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.text}
           </p>
           <div className={`flex items-center gap-1 mt-1 ${

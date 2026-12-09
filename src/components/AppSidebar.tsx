@@ -102,7 +102,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
   );
 
   return (
-    <Sidebar className="border-0 bg-white/95 backdrop-blur-xl shadow-2xl shadow-emerald-500/5">
+    <Sidebar className="border-0 bg-white/95 dark:bg-background/95 backdrop-blur-xl shadow-2xl shadow-emerald-500/5">
       <SidebarHeader className="border-0 p-0">
         <CustomSidebarHeader
           searchQuery={searchQuery}
@@ -113,7 +113,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         />
       </SidebarHeader>
       
-      <SidebarContent className="p-3 pt-1">
+      <SidebarContent className="p-3 pt-1 overscroll-contain">
         <ChatList
           chats={filteredChats}
           selectedChat={selectedChat}
@@ -122,7 +122,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         />
       </SidebarContent>
 
-      <SidebarFooter className="p-3 border-t border-emerald-100/50 bg-gradient-to-br from-emerald-50/50 via-teal-50/50 to-cyan-50/50">
+      <SidebarFooter className="p-3 border-t border-emerald-100/50 bg-gradient-to-br from-emerald-50/50 via-teal-50/50 to-cyan-50/50 dark:from-emerald-950/30 dark:via-teal-950/30 dark:to-cyan-950/30">
         <QuickActions 
           activePanel={activePanel}
           onPanelChange={onPanelChange}

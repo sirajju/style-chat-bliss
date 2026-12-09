@@ -91,9 +91,9 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 dark:from-slate-900 dark:via-slate-800/50 dark:to-slate-900">
-      <SidebarProvider>
-        <div className="flex w-full h-screen">
+    <div className="h-[100dvh] overflow-hidden bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 dark:from-slate-900 dark:via-slate-800/50 dark:to-slate-900">
+      <SidebarProvider className="!min-h-0 h-full overflow-hidden">
+        <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
             selectedChat={selectedChat} 
             onChatSelect={handleContactSelect}
@@ -101,9 +101,9 @@ const Index = () => {
             activePanel={activePanel}
             onPanelChange={setActivePanel}
           />
-          <main className="flex-1 flex flex-col">
+          <main className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col">
             {/* Add sidebar trigger for mobile */}
-            <div className="md:hidden p-2 border-b border-border bg-background/70 backdrop-blur-sm">
+            <div className="md:hidden shrink-0 p-2 border-b border-border bg-background/70 backdrop-blur-sm">
               <SidebarTrigger />
             </div>
             {renderMainContent()}
