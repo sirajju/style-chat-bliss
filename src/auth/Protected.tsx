@@ -1,41 +1,41 @@
 import GlobalLoader from "@/components/GlobalLoader";
 import { useAxios } from "@/hooks/use-axios";
 import { API } from "@/lib/api";
-import NotFound from "@/pages/NotFound";
-import React, { useEffect, useState } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { useEffect, useState } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import type { ReactNode } from "react";
 
-function Protected({
-  children,
-  isPublic,
-}: {
-  children: React.ReactNode;
-  isPublic?: boolean;
-}) {
-  const [isLoading, setIsLoading] = React.useState(true);
-  const { fetch } = useAxios();
-  const [isAuth, setAuth] = useState(false);
-  const navigate = useNavigate();
+type SessionState = "checking" | "authenticated" | "anonymous" | "unavailable" | "banned";
+
+export default function Protected({children,isPublic}:{children:ReactNode;isPublic?:boolean}) {
+  const {fetch} = useAxios();
   const location = useLocation();
-
-  
-  useEffect(() => {
-    fetch(API.GET_SESSION).then((response) => {
-      setIsLoading(false);
-      if (response.status === 200) return setAuth(true);
-      if (response.status == 403) return navigate("/banned");
-    });
-  }, [location.pathname, fetch]);
-
-  if (isLoading) return <GlobalLoader />;
-
-  if (!isAuth && !isPublic) return <Navigate to="/login" replace />;
-
-  if (isPublic && isAuth) {
-    return <Navigate to="/chat" replace />;
-  }
-
-  return children;
+  const [result,setResult] = useState<{path:string;state:SessionState}>({path:"",state:"checking"});
+  const [retry,setRetry] = useState(0);
+  const state = result.path === location.pathname ? result.state : "checking";
+  useEffect(()=>{
+    let active=true;
+    let sequence=0;
+    const path=location.pathname;
+    const check=async()=>{
+      const version=++sequence;
+      const response=await fetch(API.GET_SESSION);
+      if(!active || version!==sequence)return;
+      const next:SessionState=response.status===200?"authenticated":response.status===401?"anonymous":response.status===403?"banned":"unavailable";
+      setResult({path,state:next});
+    };
+    const expired=()=>{sequence++;setResult({path,state:"anonymous"});};
+    const visible=()=>{if(!document.hidden && !isPublic)void check();};
+    window.addEventListener("bliss:session-expired",expired);
+    document.addEventListener("visibilitychange",visible);
+    void check();
+    return()=>{active=false;window.removeEventListener("bliss:session-expired",expired);document.removeEventListener("visibilitychange",visible);};
+  },[location.pathname,fetch,retry,isPublic]);
+  if(state==="checking")return <GlobalLoader/>;
+  if(state==="banned" && location.pathname!=="/banned")return <Navigate to="/banned" replace/>;
+  if(state==="unavailable" && !isPublic)return <div className="min-h-[100dvh] grid place-items-center bg-background p-6"><div role="alert" className="max-w-sm space-y-4 text-center"><h1 className="text-xl font-semibold">Unable to connect</h1><p className="text-muted-foreground">Your session could not be checked. Check your connection and try again.</p><Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{setResult({path:location.pathname,state:"checking"});setRetry(n=>n+1);}}>Retry</Button></div></div>;
+  if(state==="anonymous" && !isPublic)return <Navigate to="/login" replace/>;
+  if(state==="authenticated" && isPublic)return <Navigate to="/chat" replace/>;
+  return <>{children}</>;
 }
-
-export default Protected;

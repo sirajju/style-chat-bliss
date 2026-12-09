@@ -7,7 +7,12 @@ export const useAxios = <T = any>() => {
   const fetch = useCallback(async (url: string, config?: AxiosRequestConfig) => {
     setLoading(true); setError(null);
     try { return await client<T>(url, config); }
-    catch (err) { setError(err); if (axios.isAxiosError(err)) return {status: err.response?.status || 0, data: err.response?.data || {code: "NETWORK_ERROR"}}; return {status: 0, data: {code: "NETWORK_ERROR"}}; }
+    catch (err) { setError(err); if (axios.isAxiosError(err)) {
+      const status = err.response?.status || 0;
+      const data = err.response?.data || {code: "NETWORK_ERROR"};
+      if (status === 401 && data.code === "UNAUTHORIZED" && url !== "/auth/get-session") window.dispatchEvent(new Event("bliss:session-expired"));
+      return {status, data};
+    } return {status: 0, data: {code: "NETWORK_ERROR"}}; }
     finally { setLoading(false); }
   }, [client]);
   return {error, loading, fetch};
