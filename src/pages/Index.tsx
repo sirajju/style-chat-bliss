@@ -61,8 +61,8 @@ const Index = () => {
     setChats(next);
     // Acknowledge receipt of conversation metadata, not reading message bodies.
     const pending = next.filter(c=>c.pendingDelivery);
-    for(const c of pending){
-      await fetch("/chats/"+encodeURIComponent(c.id)+"/receipt",{method:"PUT",data:{messageId:c.pendingDelivery,read:false}});
+    if(pending.length && !document.hidden){
+      await fetch("/receipts/delivery",{method:"PUT",data:{receipts:pending.map(c=>({chatId:c.id,messageId:c.pendingDelivery}))}});
     }
     return next;
   }, [fetch]);
