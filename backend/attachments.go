@@ -13,10 +13,22 @@ import (
 const maxAttachment = 2 << 20
 const maxUserAttachments = 32 << 20
 
+// Shared process-wide limit for buffered attachment transfers.
+var attachmentSlots = make(chan struct{}, 4)
+
+func acquireAttachment(w http.ResponseWriter) bool {
+ select {
+ case attachmentSlots <- struct{}{}: return true
+ default: fail(w,429,"ATTACHMENT_BUSY"); return false
+ }
+}
+func releaseAttachment(){ <-attachmentSlots }
+
 // Store small attachments atomically with their message. Never serve user content inline.
 func(s *server) uploadAttachment(w http.ResponseWriter,r *http.Request,u user){
  chat:=r.PathValue("chat")
  if !s.member(r.Context(),chat,u.ID){fail(w,404,"CHAT_NOT_FOUND");return}
+ if !acquireAttachment(w){return};defer releaseAttachment()
  name:=strings.TrimSpace(r.URL.Query().Get("name"))
  if name==""||len(name)>200||strings.ContainsAny(name,"/\\")||strings.IndexFunc(name,unicode.IsControl)>=0{fail(w,400,"INVALID_FILENAME");return}
  r.Body=http.MaxBytesReader(w,r.Body,maxAttachment)
@@ -40,6 +52,7 @@ func(s *server) uploadAttachment(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) downloadAttachment(w http.ResponseWriter,r *http.Request,u user){
  chat:=r.PathValue("chat")
  if !s.member(r.Context(),chat,u.ID){fail(w,404,"CHAT_NOT_FOUND");return}
+ if !acquireAttachment(w){return};defer releaseAttachment()
  var name string;var data []byte
  if s.db.QueryRowContext(r.Context(),"SELECT a.name,a.data FROM message_attachments a JOIN messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=? AND m.deleted=0",r.PathValue("message"),chat).Scan(&name,&data)!=nil{fail(w,404,"ATTACHMENT_NOT_FOUND");return}
  w.Header().Set("Content-Type","application/octet-stream")
