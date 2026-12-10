@@ -50,16 +50,24 @@ const Index = () => {
   const receiptSent = useRef<Record<string,string>>({});
   const visibleChat = useRef<string | null>(null);
   const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
+  const eventStream = useRef<EventSource | null>(null);
+  useEffect(() => {
+    if (preview) return;
+    const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+    const stream = new EventSource(base + "/events", { withCredentials: true });
+    eventStream.current = stream;
+    return () => { stream.close(); eventStream.current = null; };
+  }, [preview]);
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   useEffect(()=>{
     if(preview)return;
     let stopped=false,busy=false,queued=false;
     const check=async()=>{if(stopped)return;if(busy){queued=true;return;}busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;if(queued&&!stopped){queued=false;void check();}}};
-    const base=(import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/,"");
-    const stream=new EventSource(base+"/events",{withCredentials:true});
+    const stream = eventStream.current;
+    if (!stream) return;
     stream.addEventListener("change",check);stream.addEventListener("open",check);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
-    void check();return()=>{stopped=true;stream.close();window.clearInterval(timer);};
+    void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
   },[preview,fetch,navigate]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
@@ -99,14 +107,15 @@ const Index = () => {
       try{do{queued=false;await refreshChats();if(selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
     };
-    const base=(import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/,"");
-    const stream=new EventSource(base+"/events",{withCredentials:true});
+    const stream = eventStream.current;
+    if (!stream) return;
     stream.addEventListener("change",tick);
+    stream.addEventListener("open",tick);
     const visible=()=>{if(!document.hidden)void tick();};
     document.addEventListener("visibilitychange",visible);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
     void tick();
-    return()=>{stopped=true;stream.close();document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+    return()=>{stopped=true;stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
   }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
