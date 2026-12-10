@@ -24,6 +24,9 @@ export default function VideoCall(){
   closed.current=false;active.current=false;
   let stopped=false,running=false,queued=false,terminal=false,last=0,offered=false;const candidates:RTCIceCandidateInit[]=[];
   let queue=Promise.resolve(),failed=false;
+  let restartCount=0, disconnectedAt=0, awaitingAnswer=false;
+  let restartTimer:number|undefined;
+  const clearRestart=()=>{if(restartTimer!==undefined){window.clearTimeout(restartTimer);restartTimer=undefined;}};
   const send=(kind:string,data?:unknown)=>{
    const job=queue.then(async()=>{
     if(stopped||terminal||failed)throw Error("Signaling closed");
@@ -50,7 +53,17 @@ export default function VideoCall(){
    stream.getTracks().forEach(t=>peer.addTrack(t,stream));
    peer.ontrack=e=>{if(remote.current)remote.current.srcObject=e.streams[0]||new MediaStream([e.track]);};
    peer.onicecandidate=e=>{if(e.candidate)void send("ice",e.candidate.toJSON()).catch(()=>{});};
-   peer.onconnectionstatechange=()=>{if(stopped)return;setConnected(peer.connectionState==="connected");setStatus(peer.connectionState==="connected"?"Connected":peer.connectionState==="failed"?"Connection failed":peer.connectionState==="disconnected"?"Reconnecting…":"Connecting media…");};
+   peer.onconnectionstatechange=()=>{
+    if(stopped||terminal||failed)return;
+    const state=peer.connectionState;
+    setConnected(state==="connected");
+    if(state==="connected"){disconnectedAt=0;clearRestart();setError("");setStatus("Connected");return;}
+    if(state==="failed"||state==="disconnected"){
+     if(!disconnectedAt)disconnectedAt=Date.now();
+     setStatus("Reconnecting…");
+     if(c.caller===me&&restartTimer===undefined)restartTimer=window.setTimeout(()=>{restartTimer=undefined;void tick();},state==="failed"?0:5000);
+    }else setStatus("Connecting media…");
+   };
    return peer;
   };
   let me="";
@@ -65,12 +78,18 @@ export default function VideoCall(){
     if(c.status==="ended"){terminal=true;closed.current=true;setStatus("Call ended");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
     if(c.status==="ringing"){setStatus(c.callee===me?"Incoming call…":"Calling…");return;}
     const peer=await setup(c);if(stopped)return;
-    if(c.caller===me&&!offered){const offer=await peer.createOffer();await peer.setLocalDescription(offer);await send("offer",offer);offered=true;}
+    if(c.caller===me&&!offered){const offer=await peer.createOffer();await peer.setLocalDescription(offer);await send("offer",offer);offered=true;awaitingAnswer=true;}
     for(const s of result.data.signals as Signal[]){
      if(s.seq<=last)continue;
      if(s.kind==="offer"||s.kind==="answer"){await peer.setRemoteDescription(s.data as RTCSessionDescriptionInit);for(const ice of candidates.splice(0))await peer.addIceCandidate(ice);if(s.kind==="offer"){const answer=await peer.createAnswer();await peer.setLocalDescription(answer);await send("answer",answer);}}
      else if(s.kind==="ice"){if(peer.remoteDescription)await peer.addIceCandidate(s.data as RTCIceCandidateInit);else candidates.push(s.data as RTCIceCandidateInit);}
      last=s.seq;
+     if(s.kind==="answer")awaitingAnswer=false;
+    }
+    if(c.caller===me&&offered&&!awaitingAnswer&&peer.signalingState==="stable"&&disconnectedAt&&(peer.connectionState==="failed"||Date.now()-disconnectedAt>=5000)){
+     if(restartCount>=2){setStatus("Connection failed — end call and retry");return;}
+     restartCount++;disconnectedAt=Date.now();
+     const offer=await peer.createOffer({iceRestart:true});await peer.setLocalDescription(offer);await send("offer",offer);awaitingAnswer=true;
     }
    }catch(e){if(!stopped)setError(e instanceof Error?e.message:String(e));}finally{running=false;if(queued&&!stopped&&!terminal){queued=false;void tick();}}
   };
@@ -84,7 +103,7 @@ export default function VideoCall(){
   const onPageHide=(event:PageTransitionEvent)=>{if(!event.persisted)endOnLeave();};
   window.addEventListener("pagehide",onPageHide);
   void tick();
-  return()=>{window.removeEventListener("pagehide",onPageHide);cleanupTimer.current=window.setTimeout(endOnLeave,0);stopped=true;stream.close();window.clearInterval(reconcile);window.clearInterval(timer);pc.current?.close();pc.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;};
+  return()=>{window.removeEventListener("pagehide",onPageHide);cleanupTimer.current=window.setTimeout(endOnLeave,0);stopped=true;clearRestart();stream.close();window.clearInterval(reconcile);window.clearInterval(timer);pc.current?.close();pc.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;};
  },[id,fetch]);
  useEffect(()=>{if(!connected)return;const t=window.setInterval(()=>setSeconds(s=>s+1),1000);return()=>window.clearInterval(t);},[connected]);
  const act=async(kind:string,leave=false)=>{if(action.current)return;action.current=true;try{await signal(kind);if(leave){closed.current=true;active.current=false;navigate("/chat");}}catch(e){setError(String(e));}finally{action.current=false;}};
