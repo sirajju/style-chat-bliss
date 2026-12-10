@@ -9,7 +9,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
-import { useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 
 export interface Chat {
   id: string;
@@ -39,6 +39,7 @@ export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 const Index = () => {
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const location = useLocation();
+  const navigate = useNavigate();
   const preview = import.meta.env.DEV && location.pathname === "/preview";
   const {fetch} = useAxios();
   const {toast} = useToast();
@@ -50,6 +51,12 @@ const Index = () => {
   const visibleChat = useRef<string | null>(null);
   const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
+  useEffect(()=>{
+    if(preview)return;
+    let stopped=false,busy=false;
+    const check=async()=>{if(stopped||busy)return;busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;}};
+    void check();const timer=window.setInterval(check,5000);return()=>{stopped=true;window.clearInterval(timer);};
+  },[preview,fetch,navigate]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;

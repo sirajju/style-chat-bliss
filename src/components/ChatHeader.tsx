@@ -2,7 +2,9 @@
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Phone, Video, MoreVertical } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useAxios } from "@/hooks/use-axios";
+import { useRef } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 import { Chat } from "@/pages/Index";
 
@@ -13,7 +15,17 @@ interface ChatHeaderProps {
 export function ChatHeader({ selectedChat }: ChatHeaderProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const call = (type: string) => navigate("/call?" + new URLSearchParams({type, contact: selectedChat.name}));
+  const {fetch,loading}=useAxios();
+  const location=useLocation();
+  const pending=useRef(false);
+  const call=async(type:string)=>{
+    if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
+    if(pending.current)return;pending.current=true;
+    try{const {status,data}=await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/calls",{method:"POST",data:{mode:type}});
+    if(status===201)navigate("/call?"+new URLSearchParams({id:data.id,contact:selectedChat.name}));
+    else toast({title:"Unable to start call",description:data?.code==="CALL_BUSY"?"A participant is busy.":"Please try again.",variant:"destructive"});}
+    finally{pending.current=false;}
+  };
   return (
     <div className="shrink-0 border-b border-border bg-background/70 backdrop-blur-sm p-2 sm:p-4">
       <div className="flex items-center justify-between">
@@ -37,10 +49,10 @@ export function ChatHeader({ selectedChat }: ChatHeaderProps) {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          <Button aria-label="Audio call preview" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
-          <Button aria-label="Video call preview" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button>
           <Button aria-label="Contact information" onClick={() => toast({title: selectedChat.name, description: selectedChat.isOnline ? "Online (sample data)" : "Last seen recently (sample data)"})} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
