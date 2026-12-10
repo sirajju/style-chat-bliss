@@ -18,7 +18,9 @@ type callState struct {
  ID string `json:"id"`
  Chat string `json:"chatId"`
  Caller string `json:"caller"`
+ CallerName string `json:"callerName"`
  Callee string `json:"callee"`
+ CalleeName string `json:"calleeName"`
  Mode string `json:"mode"`
  Status string `json:"status"`
  Expires time.Time `json:"expires"`
@@ -34,10 +36,12 @@ func(s *server) startCall(w http.ResponseWriter,r *http.Request,u user){
  chat:=r.PathValue("chat");var a,b string
  if s.db.QueryRowContext(r.Context(),"SELECT a,b FROM chats WHERE id=? AND (a=? OR b=?)",chat,u.ID,u.ID).Scan(&a,&b)!=nil{fail(w,404,"CHAT_NOT_FOUND");return}
  peer:=a;if peer==u.ID{peer=b}
+ var peerName string
+ if s.db.QueryRowContext(r.Context(),"SELECT name FROM users WHERE id=?",peer).Scan(&peerName)!=nil{fail(w,404,"CONTACT_NOT_FOUND");return}
  h:=&s.calls;h.mu.Lock();h.prune(time.Now())
  if len(h.calls)>=256||h.active[u.ID]!=""||h.active[peer]!=""{h.mu.Unlock();fail(w,409,"CALL_BUSY");return}
  if h.calls==nil{h.calls=make(map[string]*callState);h.active=make(map[string]string)}
- c:=&callState{ID:token(),Chat:chat,Caller:u.ID,Callee:peer,Mode:x.Mode,Status:"ringing",Expires:time.Now().Add(time.Minute)}
+ c:=&callState{ID:token(),Chat:chat,Caller:u.ID,CallerName:u.Name,Callee:peer,CalleeName:peerName,Mode:x.Mode,Status:"ringing",Expires:time.Now().Add(time.Minute)}
  h.calls[c.ID]=c;h.active[u.ID]=c.ID;h.active[peer]=c.ID;out:=*c;h.mu.Unlock()
  s.events.notify(u.ID,peer);send(w,201,out)
 }
@@ -65,6 +69,7 @@ func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
  case "answer":valid=c.Status=="accepted"&&u.ID==c.Callee&&len(x.Data)>0
  case "ice":valid=c.Status=="accepted"&&len(x.Data)>0
  }
+ if c.Status=="ended"&&x.Kind=="end"{out:=*c;h.mu.Unlock();send(w,200,out);return}
  if !valid{h.mu.Unlock();fail(w,409,"INVALID_CALL_STATE");return}
  if x.Kind=="accept"{c.Status="accepted";c.Expires=time.Now().Add(2*time.Hour)}
  if x.Kind=="decline"||x.Kind=="end"{c.Status="ended";c.Expires=time.Now().Add(time.Minute);delete(h.active,c.Caller);delete(h.active,c.Callee);c.Signals=nil

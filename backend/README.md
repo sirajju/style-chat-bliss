@@ -11,8 +11,19 @@ BLISS_ORIGIN=http://localhost:8080 BLISS_DEV_INSECURE_COOKIE=1 go run .
 Use the same localhost hostname for frontend and proxy. Production: HTTPS reverse proxy, set BLISS_ORIGIN to exact public origin, never enable insecure cookies. Database file contains private messages; protect filesystem and backups. Default listen address loopback:8090. BLISS_DB sets database path.
 
 Endpoints: GET /health; POST /auth/register (firstName,lastName,email,password); POST /auth/login (email,password); GET /auth/get-session; POST /auth/logout; GET /chats; POST /chats (email); GET /chats/{chat}/messages?before=ID; POST /chats/{chat}/messages (text); PATCH/DELETE /chats/{chat}/messages/{message} (PATCH text).
-Timestamps are Unix seconds. All chat routes require session and membership; edit/delete limited to sender. Lists bounded to 200 chats/100 messages. No email verification yet; do not present email ownership as verified. No password reset, groups, realtime, attachments or calls yet. Authentication concurrency bounded to two bcrypt operations; per-client rate limiting and production security review still required. Not production ready. No benchmark claims before measurement.
+Timestamps are Unix seconds. All chat routes require session and membership; edit/delete limited to sender. Lists bounded to 200 chats/100 messages. No email verification yet; do not present email ownership as verified. No password reset, groups or attachments yet. SSE realtime and direct call signaling are implemented. Authentication concurrency bounded to two bcrypt operations; per-client rate limiting and production security review still required. Not production ready. No benchmark claims before measurement.
 
 PUT /chats/{chat}/messages/{message}/flags accepts exactly one boolean field: pinned (shared by both participants) or bookmarked (private to current account). Idempotent updates; deleted messages excluded from history. Existing databases gain tables on startup.
 
-Signaling foundation: POST /chats/{chat}/calls (mode audio/video), GET /calls, GET /calls/{call}, POST /calls/{call}/signals (kind accept/decline/end/offer/answer/ice, optional data). Participant-only, ephemeral single-process state, SSE invalidation; clients deduplicate signals by seq. No media relay or browser integration yet. Ringing expires after one minute; accepted calls after two hours; ended state retained one minute. Limits are configuration, not benchmark results.
+Signaling foundation: POST /chats/{chat}/calls (mode audio/video), GET /calls, GET /calls/{call}, POST /calls/{call}/signals (kind accept/decline/end/offer/answer/ice, optional data). Participant-only, ephemeral single-process state, SSE invalidation; clients deduplicate signals by seq. Browser WebRTC integration exists; no media relay or two-device verification yet. Ringing expires after one minute; accepted calls after two hours; ended state retained one minute. Limits are configuration, not benchmark results.
+
+### Windows PowerShell
+```powershell
+cd backend
+$env:CGO_ENABLED="1"
+$env:BLISS_ORIGIN="http://localhost:8080"
+$env:BLISS_DEV_INSECURE_COOKIE="1"
+go mod tidy
+go run .
+```
+Requires GCC on PATH (for example MSYS2 UCRT64). In a second terminal at repo root: npm install; npm run dev. Open http://localhost:8080, or /preview for the local UI demo. Use localhost consistently. For a messaging smoke test register two different test accounts in separate browser profiles, create a direct chat using the other account's email, send/edit/reply and reload. For calls use localhost or HTTPS and allow media permissions. Do not enable insecure cookies in production.

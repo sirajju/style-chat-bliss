@@ -5,17 +5,23 @@ import {Button} from "@/components/ui/button";
 import {Avatar,AvatarFallback} from "@/components/ui/avatar";
 import {useAxios} from "@/hooks/use-axios";
 
-type Call={id:string;caller:string;callee:string;mode:"audio"|"video";status:string};
+type Call={id:string;caller:string;callee:string;callerName:string;calleeName:string;mode:"audio"|"video";status:string};
 type Signal={seq:number;kind:string;data:RTCSessionDescriptionInit|RTCIceCandidateInit};
 export default function VideoCall(){
- const [params]=useSearchParams(),id=params.get("id")||"",name=params.get("contact")||"Contact";
+ const [params]=useSearchParams(),id=params.get("id")||"",fallbackName=params.get("contact")||"Contact";
  const navigate=useNavigate(),{fetch}=useAxios();
  const [call,setCall]=useState<Call|null>(null),[uid,setUid]=useState(""),[status,setStatus]=useState("Connecting to signaling…"),[error,setError]=useState(""),[muted,setMuted]=useState(false),[camera,setCamera]=useState(true),[connected,setConnected]=useState(false),[seconds,setSeconds]=useState(0);
  const local=useRef<HTMLVideoElement>(null),remote=useRef<HTMLVideoElement>(null),media=useRef<MediaStream|null>(null),pc=useRef<RTCPeerConnection|null>(null),action=useRef(false);
+ const name=call&&uid?(call.caller===uid?call.calleeName:call.callerName)||fallbackName:fallbackName;
  const endpoint="/calls/"+encodeURIComponent(id);
+ const closed=useRef(false);
+ const active=useRef(false);
+ const cleanupTimer=useRef<number|null>(null);
  const signal=async(kind:string,data?:unknown)=>{const result=await fetch(endpoint+"/signals",{method:"POST",data:{kind,...(data?{data}:{})}});if(result.status!==200)throw Error("Signaling failed: "+kind);};
  useEffect(()=>{
   if(!id){setError("No call selected.");return;}
+  if(cleanupTimer.current!==null){window.clearTimeout(cleanupTimer.current);cleanupTimer.current=null;}
+  closed.current=false;active.current=false;
   let stopped=false,running=false,queued=false,terminal=false,last=0,offered=false;const candidates:RTCIceCandidateInit[]=[];
   let queue=Promise.resolve();
   const send=(kind:string,data?:unknown)=>{queue=queue.then(async()=>{if(!stopped)await signal(kind,data);}).catch(e=>{if(!stopped)setError(String(e));});return queue;};
@@ -39,10 +45,10 @@ export default function VideoCall(){
    try{
     if(!me){const session=await fetch("/auth/get-session");if(session.status!==200)throw Error("Session unavailable");me=session.data.id;if(!stopped)setUid(me);}
     const result=await fetch(endpoint);if(stopped)return;
-    if(result.status===404){terminal=true;setStatus("Call ended or expired");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
+    if(result.status===404){terminal=true;closed.current=true;active.current=false;setStatus("Call ended or expired");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
     if(result.status!==200)throw Error("Call service unavailable");
-    const c:Call=result.data.call;setCall(c);
-    if(c.status==="ended"){terminal=true;setStatus("Call ended");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
+    const c:Call=result.data.call;setCall(c);active.current=c.status!=="ended";
+    if(c.status==="ended"){terminal=true;closed.current=true;setStatus("Call ended");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
     if(c.status==="ringing"){setStatus(c.callee===me?"Incoming call…":"Calling…");return;}
     const peer=await setup(c);if(stopped)return;
     if(c.caller===me&&!offered){offered=true;const offer=await peer.createOffer();await peer.setLocalDescription(offer);await send("offer",offer);}
@@ -60,11 +66,14 @@ export default function VideoCall(){
   const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void tick();},1000);
   // A slow reconciliation also detects server-side expiry, which does not emit an event.
   const reconcile=window.setInterval(tick,15000);
+  const endOnLeave=()=>{if(!active.current||closed.current)return;closed.current=true;active.current=false;void window.fetch(base+endpoint+"/signals",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"end"}),keepalive:true}).catch(()=>{});};
+  const onPageHide=(event:PageTransitionEvent)=>{if(!event.persisted)endOnLeave();};
+  window.addEventListener("pagehide",onPageHide);
   void tick();
-  return()=>{stopped=true;stream.close();window.clearInterval(reconcile);window.clearInterval(timer);pc.current?.close();pc.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;};
+  return()=>{window.removeEventListener("pagehide",onPageHide);cleanupTimer.current=window.setTimeout(endOnLeave,0);stopped=true;stream.close();window.clearInterval(reconcile);window.clearInterval(timer);pc.current?.close();pc.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;};
  },[id,fetch]);
  useEffect(()=>{if(!connected)return;const t=window.setInterval(()=>setSeconds(s=>s+1),1000);return()=>window.clearInterval(t);},[connected]);
- const act=async(kind:string,leave=false)=>{if(action.current)return;action.current=true;try{await signal(kind);if(leave)navigate("/chat");}catch(e){setError(String(e));}finally{action.current=false;}};
+ const act=async(kind:string,leave=false)=>{if(action.current)return;action.current=true;try{await signal(kind);if(leave){closed.current=true;active.current=false;navigate("/chat");}}catch(e){setError(String(e));}finally{action.current=false;}};
  const incoming=call?.status==="ringing"&&call.callee===uid;
  return <div className="h-[100dvh] overflow-hidden relative bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white flex flex-col items-center justify-between p-4 sm:p-8">
  <video ref={remote} autoPlay playsInline className="absolute inset-0 w-full h-full object-contain"/>
