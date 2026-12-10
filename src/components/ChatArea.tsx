@@ -64,10 +64,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
   // Show onboarding if no chat is selected and no messages
   if (!selectedChat && messages.length === 0) {
     return (
-      <OnboardingScreen 
-        onStartChat={handleStartChat}
-        onPanelChange={onPanelChange}
-      />
+      <OnboardingScreen onStartChat={handleStartChat} />
     );
   }
 

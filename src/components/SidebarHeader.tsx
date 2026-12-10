@@ -1,6 +1,6 @@
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Search, MessageCircle, Plus, MoreVertical } from "lucide-react";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { Search, MessageCircle, Plus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ActivePanel } from "@/pages/Index";
@@ -32,25 +32,23 @@ export const SidebarHeader = ({
           </div>
           <div>
             <h1 className="font-bold text-xl text-gray-900 dark:text-foreground tracking-tight">Whatsapp</h1>
-            <p className="text-xs text-gray-600 dark:text-muted-foreground font-medium">{chatCount} active chats</p>
+            <p className="text-xs text-gray-600 dark:text-muted-foreground font-medium">{chatCount} chats</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
           <Button 
-            size="icon" 
+            size="icon" aria-label="New conversation" 
             variant="ghost" 
             className={`h-8 w-8 rounded-lg transition-all duration-200 ${
               activePanel === 'new-chat' 
                 ? 'bg-emerald-200/80 text-emerald-700' 
-                : 'hover:bg-emerald-100/80 text-gray-600'
+                : 'hover:bg-accent text-muted-foreground'
             }`}
             onClick={() => onPanelChange('new-chat')}
           >
             <Plus className="h-4 w-4" />
           </Button>
-          <Button size="icon" variant="ghost" className="h-8 w-8 hover:bg-emerald-100/80 rounded-lg transition-all duration-200">
-            <MoreVertical className="h-4 w-4 text-gray-600" />
-          </Button>
+          <ThemeToggle />
         </div>
       </div>
       
@@ -58,7 +56,8 @@ export const SidebarHeader = ({
       <div className="relative">
         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
         <Input
-          placeholder="Search conversations..."
+          aria-label="Search conversations"
+          placeholder="Search conversations…"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           className="pl-10 pr-4 py-3 bg-white/90 dark:bg-background/90 border-0 focus:bg-white dark:focus:bg-background focus:ring-2 focus:ring-emerald-200 transition-all duration-200 rounded-xl shadow-sm text-sm placeholder:text-gray-500"

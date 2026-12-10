@@ -58,7 +58,7 @@ export function MessageBubble({
         <div
           className={`px-3.5 py-2.5 rounded-2xl shadow-sm min-w-0 break-words ${
             message.isOwn
-              ? 'bg-emerald-500 text-white dark:bg-emerald-600 ' + (grouped ? '' : 'rounded-br-md')
+              ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
           }`}
         >

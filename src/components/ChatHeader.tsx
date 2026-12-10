@@ -33,7 +33,7 @@ export function ChatHeader({ selectedChat }: ChatHeaderProps) {
           <div className="relative">
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
-              <AvatarFallback className="bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-medium">
+              <AvatarFallback>
                 {selectedChat.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
             </Avatar>

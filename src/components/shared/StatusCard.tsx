@@ -25,11 +25,11 @@ const StatusCard: React.FC<StatusCardProps> = ({
         <Icon className="w-8 h-8 text-white" />
       </div>
       
-      <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+      <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-foreground mb-4">
         {title}
       </h1>
       
-      <p className="text-lg text-gray-600 mb-6 leading-relaxed">
+      <p className="text-lg text-gray-600 dark:text-muted-foreground mb-6 leading-relaxed">
         {description}
       </p>
 

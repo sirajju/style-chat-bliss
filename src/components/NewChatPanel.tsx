@@ -119,13 +119,13 @@ export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false
         {/* Search Bar */}
         <div className="p-4 border-b border-gray-100 dark:border-border">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-muted-foreground" size={20} />
             <input
               type="text"
               placeholder="Search contacts..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 bg-gray-50 rounded-full border-none focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full pl-10 pr-4 py-3 bg-gray-50 dark:bg-muted rounded-full border-none focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
         </div>
@@ -172,7 +172,7 @@ export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false
                 <div className="relative">
                   <Avatar className="w-12 h-12">
                     <AvatarImage src={contact.avatar} alt={contact.name} />
-                    <AvatarFallback className="bg-gradient-to-r from-emerald-400 to-teal-400 text-white">
+                    <AvatarFallback>
                       {contact.name.split(' ').map(n => n[0]).join('')}
                     </AvatarFallback>
                   </Avatar>

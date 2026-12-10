@@ -82,7 +82,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
             <div className="relative">
               <Avatar className="w-16 h-16">
                 <AvatarImage src="/placeholder.svg" alt="Your profile" />
-                <AvatarFallback className="bg-gradient-to-r from-emerald-400 to-teal-400 text-white text-lg">
+                <AvatarFallback>
                   YO
                 </AvatarFallback>
               </Avatar>
@@ -93,8 +93,8 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
             <div className="flex-1">
               <div className="flex items-center space-x-2">
                 <h2 className="text-xl font-semibold text-gray-900 dark:text-foreground">Your Name</h2>
-                <button onClick={() => onPanelChange?.("profile")} className="p-1 hover:bg-gray-100 rounded">
-                  <Edit className="text-gray-400" size={16} />
+                <button onClick={() => onPanelChange?.("profile")} className="p-1 hover:bg-gray-100 dark:hover:bg-accent rounded">
+                  <Edit className="text-gray-400 dark:text-muted-foreground" size={16} />
                 </button>
               </div>
               <p className="text-gray-500 dark:text-muted-foreground">Available</p>
@@ -149,13 +149,13 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
                     className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors text-left"
                   >
                     <div className="w-10 h-10 bg-gray-100 dark:bg-muted rounded-full flex items-center justify-center">
-                      <item.icon className="text-gray-600" size={20} />
+                      <item.icon className="text-gray-600 dark:text-muted-foreground" size={20} />
                     </div>
                     <div className="flex-1">
                       <div className="font-medium text-gray-900 dark:text-foreground">{item.label}</div>
                       <div className="text-sm text-gray-500 dark:text-muted-foreground">{item.description}</div>
                     </div>
-                    <ChevronRight className="text-gray-400" size={20} />
+                    <ChevronRight className="text-gray-400 dark:text-muted-foreground" size={20} />
                   </button>
                 ))}
               </div>
