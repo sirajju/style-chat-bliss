@@ -25,10 +25,16 @@ type callState struct {
  Status string `json:"status"`
  Expires time.Time `json:"expires"`
  Signals []callSignal `json:"-"`
+ CallerSeen time.Time `json:"-"`
+ CalleeSeen time.Time `json:"-"`
 }
 type callHub struct { mu sync.Mutex; calls map[string]*callState; active map[string]string }
+const callIdleTimeout = 90*time.Second
+func(c *callState) touch(id string, now time.Time) {
+ if c.Status!="accepted"{return};if id==c.Caller{c.CallerSeen=now}else if id==c.Callee{c.CalleeSeen=now}
+}
 func(h *callHub) prune(now time.Time) {
- for id,c:=range h.calls { if !now.Before(c.Expires) {delete(h.calls,id);if h.active[c.Caller]==id{delete(h.active,c.Caller)};if h.active[c.Callee]==id{delete(h.active,c.Callee)}} }
+ for id,c:=range h.calls { if !now.Before(c.Expires)||(c.Status=="accepted"&&(now.Sub(c.CallerSeen)>=callIdleTimeout||now.Sub(c.CalleeSeen)>=callIdleTimeout)) {delete(h.calls,id);if h.active[c.Caller]==id{delete(h.active,c.Caller)};if h.active[c.Callee]==id{delete(h.active,c.Callee)}} }
 }
 func(s *server) startCall(w http.ResponseWriter,r *http.Request,u user){
  var x struct{Mode string};if !decode(w,r,&x){return}
@@ -52,7 +58,7 @@ func(s *server) listCalls(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) getCall(w http.ResponseWriter,r *http.Request,u user){
  h:=&s.calls;h.mu.Lock();h.prune(time.Now());c:=h.calls[r.PathValue("call")]
  if c==nil||(c.Caller!=u.ID&&c.Callee!=u.ID){h.mu.Unlock();fail(w,404,"CALL_NOT_FOUND");return}
- out:=*c;signals:=[]callSignal{};for _,v:=range c.Signals{if v.From!=u.ID{signals=append(signals,v)}};h.mu.Unlock()
+ c.touch(u.ID,time.Now());out:=*c;signals:=[]callSignal{};for _,v:=range c.Signals{if v.From!=u.ID{signals=append(signals,v)}};h.mu.Unlock()
  send(w,200,map[string]any{"call":out,"signals":signals})
 }
 func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
@@ -71,7 +77,7 @@ func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
  }
  if c.Status=="ended"&&x.Kind=="end"{out:=*c;h.mu.Unlock();send(w,200,out);return}
  if !valid{h.mu.Unlock();fail(w,409,"INVALID_CALL_STATE");return}
- if x.Kind=="accept"{c.Status="accepted";c.Expires=time.Now().Add(2*time.Hour)}
+ if x.Kind=="accept"{c.Status="accepted";now:=time.Now();c.Expires=now.Add(2*time.Hour);c.CallerSeen=now;c.CalleeSeen=now}
  if x.Kind=="decline"||x.Kind=="end"{c.Status="ended";c.Expires=time.Now().Add(time.Minute);delete(h.active,c.Caller);delete(h.active,c.Callee);c.Signals=nil
  }else if x.Kind!="accept"{
  // Bound total retained payload per call to 256 KiB and 128 signals.
@@ -79,5 +85,5 @@ func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
  if len(c.Signals)>=128||size>256<<10{h.mu.Unlock();fail(w,429,"SIGNAL_LIMIT");return}
  c.Signals=append(c.Signals,callSignal{Seq:uint64(len(c.Signals)+1),From:u.ID,Kind:x.Kind,Data:x.Data})
  }
- a,b:=c.Caller,c.Callee;out:=*c;h.mu.Unlock();s.events.notify(a,b);send(w,200,out)
+ c.touch(u.ID,time.Now());a,b:=c.Caller,c.Callee;out:=*c;h.mu.Unlock();s.events.notify(a,b);send(w,200,out)
 }

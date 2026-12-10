@@ -27,3 +27,7 @@ go mod tidy
 go run .
 ```
 Requires GCC on PATH (for example MSYS2 UCRT64). In a second terminal at repo root: npm install; npm run dev. Open http://localhost:8080, or /preview for the local UI demo. Use localhost consistently. For a messaging smoke test register two different test accounts in separate browser profiles, create a direct chat using the other account's email, send/edit/reply and reload. For calls use localhost or HTTPS and allow media permissions. Do not enable insecure cookies in production.
+
+Accepted calls additionally expire after 90 seconds without authenticated call-detail reads or valid signaling from either participant. The browser already reconciles every 15 seconds. Expiry is lazy on call API access, not a background timer; long browser suspension can terminate a call. The two-hour absolute cap remains.
+
+CMD users: use `set CGO_ENABLED=1`, `set BLISS_ORIGIN=http://localhost:8080`, and `set BLISS_DEV_INSECURE_COOKIE=1` without quotes around values. Verify `go env CGO_ENABLED` returns 1 and `gcc --version` succeeds.
