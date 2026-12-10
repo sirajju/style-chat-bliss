@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 
 interface ChatAreaProps {
@@ -26,6 +27,7 @@ interface ChatAreaProps {
 
 export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
+  const { fetch } = useAxios();
 
   const [reply, setReply] = useState<Message | null>(null);
   const [edit, setEdit] = useState<{id: string; text: string} | null>(null);
@@ -51,8 +53,14 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
   };
   const handleReportMessage = () => toast({title: "Reporting unavailable", description: "A reporting service is not connected."});
   const handleMessageInfo = (id: string) => { const m = find(id); if (m) toast({title: "Message info", description: m.timestamp + " · " + m.status}); };
-  const handleDownloadMessage = (id: string) => {
+  const handleDownloadMessage = async (id: string) => {
     const m = find(id); if (!m) return;
+    if (m.attachment && selectedChat && !preview) {
+      const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {responseType:"blob"});
+      if(result.status!==200 || !(result.data instanceof Blob)){toast({title:"Download failed",variant:"destructive"});return;}
+      const url=URL.createObjectURL(result.data);
+      const a=document.createElement("a");a.href=url;a.download=m.attachment.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+    }
     const url = URL.createObjectURL(new Blob([m.text], {type: "text/plain"}));
     const a = document.createElement("a"); a.href = url; a.download = "message.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -93,7 +101,11 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
       />
 
       {reply && <div className="shrink-0 border-t border-emerald-100 dark:border-emerald-900 bg-background px-4 py-3 flex items-center gap-3"><div className="min-w-0 flex-1 border-l-4 border-emerald-500 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2"><p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{reply.isOwn ? "You" : selectedChat.name}</p><p className="truncate text-sm text-muted-foreground">{reply.text}</p></div><Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => setReply(null)}><X className="h-4 w-4"/></Button></div>}
-      <EnhancedMessageInput disabled={busy} onSendMessage={async text => {const ok=await onSendMessage(text, reply ? {id: reply.id, text: reply.text, sender: reply.isOwn ? "You" : selectedChat.name} : undefined); if(ok)setReply(null); return ok;}} />
+      <EnhancedMessageInput disabled={busy} onAttachment={preview ? undefined : async (file, signal, progress) => {
+        const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
+        if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:String(result.data?.code || 'Try again'),variant:'destructive'});
+        return result.status===201;
+      }} onSendMessage={async text => {const ok=await onSendMessage(text, reply ? {id: reply.id, text: reply.text, sender: reply.isOwn ? "You" : selectedChat.name} : undefined); if(ok)setReply(null); return ok;}} />
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
       <Dialog open={!!forward} onOpenChange={open => !open && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>Forward message</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy} onClick={async () => {if(forward && await onForward(c.id, forward.text)) setForward(null);}}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>

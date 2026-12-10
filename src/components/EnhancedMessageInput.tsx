@@ -1,5 +1,5 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Send, Paperclip, Mic, Image, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,17 +9,28 @@ import { EmojiPicker } from './EmojiPicker';
 interface EnhancedMessageInputProps {
   onSendMessage: (text: string) => boolean | Promise<boolean> | void;
   disabled?: boolean;
+  onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void)=>Promise<boolean>;
 }
 
-export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState('');
   const [showAttachments, setShowAttachments] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const fileRef=useRef<HTMLInputElement>(null);
+  const transfer=useRef<AbortController|null>(null);
+  const [progress,setProgress]=useState<number|null>(null);
+  useEffect(()=>()=>transfer.current?.abort(),[]);
+  const upload=async(file:File)=>{
+    if(!onAttachment || transfer.current || disabled)return;
+    if(!file.size || file.size>2*1024*1024){toast({title:'Choose a nonempty file up to 2 MiB',variant:'destructive'});return;}
+    const controller=new AbortController();transfer.current=controller;setProgress(0);
+    try{await onAttachment(file,controller.signal,n=>setProgress(Math.min(100,n)));}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});}finally{transfer.current=null;setProgress(null);}
+  };
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSend = async () => {
-    if (message.trim()) {
+    if (!disabled && !transfer.current && message.trim()) {
       const sent = await onSendMessage(message);
       if(sent === false)return;
       setMessage(prev => prev === message ? '' : prev);
@@ -59,6 +70,8 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
 
   return (
     <div className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <input ref={fileRef} type="file" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}} />
+      {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Attachment Menu */}
       {showAttachments && (
         <div className="mb-3 flex flex-wrap gap-2">
@@ -68,7 +81,8 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
               className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
               onClick={() => {
                 setShowAttachments(false);
-                toast({title: "Attachments unavailable", description: "File upload service is not connected."});
+                if(!onAttachment){toast({title:"Attachments unavailable in preview"});return;}
+                if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.click();}
               }}
             >
               <option.icon size={16} />
@@ -85,6 +99,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
           variant="ghost"
           size="icon"
           className="h-9 w-9 flex-shrink-0"
+          aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || progress!==null}
           onClick={() => setShowAttachments(!showAttachments)}
         >
           <Paperclip className="h-4 w-4" />
@@ -112,7 +127,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
         {message.trim() ? (
           <Button
             onClick={handleSend}
-            disabled={disabled || !message.trim()}
+            disabled={disabled || progress!==null || !message.trim()}
             className="bg-emerald-500 hover:bg-emerald-600 h-9 w-9 p-0 flex-shrink-0"
           >
             <Send className="h-4 w-4" />

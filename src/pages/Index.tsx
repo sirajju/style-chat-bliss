@@ -29,6 +29,7 @@ export interface Message {
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
   replyTo?: { id: string; text: string; sender: string };
+  attachment?: { name: string; size: number };
   edited?: boolean;
   pinned?: boolean;
   bookmarked?: boolean;

@@ -76,3 +76,7 @@ Added atomic SQLite attachment/message creation, member-only downloads, history 
 
 ## Attachment resource bounds and reclamation — 2026-12-10
 Added a process-wide four-transfer nonblocking limit shared by uploads and downloads, returning 429 when saturated. SQLite trigger atomically removes attachment rows on message soft deletion; startup schema also removes previously deleted attachments. Freed SQLite pages can be reused, but file size need not shrink. Corrected invalid Go quote escapes in attachment history SQL. Added regression assertions for reclamation and saturation. Reviewed latest four commits and exact-head backend source; replacement anchors checked. No compilation or runtime tests executed in this connector run. Next: connect composer and authenticated downloads, run regression suite and measure transfer memory.
+
+
+## Frontend attachment integration — 2026-12-11
+Connected existing picker to raw authenticated upload, 2 MiB client validation, progress/cancel controls and attachment download cards using credentialed blob requests. Preview does not simulate uploads. Existing SSE/history refresh supplies committed messages. Cancellation cannot guarantee rollback after server commit. No media previews or attachment forwarding yet. Exact-head source and replacement anchors inspected; build/browser tests not executed. Next: verify two-client upload/download, cancellation, refresh and quota errors; improve attachment forwarding and previews.

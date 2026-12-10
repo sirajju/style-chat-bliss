@@ -1,6 +1,6 @@
 
 import { Message } from "@/pages/Index";
-import { Bookmark, Pin } from "lucide-react";
+import { Bookmark, Pin, FileText, Download } from "lucide-react";
 import MessageMenu from "./MessageMenu";
 
 interface MessageBubbleProps {
@@ -63,9 +63,9 @@ export function MessageBubble({
           }`}
         >
           {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
-          <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+          {message.attachment ? <button type="button" onClick={()=>onDownload(message.id)} className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-current/20 p-2 text-left focus-visible:outline focus-visible:outline-2"><FileText className="h-6 w-6 shrink-0"/><span className="min-w-0 flex-1"><span className="block break-all text-sm font-medium">{message.attachment.name}</span><span className="block text-xs opacity-80">{Math.ceil(message.attachment.size/1024)} KiB</span></span><Download className="h-4 w-4 shrink-0" aria-label="Download"/></button> : <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.text}
-          </p>
+          </p>}
           <div className={`flex items-center gap-1 mt-1 ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
