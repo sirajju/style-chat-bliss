@@ -53,9 +53,13 @@ const Index = () => {
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   useEffect(()=>{
     if(preview)return;
-    let stopped=false,busy=false;
-    const check=async()=>{if(stopped||busy)return;busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;}};
-    void check();const timer=window.setInterval(check,5000);return()=>{stopped=true;window.clearInterval(timer);};
+    let stopped=false,busy=false,queued=false;
+    const check=async()=>{if(stopped)return;if(busy){queued=true;return;}busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;if(queued&&!stopped){queued=false;void check();}}};
+    const base=(import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/,"");
+    const stream=new EventSource(base+"/events",{withCredentials:true});
+    stream.addEventListener("change",check);stream.addEventListener("open",check);
+    const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
+    void check();return()=>{stopped=true;stream.close();window.clearInterval(timer);};
   },[preview,fetch,navigate]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});

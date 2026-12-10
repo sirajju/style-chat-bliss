@@ -16,7 +16,7 @@ export default function VideoCall(){
  const signal=async(kind:string,data?:unknown)=>{const result=await fetch(endpoint+"/signals",{method:"POST",data:{kind,...(data?{data}:{})}});if(result.status!==200)throw Error("Signaling failed: "+kind);};
  useEffect(()=>{
   if(!id){setError("No call selected.");return;}
-  let stopped=false,running=false,last=0,offered=false;const candidates:RTCIceCandidateInit[]=[];
+  let stopped=false,running=false,queued=false,terminal=false,last=0,offered=false;const candidates:RTCIceCandidateInit[]=[];
   let queue=Promise.resolve();
   const send=(kind:string,data?:unknown)=>{queue=queue.then(async()=>{if(!stopped)await signal(kind,data);}).catch(e=>{if(!stopped)setError(String(e));});return queue;};
   const setup=async(c:Call)=>{
@@ -35,14 +35,14 @@ export default function VideoCall(){
   };
   let me="";
   const tick=async()=>{
-   if(stopped||running)return;running=true;
+   if(stopped||terminal)return;if(running){queued=true;return;}running=true;
    try{
     if(!me){const session=await fetch("/auth/get-session");if(session.status!==200)throw Error("Session unavailable");me=session.data.id;if(!stopped)setUid(me);}
     const result=await fetch(endpoint);if(stopped)return;
-    if(result.status===404){setStatus("Call ended or expired");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
+    if(result.status===404){terminal=true;setStatus("Call ended or expired");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
     if(result.status!==200)throw Error("Call service unavailable");
     const c:Call=result.data.call;setCall(c);
-    if(c.status==="ended"){setStatus("Call ended");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
+    if(c.status==="ended"){terminal=true;setStatus("Call ended");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
     if(c.status==="ringing"){setStatus(c.callee===me?"Incoming call…":"Calling…");return;}
     const peer=await setup(c);if(stopped)return;
     if(c.caller===me&&!offered){offered=true;const offer=await peer.createOffer();await peer.setLocalDescription(offer);await send("offer",offer);}
@@ -52,10 +52,16 @@ export default function VideoCall(){
      else if(s.kind==="ice"){if(peer.remoteDescription)await peer.addIceCandidate(s.data as RTCIceCandidateInit);else candidates.push(s.data as RTCIceCandidateInit);}
      last=s.seq;
     }
-   }catch(e){if(!stopped)setError(e instanceof Error?e.message:String(e));}finally{running=false;}
+   }catch(e){if(!stopped)setError(e instanceof Error?e.message:String(e));}finally{running=false;if(queued&&!stopped&&!terminal){queued=false;void tick();}}
   };
-  void tick();const timer=window.setInterval(tick,1000);
-  return()=>{stopped=true;window.clearInterval(timer);pc.current?.close();pc.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;};
+  const base=(import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/,"");
+  const stream=new EventSource(base+"/events",{withCredentials:true});
+  stream.addEventListener("change",tick);stream.addEventListener("open",tick);
+  const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void tick();},1000);
+  // A slow reconciliation also detects server-side expiry, which does not emit an event.
+  const reconcile=window.setInterval(tick,15000);
+  void tick();
+  return()=>{stopped=true;stream.close();window.clearInterval(reconcile);window.clearInterval(timer);pc.current?.close();pc.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;};
  },[id,fetch]);
  useEffect(()=>{if(!connected)return;const t=window.setInterval(()=>setSeconds(s=>s+1),1000);return()=>window.clearInterval(t);},[connected]);
  const act=async(kind:string,leave=false)=>{if(action.current)return;action.current=true;try{await signal(kind);if(leave)navigate("/chat");}catch(e){setError(String(e));}finally{action.current=false;}};
