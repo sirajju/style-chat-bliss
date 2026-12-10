@@ -2,6 +2,7 @@ package main
 
 import (
  "encoding/json"
+ "bytes"
  "net/http"
  "sync"
  "time"
@@ -77,6 +78,9 @@ func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
  }
  if c.Status=="ended"&&x.Kind=="end"{out:=*c;h.mu.Unlock();send(w,200,out);return}
  if !valid{h.mu.Unlock();fail(w,409,"INVALID_CALL_STATE");return}
+ if x.Kind=="offer"||x.Kind=="answer"||x.Kind=="ice"{
+ for _,v:=range c.Signals{if v.From==u.ID&&v.Kind==x.Kind&&bytes.Equal(v.Data,x.Data){c.touch(u.ID,time.Now());out:=*c;h.mu.Unlock();send(w,200,out);return}}
+ }
  if x.Kind=="accept"{c.Status="accepted";now:=time.Now();c.Expires=now.Add(2*time.Hour);c.CallerSeen=now;c.CalleeSeen=now}
  if x.Kind=="decline"||x.Kind=="end"{c.Status="ended";c.Expires=time.Now().Add(time.Minute);delete(h.active,c.Caller);delete(h.active,c.Callee);c.Signals=nil
  }else if x.Kind!="accept"{

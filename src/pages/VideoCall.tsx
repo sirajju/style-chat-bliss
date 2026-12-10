@@ -23,8 +23,22 @@ export default function VideoCall(){
   if(cleanupTimer.current!==null){window.clearTimeout(cleanupTimer.current);cleanupTimer.current=null;}
   closed.current=false;active.current=false;
   let stopped=false,running=false,queued=false,terminal=false,last=0,offered=false;const candidates:RTCIceCandidateInit[]=[];
-  let queue=Promise.resolve();
-  const send=(kind:string,data?:unknown)=>{queue=queue.then(async()=>{if(!stopped)await signal(kind,data);}).catch(e=>{if(!stopped)setError(String(e));});return queue;};
+  let queue=Promise.resolve(),failed=false;
+  const send=(kind:string,data?:unknown)=>{
+   const job=queue.then(async()=>{
+    if(stopped||terminal||failed)throw Error("Signaling closed");
+    for(let attempt=0;attempt<3;attempt++){
+     if(stopped||terminal)throw Error("Call closed");
+     const result=await fetch(endpoint+"/signals",{method:"POST",data:{kind,data},timeout:5000});
+     if(result.status===200)return;
+     if(result.status!==0&&result.status<500)throw Error("Signaling rejected: "+kind);
+     if(attempt<2)await new Promise(resolve=>window.setTimeout(resolve,500*(attempt+1)));
+    }
+    throw Error("Signaling unavailable: "+kind);
+   });
+   queue=job.catch(e=>{if(!stopped&&!terminal){failed=true;setError(String(e));setStatus("Signaling failed — end call and retry");}});
+   return job;
+  };
   const setup=async(c:Call)=>{
    if(pc.current)return pc.current;
    if(!navigator.mediaDevices?.getUserMedia)throw Error("Camera and microphone require HTTPS or localhost.");
@@ -35,13 +49,13 @@ export default function VideoCall(){
    const peer=new RTCPeerConnection({iceServers});pc.current=peer;
    stream.getTracks().forEach(t=>peer.addTrack(t,stream));
    peer.ontrack=e=>{if(remote.current)remote.current.srcObject=e.streams[0]||new MediaStream([e.track]);};
-   peer.onicecandidate=e=>{if(e.candidate)void send("ice",e.candidate.toJSON());};
+   peer.onicecandidate=e=>{if(e.candidate)void send("ice",e.candidate.toJSON()).catch(()=>{});};
    peer.onconnectionstatechange=()=>{if(stopped)return;setConnected(peer.connectionState==="connected");setStatus(peer.connectionState==="connected"?"Connected":peer.connectionState==="failed"?"Connection failed":peer.connectionState==="disconnected"?"Reconnecting…":"Connecting media…");};
    return peer;
   };
   let me="";
   const tick=async()=>{
-   if(stopped||terminal)return;if(running){queued=true;return;}running=true;
+   if(stopped||terminal||failed)return;if(running){queued=true;return;}running=true;
    try{
     if(!me){const session=await fetch("/auth/get-session");if(session.status!==200)throw Error("Session unavailable");me=session.data.id;if(!stopped)setUid(me);}
     const result=await fetch(endpoint);if(stopped)return;
@@ -51,7 +65,7 @@ export default function VideoCall(){
     if(c.status==="ended"){terminal=true;closed.current=true;setStatus("Call ended");setConnected(false);pc.current?.close();media.current?.getTracks().forEach(t=>t.stop());return;}
     if(c.status==="ringing"){setStatus(c.callee===me?"Incoming call…":"Calling…");return;}
     const peer=await setup(c);if(stopped)return;
-    if(c.caller===me&&!offered){offered=true;const offer=await peer.createOffer();await peer.setLocalDescription(offer);await send("offer",offer);}
+    if(c.caller===me&&!offered){const offer=await peer.createOffer();await peer.setLocalDescription(offer);await send("offer",offer);offered=true;}
     for(const s of result.data.signals as Signal[]){
      if(s.seq<=last)continue;
      if(s.kind==="offer"||s.kind==="answer"){await peer.setRemoteDescription(s.data as RTCSessionDescriptionInit);for(const ice of candidates.splice(0))await peer.addIceCandidate(ice);if(s.kind==="offer"){const answer=await peer.createAnswer();await peer.setLocalDescription(answer);await send("answer",answer);}}

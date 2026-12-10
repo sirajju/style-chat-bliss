@@ -10,6 +10,7 @@ func TestCallSignalingAuthorization(t *testing.T){
  request(t,s,"POST",p+"/signals","a",`{"kind":"accept"}`,409)
  request(t,s,"POST",p+"/signals","b",`{"kind":"accept"}`,200)
  request(t,s,"POST",p+"/signals","a",`{"kind":"offer","data":{"sdp":"test"}}`,200)
+ request(t,s,"POST",p+"/signals","a",`{"kind":"offer","data":{"sdp":"test"}}`,200)
  request(t,s,"POST",p+"/signals","c",`{"kind":"ice","data":{}}`,404)
  w=request(t,s,"GET",p,"b","",200)
  var result struct{Signals []callSignal};if err:=json.Unmarshal(w.Body.Bytes(),&result);err!=nil||len(result.Signals)!=1||result.Signals[0].Kind!="offer"{t.Fatal("missing offer",err)}
