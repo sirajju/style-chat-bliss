@@ -38,3 +38,56 @@ export function inspectRaster(bytes) {
   }
   return null;
 }
+
+// Container identification only; the browser audio decoder remains responsible for codec validation.
+export function inspectAudio(bytes) {
+  if (bytes.length < 16 || bytes.length > 2 * 1024 * 1024) return null;
+  const match = (at, values) => at + values.length <= bytes.length && values.every((v,i)=>bytes[at+i]===v);
+  const ascii = (at, value) => match(at, Array.from(value,c=>c.charCodeAt(0)));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Browser MediaRecorder WebM: verify EBML header, then parse its bounded child elements.
+  if (match(0,[0x1a,0x45,0xdf,0xa3])) {
+    const vint = (at, retainMarker) => {
+      if (at>=bytes.length || !bytes[at]) return null;
+      let n=1, mask=128;
+      while (!(bytes[at]&mask)) { n++; mask>>=1; }
+      if (n>4 || at+n>bytes.length) return null;
+      let value=retainMarker?bytes[at]:bytes[at]&(mask-1);
+      for(let i=1;i<n;i++) value=value*256+bytes[at+i];
+      return {n,value};
+    };
+    const size=vint(4,false);
+    if(!size || size.value>4096 || 4+size.n+size.value>bytes.length) return null;
+    let pos=4+size.n, end=pos+size.value, webm=false;
+    while(pos<end){
+      const id=vint(pos,true); if(!id)return null; pos+=id.n;
+      const len=vint(pos,false); if(!len)return null; pos+=len.n;
+      if(pos+len.value>end)return null;
+      if(id.value===0x4282){if(len.value!==4 || !ascii(pos,"webm"))return null;webm=true;}
+      pos+=len.value;
+    }
+    return webm && match(end,[0x18,0x53,0x80,0x67]) ? "audio/webm" : null;
+  }
+  // Ogg Opus: first page must start a logical stream and contain the Opus identification packet.
+  if (ascii(0,"OggS")) {
+    if(bytes.length<47 || bytes[4]!==0 || bytes[5]!==2 || bytes[26]!==1 || bytes[27]<19 || 28+bytes[27]>bytes.length) return null;
+    return ascii(28,"OpusHead") && bytes[36]===1 && bytes[37]>0 && bytes[37]<=2 ? "audio/ogg" : null;
+  }
+  // ISO BMFF: accept common recording brands and a bounded ftyp box.
+  if(ascii(4,"ftyp")){
+    const size=view.getUint32(0);
+    if(size<16 || size>4096 || size>bytes.length || size%4!==0)return null;
+    const brands=["M4A ","isom","iso2","iso5","iso6","mp41","mp42"];
+    if(!brands.some(b=>ascii(8,b)))return null;
+    let pos=size, media=false, metadata=false;
+    while(pos+8<=bytes.length){
+      const len=view.getUint32(pos);
+      if(len<8 || len>bytes.length-pos)return null;
+      if(ascii(pos+4,"mdat") && len>8)media=true;
+      if(ascii(pos+4,"moov") && len>8)metadata=true;
+      pos+=len;
+    }
+    return pos===bytes.length && media && metadata ? "audio/mp4" : null;
+  }
+  return null;
+}
