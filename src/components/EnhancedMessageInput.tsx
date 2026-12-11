@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
+import { useVoiceRecording } from '@/hooks/use-voice-recording';
 
 interface EnhancedMessageInputProps {
   onSendMessage: (text: string) => boolean | Promise<boolean> | void;
@@ -16,21 +17,22 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
   const { toast } = useToast();
   const [message, setMessage] = useState('');
   const [showAttachments, setShowAttachments] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
+  const voice = useVoiceRecording();
+  const voiceBusy = voice.phase !== 'idle';
   const fileRef=useRef<HTMLInputElement>(null);
   const transfer=useRef<AbortController|null>(null);
   const [progress,setProgress]=useState<number|null>(null);
   useEffect(()=>()=>transfer.current?.abort(),[]);
   const upload=async(file:File)=>{
-    if(!onAttachment || transfer.current || disabled)return;
-    if(!file.size || file.size>2*1024*1024){toast({title:'Choose a nonempty file up to 2 MiB',variant:'destructive'});return;}
+    if(!onAttachment || transfer.current || disabled)return false;
+    if(!file.size || file.size>2*1024*1024){toast({title:'Choose a nonempty file up to 2 MiB',variant:'destructive'});return false;}
     const controller=new AbortController();transfer.current=controller;setProgress(0);
-    try{await onAttachment(file,controller.signal,n=>setProgress(Math.min(100,n)));}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});}finally{transfer.current=null;setProgress(null);}
+    try{return await onAttachment(file,controller.signal,n=>{if(!controller.signal.aborted)setProgress(Math.min(100,n));});}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});return false;}finally{transfer.current=null;setProgress(null);}
   };
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSend = async () => {
-    if (!disabled && !transfer.current && message.trim()) {
+    if (!disabled && !voiceBusy && !transfer.current && message.trim()) {
       const sent = await onSendMessage(message);
       if(sent === false)return;
       setMessage(prev => prev === message ? '' : prev);
@@ -99,7 +101,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
           variant="ghost"
           size="icon"
           className="h-9 w-9 flex-shrink-0"
-          aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || progress!==null}
+          aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || progress!==null}
           onClick={() => setShowAttachments(!showAttachments)}
         >
           <Paperclip className="h-4 w-4" />
@@ -113,7 +115,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={handleKeyPress}
             placeholder="Type a message..."
-            disabled={disabled}
+            disabled={disabled || voiceBusy}
             className="pr-12 bg-gray-50/80 dark:bg-muted border-gray-200/50 dark:border-border focus:bg-white dark:focus:bg-background transition-colors"
           />
           
@@ -124,7 +126,9 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
         </div>
 
         {/* Send/Voice Button */}
-        {message.trim() ? (
+        {voiceBusy ? (
+          <Button type="button" size="icon" variant="ghost" aria-label="Cancel voice recording" disabled={progress!==null} onClick={voice.cancel} className="h-9 w-9 shrink-0"><Mic className="h-4 w-4 text-red-500"/></Button>
+        ) : message.trim() ? (
           <Button
             onClick={handleSend}
             disabled={disabled || progress!==null || !message.trim()}
@@ -137,8 +141,8 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
             type="button"
             variant="ghost"
             size="icon"
-            className={`h-9 w-9 flex-shrink-0 ${isRecording ? 'bg-red-100 text-red-600' : ''}`}
-            onClick={() => toast({title: "Voice messages unavailable", description: "Audio upload service is not connected."})}
+            className="h-9 w-9 flex-shrink-0" aria-label="Record voice message" disabled={disabled || progress!==null || !onAttachment}
+            onClick={() => {setShowAttachments(false);void voice.start();}}
           >
             <Mic className="h-4 w-4" />
           </Button>
@@ -146,12 +150,13 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
       </div>
 
       {/* Recording Indicator */}
-      {isRecording && (
-        <div className="mt-2 flex items-center justify-center space-x-2 text-red-600">
-          <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></div>
-          <span className="text-sm">Recording... Tap to stop</span>
-        </div>
-      )}
+      {voice.error && <p role="alert" className="mt-2 text-xs text-destructive">{voice.error}</p>}
+      {voiceBusy && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 p-2">
+        <span role="status" className="flex-1 text-sm">{voice.phase==='requesting'?'Waiting for microphone permission…':voice.phase==='recording'?'Recording · '+voice.seconds+'s / 60s':voice.phase==='stopping'?'Preparing recording…':'Voice message ready'}</span>
+        {voice.phase==='recording' && <Button size="sm" variant="outline" onClick={voice.stop}>Stop</Button>}
+        {voice.phase==='ready' && <><audio controls preload="metadata" src={voice.url} className="w-full h-10"/><Button size="sm" className="bg-emerald-500 hover:bg-emerald-600" disabled={disabled || progress!==null} onClick={async()=>{if(voice.file && await upload(voice.file))voice.cancel();}}>Send recording</Button></>}
+        <Button size="sm" variant="ghost" disabled={progress!==null} onClick={voice.cancel}>Discard</Button>
+      </div>}
     </div>
   );
 };
