@@ -6,7 +6,7 @@ import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
 import { EmptyChat } from "./EmptyChat";
 import { Pin, X, Search, Forward } from "lucide-react";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,8 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
   const [reply, setReply] = useState<Message | null>(null);
   const [edit, setEdit] = useState<{id: string; text: string} | null>(null);
   const [forward, setForward] = useState<Message | null>(null);
+  const forwarding = useRef(false);
+  const [forwardBusy, setForwardBusy] = useState(false);
   const [forwardSearch, setForwardSearch] = useState("");
   const find = (id: string) => messages.find(m => m.id === id);
   const handleEditMessage = (id: string, text: string) => { if (find(id)?.isOwn) setEdit({id, text}); };
@@ -63,6 +65,32 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
     }
     const url = URL.createObjectURL(new Blob([m.text], {type: "text/plain"}));
     const a = document.createElement("a"); a.href = url; a.download = "message.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const forwardTo = async (chatId: string) => {
+    if (!forward || !selectedChat || forwarding.current || busy) return;
+    forwarding.current = true;
+    setForwardBusy(true);
+    try {
+      if (!forward.attachment) {
+        if (await onForward(chatId, forward.text)) setForward(null);
+        return;
+      }
+      if (preview) { toast({title: "Attachment forwarding unavailable in preview"}); return; }
+      const source = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(forward.id) + "/attachment", {responseType: "blob"});
+      if (source.status !== 200 || !(source.data instanceof Blob) || source.data.size !== forward.attachment.size || source.data.size > 2 * 1024 * 1024) {
+        toast({title: "Could not retrieve attachment", variant: "destructive"}); return;
+      }
+      const result = await fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: forward.attachment.name}), {method: "POST", data: source.data, headers: {"Content-Type": "application/octet-stream"}});
+      if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return; }
+      setForward(null);
+      toast({title: "Attachment forwarded"});
+    } catch {
+      toast({title: "Forwarding failed", variant: "destructive"});
+    } finally {
+      forwarding.current = false;
+      setForwardBusy(false);
+    }
   };
 
   const handleStartChat = () => {
@@ -107,7 +135,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
         return result.status===201;
       }} onSendMessage={async text => {const ok=await onSendMessage(text, reply ? {id: reply.id, text: reply.text, sender: reply.isOwn ? "You" : selectedChat.name} : undefined); if(ok)setReply(null); return ok;}} />
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
-      <Dialog open={!!forward} onOpenChange={open => !open && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>Forward message</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy} onClick={async () => {if(forward && await onForward(c.id, forward.text)) setForward(null);}}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
+      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
   );
 }

@@ -80,3 +80,7 @@ Added a process-wide four-transfer nonblocking limit shared by uploads and downl
 
 ## Frontend attachment integration — 2026-12-11
 Connected existing picker to raw authenticated upload, 2 MiB client validation, progress/cancel controls and attachment download cards using credentialed blob requests. Preview does not simulate uploads. Existing SSE/history refresh supplies committed messages. Cancellation cannot guarantee rollback after server commit. No media previews or attachment forwarding yet. Exact-head source and replacement anchors inspected; build/browser tests not executed. Next: verify two-client upload/download, cancellation, refresh and quota errors; improve attachment forwarding and previews.
+
+
+## Attachment forwarding — 2026-12-11
+Forward picker now retrieves actual attachment bytes through the authenticated source endpoint and uploads to the selected destination using existing membership and quota enforcement. Validates byte length and 2 MiB limit, prevents duplicate in-flight clicks, reports failures and closes only on server acknowledgement. Preview does not fake attachment forwarding. Reviewed latest four development commits, exact-head ChatArea, Index and Axios contracts, and checked replacement anchors. No build or runtime tests executed. Client-mediated forwarding consumes download/upload bandwidth and sender quota; ambiguous network failures can still leave a committed copy. Next: two-client verification, safe media previews and transfer lifecycle tests.
