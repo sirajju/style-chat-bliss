@@ -91,3 +91,76 @@ export function inspectAudio(bytes) {
   }
   return null;
 }
+
+ // Identify MP4 handler types and WebM TrackType, without scanning arbitrary payload bytes.
+export function inspectMedia(bytes) {
+  const mime = inspectAudio(bytes);
+  if (!mime || mime === "audio/ogg") return mime;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let audio = false, video = false;
+  if (mime === "audio/mp4") {
+    const boxes = (start, end, visit) => {
+      for (let p=start; p<end;) {
+        if (end-p<8) return false;
+        const n=view.getUint32(p);
+        if(n<8 || n>end-p) return false;
+        const type=String.fromCharCode(...bytes.subarray(p+4,p+8));
+        if(visit(type,p+8,p+n)===false) return false;
+        p+=n;
+      }
+      return true;
+    };
+    const ok=boxes(0,bytes.length,(t,s,e)=>t==="moov" ? boxes(s,e,(t,s,e)=>t==="trak" ? boxes(s,e,(t,s,e)=>t==="mdia" ? boxes(s,e,(t,s,e)=>{
+      if(t==="hdlr"){
+        if(e-s<12) return false;
+        const h=view.getUint32(s+8);
+        if(h===0x76696465) video=true;
+        if(h===0x736f756e) audio=true;
+      }
+    }):true):true):true);
+    if(!ok) return null;
+  } else {
+    const element=(p,end)=>{
+      const read=(at,id)=>{
+        if(at>=end || !bytes[at]) return null;
+        let n=1,mask=128;
+        while(!(bytes[at]&mask)){n++;mask>>=1;}
+        if(n>(id?4:8)||at+n>end)return null;
+        let v=id?bytes[at]:bytes[at]&(mask-1);
+        let unknown=!id && v===mask-1;
+        for(let i=1;i<n;i++){v=v*256+bytes[at+i];unknown=unknown&&bytes[at+i]===255;}
+        return {n,v,unknown};
+      };
+      const id=read(p,true);if(!id)return null;
+      const size=read(p+id.n,false);if(!size)return null;
+      const s=p+id.n+size.n;
+      if(size.unknown)return id.v===0x18538067?{id:id.v,s,e:end}:null;
+      if(!Number.isSafeInteger(size.v)||size.v>end-s)return null;
+      return {id:id.v,s,e:s+size.v};
+    };
+    const header=element(0,bytes.length);if(!header)return null;
+    const segment=element(header.e,bytes.length);if(!segment||segment.id!==0x18538067)return null;
+    for(let p=segment.s;p<segment.e;){
+      const el=element(p,segment.e);if(!el)return null;
+      if(el.id===0x1654ae6b){
+        for(let q=el.s;q<el.e;){
+          const track=element(q,el.e);if(!track)return null;
+          if(track.id===0xae){
+            for(let k=track.s;k<track.e;){
+              const field=element(k,track.e);if(!field)return null;
+              if(field.id===0x83 && field.e-field.s===1){
+                if(bytes[field.s]===1)video=true;
+                if(bytes[field.s]===2)audio=true;
+              }
+              k=field.e;
+            }
+          }
+          q=track.e;
+        }
+        break;
+      }
+      p=el.e;
+    }
+  }
+  return video ? mime.replace("audio/","video/") : audio ? mime : null;
+}
