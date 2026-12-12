@@ -110,3 +110,7 @@ Connected composer edits and emoji insertion to the authenticated typing API; st
 
 ## Typing HTTP regression coverage — 2026-12-12
 Added route-level regression coverage using the existing isolated SQLite fixture: unauthenticated and revoked sessions, nonmember reads/writes, missing/null typing values, peer-only visibility, cross-chat isolation and stop ownership. Reviewed latest four development commits, roadmap, typing implementation, routes and fixture. Local Go 1.23.2 available; git ls-remote failed with Could not resolve host: github.com. New tests not executed; no frontend build or browser verification. Next: run Go regression suite and two-client typing smoke test, implement bounded real presence with explicit freshness semantics.
+
+
+## Connected presence API — 2026-12-12
+Added member-only GET /chats/{chat}/presence with peer connected status derived from existing bounded SSE subscriptions, no additional retained state or database writes. Multiple streams keep presence connected until the last closes; disconnected sockets may remain visible until heartbeat/write failure or session revalidation. This is transport presence, not human activity or last seen. Added HTTP authorization and multi-stream regression coverage. Inspected exact-head routes, event hub and SQLite fixture; route anchor and release contract checked. Tests and build not executed; frontend integration pending. Next: wire selected-chat status with explicit unknown state and test two clients, including reconnect and logout.

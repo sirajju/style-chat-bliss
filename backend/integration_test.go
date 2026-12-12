@@ -123,3 +123,31 @@ func TestTypingHTTPAuthorizationAndIsolation(t *testing.T) {
  request(t,s,"PUT",path,"a",`{"typing":true}`,401)
  expect("ab","b",false)
 }
+
+
+func TestChatPresenceAuthorizationAndMultipleStreams(t *testing.T) {
+ s := fixture(t)
+ path := "/chats/ab/presence"
+ expect := func(uid string, want bool) {
+  t.Helper()
+  w := request(t,s,"GET",path,uid,"",200)
+  expected := "{\"connected\":false}"
+  if want { expected = "{\"connected\":true}" }
+  if strings.TrimSpace(w.Body.String()) != expected { t.Fatalf("presence: %s",w.Body.String()) }
+ }
+ request(t,s,"GET",path,"","",401)
+ request(t,s,"GET",path,"c","",404)
+ expect("a",false)
+ _,release,ok := s.events.subscribe("b")
+ if !ok { t.Fatal("subscribe") }
+ defer release()
+ _,release2,ok := s.events.subscribe("b")
+ if !ok { t.Fatal("subscribe second") }
+ defer release2()
+ expect("a",true)
+ expect("b",false)
+ release()
+ expect("a",true)
+ release2()
+ expect("a",false)
+}
