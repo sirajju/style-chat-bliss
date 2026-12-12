@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
+import { useChatTyping } from "@/hooks/use-chat-typing";
 
 interface ChatAreaProps {
   selectedChat: Chat | null;
@@ -29,6 +30,7 @@ interface ChatAreaProps {
 export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
   const { fetch } = useAxios();
+  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFocus = useRef<HTMLElement | null>(null);
@@ -114,7 +116,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
 
   return (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
-      <ChatHeader selectedChat={selectedChat} />
+      <ChatHeader selectedChat={selectedChat} typing={peerTyping} />
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <MessagesArea
@@ -134,7 +136,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange,
       />
 
       {reply && <div className="shrink-0 border-t border-emerald-100 dark:border-emerald-900 bg-background px-4 py-3 flex items-center gap-3"><div className="min-w-0 flex-1 border-l-4 border-emerald-500 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2"><p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{reply.isOwn ? "You" : selectedChat.name}</p><p className="truncate text-sm text-muted-foreground">{reply.text}</p></div><Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => setReply(null)}><X className="h-4 w-4"/></Button></div>}
-      <EnhancedMessageInput disabled={busy} onAttachment={preview ? undefined : async (file, signal, progress) => {
+      <EnhancedMessageInput onTyping={onTyping} disabled={busy} onAttachment={preview ? undefined : async (file, signal, progress) => {
         const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
         if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:String(result.data?.code || 'Try again'),variant:'destructive'});
         return result.status===201;

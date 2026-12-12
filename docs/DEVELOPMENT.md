@@ -102,3 +102,7 @@ Added authenticated native inline video playback for MP4/WebM and track-aware au
 
 ## Ephemeral typing API — 2026-12-12
 Added authenticated member-only GET/PUT /chats/{chat}/typing, peer-only reads, six-second expiry, explicit stop and a 1024-entry process cap with lazy reclamation. No durable writes or generic SSE invalidations (avoids refreshing message history for each keystroke). Frontend integration remains pending; use selected-chat polling and throttled writes. Added deterministic expiry/isolation/cap test. Reviewed development head, roadmap, main.go, events.go and Index refresh contract; replacement anchors checked. Tests/build not executed in this connector run. Next: wire composer and header, add HTTP authorization tests and execute regression suite.
+
+
+## Conversation typing UI — 2026-12-12
+Connected composer edits and emoji insertion to the authenticated typing API; stop on send, blur, idle, hidden tab and unmount. Selected conversation polls every two seconds while visible, with one read and one serialized write in flight; active writes throttled to two seconds after acknowledgement. Preview makes no typing requests. Header announces typing and avoids an invented last-seen label for real sessions. Reviewed exact-head typing API, Index, ChatArea, ChatHeader, composer and Axios source; checked unique replacement anchors. No build or browser tests executed in this connector run. Stop is best effort; server TTL remains fallback. Next: run two-client typing tests and HTTP authorization regression, then implement real presence.

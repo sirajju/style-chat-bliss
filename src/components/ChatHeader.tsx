@@ -10,9 +10,10 @@ import { Chat } from "@/pages/Index";
 
 interface ChatHeaderProps {
   selectedChat: Chat;
+  typing?: boolean;
 }
 
-export function ChatHeader({ selectedChat }: ChatHeaderProps) {
+export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const {fetch,loading}=useAxios();
@@ -43,8 +44,8 @@ export function ChatHeader({ selectedChat }: ChatHeaderProps) {
           </div>
           <div className="min-w-0">
             <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {selectedChat.isOnline ? 'Online' : 'Last seen recently'}
+            <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "text-sm text-muted-foreground"}>
+              {typing ? "Typing…" : location.pathname === "/preview" ? (selectedChat.isOnline ? "Online" : "Last seen recently") : "Direct conversation"}
             </p>
           </div>
         </div>

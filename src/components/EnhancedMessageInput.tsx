@@ -10,10 +10,11 @@ import { useVoiceRecording } from '@/hooks/use-voice-recording';
 interface EnhancedMessageInputProps {
   onSendMessage: (text: string) => boolean | Promise<boolean> | void;
   disabled?: boolean;
+  onTyping?: (active: boolean) => void;
   onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void)=>Promise<boolean>;
 }
 
-export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment, onTyping }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [message, setMessage] = useState('');
   const [showAttachments, setShowAttachments] = useState(false);
@@ -33,6 +34,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
 
   const handleSend = async () => {
     if (!disabled && !voiceBusy && !transfer.current && message.trim()) {
+      onTyping?.(false);
       const sent = await onSendMessage(message);
       if(sent === false)return;
       setMessage(prev => prev === message ? '' : prev);
@@ -53,6 +55,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
       const end = input.selectionEnd || 0;
       const newMessage = message.slice(0, start) + emoji + message.slice(end);
       setMessage(newMessage);
+      onTyping?.(!!newMessage.trim());
       
       // Focus back to input and set cursor position
       setTimeout(() => {
@@ -61,6 +64,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
       }, 0);
     } else {
       setMessage(prev => prev + emoji);
+      onTyping?.(true);
     }
   };
 
@@ -112,7 +116,8 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment }: 
           <Input
             ref={inputRef}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => { setMessage(e.target.value); onTyping?.(!!e.target.value.trim()); }}
+            onBlur={() => onTyping?.(false)}
             onKeyDown={handleKeyPress}
             placeholder="Type a message..."
             disabled={disabled || voiceBusy}
