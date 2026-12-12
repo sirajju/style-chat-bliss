@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Phone, Video, MoreVertical } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 import { Chat } from "@/pages/Index";
@@ -19,6 +19,45 @@ export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
   const {fetch,loading}=useAxios();
   const location=useLocation();
   const pending=useRef(false);
+  const { fetch: fetchPresence } = useAxios();
+  const preview = location.pathname === "/preview";
+  const [presence, setPresence] = useState<{chatId: string; connected: boolean | null} | null>(null);
+  useEffect(() => {
+    if (preview) return;
+    const chatId = selectedChat.id;
+    let disposed = false;
+    let request: AbortController | null = null;
+    const clear = () => setPresence({chatId, connected: null});
+    const poll = async () => {
+      if (disposed || document.hidden || request) return;
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const result = await fetchPresence("/chats/" + encodeURIComponent(chatId) + "/presence", {signal: controller.signal, timeout: 4000});
+        if (!disposed && !controller.signal.aborted && !document.hidden) {
+          setPresence({chatId, connected: result.status === 200 && typeof result.data?.connected === "boolean" ? result.data.connected : null});
+        }
+      } finally {
+        if (request === controller) request = null;
+      }
+    };
+    const visibility = () => {
+      if (document.hidden) { request?.abort(); request = null; clear(); }
+      else void poll();
+    };
+    clear();
+    void poll();
+    const timer = setInterval(poll, 5000);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      disposed = true;
+      request?.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [selectedChat.id, preview, fetchPresence]);
+  const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
+  const statusText = preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -38,14 +77,14 @@ export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
                 {selectedChat.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
             </Avatar>
-            {selectedChat.isOnline && (
+            {connected === true && (
               <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full"></div>
             )}
           </div>
           <div className="min-w-0">
             <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
             <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "text-sm text-muted-foreground"}>
-              {typing ? "Typing…" : location.pathname === "/preview" ? (selectedChat.isOnline ? "Online" : "Last seen recently") : "Direct conversation"}
+              {typing ? "Typing…" : statusText}
             </p>
           </div>
         </div>
@@ -56,7 +95,7 @@ export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
           <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button>
-          <Button aria-label="Contact information" onClick={() => toast({title: selectedChat.name, description: selectedChat.isOnline ? "Online (sample data)" : "Last seen recently (sample data)"})} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button aria-label="Contact information" onClick={() => toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <MoreVertical className="h-4 w-4" />
           </Button>
         </div>
