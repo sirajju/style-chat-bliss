@@ -90,3 +90,36 @@ func TestExpiredAndRevokedSessions(t *testing.T){
  if _,err:=s.db.Exec("UPDATE sessions SET expires=0 WHERE user_id='b'");err!=nil{t.Fatal(err)}
  request(t,s,"GET","/chats","b","",401)
 }
+
+
+func TestTypingHTTPAuthorizationAndIsolation(t *testing.T) {
+ s := fixture(t)
+ path := "/chats/ab/typing"
+ expect := func(chat, uid string, want bool) {
+  t.Helper()
+  w := request(t,s,"GET","/chats/"+chat+"/typing",uid,"",200)
+  expected := "{\"typing\":false}"
+  if want { expected = "{\"typing\":true}" }
+  if strings.TrimSpace(w.Body.String()) != expected { t.Fatalf("typing %s/%s: %s",chat,uid,w.Body.String()) }
+ }
+ request(t,s,"GET",path,"","",401)
+ request(t,s,"PUT",path,"",`{"typing":true}`,401)
+ request(t,s,"GET",path,"c","",404)
+ request(t,s,"PUT",path,"c",`{"typing":true}`,404)
+ request(t,s,"PUT",path,"a",`{}`,400)
+ request(t,s,"PUT",path,"a",`{"typing":null}`,400)
+ expect("ab","b",false)
+ request(t,s,"PUT",path,"a",`{"typing":true}`,200)
+ expect("ab","b",true)
+ expect("ab","a",false)
+ expect("ac","c",false)
+ request(t,s,"PUT",path,"c",`{"typing":false}`,404)
+ expect("ab","b",true)
+ request(t,s,"PUT",path,"b",`{"typing":false}`,200)
+ expect("ab","b",true)
+ request(t,s,"PUT",path,"a",`{"typing":false}`,200)
+ expect("ab","b",false)
+ request(t,s,"POST","/auth/logout","a","",200)
+ request(t,s,"PUT",path,"a",`{"typing":true}`,401)
+ expect("ab","b",false)
+}

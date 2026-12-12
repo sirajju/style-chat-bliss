@@ -106,3 +106,7 @@ Added authenticated member-only GET/PUT /chats/{chat}/typing, peer-only reads, s
 
 ## Conversation typing UI — 2026-12-12
 Connected composer edits and emoji insertion to the authenticated typing API; stop on send, blur, idle, hidden tab and unmount. Selected conversation polls every two seconds while visible, with one read and one serialized write in flight; active writes throttled to two seconds after acknowledgement. Preview makes no typing requests. Header announces typing and avoids an invented last-seen label for real sessions. Reviewed exact-head typing API, Index, ChatArea, ChatHeader, composer and Axios source; checked unique replacement anchors. No build or browser tests executed in this connector run. Stop is best effort; server TTL remains fallback. Next: run two-client typing tests and HTTP authorization regression, then implement real presence.
+
+
+## Typing HTTP regression coverage — 2026-12-12
+Added route-level regression coverage using the existing isolated SQLite fixture: unauthenticated and revoked sessions, nonmember reads/writes, missing/null typing values, peer-only visibility, cross-chat isolation and stop ownership. Reviewed latest four development commits, roadmap, typing implementation, routes and fixture. Local Go 1.23.2 available; git ls-remote failed with Could not resolve host: github.com. New tests not executed; no frontend build or browser verification. Next: run Go regression suite and two-client typing smoke test, implement bounded real presence with explicit freshness semantics.
