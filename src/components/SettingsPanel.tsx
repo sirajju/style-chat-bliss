@@ -21,6 +21,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useLocation, useNavigate } from "react-router-dom";
 import type { ActivePanel } from "@/pages/Index";
 
+import { Switch } from "@/components/ui/switch";
+
 type ProfileSummary = { name: string; about: string };
 
 interface SettingsPanelProps {
@@ -51,6 +53,27 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
     return () => controller.abort();
   }, [fetch, preview, profileRetry]);
 
+  const {fetch: fetchPrivacy, loading: privacyLoading} = useAxios<{showPresence: boolean}>();
+  const [showPresence, setShowPresence] = useState<boolean | null>(null);
+  const [privacyError, setPrivacyError] = useState(false);
+  const [privacyRetry, setPrivacyRetry] = useState(0);
+  useEffect(() => {
+    if (preview) return;
+    const controller = new AbortController();
+    setPrivacyError(false);
+    void fetchPrivacy('/privacy', {signal: controller.signal}).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.status === 200 && typeof result.data.showPresence === 'boolean') setShowPresence(result.data.showPresence);
+      else setPrivacyError(true);
+    });
+    return () => controller.abort();
+  }, [fetchPrivacy, preview, privacyRetry]);
+  const savePresence = async (value: boolean) => {
+    const result = await fetchPrivacy('/privacy', {method: 'PUT', data: {showPresence: value}});
+    if (result.status === 200 && typeof result.data.showPresence === 'boolean') setShowPresence(result.data.showPresence);
+    else toast({title: 'Privacy setting could not be saved', variant: 'destructive'});
+  };
+
   const initials = profile?.name.trim().split(/\s+/).slice(0, 2)
     .map(word => Array.from(word)[0]).join('').toUpperCase();
 
@@ -59,7 +82,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
       title: 'Account',
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
-        { icon: Shield, label: 'Privacy', description: 'Privacy controls not yet available' },
+        { icon: Shield, label: 'Privacy', description: 'Manage connection status visibility' },
         { icon: Bell, label: 'Notifications', description: 'Notification preferences not yet available' },
       ]
     },
@@ -125,13 +148,24 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
             Quick Settings
           </h3>
           <div className="space-y-4">
-            {['Notifications', 'Read Receipts', 'Online Status'].map(label => (
+            {['Notifications', 'Read Receipts'].map(label => (
               <div key={label} className="flex items-center justify-between gap-3">
                 <p className="font-medium text-gray-900 dark:text-foreground">{label}</p>
                 <span className="text-sm text-muted-foreground">Not yet configurable</span>
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="p-4 border-b border-gray-100 dark:border-border">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">Show connection status</p>
+              <p className="text-sm text-muted-foreground">Allow chat contacts to see whether your app is connected. Typing and read receipts are separate.</p>
+            </div>
+            {showPresence !== null && !preview ? <Switch aria-label="Show connection status" checked={showPresence} disabled={privacyLoading} onCheckedChange={savePresence} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : privacyError ? 'Unavailable' : 'Loading…'}</span>}
+          </div>
+          {privacyError && <Button variant="outline" size="sm" onClick={() => setPrivacyRetry(n => n + 1)}>Retry</Button>}
         </div>
 
         {/* Settings Sections */}
@@ -177,6 +211,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
         <DialogContent><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
           {section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
+          section === "Privacy" ? <p className="text-sm text-muted-foreground">Use Show connection status in Settings to manage visibility. Typing and read receipt controls are not yet available.</p> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
         </DialogContent>

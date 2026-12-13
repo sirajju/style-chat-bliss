@@ -123,3 +123,7 @@ Added authenticated GET/PUT /profile with additive SQLite table, atomic name and
 
 ## Profile regression coverage — 2026-12-13
 Added HTTP tests for default and saved profile data, trimming, peer isolation, immutable email, rejected user ID injection, field validation, session identity refresh, logout and atomic rollback using a SQLite trigger. Reviewed latest four development commits, exact-head profile handler, routes and fixture. Local Go 1.23.2 available; git ls-remote failed with `Could not resolve host: github.com`. Tests added but not executed; no build/browser verification. Next: execute regression suite, replace simulated settings summary and implement server-enforced privacy controls.
+
+
+## Connection visibility privacy — 2026-12-13
+Added authenticated GET/PUT /privacy, additive SQLite user_privacy table and server-side masking of peer connection status (null, not false) when visibility is disabled. Existing accounts default to visible to preserve behavior. SettingsPanel loads and saves the preference with explicit failure feedback; preview does not call the API. Existing ChatHeader treats null as unavailable. Typing and read receipts remain separate and unchanged. Reviewed exact-head main.go, presence.go, profile.go, SettingsPanel, ChatHeader, Axios and App routes; unique replacement anchors checked. No build, Go tests or browser tests executed in this connector run. Next: HTTP regression coverage for default, persistence, authorization, hidden peer and re-enable; two-client smoke test; then read receipt privacy.

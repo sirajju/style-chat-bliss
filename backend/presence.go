@@ -16,5 +16,14 @@ func (s *server) chatPresence(w http.ResponseWriter, r *http.Request, u user) {
   return
  }
  w.Header().Set("Cache-Control", "no-store")
+ var visible bool
+ if err := s.db.QueryRowContext(r.Context(), "SELECT COALESCE((SELECT show_presence FROM user_privacy WHERE user_id=?),1)", peer).Scan(&visible); err != nil {
+  fail(w, 500, "PRESENCE_FAILED")
+  return
+ }
+ if !visible {
+  send(w, 200, map[string]any{"connected": nil})
+  return
+ }
  send(w, 200, map[string]bool{"connected": s.events.connected(peer)})
 }
