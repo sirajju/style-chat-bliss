@@ -10,8 +10,28 @@ func(s *server) receipt(w http.ResponseWriter,r *http.Request,u user){
  var found int
  if s.db.QueryRowContext(r.Context(),"SELECT 1 FROM messages WHERE id=? AND chat_id=? AND sender_id<>? AND deleted=0",mid,id,u.ID).Scan(&found)!=nil{fail(w,400,"INVALID_RECEIPT");return}
  read:=int64(0);if x.Read{read=mid}
- res,err:=s.db.ExecContext(r.Context(),`INSERT INTO chat_receipts(chat_id,user_id,delivered,read_id) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET delivered=max(delivered,excluded.delivered),read_id=max(read_id,excluded.read_id) WHERE delivered<excluded.delivered OR read_id<excluded.read_id`,id,u.ID,mid,read)
+ tx,err:=s.db.BeginTx(r.Context(),nil)
+ if err!=nil{fail(w,500,"RECEIPT_FAILED");return};defer tx.Rollback()
+ if x.Read {
+  if _,err=tx.ExecContext(r.Context(),"INSERT INTO private_reads(chat_id,user_id,read_id) VALUES(?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET read_id=max(read_id,excluded.read_id)",id,u.ID,mid);err!=nil{fail(w,500,"RECEIPT_FAILED");return}
+  var enabled bool
+  if err=tx.QueryRowContext(r.Context(),"SELECT COALESCE((SELECT enabled FROM read_privacy WHERE user_id=?),1)",u.ID).Scan(&enabled);err!=nil{fail(w,500,"RECEIPT_FAILED");return}
+  if !enabled{read=0}
+ }
+ res,err:=tx.ExecContext(r.Context(),`INSERT INTO chat_receipts(chat_id,user_id,delivered,read_id) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET delivered=max(delivered,excluded.delivered),read_id=max(read_id,excluded.read_id) WHERE delivered<excluded.delivered OR read_id<excluded.read_id`,id,u.ID,mid,read)
  if err!=nil{fail(w,500,"RECEIPT_FAILED");return}
- n,err:=res.RowsAffected();if err!=nil{fail(w,500,"RECEIPT_FAILED");return};if n>0{s.notifyChat(r.Context(),id)}
+ n,err:=res.RowsAffected();if err!=nil{fail(w,500,"RECEIPT_FAILED");return};if tx.Commit()!=nil{fail(w,500,"RECEIPT_FAILED");return};if n>0{s.notifyChat(r.Context(),id)}else if x.Read{s.events.notify(u.ID)}
  send(w,200,map[string]bool{"ok":true})
+}
+
+func(s *server) readPrivacy(w http.ResponseWriter,r *http.Request,u user){
+ var x struct{ Enabled *bool `json:"enabled"` }
+ if r.Method=="PUT"{
+  if !decode(w,r,&x){return};if x.Enabled==nil{fail(w,400,"INVALID_PRIVACY");return}
+  if _,err:=s.db.ExecContext(r.Context(),"INSERT INTO read_privacy(user_id,enabled) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled",u.ID,*x.Enabled);err!=nil{fail(w,500,"PRIVACY_FAILED");return}
+ }else{
+  var enabled bool
+  if err:=s.db.QueryRowContext(r.Context(),"SELECT COALESCE((SELECT enabled FROM read_privacy WHERE user_id=?),1)",u.ID).Scan(&enabled);err!=nil{fail(w,500,"PRIVACY_FAILED");return};x.Enabled=&enabled
+ }
+ send(w,200,x)
 }
