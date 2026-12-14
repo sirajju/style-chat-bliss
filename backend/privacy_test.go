@@ -1,8 +1,11 @@
 package main
 
 import (
+ "database/sql"
+ "path/filepath"
  "strings"
  "testing"
+ "time"
 )
 
 func TestPrivacyAuthorizationAndPresence(t *testing.T) {
@@ -39,4 +42,56 @@ func TestPrivacyAuthorizationAndPresence(t *testing.T) {
  request(t,s,"POST","/auth/logout","b","",200)
  request(t,s,"GET",path,"b","",401)
  request(t,s,"PUT",path,"b",`{"showPresence":false}`,401)
+}
+
+// Exercise the production file-backed schema across server instances. A hidden
+// peer must stay hidden even after reconnecting to a fresh event hub.
+func TestPresencePrivacySurvivesDatabaseReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bliss.db")
+	open := func() *server {
+		t.Helper()
+		db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		db.SetMaxOpenConns(1)
+		if err := schema(db); err != nil {
+			t.Fatal(err)
+		}
+		return &server{db: db}
+	}
+	first := open()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := first.db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"a", "b"} {
+		exec("INSERT INTO users VALUES(?,?,?,?)", id, id, id+"@example.test", []byte("unused"))
+		exec("INSERT INTO sessions VALUES(?,?,?)", digest(id), id, time.Now().Add(time.Hour).Unix())
+	}
+	exec("INSERT INTO chats VALUES('ab','a','b')")
+	request(t, first, "PUT", "/privacy", "b", `{"showPresence":false}`, 200)
+	if err := first.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened := open()
+	_, release, ok := reopened.events.subscribe("b")
+	if !ok {
+		t.Fatal("subscribe after restart")
+	}
+	defer release()
+	assertPresence := func(want string) {
+		t.Helper()
+		w := request(t, reopened, "GET", "/chats/ab/presence", "a", "", 200)
+		if got := strings.TrimSpace(w.Body.String()); got != want {
+			t.Fatalf("presence after reopening database: got %s, want %s", got, want)
+		}
+	}
+	assertPresence(`{"connected":null}`)
+	request(t, reopened, "PUT", "/privacy", "b", `{"showPresence":true}`, 200)
+	assertPresence(`{"connected":true}`)
 }
