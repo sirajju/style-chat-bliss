@@ -1,7 +1,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Phone, Video, MoreVertical } from "lucide-react";
+import { ArrowLeft, Phone, Video, Info } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -11,9 +11,10 @@ import { Chat } from "@/pages/Index";
 interface ChatHeaderProps {
   selectedChat: Chat;
   typing?: boolean;
+  onBack: () => void;
 }
 
-export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
+export function ChatHeader({ onBack, selectedChat, typing = false }: ChatHeaderProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const {fetch,loading}=useAxios();
@@ -70,7 +71,10 @@ export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
     <div className="shrink-0 border-b border-border bg-background/70 backdrop-blur-sm p-2 sm:p-4">
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <div className="relative">
+          <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          <div className="relative shrink-0">
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
@@ -83,7 +87,7 @@ export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
           </div>
           <div className="min-w-0">
             <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
-            <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "text-sm text-muted-foreground"}>
+            <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
               {typing ? "Typing…" : statusText}
             </p>
           </div>
@@ -96,7 +100,7 @@ export function ChatHeader({ selectedChat, typing = false }: ChatHeaderProps) {
             <Video className="h-4 w-4" />
           </Button>
           <Button aria-label="Contact information" onClick={() => toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
-            <MoreVertical className="h-4 w-4" />
+            <Info className="h-4 w-4" />
           </Button>
         </div>
       </div>

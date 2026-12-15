@@ -1,5 +1,5 @@
 
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { SettingsPanel } from "@/components/SettingsPanel";
@@ -192,7 +192,7 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea key={selectedChat?.id || "empty"}
+          <ChatArea onBack={() => setSelectedChat(null)} key={selectedChat?.id || "empty"}
             selectedChat={selectedChat}
             messages={messages}
             onSendMessage={addMessage}
@@ -214,7 +214,7 @@ const Index = () => {
   };
 
   return (
-    <div className="h-[100dvh] overflow-hidden bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 dark:from-slate-900 dark:via-slate-800/50 dark:to-slate-900">
+    <div className="h-[100dvh] overflow-hidden bg-background">
       <SidebarProvider className="!min-h-0 h-full overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
@@ -224,11 +224,7 @@ const Index = () => {
             activePanel={activePanel}
             onPanelChange={setActivePanel}
           />
-          <main className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col">
-            {/* Add sidebar trigger for mobile */}
-            <div className="md:hidden shrink-0 p-2 border-b border-border bg-background/70 backdrop-blur-sm">
-              <SidebarTrigger />
-            </div>
+          <main className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
             {renderMainContent()}
           </main>
         </div>
