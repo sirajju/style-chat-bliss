@@ -157,3 +157,7 @@ Reviewed development head 638557e, roadmap and report handler/tests. Added atomi
 
 ## Authorized report quota feedback — 2026-12-16
 Reviewed development head cb25337, report handler and regression tests. Report insertion and eligibility fallback now share a SQLite transaction; eligible quota rejection returns 429 REPORT_QUEUE_FULL, while nonmembers, authors and stale message snapshots retain 404. Commit failures return 500. Updated quota regression expectations and added saturated-queue privacy assertions. Unique replacement anchors checked; Go compilation, runtime tests and frontend build not executed. Next: run moderation suite, surface quota feedback in the actual report UI and assess queue abuse resistance.
+
+
+## Report dialog quota feedback — 2026-12-16
+Reviewed development head b8a65c5, roadmap, MessageReports, Axios response contract and report handler. Distinguishes pending queue capacity from request throttling, retains selected reason on failure, adds synchronous in-flight guard and submission label; existing dialog styling retained. Unique source replacement anchors checked. Local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 and Node 22.16.0 available. No full build, Go tests or browser tests executed. Next: execute moderation suite and browser smoke tests, assess queue abuse resistance.
