@@ -1,3 +1,4 @@
+import {GroupReports} from "./MessageReports";
 import { useState } from "react";
 import { Users } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
@@ -98,6 +99,7 @@ export function GroupSettings({
         )}
         {admin && (
           <>
+            <GroupReports chatId={chat.id}/>
             <form
               className="flex gap-2"
               onSubmit={(e) => {
