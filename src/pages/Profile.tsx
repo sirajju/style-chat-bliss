@@ -31,8 +31,8 @@ const Profile = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50">
-      <div className="max-w-2xl mx-auto bg-white/70 backdrop-blur-md shadow-2xl min-h-screen">
+    <div className="min-h-screen bg-gradient-to-br from-emerald-50 dark:from-background via-teal-50 dark:via-background to-cyan-50 dark:to-card">
+      <div className="max-w-2xl mx-auto bg-white/70 dark:bg-card backdrop-blur-md shadow-2xl min-h-screen">
         {/* Header */}
         <div className="bg-gradient-to-r from-emerald-500 to-teal-500 p-4 text-white">
           <div className="flex items-center justify-between">
@@ -62,7 +62,7 @@ const Profile = () => {
             <div className="relative">
               <Avatar className="w-32 h-32 shadow-lg">
                 <AvatarImage src="/placeholder.svg" alt="Profile" />
-                <AvatarFallback className="bg-gradient-to-r from-emerald-400 to-teal-400 text-white text-3xl">
+                <AvatarFallback>
                   {profileData.name.split(' ').map(n => n[0]).join('')}
                 </AvatarFallback>
               </Avatar>
@@ -83,78 +83,78 @@ const Profile = () => {
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Name</label>
+                <label className="block text-sm font-medium text-gray-700 dark:text-foreground mb-2">Name</label>
                 {isEditing ? (
                   <Input
                     value={profileData.name}
                     onChange={(e) => setProfileData({...profileData, name: e.target.value})}
-                    className="bg-white/50"
+                    className="bg-white/50 dark:bg-card"
                   />
                 ) : (
-                  <p className="text-gray-900 font-medium">{profileData.name}</p>
+                  <p className="text-gray-900 dark:text-foreground font-medium">{profileData.name}</p>
                 )}
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">About</label>
+                <label className="block text-sm font-medium text-gray-700 dark:text-foreground mb-2">About</label>
                 {isEditing ? (
                   <Textarea
                     value={profileData.about}
                     onChange={(e) => setProfileData({...profileData, about: e.target.value})}
-                    className="bg-white/50"
+                    className="bg-white/50 dark:bg-card"
                     rows={2}
                   />
                 ) : (
-                  <p className="text-gray-600">{profileData.about}</p>
+                  <p className="text-gray-600 dark:text-muted-foreground">{profileData.about}</p>
                 )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Phone</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-foreground mb-2">Phone</label>
                   <div className="flex items-center space-x-2">
-                    <Phone size={16} className="text-gray-400" />
+                    <Phone size={16} className="text-gray-400 dark:text-muted-foreground" />
                     {isEditing ? (
                       <Input
                         value={profileData.phone}
                         onChange={(e) => setProfileData({...profileData, phone: e.target.value})}
-                        className="bg-white/50 flex-1"
+                        className="bg-white/50 dark:bg-card flex-1"
                       />
                     ) : (
-                      <span className="text-gray-900">{profileData.phone}</span>
+                      <span className="text-gray-900 dark:text-foreground">{profileData.phone}</span>
                     )}
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Email</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-foreground mb-2">Email</label>
                   <div className="flex items-center space-x-2">
-                    <Mail size={16} className="text-gray-400" />
+                    <Mail size={16} className="text-gray-400 dark:text-muted-foreground" />
                     {isEditing ? (
                       <Input
                         value={profileData.email}
                         onChange={(e) => setProfileData({...profileData, email: e.target.value})}
-                        className="bg-white/50 flex-1"
+                        className="bg-white/50 dark:bg-card flex-1"
                       />
                     ) : (
-                      <span className="text-gray-900">{profileData.email}</span>
+                      <span className="text-gray-900 dark:text-foreground">{profileData.email}</span>
                     )}
                   </div>
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Location</label>
+                <label className="block text-sm font-medium text-gray-700 dark:text-foreground mb-2">Location</label>
                 <div className="flex items-center space-x-2">
-                  <MapPin size={16} className="text-gray-400" />
+                  <MapPin size={16} className="text-gray-400 dark:text-muted-foreground" />
                   {isEditing ? (
                     <Input
                       value={profileData.location}
                       onChange={(e) => setProfileData({...profileData, location: e.target.value})}
-                      className="bg-white/50 flex-1"
+                      className="bg-white/50 dark:bg-card flex-1"
                     />
                   ) : (
-                    <span className="text-gray-900">{profileData.location}</span>
+                    <span className="text-gray-900 dark:text-foreground">{profileData.location}</span>
                   )}
                 </div>
               </div>
@@ -173,33 +173,33 @@ const Profile = () => {
           </div>
 
           {/* Stats Section */}
-          <div className="bg-white/50 rounded-xl p-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Activity Stats</h3>
+          <div className="bg-white/50 dark:bg-card rounded-xl p-4">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-foreground mb-4">Activity Stats</h3>
             <div className="grid grid-cols-2 gap-4">
               {stats.map((stat, index) => (
-                <div key={index} className="text-center p-3 bg-white/70 rounded-lg">
+                <div key={index} className="text-center p-3 bg-white/70 dark:bg-card rounded-lg">
                   <div className="text-2xl font-bold text-emerald-600">{stat.value}</div>
-                  <div className="text-sm text-gray-600">{stat.label}</div>
+                  <div className="text-sm text-gray-600 dark:text-muted-foreground">{stat.label}</div>
                 </div>
               ))}
             </div>
           </div>
 
           {/* Privacy & Security */}
-          <div className="bg-white/50 rounded-xl p-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Privacy & Security</h3>
+          <div className="bg-white/50 dark:bg-card rounded-xl p-4">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-foreground mb-4">Privacy & Security</h3>
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-3">
-                  <Shield size={20} className="text-gray-600" />
-                  <span className="text-gray-900">Two-Factor Authentication</span>
+                  <Shield size={20} className="text-gray-600 dark:text-muted-foreground" />
+                  <span className="text-gray-900 dark:text-foreground">Two-Factor Authentication</span>
                 </div>
                 <Badge variant="outline" className="text-emerald-600">Enabled</Badge>
               </div>
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-3">
-                  <Bell size={20} className="text-gray-600" />
-                  <span className="text-gray-900">Last Seen</span>
+                  <Bell size={20} className="text-gray-600 dark:text-muted-foreground" />
+                  <span className="text-gray-900 dark:text-foreground">Last Seen</span>
                 </div>
                 <Badge variant="outline">Everyone</Badge>
               </div>

@@ -34,7 +34,7 @@ const AppContent = () => {
   };
 
   // Show maintenance timer on all pages except maintenance and banned pages
-  const showMaintenanceTimer = !["/maintenance", "/banned"].includes(
+  const showMaintenanceTimer = import.meta.env.VITE_MAINTENANCE_TIMER === "1" && !["/maintenance", "/banned"].includes(
     location.pathname
   );
 
@@ -49,6 +49,7 @@ const AppContent = () => {
       )}
       <Routes>
         <Route path="/" element={<Landing />} />
+        {import.meta.env.DEV && <Route path="/preview" element={<Index />} />}
         <Route
           path="/chat"
           element={
@@ -75,11 +76,11 @@ const AppContent = () => {
         />
         <Route path="/terms" element={<Terms />} />
         <Route path="/privacy" element={<Privacy />} />
-        {/* <Route path="/forgot-password" element={<ForgotPassword />} />
-        <Route path="/new-chat" element={<NewChat />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/call" element={<VideoCall />} /> */}
+        <Route path="/new-chat" element={<Protected><Index key="new-chat" /></Protected>} />
+        <Route path="/settings" element={<Protected><Index key="settings" /></Protected>} />
+        <Route path="/profile" element={<Protected><Index key="profile" /></Protected>} />
+        <Route path="/call" element={<Protected><VideoCall /></Protected>} />
+        <Route path="/forgot-password" element={<Protected isPublic><ForgotPassword /></Protected>} />
         <Route path="/maintenance" element={<Maintenance />} />
         <Route
           path="/banned"

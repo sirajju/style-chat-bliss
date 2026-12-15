@@ -1,46 +1,110 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Phone, Video, MoreVertical } from "lucide-react";
-import { Chat } from "@/pages/Index";
+import { ArrowLeft, Phone, Video } from "lucide-react";
+import { useAxios } from "@/hooks/use-axios";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
+import { useToast } from "@/hooks/use-toast";
+import { ConversationSearch } from "./ConversationSearch";
+import { Chat, Message } from "@/pages/Index";
 
 interface ChatHeaderProps {
   selectedChat: Chat;
+  typing?: boolean;
+  previewMessages?: Message[];
+  onBack: () => void;
 }
 
-export function ChatHeader({ selectedChat }: ChatHeaderProps) {
+export function ChatHeader({ previewMessages, onBack, selectedChat, typing = false }: ChatHeaderProps) {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const {fetch,loading}=useAxios();
+  const location=useLocation();
+  const pending=useRef(false);
+  const { fetch: fetchPresence } = useAxios();
+  const preview = location.pathname === "/preview";
+  const [presence, setPresence] = useState<{chatId: string; connected: boolean | null} | null>(null);
+  useEffect(() => {
+    if (preview) return;
+    const chatId = selectedChat.id;
+    let disposed = false;
+    let request: AbortController | null = null;
+    const clear = () => setPresence({chatId, connected: null});
+    const poll = async () => {
+      if (disposed || document.hidden || request) return;
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const result = await fetchPresence("/chats/" + encodeURIComponent(chatId) + "/presence", {signal: controller.signal, timeout: 4000});
+        if (!disposed && !controller.signal.aborted && !document.hidden) {
+          setPresence({chatId, connected: result.status === 200 && typeof result.data?.connected === "boolean" ? result.data.connected : null});
+        }
+      } finally {
+        if (request === controller) request = null;
+      }
+    };
+    const visibility = () => {
+      if (document.hidden) { request?.abort(); request = null; clear(); }
+      else void poll();
+    };
+    clear();
+    void poll();
+    const timer = setInterval(poll, 5000);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      disposed = true;
+      request?.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [selectedChat.id, preview, fetchPresence]);
+  const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
+  const statusText = preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
+  const call=async(type:string)=>{
+    if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
+    if(pending.current)return;pending.current=true;
+    try{const {status,data}=await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/calls",{method:"POST",data:{mode:type}});
+    if(status===201)navigate("/call?"+new URLSearchParams({id:data.id,contact:selectedChat.name}));
+    else toast({title:"Unable to start call",description:data?.code==="CALL_BUSY"?"A participant is busy.":"Please try again.",variant:"destructive"});}
+    finally{pending.current=false;}
+  };
   return (
-    <div className="border-b border-border bg-background/70 backdrop-blur-sm p-4">
+    <div className="shrink-0 border-b border-border bg-background/70 backdrop-blur-sm p-2 sm:p-4">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="relative">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          <button type="button" aria-label="Contact information"
+            className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
-              <AvatarFallback className="bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-medium">
+              <AvatarFallback>
                 {selectedChat.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
             </Avatar>
-            {selectedChat.isOnline && (
-              <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full"></div>
+            {connected === true && (
+              <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full" />
             )}
-          </div>
-          <div>
-            <h3 className="font-semibold text-foreground">{selectedChat.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {selectedChat.isOnline ? 'Online' : 'Last seen recently'}
+          </button>
+          <div className="min-w-0">
+            <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
+            <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
+              {typing ? "Typing…" : statusText}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
+          <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
-            <MoreVertical className="h-4 w-4" />
-          </Button>
+
         </div>
       </div>
     </div>

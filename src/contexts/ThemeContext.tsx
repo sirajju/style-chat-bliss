@@ -34,28 +34,22 @@ export function ThemeProvider({
   useEffect(() => {
     const root = window.document.documentElement;
     
-    console.log('Theme changing to:', theme);
-
-    root.classList.remove('light', 'dark');
-
+    const preference = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const dark = theme === 'system' ? preference.matches : theme === 'dark';
+      root.classList.toggle('dark', dark);
+      root.classList.toggle('light', !dark);
+    };
+    apply();
     if (theme === 'system') {
-      const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
-        .matches
-        ? 'dark'
-        : 'light';
-
-      console.log('System theme detected:', systemTheme);
-      root.classList.add(systemTheme);
-      return;
+      preference.addEventListener('change', apply);
+      return () => preference.removeEventListener('change', apply);
     }
-
-    root.classList.add(theme);
   }, [theme]);
 
   const value = {
     theme,
     setTheme: (theme: Theme) => {
-      console.log('Setting theme to:', theme);
       localStorage.setItem(storageKey, theme);
       setTheme(theme);
     },

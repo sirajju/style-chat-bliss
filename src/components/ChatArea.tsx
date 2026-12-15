@@ -1,109 +1,107 @@
 
+import type { ChatDraft } from "@/lib/chat-drafts";
 import { Chat, Message, ActivePanel } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import { OnboardingScreen } from "./OnboardingScreen";
 import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
+import { AttachmentPreview } from "./AttachmentPreview";
 import { EmptyChat } from "./EmptyChat";
+import { Pin, X, Search, Forward } from "lucide-react";
+import { useState, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
+import { useChatTyping } from "@/hooks/use-chat-typing";
 
 interface ChatAreaProps {
+  onLoadEarlier?: () => Promise<void>;
+  draft?: ChatDraft;
+  onDraftChange: (change: Partial<ChatDraft>) => void;
   selectedChat: Chat | null;
   messages: Message[];
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, replyTo?: Message["replyTo"]) => boolean | Promise<boolean>;
+  onMessagesChange: (messages: Message[]) => boolean | Promise<boolean>;
+  chats: Chat[];
+  onForward: (chatId: string, text: string) => boolean | Promise<boolean>;
+  busy?: boolean;
+  preview?: boolean;
+  onBack: () => void;
   onPanelChange: (panel: ActivePanel) => void;
 }
 
-export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
+  const { fetch } = useAxios();
+  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview);
 
-  const handleEditMessage = (messageId: string, newText: string) => {
-    console.log('Edit message:', messageId, newText);
-    toast({
-      title: "Edit Message",
-      description: "Message editing functionality will be implemented soon.",
-    });
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewFocus = useRef<HTMLElement | null>(null);
+  const previewMessage = previewId ? messages.find(m => m.id === previewId && m.attachment) : undefined;
+  const reply = messages.find(message => message.id === draft?.replyId);
+  const [edit, setEdit] = useState<{id: string; text: string} | null>(null);
+  const [forward, setForward] = useState<Message | null>(null);
+  const forwarding = useRef(false);
+  const [forwardBusy, setForwardBusy] = useState(false);
+  const [forwardSearch, setForwardSearch] = useState("");
+  const find = (id: string) => messages.find(m => m.id === id);
+  const handleEditMessage = (id: string, text: string) => { if (find(id)?.isOwn) setEdit({id, text}); };
+  const handleDeleteMessage = (id: string) => { if (find(id) && (preview || find(id)?.isOwn)) onMessagesChange(messages.filter(m => m.id !== id)); };
+  const handleCopyMessage = async (text: string) => {
+    try { await navigator.clipboard.writeText(text); toast({title: "Copied"}); }
+    catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }
+  };
+  const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
+  const handleForwardMessage = (id: string) => { setForwardSearch(""); setForward(find(id) || null); };
+  const handlePinMessage = (id: string) => onMessagesChange(messages.map(m => m.id === id ? {...m, pinned: !m.pinned} : m));
+  const handleBookmarkMessage = (id: string) => {
+    onMessagesChange(messages.map(m => m.id === id ? {...m, bookmarked: !m.bookmarked} : m));
+  };
+  const handleShareMessage = async (id: string) => {
+    const m = find(id); if (!m) return;
+    if (navigator.share) { try { await navigator.share({text: m.text}); } catch { /* cancelled or unavailable */ } }
+    else await handleCopyMessage(m.text);
+  };
+  const handleReportMessage = () => toast({title: "Reporting unavailable", description: "A reporting service is not connected."});
+  const handleMessageInfo = (id: string) => { const m = find(id); if (m) toast({title: "Message info", description: m.timestamp + " · " + m.status}); };
+  const handleDownloadMessage = async (id: string) => {
+    const m = find(id); if (!m) return;
+    if (m.attachment && selectedChat && !preview) {
+      const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {responseType:"blob"});
+      if(result.status!==200 || !(result.data instanceof Blob)){toast({title:"Download failed",variant:"destructive"});return;}
+      const url=URL.createObjectURL(result.data);
+      const a=document.createElement("a");a.href=url;a.download=m.attachment.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+    }
+    const url = URL.createObjectURL(new Blob([m.text], {type: "text/plain"}));
+    const a = document.createElement("a"); a.href = url; a.download = "message.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const handleDeleteMessage = (messageId: string) => {
-    console.log('Delete message:', messageId);
-    toast({
-      title: "Message Deleted",
-      description: "The message has been deleted.",
-      variant: "destructive",
-    });
-  };
-
-  const handleCopyMessage = (text: string) => {
-    toast({
-      title: "Copied",
-      description: "Message copied to clipboard.",
-    });
-  };
-
-  const handleReplyMessage = (messageId: string) => {
-    console.log('Reply to message:', messageId);
-    toast({
-      title: "Reply",
-      description: "Reply functionality will be implemented soon.",
-    });
-  };
-
-  const handleForwardMessage = (messageId: string) => {
-    console.log('Forward message:', messageId);
-    toast({
-      title: "Forward",
-      description: "Forward functionality will be implemented soon.",
-    });
-  };
-
-  const handlePinMessage = (messageId: string) => {
-    console.log('Pin message:', messageId);
-    toast({
-      title: "Message Pinned",
-      description: "The message has been pinned.",
-    });
-  };
-
-  const handleShareMessage = (messageId: string) => {
-    console.log('Share message:', messageId);
-    toast({
-      title: "Share",
-      description: "Share functionality will be implemented soon.",
-    });
-  };
-
-  const handleBookmarkMessage = (messageId: string) => {
-    console.log('Bookmark message:', messageId);
-    toast({
-      title: "Bookmarked",
-      description: "Message has been bookmarked.",
-    });
-  };
-
-  const handleReportMessage = (messageId: string) => {
-    console.log('Report message:', messageId);
-    toast({
-      title: "Message Reported",
-      description: "Thank you for reporting. We'll review this message.",
-      variant: "destructive",
-    });
-  };
-
-  const handleMessageInfo = (messageId: string) => {
-    console.log('Message info:', messageId);
-    toast({
-      title: "Message Info",
-      description: "Message details will be shown here.",
-    });
-  };
-
-  const handleDownloadMessage = (messageId: string) => {
-    console.log('Download message:', messageId);
-    toast({
-      title: "Message Saved",
-      description: "Message has been saved to your device.",
-    });
+  const forwardTo = async (chatId: string) => {
+    if (!forward || !selectedChat || forwarding.current || busy) return;
+    forwarding.current = true;
+    setForwardBusy(true);
+    try {
+      if (!forward.attachment) {
+        if (await onForward(chatId, forward.text)) setForward(null);
+        return;
+      }
+      if (preview) { toast({title: "Attachment forwarding unavailable in preview"}); return; }
+      const source = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(forward.id) + "/attachment", {responseType: "blob"});
+      if (source.status !== 200 || !(source.data instanceof Blob) || source.data.size !== forward.attachment.size || source.data.size > 2 * 1024 * 1024) {
+        toast({title: "Could not retrieve attachment", variant: "destructive"}); return;
+      }
+      const result = await fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: forward.attachment.name}), {method: "POST", data: source.data, headers: {"Content-Type": "application/octet-stream"}});
+      if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return; }
+      setForward(null);
+      toast({title: "Attachment forwarded"});
+    } catch {
+      toast({title: "Forwarding failed", variant: "destructive"});
+    } finally {
+      forwarding.current = false;
+      setForwardBusy(false);
+    }
   };
 
   const handleStartChat = () => {
@@ -113,10 +111,7 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange 
   // Show onboarding if no chat is selected and no messages
   if (!selectedChat && messages.length === 0) {
     return (
-      <OnboardingScreen 
-        onStartChat={handleStartChat}
-        onPanelChange={onPanelChange}
-      />
+      <OnboardingScreen onStartChat={handleStartChat} />
     );
   }
 
@@ -125,10 +120,12 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange 
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full">
-      <ChatHeader selectedChat={selectedChat} />
+    <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+      <ChatHeader previewMessages={preview ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} />
+      {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <MessagesArea
+        onLoadEarlier={onLoadEarlier}
         messages={messages}
         onEditMessage={handleEditMessage}
         onDeleteMessage={handleDeleteMessage}
@@ -141,9 +138,39 @@ export function ChatArea({ selectedChat, messages, onSendMessage, onPanelChange 
         onReportMessage={handleReportMessage}
         onMessageInfo={handleMessageInfo}
         onDownloadMessage={handleDownloadMessage}
+        onPreviewMessage={preview ? undefined : id => {previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;setPreviewId(id);}}
       />
 
-      <EnhancedMessageInput onSendMessage={onSendMessage} />
+      {draft?.replyId && (
+        <div className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
+          <div className="min-w-0 flex-1 rounded-sm border-l-4 border-emerald-500 bg-emerald-50 px-3 py-2 dark:bg-emerald-950/40">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              {reply ? (reply.isOwn ? "You" : selectedChat.name) : "Original message unavailable"}
+            </p>
+            <p className="truncate text-sm text-muted-foreground">
+              {reply ? reply.text || reply.attachment?.name : "Cancel reply to send as a new message."}
+            </p>
+          </div>
+          <Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => onDraftChange({ replyId: undefined })}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
+      <EnhancedMessageInput
+        message={draft?.text ?? ""}
+        setMessage={text => onDraftChange({ text })}
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} onAttachment={preview ? undefined : async (file, signal, progress) => {
+        const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
+        if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:String(result.data?.code || 'Try again'),variant:'destructive'});
+        return result.status===201;
+      }} onSendMessage={text => onSendMessage(text, reply ? {
+        id: reply.id,
+        text: reply.text,
+        sender: reply.isOwn ? "You" : selectedChat.name,
+      } : undefined)} />
+      {!preview && previewMessage?.attachment && <AttachmentPreview key={previewMessage.id} chatId={selectedChat.id} messageId={previewMessage.id} attachment={previewMessage.attachment} returnFocus={previewFocus.current} onClose={()=>setPreviewId(null)} onDownload={()=>void handleDownloadMessage(previewMessage.id)}/>}
+      <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
+      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
   );
 }

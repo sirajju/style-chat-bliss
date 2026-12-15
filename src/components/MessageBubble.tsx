@@ -1,9 +1,11 @@
 
 import { Message } from "@/pages/Index";
+import { Bookmark, Pin, FileText, Download } from "lucide-react";
 import MessageMenu from "./MessageMenu";
 
 interface MessageBubbleProps {
   message: Message;
+  grouped?: boolean;
   onEdit: (messageId: string, newText: string) => void;
   onDelete: (messageId: string) => void;
   onCopy: (text: string) => void;
@@ -15,10 +17,11 @@ interface MessageBubbleProps {
   onReport: (messageId: string) => void;
   onInfo: (messageId: string) => void;
   onDownload: (messageId: string) => void;
+  onPreview?: (messageId: string) => void;
 }
 
 export function MessageBubble({ 
-  message, 
+  message, grouped,
   onEdit, 
   onDelete, 
   onCopy, 
@@ -29,11 +32,11 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload 
+  onDownload, onPreview 
 }: MessageBubbleProps) {
   return (
     <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
-      <div className="flex items-start space-x-2 max-w-[80%] min-w-0">
+      <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
         {message.isOwn && (
           <MessageMenu
             messageId={message.id}
@@ -54,23 +57,25 @@ export function MessageBubble({
         )}
         
         <div
-          className={`px-4 py-2 rounded-lg min-w-0 break-words ${
+          className={`px-3.5 py-2.5 rounded-2xl shadow-sm min-w-0 break-words ${
             message.isOwn
-              ? 'bg-emerald-500 text-white dark:bg-emerald-600'
-              : 'bg-card border border-border text-foreground dark:bg-card dark:border-border'
+              ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
+              : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
           }`}
         >
-          <p className="text-sm whitespace-pre-wrap break-words overflow-wrap-anywhere">
+          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
+          {message.attachment ? <div className="space-y-2"><button type="button" onClick={()=>onDownload(message.id)} className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-current/20 p-2 text-left focus-visible:outline focus-visible:outline-2"><FileText className="h-6 w-6 shrink-0"/><span className="min-w-0 flex-1"><span className="block break-all text-sm font-medium">{message.attachment.name}</span><span className="block text-xs opacity-80">{Math.ceil(message.attachment.size/1024)} KiB</span></span><Download className="h-4 w-4 shrink-0" aria-label="Download"/></button>{onPreview && /\.(png|jpe?g|ogg|opus|m4a|webm|mp4)$/i.test(message.attachment.name) && <button type="button" onClick={()=>onPreview(message.id)} className="text-xs font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2">{/\.(png|jpe?g)$/i.test(message.attachment.name) ? "Preview image" : "Play media"}</button>}</div> : <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.text}
-          </p>
+          </p>}
           <div className={`flex items-center gap-1 mt-1 ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
             <span className={`text-xs flex-shrink-0 ${
               message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
             }`}>
-              {message.timestamp}
+              {message.edited && "edited · "}{message.timestamp}
             </span>
+            {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Bookmark className="h-3 w-3" aria-label="Bookmarked"/>}
             {message.isOwn && (
               <div className="flex flex-shrink-0">
                 {message.status === 'sent' && (

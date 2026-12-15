@@ -14,7 +14,7 @@ const CTASection = () => {
           Join millions of users who trust us with their conversations
         </p>
         <Link to="/register">
-          <Button size="lg" className="bg-white text-emerald-600 hover:bg-gray-100 px-6 sm:px-8 py-3 text-base sm:text-lg font-semibold shadow-xl hover:shadow-2xl transition-all duration-300 hover:-translate-y-1">
+          <Button size="lg" className="bg-white dark:bg-card text-emerald-600 hover:bg-gray-100 dark:hover:bg-accent px-6 sm:px-8 py-3 text-base sm:text-lg font-semibold shadow-xl hover:shadow-2xl transition-all duration-300 hover:-translate-y-1">
             Create Your Account
           </Button>
         </Link>

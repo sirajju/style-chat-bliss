@@ -4,6 +4,7 @@ import {
   SidebarContent,
   SidebarHeader,
   SidebarFooter,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
 import { useState } from "react";
@@ -13,12 +14,13 @@ import { ChatList } from "./ChatList";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
+  chats?: Chat[];
   onChatSelect: (chat: Chat) => void;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
 }
 
-const mockChats: Chat[] = [
+export const mockChats: Chat[] = [
   {
     id: '1',
     name: 'Sarah Johnson',
@@ -93,38 +95,46 @@ const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats }: AppSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const { isMobile, setOpenMobile } = useSidebar();
+  const select = (chat: Chat) => { onChatSelect(chat); setOpenMobile(false); };
+  const change = (panel: ActivePanel) => { onPanelChange(panel); setOpenMobile(false); };
 
-  const filteredChats = mockChats.filter(chat =>
-    chat.name.toLowerCase().includes(searchQuery.toLowerCase())
+  const query = searchQuery.trim().toLowerCase();
+  const filteredChats = chats.filter(chat =>
+    chat.name.toLowerCase().includes(query) || chat.lastMessage?.toLowerCase().includes(query)
   );
+  const showList = activePanel === 'chat' && !selectedChat;
 
   return (
-    <Sidebar className="border-0 bg-white/95 backdrop-blur-xl shadow-2xl shadow-emerald-500/5">
+    <Sidebar
+      collapsible={isMobile ? "none" : "offcanvas"}
+      className={isMobile ? (showList ? "w-full" : "hidden") : "border-r border-border"}
+    >
       <SidebarHeader className="border-0 p-0">
         <CustomSidebarHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           chatCount={filteredChats.length}
           activePanel={activePanel}
-          onPanelChange={onPanelChange}
+          onPanelChange={change}
         />
       </SidebarHeader>
       
-      <SidebarContent className="p-3 pt-1">
+      <SidebarContent className="p-2 overscroll-contain">
         <ChatList
           chats={filteredChats}
           selectedChat={selectedChat}
           activePanel={activePanel}
-          onChatSelect={onChatSelect}
+          onChatSelect={select}
         />
       </SidebarContent>
 
-      <SidebarFooter className="p-3 border-t border-emerald-100/50 bg-gradient-to-br from-emerald-50/50 via-teal-50/50 to-cyan-50/50">
+      <SidebarFooter className="border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <QuickActions 
           activePanel={activePanel}
-          onPanelChange={onPanelChange}
+          onPanelChange={change}
         />
       </SidebarFooter>
     </Sidebar>

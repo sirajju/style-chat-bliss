@@ -24,10 +24,10 @@ const HeroSection = () => {
           {/* Floating Chat Bubbles - Responsive positioning */}
           <div className="absolute inset-0 pointer-events-none hidden lg:block">
             <div className="absolute top-10 left-10 animate-bounce">
-              <div className="bg-white/80 backdrop-blur-sm rounded-2xl p-3 shadow-lg">
+              <div className="bg-white/80 dark:bg-card backdrop-blur-sm rounded-2xl p-3 shadow-lg">
                 <div className="flex items-center space-x-2">
                   <MessageCircle className="w-4 h-4 text-emerald-500" />
-                  <span className="text-sm text-gray-600">Hey there! 👋</span>
+                  <span className="text-sm text-gray-600 dark:text-muted-foreground">Hey there! 👋</span>
                 </div>
               </div>
             </div>
@@ -42,10 +42,10 @@ const HeroSection = () => {
             </div>
 
             <div className="absolute bottom-20 left-20 animate-bounce delay-1000">
-              <div className="bg-white/80 backdrop-blur-sm rounded-2xl p-3 shadow-lg">
+              <div className="bg-white/80 dark:bg-card backdrop-blur-sm rounded-2xl p-3 shadow-lg">
                 <div className="flex items-center space-x-2">
                   <Smile className="w-4 h-4 text-teal-500" />
-                  <span className="text-sm text-gray-600">😊 ❤️ 🚀</span>
+                  <span className="text-sm text-gray-600 dark:text-muted-foreground">😊 ❤️ 🚀</span>
                 </div>
               </div>
             </div>
@@ -58,18 +58,18 @@ const HeroSection = () => {
               </span>
             </div>
             
-            <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-gray-900 mb-4 sm:mb-6 leading-tight">
+            <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-gray-900 dark:text-foreground mb-4 sm:mb-6 leading-tight">
               Connect with
               <span className="bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent block sm:inline">
                 {" "}Everyone
               </span>
               <br />
-              <span className="text-2xl sm:text-3xl md:text-4xl text-gray-600 font-normal">
+              <span className="text-2xl sm:text-3xl md:text-4xl text-gray-600 dark:text-muted-foreground font-normal">
                 Everywhere
               </span>
             </h1>
             
-            <p className="text-base sm:text-lg lg:text-xl text-gray-600 mb-6 sm:mb-8 max-w-3xl mx-auto leading-relaxed px-4 sm:px-0">
+            <p className="text-base sm:text-lg lg:text-xl text-gray-600 dark:text-muted-foreground mb-6 sm:mb-8 max-w-3xl mx-auto leading-relaxed px-4 sm:px-0">
               The modern way to stay connected. Send messages, make calls, and share moments 
               with the people who matter most to you. Experience seamless communication like never before.
             </p>
@@ -111,7 +111,7 @@ const HeroSection = () => {
             </div>
 
             {/* Trust Indicators - Responsive layout */}
-            <div className="flex flex-col sm:flex-row flex-wrap justify-center items-center gap-4 sm:gap-6 text-xs sm:text-sm text-gray-500 px-4 sm:px-0">
+            <div className="flex flex-col sm:flex-row flex-wrap justify-center items-center gap-4 sm:gap-6 text-xs sm:text-sm text-gray-500 dark:text-muted-foreground px-4 sm:px-0">
               <div className="flex items-center space-x-1">
                 <Shield className="w-3 h-3 sm:w-4 sm:h-4" />
                 <span>End-to-End Encrypted</span>

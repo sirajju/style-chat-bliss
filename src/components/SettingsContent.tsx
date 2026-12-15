@@ -44,29 +44,29 @@ export const SettingsContent = () => {
   return (
     <div className="space-y-6">
       {/* Quick Settings */}
-      <div className="bg-white/50 rounded-xl p-4">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Settings</h3>
+      <div className="bg-white/50 dark:bg-card rounded-xl p-4">
+        <h3 className="text-lg font-semibold text-gray-900 dark:text-foreground mb-4">Quick Settings</h3>
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Notifications</p>
-              <p className="text-sm text-gray-500">Message and call alerts</p>
+              <p className="font-medium text-gray-900 dark:text-foreground">Notifications</p>
+              <p className="text-sm text-gray-500 dark:text-muted-foreground">Message and call alerts</p>
             </div>
             <Switch checked={notifications} onCheckedChange={setNotifications} />
           </div>
           
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Read Receipts</p>
-              <p className="text-sm text-gray-500">Send read receipts</p>
+              <p className="font-medium text-gray-900 dark:text-foreground">Read Receipts</p>
+              <p className="text-sm text-gray-500 dark:text-muted-foreground">Send read receipts</p>
             </div>
             <Switch checked={readReceipts} onCheckedChange={setReadReceipts} />
           </div>
           
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-medium text-gray-900">Online Status</p>
-              <p className="text-sm text-gray-500">Show when you're online</p>
+              <p className="font-medium text-gray-900 dark:text-foreground">Online Status</p>
+              <p className="text-sm text-gray-500 dark:text-muted-foreground">Show when you're online</p>
             </div>
             <Switch checked={onlineStatus} onCheckedChange={setOnlineStatus} />
           </div>
@@ -76,24 +76,24 @@ export const SettingsContent = () => {
       {/* Settings Sections */}
       <div>
         {settingSections.map((section, sectionIndex) => (
-          <div key={sectionIndex} className="bg-white/50 rounded-xl p-4 mb-4">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">
+          <div key={sectionIndex} className="bg-white/50 dark:bg-card rounded-xl p-4 mb-4">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-foreground mb-4">
               {section.title}
             </h3>
             <div className="space-y-1">
               {section.items.map((item, itemIndex) => (
                 <button
                   key={itemIndex}
-                  className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 transition-colors text-left"
+                  className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-accent transition-colors text-left"
                 >
-                  <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center">
-                    <item.icon className="text-gray-600" size={20} />
+                  <div className="w-10 h-10 bg-gray-100 dark:bg-muted rounded-full flex items-center justify-center">
+                    <item.icon className="text-gray-600 dark:text-muted-foreground" size={20} />
                   </div>
                   <div className="flex-1">
-                    <div className="font-medium text-gray-900">{item.label}</div>
-                    <div className="text-sm text-gray-500">{item.description}</div>
+                    <div className="font-medium text-gray-900 dark:text-foreground">{item.label}</div>
+                    <div className="text-sm text-gray-500 dark:text-muted-foreground">{item.description}</div>
                   </div>
-                  <ChevronRight className="text-gray-400" size={20} />
+                  <ChevronRight className="text-gray-400 dark:text-muted-foreground" size={20} />
                 </button>
               ))}
             </div>
@@ -102,7 +102,7 @@ export const SettingsContent = () => {
       </div>
 
       {/* Logout Button */}
-      <div className="bg-white/50 rounded-xl p-4">
+      <div className="bg-white/50 dark:bg-card rounded-xl p-4">
         <Button 
           variant="destructive" 
           className="w-full py-3 bg-red-500 hover:bg-red-600"

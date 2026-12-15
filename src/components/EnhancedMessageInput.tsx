@@ -1,30 +1,47 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Send, Paperclip, Mic, Image, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
+import { useVoiceRecording } from '@/hooks/use-voice-recording';
 
 interface EnhancedMessageInputProps {
-  onSendMessage: (text: string) => void;
+  message: string;
+  setMessage: (text: string) => void;
+  onSendMessage: (text: string) => boolean | Promise<boolean> | void;
   disabled?: boolean;
+  onTyping?: (active: boolean) => void;
+  onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void)=>Promise<boolean>;
 }
 
-export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessageInputProps) => {
-  const [message, setMessage] = useState('');
+export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping }: EnhancedMessageInputProps) => {
+  const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
+  const voice = useVoiceRecording();
+  const voiceBusy = voice.phase !== 'idle';
+  const fileRef=useRef<HTMLInputElement>(null);
+  const transfer=useRef<AbortController|null>(null);
+  const [progress,setProgress]=useState<number|null>(null);
+  useEffect(()=>()=>transfer.current?.abort(),[]);
+  const upload=async(file:File)=>{
+    if(!onAttachment || transfer.current || disabled)return false;
+    if(!file.size || file.size>2*1024*1024){toast({title:'Choose a nonempty file up to 2 MiB',variant:'destructive'});return false;}
+    const controller=new AbortController();transfer.current=controller;setProgress(0);
+    try{return await onAttachment(file,controller.signal,n=>{if(!controller.signal.aborted)setProgress(Math.min(100,n));});}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});return false;}finally{transfer.current=null;setProgress(null);}
+  };
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const handleSend = () => {
-    if (message.trim()) {
-      onSendMessage(message);
-      setMessage('');
+  const handleSend = async () => {
+    if (!disabled && !voiceBusy && !transfer.current && message.trim()) {
+      onTyping?.(false);
+      await onSendMessage(message);
     }
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -37,6 +54,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
       const end = input.selectionEnd || 0;
       const newMessage = message.slice(0, start) + emoji + message.slice(end);
       setMessage(newMessage);
+      onTyping?.(!!newMessage.trim());
       
       // Focus back to input and set cursor position
       setTimeout(() => {
@@ -44,7 +62,8 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
         input.setSelectionRange(start + emoji.length, start + emoji.length);
       }, 0);
     } else {
-      setMessage(prev => prev + emoji);
+      setMessage(message + emoji);
+      onTyping?.(true);
     }
   };
 
@@ -55,17 +74,20 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
   ];
 
   return (
-    <div className="border-t border-gray-200/50 p-4 bg-white/70 backdrop-blur-sm">
+    <div className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <input ref={fileRef} type="file" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}} />
+      {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Attachment Menu */}
       {showAttachments && (
-        <div className="mb-3 flex space-x-2">
+        <div className="mb-3 flex flex-wrap gap-2">
           {attachmentOptions.map((option, index) => (
             <button
               key={index}
               className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
               onClick={() => {
                 setShowAttachments(false);
-                // Handle attachment type selection
+                if(!onAttachment){toast({title:"Attachments unavailable in preview"});return;}
+                if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.click();}
               }}
             >
               <option.icon size={16} />
@@ -82,6 +104,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
           variant="ghost"
           size="icon"
           className="h-9 w-9 flex-shrink-0"
+          aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || progress!==null}
           onClick={() => setShowAttachments(!showAttachments)}
         >
           <Paperclip className="h-4 w-4" />
@@ -92,11 +115,12 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
           <Input
             ref={inputRef}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyPress={handleKeyPress}
+            onChange={(e) => { setMessage(e.target.value); onTyping?.(!!e.target.value.trim()); }}
+            onBlur={() => onTyping?.(false)}
+            onKeyDown={handleKeyPress}
             placeholder="Type a message..."
-            disabled={disabled}
-            className="pr-12 bg-gray-50/80 border-gray-200/50 focus:bg-white transition-colors"
+            disabled={disabled || voiceBusy}
+            className="pr-12 bg-gray-50/80 dark:bg-muted border-gray-200/50 dark:border-border focus:bg-white dark:focus:bg-background transition-colors"
           />
           
           {/* Emoji Picker */}
@@ -106,10 +130,12 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
         </div>
 
         {/* Send/Voice Button */}
-        {message.trim() ? (
+        {voiceBusy ? (
+          <Button type="button" size="icon" variant="ghost" aria-label="Cancel voice recording" disabled={progress!==null} onClick={voice.cancel} className="h-9 w-9 shrink-0"><Mic className="h-4 w-4 text-red-500"/></Button>
+        ) : message.trim() ? (
           <Button
             onClick={handleSend}
-            disabled={disabled || !message.trim()}
+            disabled={disabled || progress!==null || !message.trim()}
             className="bg-emerald-500 hover:bg-emerald-600 h-9 w-9 p-0 flex-shrink-0"
           >
             <Send className="h-4 w-4" />
@@ -119,8 +145,8 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
             type="button"
             variant="ghost"
             size="icon"
-            className={`h-9 w-9 flex-shrink-0 ${isRecording ? 'bg-red-100 text-red-600' : ''}`}
-            onClick={() => setIsRecording(!isRecording)}
+            className="h-9 w-9 flex-shrink-0" aria-label="Record voice message" disabled={disabled || progress!==null || !onAttachment}
+            onClick={() => {setShowAttachments(false);void voice.start();}}
           >
             <Mic className="h-4 w-4" />
           </Button>
@@ -128,12 +154,13 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled }: EnhancedMessag
       </div>
 
       {/* Recording Indicator */}
-      {isRecording && (
-        <div className="mt-2 flex items-center justify-center space-x-2 text-red-600">
-          <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></div>
-          <span className="text-sm">Recording... Tap to stop</span>
-        </div>
-      )}
+      {voice.error && <p role="alert" className="mt-2 text-xs text-destructive">{voice.error}</p>}
+      {voiceBusy && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 p-2">
+        <span role="status" className="flex-1 text-sm">{voice.phase==='requesting'?'Waiting for microphone permission…':voice.phase==='recording'?'Recording · '+voice.seconds+'s / 60s':voice.phase==='stopping'?'Preparing recording…':'Voice message ready'}</span>
+        {voice.phase==='recording' && <Button size="sm" variant="outline" onClick={voice.stop}>Stop</Button>}
+        {voice.phase==='ready' && <><audio controls preload="metadata" src={voice.url} className="w-full h-10"/><Button size="sm" className="bg-emerald-500 hover:bg-emerald-600" disabled={disabled || progress!==null} onClick={async()=>{if(voice.file && await upload(voice.file))voice.cancel();}}>Send recording</Button></>}
+        <Button size="sm" variant="ghost" disabled={progress!==null} onClick={voice.cancel}>Discard</Button>
+      </div>}
     </div>
   );
 };

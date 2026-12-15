@@ -1,11 +1,17 @@
 
-import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
-import { useState } from "react";
+import { AccountIdContext } from "@/auth/Protected";
+import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
+import { useContext, useState, useEffect, useRef, useCallback } from "react";
+import { mockChats } from "@/components/AppSidebar";
+import { useAxios } from "@/hooks/use-axios";
+import { useToast } from "@/hooks/use-toast";
+import { useNavigate, useLocation } from "react-router-dom";
 
 export interface Chat {
   id: string;
@@ -15,6 +21,8 @@ export interface Chat {
   timestamp: string;
   unreadCount: number;
   isOnline: boolean;
+  pendingDelivery?: string;
+  draftPreview?: string;
 }
 
 export interface Message {
@@ -23,78 +31,284 @@ export interface Message {
   timestamp: string;
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
+  replyTo?: { id: string; text: string; sender: string };
+  attachment?: { name: string; size: number };
+  edited?: boolean;
+  pinned?: boolean;
+  bookmarked?: boolean;
 }
 
 export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 
+const PAGE_SIZE = 100;
+
 const Index = () => {
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
-  const [activePanel, setActivePanel] = useState<ActivePanel>('chat');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const preview = import.meta.env.DEV && location.pathname === "/preview";
+  const {fetch} = useAxios();
+  const {toast} = useToast();
+  const [busy, setBusy] = useState(false);
+  const mutation = useRef(false);
+  const generation = useRef(0);
+  const refreshPending = useRef(false);
+  const receiptSent = useRef<Record<string,string>>({});
+  const visibleChat = useRef<string | null>(null);
+  const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
+  const eventStream = useRef<EventSource | null>(null);
+  useEffect(() => {
+    if (preview) return;
+    const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+    const stream = new EventSource(base + "/events", { withCredentials: true });
+    eventStream.current = stream;
+    return () => { stream.close(); eventStream.current = null; };
+  }, [preview]);
+  const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
+  useEffect(()=>{
+    if(preview)return;
+    let stopped=false,busy=false,queued=false;
+    const check=async()=>{if(stopped)return;if(busy){queued=true;return;}busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;if(queued&&!stopped){queued=false;void check();}}};
+    const stream = eventStream.current;
+    if (!stream) return;
+    stream.addEventListener("change",check);stream.addEventListener("open",check);
+    const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
+    void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
+  },[preview,fetch,navigate]);
+  const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
+  const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
+  visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
+  const accountId = useContext(AccountIdContext);
+  const [drafts, setDrafts] = useState(() => readDrafts(accountId));
+  useEffect(() => {
+    saveDrafts(accountId, drafts);
+  }, [accountId, drafts]);
+  const draft = selectedChat ? drafts.get(selectedChat.id) : undefined;
+  const updateDraft = (change: Partial<ChatDraft>) => {
+    if (!selectedChat) return;
+    const id = selectedChat.id;
+    setDrafts(previous => {
+      const next = new Map(previous);
+      const updated = { text: "", ...previous.get(id), ...change };
+      if (updated.text || updated.replyId) next.set(id, updated);
+      else next.delete(id);
+      return next;
+    });
+  };
 
-  const addMessage = (text: string) => {
+  const messages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const refreshChats = useCallback(async () => {
+    const {status,data} = await fetch("/chats");
+    if(status !== 200 || !Array.isArray(data)) return null;
+    const next: Chat[] = data.map(c => ({...c,timestamp:fmt(c.timestamp)}));
+    setChats(next);
+    // Acknowledge receipt of conversation metadata, not reading message bodies.
+    const pending = next.filter(c=>c.pendingDelivery);
+    if(pending.length && !document.hidden){
+      await fetch("/receipts/delivery",{method:"PUT",data:{receipts:pending.map(c=>({chatId:c.id,messageId:c.pendingDelivery}))}});
+    }
+    return next;
+  }, [fetch]);
+  const [historyStart, setHistoryStart] = useState<Record<string, string>>({});
+  const expanded = useRef<{ chatId: string; oldest: string } | null>(null);
+  const fetchPage = useCallback(async (id: string, before?: string): Promise<Message[] | null> => {
+    const path = "/chats/" + encodeURIComponent(id) + "/messages";
+    const { status, data } = await fetch(path, { params: before ? { before } : undefined });
+    if (status !== 200 || !Array.isArray(data)) return null;
+    return data.map(message => ({ ...message, timestamp: fmt(message.timestamp) }));
+  }, [fetch]);
+
+  const loadEarlier = async () => {
+    if (!selectedChat || !messages.length) return;
+    const id = selectedChat.id;
+    const before = messages[0].id;
+    const version = generation.current;
+    // Keep the boundary message while a simultaneous live refresh adds new rows.
+    expanded.current = { chatId: id, oldest: before };
+    const page = await fetchPage(id, before);
+    if (version !== generation.current || visibleChat.current !== id) return;
+    if (!page) {
+      toast({ title: "Couldn’t load earlier messages", description: "Try again.", variant: "destructive" });
+      return;
+    }
+    const oldest = page[0]?.id ?? before;
+    expanded.current = { chatId: id, oldest };
+    if (page.length < PAGE_SIZE) setHistoryStart(previous => ({ ...previous, [id]: oldest }));
+    setHistories(previous => {
+      const current = previous[id];
+      if (current?.[0]?.id !== before) return previous;
+      return { ...previous, [id]: [...page, ...current] };
+    });
+  };
+
+  const refreshMessages = useCallback(async (id: string) => {
+    const version = generation.current;
+    const data = await fetchPage(id);
+    if (!data || version !== generation.current) return;
+    // Refresh edits, flags and deletions throughout the open history window.
+    const pages = [data];
+    let page = data;
+    while (page.length === PAGE_SIZE && expanded.current?.chatId === id &&
+           BigInt(page[0].id) > BigInt(expanded.current.oldest)) {
+      const earlier = await fetchPage(id, page[0].id);
+      if (version !== generation.current) return;
+      if (!earlier || (earlier.length && BigInt(earlier[0].id) >= BigInt(page[0].id))) {
+        refreshPending.current = true;
+        return;
+      }
+      pages.push(earlier);
+      page = earlier;
+    }
+    const loaded = pages.reverse().flat();
+    if (page.length < PAGE_SIZE && loaded.length) {
+      setHistoryStart(previous => ({ ...previous, [id]: loaded[0].id }));
+    }
+    const oldest = expanded.current?.chatId === id ? expanded.current.oldest : undefined;
+    const visible = oldest ? loaded.filter(message => BigInt(message.id) >= BigInt(oldest)) : loaded;
+    setHistories(previous => ({ ...previous, [id]: visible }));
+    const incoming = data.filter(m=>!m.isOwn).at(-1);
+    if(incoming && !document.hidden && visibleChat.current===id && receiptSent.current[id]!==incoming.id){
+      const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
+      if(ack.status===200)receiptSent.current[id]=incoming.id;
+    }
+  }, [fetch, fetchPage]);
+  useEffect(() => {
+    if(preview) return;
+    let stopped=false, running=false, queued=false;
+    const tick=async()=>{
+      if(stopped || document.hidden)return;
+      if(mutation.current){refreshPending.current=true;return;}
+      if(running){queued=true;return;}
+      running=true;
+      try{do{queued=false;await refreshChats();if(selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
+      finally{running=false;}
+    };
+    const stream = eventStream.current;
+    if (!stream) return;
+    stream.addEventListener("change",tick);
+    stream.addEventListener("open",tick);
+    const visible=()=>{if(!document.hidden)void tick();};
+    document.addEventListener("visibilitychange",visible);
+    const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
+    void tick();
+    return()=>{stopped=true;stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages]);
+  const run = async (fn:()=>Promise<boolean>) => {
+    if(mutation.current) return false;
+    mutation.current=true;generation.current++;setBusy(true);
+    try {return await fn();} catch {toast({title:"Request failed",variant:"destructive"});return false;}
+    finally {mutation.current=false;setBusy(false);}
+  };
+  const requestFailed = () => {toast({title:"Unable to save changes",description:"Check your connection and try again.",variant:"destructive"});return false;};
+  const createDirect = async (email:string) => run(async()=>{
+    const {status,data}=await fetch("/chats",{method:"POST",data:{email}});
+    if(status!==200){toast({title:"Contact unavailable",description:"Check the registered email address.",variant:"destructive"});return false;}
+    const rows=await refreshChats();const contact=rows?.find(c=>c.id===data.id);
+    if(!contact)return requestFailed();handleContactSelect(contact);return true;
+  });
+  const updateMessages = async (next: Message[]) => {
+    if (!selectedChat) return false;
+    const id = selectedChat.id;
+    if(!preview) return run(async()=>{
+      const removed=messages.find(m=>!next.some(n=>n.id===m.id));
+      const edited=next.find(n=>messages.some(m=>m.id===n.id&&m.text!==n.text));
+      if(!removed&&!edited){
+        const changed=next.find(n=>messages.some(m=>m.id===n.id && (!!m.pinned!==!!n.pinned || !!m.bookmarked!==!!n.bookmarked)));
+        if(!changed)return false;
+        const old=messages.find(m=>m.id===changed.id)!;
+        const data=!!old.pinned!==!!changed.pinned?{pinned:!!changed.pinned}:{bookmarked:!!changed.bookmarked};
+        const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(changed.id)+"/flags",{method:"PUT",data});
+        if(status!==200)return requestFailed();await refreshMessages(id);return true;
+      }
+      const target=removed||edited!;
+      const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id),removed?{method:"DELETE"}:{method:"PATCH",data:{text:target.text}});
+      if(status!==200)return requestFailed();await refreshMessages(id);await refreshChats();return true;
+    });
+    setHistories(prev => ({...prev, [id]: next}));
+    const last = next[next.length - 1];
+    setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: last?.text || 'Start a conversation...', timestamp: last?.timestamp || ''} : c));
+    return true;
+  };
+
+  const addMessage = async (text: string, replyTo?: Message["replyTo"]) => {
+    if(!selectedChat)return false;
+    if(!preview)return sendTo(selectedChat.id,text,replyTo);
     const newMessage: Message = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       text,
+      replyTo,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isOwn: true,
       status: 'sent'
     };
-    setMessages(prev => [...prev, newMessage]);
+    return updateMessages([...messages, newMessage]);
+  };
+
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"]) => run(async()=>{
+    const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{text,...(replyTo?{replyId:replyTo.id}:{})}});
+    if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
+  });
+  const selectConversation = (contact: Chat | null) => {
+    const previousId = expanded.current?.chatId;
+    if (previousId && previousId !== contact?.id) {
+      expanded.current = null;
+      setHistories(previous => ({
+        ...previous,
+        [previousId]: previous[previousId].slice(-PAGE_SIZE),
+      }));
+    }
+    setSelectedChat(contact);
   };
 
   const handleContactSelect = (contact: Chat) => {
-    setSelectedChat(contact);
+    selectConversation(contact);
     setActivePanel('chat');
-    // Initialize messages for the selected chat
-    if (messages.length === 0) {
-      setMessages([
-        {
-          id: '1',
-          text: 'Hey! How are you doing today?',
-          timestamp: '10:30 AM',
-          isOwn: false,
-          status: 'read'
-        },
-        {
-          id: '2',
-          text: "I'm doing great! Just finished my morning workout 💪",
-          timestamp: '10:32 AM',
-          isOwn: true,
-          status: 'read'
-        },
-        {
-          id: '3',
-          text: "That's awesome! What kind of workout did you do?",
-          timestamp: '10:33 AM',
-          isOwn: false,
-          status: 'read'
-        },
-        {
-          id: '4',
-          text: 'Mostly cardio and some weight training. How about you? Any plans for today?',
-          timestamp: '10:35 AM',
-          isOwn: true,
-          status: 'delivered'
-        }
-      ]);
-    }
+    if(!preview)return;
+    setChats(prev => prev.some(c => c.id === contact.id)
+      ? prev.map(c => c.id === contact.id ? {...c, unreadCount: 0} : c)
+      : [{...contact, unreadCount: 0}, ...prev]);
   };
 
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel onBack={() => setActivePanel('chat')} />;
+        return <SettingsPanel onBack={() => setActivePanel('chat')} onPanelChange={setActivePanel} />;
       case 'profile':
         return <ProfilePanel onBack={() => setActivePanel('chat')} />;
       case 'new-chat':
-        return <NewChatPanel onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
+        return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea 
+          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"}
             selectedChat={selectedChat}
             messages={messages}
-            onSendMessage={addMessage}
+            onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
+              historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
+            draft={draft}
+            onDraftChange={updateDraft}
+            onSendMessage={async (text, reply) => {
+              const sent = await addMessage(text, reply);
+              if (sent && selectedChat) {
+                setDrafts(previous => {
+                  if (previous.get(selectedChat.id) !== draft) return previous;
+                  const next = new Map(previous);
+                  next.delete(selectedChat.id);
+                  return next;
+                });
+              }
+              return sent;
+            }}
+            onMessagesChange={updateMessages}
+            chats={chats}
+            busy={busy}
+            preview={preview}
+            onForward={async (id, text) => {
+              if(!preview)return sendTo(id,text);
+              const message: Message = {id: crypto.randomUUID(), text, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), isOwn: true, status: "sent"};
+              setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
+              setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
+              return true;
+            }}
             onPanelChange={setActivePanel}
           />
         );
@@ -102,20 +316,21 @@ const Index = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/30 to-indigo-50/40 dark:from-slate-900 dark:via-slate-800/50 dark:to-slate-900">
-      <SidebarProvider>
-        <div className="flex w-full h-screen">
+    <div className="h-[100dvh] overflow-hidden bg-background">
+      <SidebarProvider className="!min-h-0 h-full overflow-hidden">
+        <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
             selectedChat={selectedChat} 
-            onChatSelect={setSelectedChat}
+            onChatSelect={handleContactSelect}
+            chats={chats.map(chat => {
+              const saved = drafts.get(chat.id);
+              const draftPreview = saved?.text.trim() || (saved?.replyId ? "Reply" : "");
+              return draftPreview ? { ...chat, draftPreview } : chat;
+            })}
             activePanel={activePanel}
             onPanelChange={setActivePanel}
           />
-          <main className="flex-1 flex flex-col">
-            {/* Add sidebar trigger for mobile */}
-            <div className="md:hidden p-2 border-b border-border bg-background/70 backdrop-blur-sm">
-              <SidebarTrigger />
-            </div>
+          <main className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
             {renderMainContent()}
           </main>
         </div>
