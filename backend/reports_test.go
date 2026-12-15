@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestReportPrivacy(t *testing.T) {
+	s := fixture(t)
+	path := "/chats/ab/messages/1/report"
+	body := `{"reason":"Spam","text":"one"}`
+	request(t, s, "POST", path, "c", body, 404)
+	request(t, s, "POST", path, "a", body, 404)
+	request(t, s, "POST", path, "b", `{"reason":"Other","text":"stale"}`, 404)
+	request(t, s, "POST", path, "b", `{"reason":"bogus","text":"one"}`, 400)
+	for i := 0; i < 2; i++ {
+		request(t, s, "POST", path, "b", body, 200)
+	}
+	request(t, s, "GET", "/groups/ab/reports", "b", "", 403)
+	ctx := context.Background()
+	reports, err := s.pendingReports(ctx, "", "")
+	if err != nil || len(reports) != 1 || reports[0].Text != "one" {
+		t.Fatal(err, reports)
+	}
+	if err = s.decideReport(ctx, "", "", reports[0].ID, "dismiss"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(request(t, s, "GET", "/chats/ab/messages", "b", "", 200).Body.String(), "one") {
+		t.Fatal("dismiss removed message")
+	}
+}
+func TestGroupReview(t *testing.T) {
+	s := fixture(t)
+	var group, post struct{ ID string }
+	w := request(t, s, "POST", "/groups", "a", `{"name":"Club","emails":["b@example.test","c@example.test"]}`, 200)
+	if err := json.Unmarshal(w.Body.Bytes(), &group); err != nil {
+		t.Fatal(err)
+	}
+	path := "/groups/" + group.ID
+	messages := "/chats/" + group.ID + "/messages"
+	w = request(t, s, "POST", messages, "b", `{"text":"initial"}`, 201)
+	if err := json.Unmarshal(w.Body.Bytes(), &post); err != nil {
+		t.Fatal(err)
+	}
+	item := messages + "/" + post.ID
+	request(t, s, "POST", item+"/report", "c", `{"reason":"Spam","text":"initial"}`, 200)
+	request(t, s, "GET", path+"/reports", "c", "", 403)
+	get := func() string {
+		w := request(t, s, "GET", path+"/reports", "a", "", 200)
+		var items []reportItem
+		if json.Unmarshal(w.Body.Bytes(), &items) != nil || len(items) != 1 || strings.Contains(w.Body.String(), "reporter") {
+			t.Fatal(w.Body.String())
+		}
+		return path + "/reports/" + items[0].ID
+	}
+	report := get()
+	request(t, s, "PATCH", path, "a", `{"action":"promote","target":"b"}`, 200)
+	action := `{"action":"remove"}`
+	request(t, s, "POST", report, "b", action, 404)
+	request(t, s, "POST", report, "c", action, 403)
+	request(t, s, "PATCH", item, "b", `{"text":"edited"}`, 200)
+	request(t, s, "POST", report, "a", action, 404)
+	report = get()
+	request(t, s, "POST", report, "a", action, 200)
+	request(t, s, "POST", report, "a", action, 404)
+	if request(t, s, "GET", messages, "b", "", 200).Body.String() != "[]\n" {
+		t.Fatal("message still present")
+	}
+}

@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS message_attachments(message_id INTEGER PRIMARY KEY RE
 CREATE TRIGGER IF NOT EXISTS reclaim_deleted_attachment AFTER UPDATE OF deleted ON messages WHEN NEW.deleted=1 BEGIN DELETE FROM message_attachments WHERE message_id=NEW.id; END;
 DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE deleted=1);
 CREATE TABLE IF NOT EXISTS message_replies(message_id INTEGER PRIMARY KEY REFERENCES messages(id), reply_id INTEGER NOT NULL REFERENCES messages(id));
-`);if err!=nil{return err};return groupSchema(db) }
+`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};_,err=db.Exec(reportSchema);return err }
 func(s *server) session(w http.ResponseWriter,r *http.Request,id string,hash []byte) bool{
  raw:=token(); expires:=time.Now().Add(7*24*time.Hour)
  var issued string
@@ -131,6 +131,9 @@ func(s *server) mutateMessage(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) routes() http.Handler{
  m:=http.NewServeMux();m.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if s.db.PingContext(r.Context())!=nil{fail(w,503,"DATABASE_UNAVAILABLE");return};send(w,200,map[string]bool{"ok":true})})
  for _,method:=range []string{"GET","PUT","DELETE"}{m.HandleFunc(method+" /push",s.authenticated(s.pushSettings))}
+ m.HandleFunc("POST /chats/{chat}/messages/{message}/report",s.authenticated(s.reportMessage))
+ m.HandleFunc("GET /groups/{chat}/reports",s.authenticated(s.groupReports))
+ m.HandleFunc("POST /groups/{chat}/reports/{report}",s.authenticated(s.groupReports))
  m.HandleFunc("POST /groups",s.authenticated(s.group))
  m.HandleFunc("GET /groups/{chat}",s.authenticated(s.group))
  m.HandleFunc("PATCH /groups/{chat}",s.authenticated(s.group))
@@ -144,10 +147,10 @@ func(s *server) routes() http.Handler{
  m.HandleFunc("POST /auth/register",s.authBound(s.register));m.HandleFunc("POST /auth/login",s.authBound(s.login));m.HandleFunc("GET /auth/get-session",s.authenticated(func(w http.ResponseWriter,r *http.Request,u user){send(w,200,u)}));m.HandleFunc("GET /privacy/read-receipts",s.authenticated(s.readPrivacy));m.HandleFunc("PUT /privacy/read-receipts",s.authenticated(s.readPrivacy));m.HandleFunc("GET /privacy",s.authenticated(s.privacy));m.HandleFunc("PUT /privacy",s.authenticated(s.privacy));m.HandleFunc("GET /profile",s.authenticated(s.profile));m.HandleFunc("PUT /profile",s.authenticated(s.profile));m.HandleFunc("POST /auth/logout",s.authenticated(s.logout));m.HandleFunc("PUT /chats/{chat}/messages/{message}/flags",s.authenticated(s.messageFlags));m.HandleFunc("PUT /chats/{chat}/receipt",s.authenticated(s.receipt));m.HandleFunc("PUT /receipts/delivery",s.authenticated(s.batchDelivery));m.HandleFunc("POST /chats/{chat}/calls",s.authenticated(s.startCall));m.HandleFunc("GET /calls",s.authenticated(s.listCalls));m.HandleFunc("GET /calls/{call}",s.authenticated(s.getCall));m.HandleFunc("POST /calls/{call}/signals",s.authenticated(s.signalCall));m.HandleFunc("GET /events",s.authenticated(s.stream));m.HandleFunc("GET /chats/{chat}/presence",s.authenticated(s.chatPresence));m.HandleFunc("GET /chats/{chat}/typing",s.authenticated(s.chatTyping));m.HandleFunc("PUT /chats/{chat}/typing",s.authenticated(s.chatTyping));m.HandleFunc("GET /chats",s.authenticated(s.chats));m.HandleFunc("POST /chats",s.authenticated(s.createChat));m.HandleFunc("POST /chats/{chat}/attachments",s.authenticated(s.uploadAttachment));m.HandleFunc("GET /chats/{chat}/messages/{message}/attachment",s.authenticated(s.downloadAttachment));m.HandleFunc("GET /chats/{chat}/messages",s.authenticated(s.messages));m.HandleFunc("POST /chats/{chat}/messages",s.authenticated(s.writeMessage));m.HandleFunc("PATCH /chats/{chat}/messages/{message}",s.authenticated(s.mutateMessage));m.HandleFunc("DELETE /chats/{chat}/messages/{message}",s.authenticated(s.mutateMessage))
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");if r.Method!="GET"&&r.Method!="HEAD"{if r.Header.Get("Sec-Fetch-Site")=="cross-site"{fail(w,403,"CROSS_SITE_REQUEST");return};if origin:=r.Header.Get("Origin");origin!=""&&origin!=os.Getenv("BLISS_ORIGIN"){fail(w,403,"ORIGIN_NOT_ALLOWED");return}};m.ServeHTTP(w,r)})
 }
-func serve(start func(*http.Server) error){
+func serve(start func(*http.Server,*server) error){
  path:=os.Getenv("BLISS_DB");if path==""{path="bliss.db"};db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on");if err!=nil{log.Fatal(err)};defer db.Close();db.SetMaxOpenConns(1);if err=schema(db);err!=nil{log.Fatal(err)}
  s:=&server{db:db,secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},2)}
  go s.pushWorker()
  go func(){t:=time.NewTicker(time.Hour);defer t.Stop();for range t.C{_,_=db.Exec("DELETE FROM challenges WHERE expires<=unixepoch();DELETE FROM auth_limits WHERE expires<=unixepoch()");_,_=db.Exec("DELETE FROM sessions WHERE expires<=?",time.Now().Unix())}}()
- addr:=os.Getenv("BLISS_ADDR");if addr==""{addr="127.0.0.1:8090"};log.Printf("bliss listening on %s",addr);if err:=start(&http.Server{Addr:addr,Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10});err!=nil{log.Fatal(err)}
+ addr:=os.Getenv("BLISS_ADDR");if addr==""{addr="127.0.0.1:8090"};log.Printf("bliss listening on %s",addr);if err:=start(&http.Server{Addr:addr,Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10},s);err!=nil{log.Fatal(err)}
 }

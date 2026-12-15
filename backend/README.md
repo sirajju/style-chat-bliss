@@ -38,7 +38,21 @@ Login allows ten attempts per normalized address within 15 minutes. A successful
 
 Choose **New Chat → New Group** and enter registered email addresses separated by commas. The creator is an admin. Use the people icon in a group to rename it, add or remove members, promote or demote admins, or leave. Groups support 100 members including the creator. Added members see all existing history and files. Removed members lose server access. The last admin must promote a replacement before leaving other members behind. Calls, typing and presence remain direct-only.
 
-Timestamps are Unix seconds. Conversation lists return at most 200 chats, with messages paginated in batches of 100. Only senders can edit or delete their messages. Attachments are limited to 25 MiB per file and 512 MiB per sender across chats. Deleting a message frees its file quota. Two transfers can be buffered at once. Inline previews are limited to 2 MiB. Larger files can be downloaded or forwarded.
+Timestamps are Unix seconds. Conversation lists return at most 200 chats, with messages paginated in batches of 100. Senders can edit and delete their own messages. Reviewers can remove reported messages. Attachments are limited to 25 MiB per file and 512 MiB per sender across chats. Deleting a message frees its file quota. Two transfers can be buffered at once. Inline previews are limited to 2 MiB. Larger files can be downloaded or forwarded.
+
+## Message reports
+
+Open the menu beside an incoming message, select **Report Message**, choose a reason and submit. The server keeps a reference to the current message, the reason and your account ID to prevent duplicates. Reviewers see the sender's display name, message text or attachment label, reason and reporting time. The queue hides the reporter's identity, though it may be obvious in a direct conversation. The queue does not copy attachment contents.
+
+Group admins can review their group's reports in **Group settings**. Use **Refresh** to check for new reports. Admins cannot review their own messages. Direct reports go only to the server operator. The operator can review all pending reports through the running executable's private Unix socket.
+
+```sh
+./bliss reports
+./bliss reports dismiss REPORT_ID
+./bliss reports remove REPORT_ID
+```
+
+Replace REPORT_ID with the first column from the list. The list shows the oldest 50 pending reports. Dismissal closes one report and keeps the message. Removal deletes the message for everyone, frees any associated file quota and closes every report for that message. An edit changes the report ID so reviewers must review the updated text again. These actions do not suspend an account.
 
 ## Web Push
 
