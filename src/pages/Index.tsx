@@ -64,6 +64,7 @@ const Index = () => {
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
+  const [editProfile, setEditProfile] = useState(false);
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   useEffect(()=>{
     if(preview)return;
@@ -272,15 +273,18 @@ const Index = () => {
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel onBack={() => setActivePanel('chat')} onPanelChange={setActivePanel} />;
+        return <SettingsPanel onBack={() => setActivePanel('chat')} onPanelChange={panel => {
+          setEditProfile(panel === 'profile');
+          setActivePanel(panel);
+        }} />;
       case 'profile':
-        return <ProfilePanel onBack={() => setActivePanel('chat')} />;
+        return <ProfilePanel startEditing={editProfile} onBack={() => setActivePanel(editProfile ? 'settings' : 'chat')} />;
       case 'new-chat':
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
           <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"}
-            selectedChat={selectedChat}
+            selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
@@ -309,7 +313,7 @@ const Index = () => {
               setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
               return true;
             }}
-            onPanelChange={setActivePanel}
+            onPanelChange={panel => { setEditProfile(false); setActivePanel(panel); }}
           />
         );
     }
@@ -328,7 +332,7 @@ const Index = () => {
               return draftPreview ? { ...chat, draftPreview } : chat;
             })}
             activePanel={activePanel}
-            onPanelChange={setActivePanel}
+            onPanelChange={panel => { setEditProfile(false); setActivePanel(panel); }}
           />
           <main className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
             {renderMainContent()}

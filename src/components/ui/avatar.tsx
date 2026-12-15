@@ -20,12 +20,14 @@ const Avatar = React.forwardRef<
 ))
 Avatar.displayName = AvatarPrimitive.Root.displayName
 
+const api = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "")
+
 const AvatarImage = React.forwardRef<
   React.ElementRef<typeof AvatarPrimitive.Image>,
   React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Image>
 >(({ className, src, ...props }, ref) => (
   <AvatarPrimitive.Image
-    src={src && src !== "/placeholder.svg" ? src : undefined}
+    src={src?.startsWith("/profile/photos/") ? api + src : src === "/placeholder.svg" ? undefined : src || undefined}
     ref={ref}
     className={cn("aspect-square h-full w-full object-cover", className)}
     {...props}

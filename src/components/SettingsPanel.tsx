@@ -14,7 +14,7 @@ import {
   Edit
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -24,7 +24,7 @@ import type { ActivePanel } from "@/pages/Index";
 
 import { Switch } from "@/components/ui/switch";
 
-type ProfileSummary = { name: string; about: string };
+type ProfileSummary = { avatar: string; name: string; about: string };
 
 interface SettingsPanelProps {
   onBack: () => void;
@@ -145,6 +145,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
         <div className="p-6 border-b border-gray-100 dark:border-border">
           <div className="flex items-center space-x-4">
             <Avatar className="w-16 h-16 shrink-0">
+              <AvatarImage src={profile?.avatar} alt="Your profile photo" />
               <AvatarFallback>{preview ? <User size={24} /> : initials || <User size={24} />}</AvatarFallback>
             </Avatar>
             <div className="flex-1 min-w-0">
