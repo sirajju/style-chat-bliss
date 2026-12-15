@@ -21,7 +21,7 @@ func(s *server) batchDelivery(w http.ResponseWriter,r *http.Request,u user){
   mid,err:=strconv.ParseInt(entry.MessageID,10,64)
   if err!=nil||mid<=0||len(entry.ChatID)>128{continue}
   var found int
-  err=tx.QueryRowContext(r.Context(),`SELECT 1 FROM messages m JOIN chats c ON c.id=m.chat_id WHERE m.id=? AND c.id=? AND (c.a=? OR c.b=?) AND m.sender_id<>? AND m.deleted=0`,mid,entry.ChatID,u.ID,u.ID,u.ID).Scan(&found)
+  err=tx.QueryRowContext(r.Context(),`SELECT 1 FROM messages m JOIN participants c ON c.chat_id=m.chat_id WHERE m.id=? AND c.chat_id=? AND c.user_id=? AND m.sender_id<>? AND m.deleted=0`,mid,entry.ChatID,u.ID,u.ID).Scan(&found)
   if errors.Is(err,sql.ErrNoRows){continue}
   if err!=nil{fail(w,500,"RECEIPT_FAILED");return}
   res,err:=tx.ExecContext(r.Context(),`INSERT INTO chat_receipts(chat_id,user_id,delivered,read_id) VALUES(?,?,?,0) ON CONFLICT(chat_id,user_id) DO UPDATE SET delivered=max(delivered,excluded.delivered) WHERE delivered<excluded.delivered`,entry.ChatID,u.ID,mid)

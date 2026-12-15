@@ -15,6 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useNavigate, useLocation } from "react-router-dom";
 
 export interface Chat {
+  group?: boolean;
   id: string;
   name: string;
   avatar: string;
@@ -28,6 +29,7 @@ export interface Chat {
 }
 
 export interface Message {
+  author?: string;
   id: string;
   text: string;
   timestamp: string;
@@ -117,6 +119,11 @@ const Index = () => {
   const fetchPage = useCallback(async (id: string, before?: string): Promise<Message[] | null> => {
     const path = "/chats/" + encodeURIComponent(id) + "/messages";
     const { status, data } = await fetch(path, { params: before ? { before } : undefined });
+    if (status===404 && visibleChat.current===id) {
+      setSelectedChat(null);
+      setHistories(prev=>{const next={...prev};delete next[id];return next});
+      toast({title:"You no longer have access to this conversation"});
+    }
     if (status !== 200 || !Array.isArray(data)) return null;
     return data.map(message => ({ ...message, timestamp: fmt(message.timestamp) }));
   }, [fetch]);
@@ -203,9 +210,9 @@ const Index = () => {
     finally {mutation.current=false;setBusy(false);}
   };
   const requestFailed = () => {toast({title:"Unable to save changes",description:"Check your connection and try again.",variant:"destructive"});return false;};
-  const createDirect = async (email:string) => run(async()=>{
-    const {status,data}=await fetch("/chats",{method:"POST",data:{email}});
-    if(status!==200){toast({title:"Contact unavailable",description:"Check the registered email address.",variant:"destructive"});return false;}
+  const createDirect = async (email:string,groupName?:string) => run(async()=>{
+    const {status,data}=await fetch(groupName?"/groups":"/chats",{method:"POST",data:groupName?{name:groupName,emails:email.split(",")}:{email}});
+    if(status!==200){toast({title:groupName?"Check the group name and member emails":"Contact unavailable",description:"Check the registered email address.",variant:"destructive"});return false;}
     const rows=await refreshChats();const contact=rows?.find(c=>c.id===data.id);
     if(!contact)return requestFailed();handleContactSelect(contact);return true;
   });

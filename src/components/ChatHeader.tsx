@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ConversationSearch } from "./ConversationSearch";
 import { Chat, Message } from "@/pages/Index";
 
+import { GroupSettings } from "./GroupSettings";
 interface ChatHeaderProps {
   selectedChat: Chat;
   typing?: boolean;
@@ -26,7 +27,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
   const preview = location.pathname === "/preview";
   const [presence, setPresence] = useState<{chatId: string; connected: boolean | null} | null>(null);
   useEffect(() => {
-    if (preview) return;
+    if (preview || selectedChat.group) return;
     const chatId = selectedChat.id;
     let disposed = false;
     let request: AbortController | null = null;
@@ -60,7 +61,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
     };
   }, [selectedChat.id, preview, fetchPresence]);
   const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
-  const statusText = preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
+  const statusText = selectedChat.group ? "Group chat" : preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -98,12 +99,13 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
+          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack}/> : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
           <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
-          </Button>
+          </Button></>}
 
         </div>
       </div>

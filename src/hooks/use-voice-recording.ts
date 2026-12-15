@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 type Phase = "idle" | "requesting" | "recording" | "stopping" | "ready";
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_SECONDS = 60;
 type Capture = {
   stream?: MediaStream;
@@ -75,7 +75,7 @@ export function useVoiceRecording() {
       c.recorder = recorder;
       recorder.ondataavailable = event => {
         if (capture.current !== c || c.cancelled || !event.data.size) return;
-        if (c.bytes + event.data.size > MAX_BYTES) { fail(c, "Recording exceeded 2 MiB. Record a shorter message."); return; }
+        if (c.bytes + event.data.size > MAX_BYTES) { fail(c, "Recording exceeded 25 MiB. Record a shorter message."); return; }
         c.chunks.push(event.data); c.bytes += event.data.size;
         if (c.bytes >= MAX_BYTES * 0.85 && recorder.state !== "inactive") stop();
       };

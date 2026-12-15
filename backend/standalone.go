@@ -38,6 +38,9 @@ func standaloneHandler(api http.Handler, address string) http.Handler {
 			http.Error(w, "Unexpected host", http.StatusBadRequest)
 			return
 		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'")
 		mux.ServeHTTP(w, r)
 	})
 }

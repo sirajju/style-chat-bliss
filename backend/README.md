@@ -1,4 +1,4 @@
-# Bliss backend (initial implementation)
+# Bliss backend
 
 Go HTTP server with SQLite WAL, bcrypt password hashing, opaque hashed session tokens and chat membership checks. No Redis or broker. Requires Go 1.23+, a C compiler and CGO (SQLite driver). Dependencies and module checksums are checked in. Run `go test ./...` with CGO enabled to verify the backend from a clean checkout.
 
@@ -10,9 +10,43 @@ BLISS_ORIGIN=http://localhost:8080 BLISS_DEV_INSECURE_COOKIE=1 go run .
 Use the same localhost hostname for frontend and proxy. Production: HTTPS reverse proxy, set BLISS_ORIGIN to exact public origin, never enable insecure cookies. Database file contains private messages; protect filesystem and backups. Default listen address loopback:8090. BLISS_DB sets database path.
 
 Endpoints: GET /health; POST /auth/register (firstName,lastName,email,password); POST /auth/login (email,password); GET /auth/get-session; POST /auth/logout; GET /chats; POST /chats (email); GET /chats/{chat}/messages?before=ID; POST /chats/{chat}/messages (text); PATCH/DELETE /chats/{chat}/messages/{message} (PATCH text).
-Timestamps are Unix seconds. All chat routes require session and membership; edit/delete limited to sender. Lists bounded to 200 chats/100 messages. No email verification yet; do not present email ownership as verified. No password reset or groups yet. Attachments are capped at 2 MiB, require chat membership, and download as files. SSE realtime and direct call signaling are implemented. Authentication concurrency bounded to two bcrypt operations; per-client rate limiting and production security review still required. Not production ready. No benchmark claims before measurement.
+## Ubuntu upgrade
 
-PUT /chats/{chat}/messages/{message}/flags accepts exactly one boolean field: pinned (shared by both participants) or bookmarked (private to current account). Idempotent updates; deleted messages excluded from history. Existing databases gain tables on startup.
+Stop the running instance and back up the SQLite database, including any WAL and SHM files, before replacing the executable. Start the new executable from the same directory. The first start migrates direct conversations to a schema that supports groups. Restore your backup before rolling back to an older executable.
+
+## Recovery and email verification
+
+Without a mail server, sign up normally. In **Settings → Security**, enter your current password to generate a single-use recovery code. Save it in a password manager. Generating another invalidates the previous one. Use **Forgot password → Use a saved recovery code** to reset without email. Accounts without a saved code or access to email cannot use self-service recovery.
+
+For email, create `bliss-mail.json` beside `bliss.db` (normally beside the executable). Set its permissions to `0600` and keep it out of version control. Use the SMTP provider's values and an app password where required.
+
+```json
+{
+  "Host": "smtp.example.org",
+  "Port": "587",
+  "From": "bliss@example.org",
+  "Username": "bliss@example.org",
+  "Password": "replace-with-app-password"
+}
+```
+
+Mail uses STARTTLS on port 587 or implicit TLS on port 465. The server reads the file for each request. Configuring mail requires new users to confirm a six-digit code before account creation. Existing users can verify under **Settings → Security**. Email recovery accepts a code under **Forgot password**. Codes expire after ten minutes or five attempts. Requests for each address and purpose are limited to one per minute. Password reset invalidates all sessions, push subscriptions and recovery codes for the account.
+
+Login allows ten attempts per normalized address within 15 minutes. A successful login clears the address counter. Each protected auth route also allows 30 requests per remote IP in 15 minutes. A reverse proxy shares its IP budget across clients. Two concurrent expensive auth operations are allowed. These controls do not replace a production security review.
+
+## Groups and files
+
+Choose **New Chat → New Group** and enter registered email addresses separated by commas. The creator is an admin. Use the people icon in a group to rename it, add or remove members, promote or demote admins, or leave. Groups support 100 members including the creator. Added members see all existing history and files. Removed members lose server access. The last admin must promote a replacement before leaving other members behind. Calls, typing and presence remain direct-only.
+
+Timestamps are Unix seconds. Conversation lists return at most 200 chats, with messages paginated in batches of 100. Only senders can edit or delete their messages. Attachments are limited to 25 MiB per file and 512 MiB per sender across chats. Deleting a message frees its file quota. Two transfers can be buffered at once. Inline previews are limited to 2 MiB. Larger files can be downloaded or forwarded.
+
+## Web Push
+
+Open **Settings → Notifications → Web Push** in a supported browser and grant permission. Use localhost or trusted HTTPS. A certificate warning on a LAN connection can prevent service worker registration. On iOS use a supported version and launch the site from the Home Screen. The standalone server generates and stores its VAPID signing keys in SQLite. Allow outbound HTTPS to your browser's push service. The encrypted payload contains no names or chat content. The provider still sees device and delivery metadata.
+
+Web Push works with the tab closed when the browser and OS permit background delivery. Force-quitting the browser, disabling background activity or blocking the push provider may prevent delivery. Subscriptions are tied to the seven-day login session. Re-enable after signing in again. Pending alerts coalesce per device. No local broker is required.
+
+PUT /chats/{chat}/messages/{message}/flags accepts exactly one boolean field: pinned (shared by participants) or bookmarked (private to current account). Idempotent updates; deleted messages excluded from history. Existing databases gain tables on startup.
 
 Signaling foundation: POST /chats/{chat}/calls (mode audio/video), GET /calls, GET /calls/{call}, POST /calls/{call}/signals (kind accept/decline/end/offer/answer/ice, optional data). Participant-only, ephemeral single-process state, SSE invalidation; clients deduplicate signals by seq. Browser WebRTC integration exists; no media relay or two-device verification yet. Ringing expires after one minute; accepted calls after two hours; ended state retained one minute. Limits are configuration, not benchmark results.
 

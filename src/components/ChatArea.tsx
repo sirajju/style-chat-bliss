@@ -35,7 +35,7 @@ interface ChatAreaProps {
 export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
   const { fetch } = useAxios();
-  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview);
+  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFocus = useRef<HTMLElement | null>(null);
@@ -69,7 +69,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const handleDownloadMessage = async (id: string) => {
     const m = find(id); if (!m) return;
     if (m.attachment && selectedChat && !preview) {
-      const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {responseType:"blob"});
+      const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {timeout:180000,responseType:"blob"});
       if(result.status!==200 || !(result.data instanceof Blob)){toast({title:"Download failed",variant:"destructive"});return;}
       const url=URL.createObjectURL(result.data);
       const a=document.createElement("a");a.href=url;a.download=m.attachment.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
@@ -88,11 +88,11 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         return;
       }
       if (preview) { toast({title: "Attachment forwarding unavailable in preview"}); return; }
-      const source = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(forward.id) + "/attachment", {responseType: "blob"});
-      if (source.status !== 200 || !(source.data instanceof Blob) || source.data.size !== forward.attachment.size || source.data.size > 2 * 1024 * 1024) {
+      const source = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(forward.id) + "/attachment", {timeout:180000,responseType: "blob"});
+      if (source.status !== 200 || !(source.data instanceof Blob) || source.data.size !== forward.attachment.size || source.data.size > 25 * 1024 * 1024) {
         toast({title: "Could not retrieve attachment", variant: "destructive"}); return;
       }
-      const result = await fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: forward.attachment.name}), {method: "POST", data: source.data, headers: {"Content-Type": "application/octet-stream"}});
+      const result = await fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: forward.attachment.name}), {method: "POST", data: source.data,timeout:180000, headers: {"Content-Type": "application/octet-stream"}});
       if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return; }
       setForward(null);
       toast({title: "Attachment forwarded"});
@@ -145,7 +145,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         <div className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
           <div className="min-w-0 flex-1 rounded-sm border-l-4 border-emerald-500 bg-emerald-50 px-3 py-2 dark:bg-emerald-950/40">
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              {reply ? (reply.isOwn ? "You" : selectedChat.name) : "Original message unavailable"}
+              {reply ? (reply.isOwn ? "You" : reply.author || selectedChat.name) : "Original message unavailable"}
             </p>
             <p className="truncate text-sm text-muted-foreground">
               {reply ? reply.text || reply.attachment?.name : "Cancel reply to send as a new message."}
@@ -160,13 +160,13 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         message={draft?.text ?? ""}
         setMessage={text => onDraftChange({ text })}
         onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} onAttachment={preview ? undefined : async (file, signal, progress) => {
-        const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
-        if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:String(result.data?.code || 'Try again'),variant:'destructive'});
+        const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
+        if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:result.data?.code==='ATTACHMENT_QUOTA'?'512 MiB storage limit reached. Delete older files.':'Choose a file up to 25 MiB or retry later.',variant:'destructive'});
         return result.status===201;
       }} onSendMessage={text => onSendMessage(text, reply ? {
         id: reply.id,
         text: reply.text,
-        sender: reply.isOwn ? "You" : selectedChat.name,
+        sender: reply.isOwn ? "You" : reply.author || selectedChat.name,
       } : undefined)} />
       {!preview && previewMessage?.attachment && <AttachmentPreview key={previewMessage.id} chatId={selectedChat.id} messageId={previewMessage.id} attachment={previewMessage.attachment} returnFocus={previewFocus.current} onClose={()=>setPreviewId(null)} onDownload={()=>void handleDownloadMessage(previewMessage.id)}/>}
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
