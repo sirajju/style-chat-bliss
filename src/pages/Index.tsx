@@ -20,6 +20,12 @@ export interface Chat {
   unreadCount: number;
   isOnline: boolean;
   pendingDelivery?: string;
+  draftPreview?: string;
+}
+
+export interface ChatDraft {
+  text: string;
+  replyId?: string;
 }
 
 export interface Message {
@@ -73,6 +79,20 @@ const Index = () => {
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
+  const [drafts, setDrafts] = useState(() => new Map<string, ChatDraft>());
+  const draft = selectedChat ? drafts.get(selectedChat.id) : undefined;
+  const updateDraft = (change: Partial<ChatDraft>) => {
+    if (!selectedChat) return;
+    const id = selectedChat.id;
+    setDrafts(previous => {
+      const next = new Map(previous);
+      const updated = { text: "", ...previous.get(id), ...change };
+      if (updated.text || updated.replyId) next.set(id, updated);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   const messages = selectedChat ? histories[selectedChat.id] || [] : [];
   const refreshChats = useCallback(async () => {
     const {status,data} = await fetch("/chats");
@@ -195,7 +215,20 @@ const Index = () => {
           <ChatArea onBack={() => setSelectedChat(null)} key={selectedChat?.id || "empty"}
             selectedChat={selectedChat}
             messages={messages}
-            onSendMessage={addMessage}
+            draft={draft}
+            onDraftChange={updateDraft}
+            onSendMessage={async (text, reply) => {
+              const sent = await addMessage(text, reply);
+              if (sent && selectedChat) {
+                setDrafts(previous => {
+                  if (previous.get(selectedChat.id) !== draft) return previous;
+                  const next = new Map(previous);
+                  next.delete(selectedChat.id);
+                  return next;
+                });
+              }
+              return sent;
+            }}
             onMessagesChange={updateMessages}
             chats={chats}
             busy={busy}
@@ -220,7 +253,11 @@ const Index = () => {
           <AppSidebar 
             selectedChat={selectedChat} 
             onChatSelect={handleContactSelect}
-            chats={chats}
+            chats={chats.map(chat => {
+              const saved = drafts.get(chat.id);
+              const draftPreview = saved?.text.trim() || (saved?.replyId ? "Reply" : "");
+              return draftPreview ? { ...chat, draftPreview } : chat;
+            })}
             activePanel={activePanel}
             onPanelChange={setActivePanel}
           />

@@ -8,15 +8,16 @@ import { EmojiPicker } from './EmojiPicker';
 import { useVoiceRecording } from '@/hooks/use-voice-recording';
 
 interface EnhancedMessageInputProps {
+  message: string;
+  setMessage: (text: string) => void;
   onSendMessage: (text: string) => boolean | Promise<boolean> | void;
   disabled?: boolean;
   onTyping?: (active: boolean) => void;
   onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void)=>Promise<boolean>;
 }
 
-export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment, onTyping }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
-  const [message, setMessage] = useState('');
   const [showAttachments, setShowAttachments] = useState(false);
   const voice = useVoiceRecording();
   const voiceBusy = voice.phase !== 'idle';
@@ -35,9 +36,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment, on
   const handleSend = async () => {
     if (!disabled && !voiceBusy && !transfer.current && message.trim()) {
       onTyping?.(false);
-      const sent = await onSendMessage(message);
-      if(sent === false)return;
-      setMessage(prev => prev === message ? '' : prev);
+      await onSendMessage(message);
     }
   };
 
@@ -63,7 +62,7 @@ export const EnhancedMessageInput = ({ onSendMessage, disabled, onAttachment, on
         input.setSelectionRange(start + emoji.length, start + emoji.length);
       }, 0);
     } else {
-      setMessage(prev => prev + emoji);
+      setMessage(message + emoji);
       onTyping?.(true);
     }
   };

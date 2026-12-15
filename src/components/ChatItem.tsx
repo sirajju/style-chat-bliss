@@ -60,7 +60,9 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick }: ChatItemPro
               <p className={`text-sm truncate flex-1 ${
                 isActiveChat ? 'text-emerald-50' : 'text-gray-600 dark:text-muted-foreground'
               }`}>
-                {chat.lastMessage}
+                {chat.draftPreview ? (
+                  <><span className="font-semibold">Draft · </span>{chat.draftPreview}</>
+                ) : chat.lastMessage}
               </p>
               {chat.unreadCount > 0 && (
                 <Badge className={`ml-3 px-2 py-1 text-xs font-bold min-w-[20px] h-5 flex items-center justify-center shadow-md transition-all duration-300 ${
