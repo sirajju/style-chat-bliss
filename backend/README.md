@@ -29,3 +29,16 @@ Requires GCC on PATH (for example MSYS2 UCRT64). In a second terminal at repo ro
 Accepted calls additionally expire after 90 seconds without authenticated call-detail reads or valid signaling from either participant. The browser already reconciles every 15 seconds. Expiry is lazy on call API access, not a background timer; long browser suspension can terminate a call. The two-hour absolute cap remains.
 
 CMD users: use `set CGO_ENABLED=1`, `set BLISS_ORIGIN=http://localhost:8080`, and `set BLISS_DEV_INSECURE_COOKIE=1` without quotes around values. Verify `go env CGO_ENABLED` returns 1 and `gcc --version` succeeds.
+
+## Standalone Ubuntu executable
+
+On GitHub, open Actions → Ubuntu executable and download the `bliss-ubuntu-amd64` artifact from a successful development build. Extract `bliss` into a writable directory on Ubuntu 22.04 or newer (x86-64).
+
+```sh
+chmod +x bliss
+./bliss
+```
+
+Open http://127.0.0.1:8090/register on the host. For remote access, run `ssh -N -L 8090:127.0.0.1:8090 user@server` on your computer and use that same URL. The executable binds to loopback. Press Ctrl+C to stop, then run `./bliss` to restart. It creates `bliss.db` beside the executable by default. Keep the database and its SQLite sidecar files together when updating the binary.
+
+To build from the repository root on Ubuntu with Node 22, Go 1.23+ and GCC installed, run `npm ci` followed by `npm run build:ubuntu`. The output is `backend/bliss`. The standalone build embeds the production UI and serves the API under `/api`.
