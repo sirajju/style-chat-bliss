@@ -146,3 +146,7 @@ Added a production-schema WAL SQLite close/reopen HTTP regression for persisted 
 
 ## Search cursor validation — 2026-12-15
 Reviewed development head 35de515, search handler and regression tests. Reject noncanonical around cursors (leading zero or plus sign) as invalid rather than querying and returning a misleading not-found result; added HTTP assertions for those and mixed search modes. Source replacement anchors checked; Go tests and browser build not executed. Next: run search regression suite, verify search UI and bound expensive history scans.
+
+
+## Pending report quota — 2026-12-15
+Reviewed development head b25ed57 and actual report handlers, owner CLI and regression tests. Added an indexed per-reporter cap of 100 pending reports, enforced inside the insertion statement; existing duplicate reports remain idempotent and resolving reports frees capacity. Quota rejection uses the existing generic 404 to avoid exposing message eligibility. Added regression coverage for cap, release and duplicate retry. Source anchors checked; Go compilation and runtime tests not executed. Next: run moderation regression suite, improve quota feedback and review global retention bounds.

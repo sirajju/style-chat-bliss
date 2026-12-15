@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS reports (
  UNIQUE(message_id,reporter)
 );
 CREATE INDEX IF NOT EXISTS reports_by_date ON reports(created);
+CREATE INDEX IF NOT EXISTS reports_by_reporter ON reports(reporter);
 CREATE TRIGGER IF NOT EXISTS clear_stale_reports AFTER UPDATE OF deleted ON messages
  WHEN NEW.deleted=1
  BEGIN DELETE FROM reports WHERE message_id=NEW.id; END;
@@ -57,6 +58,8 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 	res, err := s.db.ExecContext(r.Context(), `INSERT INTO reports(id,message_id,reporter,reason)
  SELECT ?,m.id,?,? FROM messages m JOIN participants p ON p.chat_id=m.chat_id
  WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.body=? AND m.sender_id<>? AND p.user_id=?
+ AND (EXISTS(SELECT 1 FROM reports WHERE message_id=m.id AND reporter=?2)
+ OR (SELECT count(*) FROM reports WHERE reporter=?2)<100)
  ON CONFLICT(message_id,reporter) DO UPDATE SET reason=reports.reason`, token()[:16], u.ID, x.Reason, id, chat, x.Text, u.ID, u.ID)
 	if err != nil {
 		fail(w, 500, "REPORT_FAILED")

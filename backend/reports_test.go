@@ -69,3 +69,19 @@ func TestGroupReview(t *testing.T) {
 		t.Fatal("message still present")
 	}
 }
+
+func TestReportPendingQuota(t *testing.T) {
+ s := fixture(t)
+ // Seed distinct messages and pending reports directly to avoid the HTTP rate limiter.
+ for i := 0; i < 100; i++ {
+  res, err := s.db.Exec("INSERT INTO messages(chat_id,sender_id,body) VALUES('ab','a','quota')")
+  if err != nil { t.Fatal(err) }
+  id, err := res.LastInsertId()
+  if err != nil { t.Fatal(err) }
+  if _, err = s.db.Exec("INSERT INTO reports(id,message_id,reporter,reason) VALUES(lower(hex(randomblob(8))),?,'b','Spam')", id); err != nil { t.Fatal(err) }
+ }
+ request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,404)
+ if _, err := s.db.Exec("DELETE FROM reports WHERE reporter='b' AND message_id=(SELECT min(message_id) FROM reports WHERE reporter='b')"); err != nil { t.Fatal(err) }
+ request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,200)
+ request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,200)
+}
