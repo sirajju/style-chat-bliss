@@ -165,3 +165,7 @@ Reviewed development head b8a65c5, roadmap, MessageReports, Axios response contr
 
 ## Conversation report quota — 2026-12-16
 Reviewed development head ea116c9, roadmap, report SQL, schema and integration fixture. Added a 500 pending-report cap per conversation within the existing atomic insert, preserving duplicate retries and authorization-safe 429 feedback. Adjusted global quota fixture to use another conversation and added saturation, isolation, release and duplicate regression cases. Existing backlog is not deleted. Source replacement anchors checked; compilation, Go tests and browser tests not executed. Next: run moderation suite, measure quota query cost and assess fair review scheduling.
+
+
+## Bounded reporter quota scan — 2026-12-16
+Reviewed development head e793a36, roadmap, report SQL and regression tests. Bound the indexed per-reporter count to 100 rows, preserving quota semantics even for oversized legacy backlogs. Local Python SQLite synthetic benchmark (10,000 rows for one reporter, covering reporter index, 1,000 queries): full count 303.30 ms total; capped count 5.47 ms total; EXPLAIN confirmed covering index in both. This is an isolated SQL microbenchmark, not Go integration or production latency. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Existing quota regression tests reviewed but not executed; no frontend build/browser tests. Next: execute full moderation suite and benchmark conversation quota and review scheduling.
