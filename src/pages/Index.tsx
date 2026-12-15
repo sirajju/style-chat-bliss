@@ -40,6 +40,8 @@ export interface Message {
 
 export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 
+const PAGE_SIZE = 100;
+
 const Index = () => {
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const location = useLocation();
@@ -107,17 +109,69 @@ const Index = () => {
     }
     return next;
   }, [fetch]);
+  const [historyStart, setHistoryStart] = useState<Record<string, string>>({});
+  const expanded = useRef<{ chatId: string; oldest: string } | null>(null);
+  const fetchPage = useCallback(async (id: string, before?: string): Promise<Message[] | null> => {
+    const path = "/chats/" + encodeURIComponent(id) + "/messages";
+    const { status, data } = await fetch(path, { params: before ? { before } : undefined });
+    if (status !== 200 || !Array.isArray(data)) return null;
+    return data.map(message => ({ ...message, timestamp: fmt(message.timestamp) }));
+  }, [fetch]);
+
+  const loadEarlier = async () => {
+    if (!selectedChat || !messages.length) return;
+    const id = selectedChat.id;
+    const before = messages[0].id;
+    const version = generation.current;
+    // Keep the boundary message while a simultaneous live refresh adds new rows.
+    expanded.current = { chatId: id, oldest: before };
+    const page = await fetchPage(id, before);
+    if (version !== generation.current || visibleChat.current !== id) return;
+    if (!page) {
+      toast({ title: "Couldn’t load earlier messages", description: "Try again.", variant: "destructive" });
+      return;
+    }
+    const oldest = page[0]?.id ?? before;
+    expanded.current = { chatId: id, oldest };
+    if (page.length < PAGE_SIZE) setHistoryStart(previous => ({ ...previous, [id]: oldest }));
+    setHistories(previous => {
+      const current = previous[id];
+      if (current?.[0]?.id !== before) return previous;
+      return { ...previous, [id]: [...page, ...current] };
+    });
+  };
+
   const refreshMessages = useCallback(async (id: string) => {
     const version = generation.current;
-    const {status,data} = await fetch("/chats/"+encodeURIComponent(id)+"/messages");
-    if(status !== 200 || !Array.isArray(data) || version !== generation.current) return;
-    setHistories(prev => ({...prev,[id]: data.map(m=>({...m,timestamp:fmt(m.timestamp)}))}));
+    const data = await fetchPage(id);
+    if (!data || version !== generation.current) return;
+    // Refresh edits, flags and deletions throughout the open history window.
+    const pages = [data];
+    let page = data;
+    while (page.length === PAGE_SIZE && expanded.current?.chatId === id &&
+           BigInt(page[0].id) > BigInt(expanded.current.oldest)) {
+      const earlier = await fetchPage(id, page[0].id);
+      if (version !== generation.current) return;
+      if (!earlier || (earlier.length && BigInt(earlier[0].id) >= BigInt(page[0].id))) {
+        refreshPending.current = true;
+        return;
+      }
+      pages.push(earlier);
+      page = earlier;
+    }
+    const loaded = pages.reverse().flat();
+    if (page.length < PAGE_SIZE && loaded.length) {
+      setHistoryStart(previous => ({ ...previous, [id]: loaded[0].id }));
+    }
+    const oldest = expanded.current?.chatId === id ? expanded.current.oldest : undefined;
+    const visible = oldest ? loaded.filter(message => BigInt(message.id) >= BigInt(oldest)) : loaded;
+    setHistories(previous => ({ ...previous, [id]: visible }));
     const incoming = data.filter(m=>!m.isOwn).at(-1);
     if(incoming && !document.hidden && visibleChat.current===id && receiptSent.current[id]!==incoming.id){
       const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
       if(ack.status===200)receiptSent.current[id]=incoming.id;
     }
-  }, [fetch]);
+  }, [fetch, fetchPage]);
   useEffect(() => {
     if(preview) return;
     let stopped=false, running=false, queued=false;
@@ -194,8 +248,20 @@ const Index = () => {
     const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{text,...(replyTo?{replyId:replyTo.id}:{})}});
     if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
   });
-  const handleContactSelect = (contact: Chat) => {
+  const selectConversation = (contact: Chat | null) => {
+    const previousId = expanded.current?.chatId;
+    if (previousId && previousId !== contact?.id) {
+      expanded.current = null;
+      setHistories(previous => ({
+        ...previous,
+        [previousId]: previous[previousId].slice(-PAGE_SIZE),
+      }));
+    }
     setSelectedChat(contact);
+  };
+
+  const handleContactSelect = (contact: Chat) => {
+    selectConversation(contact);
     setActivePanel('chat');
     if(!preview)return;
     setChats(prev => prev.some(c => c.id === contact.id)
@@ -213,9 +279,11 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea onBack={() => setSelectedChat(null)} key={selectedChat?.id || "empty"}
+          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"}
             selectedChat={selectedChat}
             messages={messages}
+            onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
+              historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
             onDraftChange={updateDraft}
             onSendMessage={async (text, reply) => {

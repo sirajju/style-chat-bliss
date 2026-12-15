@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useChatTyping } from "@/hooks/use-chat-typing";
 
 interface ChatAreaProps {
+  onLoadEarlier?: () => Promise<void>;
   draft?: ChatDraft;
   onDraftChange: (change: Partial<ChatDraft>) => void;
   selectedChat: Chat | null;
@@ -31,7 +32,7 @@ interface ChatAreaProps {
   onPanelChange: (panel: ActivePanel) => void;
 }
 
-export function ChatArea({ draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
   const { fetch } = useAxios();
   const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview);
@@ -124,6 +125,7 @@ export function ChatArea({ draft, onDraftChange, onBack, selectedChat, messages,
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <MessagesArea
+        onLoadEarlier={onLoadEarlier}
         messages={messages}
         onEditMessage={handleEditMessage}
         onDeleteMessage={handleDeleteMessage}

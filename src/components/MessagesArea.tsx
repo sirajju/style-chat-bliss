@@ -6,6 +6,7 @@ import { Message } from "@/pages/Index";
 import { MessageBubble } from "./MessageBubble";
 
 interface MessagesAreaProps {
+  onLoadEarlier?: () => Promise<void>;
   messages: Message[];
   onEditMessage: (messageId: string, newText: string) => void;
   onDeleteMessage: (messageId: string) => void;
@@ -22,7 +23,8 @@ interface MessagesAreaProps {
 }
 
 export function MessagesArea({ 
-  messages, 
+  messages,
+  onLoadEarlier,
   onEditMessage, 
   onDeleteMessage, 
   onCopyMessage, 
@@ -38,14 +40,62 @@ export function MessagesArea({
   const viewport = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
   const [showLatest, setShowLatest] = useState(false);
-  const jump = () => { const v = viewport.current; if (v) v.scrollTop = v.scrollHeight; nearBottom.current = true; setShowLatest(false); };
-  const lastId = messages[messages.length - 1]?.id;
-  useLayoutEffect(() => { if (nearBottom.current || messages[messages.length - 1]?.isOwn) jump(); }, [lastId]);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null);
+  const jump = () => {
+    const view = viewport.current;
+    if (view) view.scrollTop = view.scrollHeight;
+    nearBottom.current = true;
+    setShowLatest(false);
+  };
+  const updatePosition = () => {
+    const view = viewport.current;
+    if (!view) return;
+    nearBottom.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96;
+    setShowLatest(!nearBottom.current);
+  };
+  const loadEarlier = async () => {
+    if (!onLoadEarlier || loadingEarlier) return;
+    const element = viewport.current?.querySelector<HTMLElement>("[data-message]");
+    if (element) anchor.current = { element, offset: element.offsetTop };
+    setLoadingEarlier(true);
+    try {
+      await onLoadEarlier();
+    } finally {
+      setLoadingEarlier(false);
+    }
+  };
+
+  const lastId = messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (nearBottom.current || messages.at(-1)?.isOwn) jump();
+  }, [lastId]);
+
+  useLayoutEffect(() => {
+    if (loadingEarlier || !anchor.current) return;
+    const { element, offset } = anchor.current;
+    anchor.current = null;
+    if (element.isConnected && viewport.current && !nearBottom.current) {
+      viewport.current.scrollTop += element.offsetTop - offset;
+      updatePosition();
+    }
+  }, [loadingEarlier, messages]);
+
   return (
-    <div className="relative flex-1 min-h-0 min-w-0"><div ref={viewport} onScroll={() => {const v=viewport.current; if(v){nearBottom.current=v.scrollHeight-v.scrollTop-v.clientHeight<96;setShowLatest(!nearBottom.current);}}} className="h-full overscroll-contain overflow-y-auto px-3 sm:px-6 py-5 bg-gradient-to-br from-background via-muted/5 to-accent/5"><div className="max-w-4xl mx-auto">
+    <div className="relative flex-1 min-h-0 min-w-0">
+      <div ref={viewport} onScroll={updatePosition}
+        className="h-full [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5 bg-gradient-to-br from-background via-muted/5 to-accent/5">
+        <div className="max-w-4xl mx-auto">
+      {onLoadEarlier && (
+        <div className="flex justify-center">
+          <Button variant="outline" size="sm" className="rounded-full" disabled={loadingEarlier} onClick={loadEarlier}>
+            {loadingEarlier ? "Loading…" : "Load earlier messages"}
+          </Button>
+        </div>
+      )}
       {!messages.length && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
       {messages.map((message, index) => (
-        <div key={message.id} className={index > 0 && messages[index-1].isOwn === message.isOwn ? "mt-1.5" : "mt-4"}>
+        <div data-message={message.id} key={message.id} className={index > 0 && messages[index-1].isOwn === message.isOwn ? "mt-1.5" : "mt-4"}>
         <MessageBubble
           grouped={index > 0 && messages[index-1].isOwn === message.isOwn}
           message={message}
