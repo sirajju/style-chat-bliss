@@ -37,7 +37,7 @@ func (s *server) searchMessages(w http.ResponseWriter, r *http.Request, u user) 
 	var args []any
 	if input.Around != "" {
 		target, err := strconv.ParseInt(input.Around, 10, 64)
-		if err != nil || target < 1 {
+		if err != nil || target < 1 || strconv.FormatInt(target, 10) != input.Around {
 			fail(w, 400, "INVALID_CURSOR")
 			return
 		}

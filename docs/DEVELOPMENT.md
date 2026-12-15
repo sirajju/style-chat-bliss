@@ -143,3 +143,6 @@ Connected the existing Quick Settings row to authenticated GET/PUT /privacy/read
 
 ## File-backed read privacy restart coverage — 2026-12-15
 Added a production-schema WAL SQLite close/reopen HTTP regression for persisted sessions, disabled read receipts and independent private/public/delivery cursors. Reviewed development head c83add8, roadmap, main.go, receipts.go and prior regression diff. Test authored, not executed; no build or browser verification. Next: execute Go suite and two-client privacy verification.
+
+## Search cursor validation — 2026-12-15
+Reviewed development head 35de515, search handler and regression tests. Reject noncanonical around cursors (leading zero or plus sign) as invalid rather than querying and returning a misleading not-found result; added HTTP assertions for those and mixed search modes. Source replacement anchors checked; Go tests and browser build not executed. Next: run search regression suite, verify search UI and bound expensive history scans.

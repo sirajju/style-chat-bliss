@@ -13,6 +13,9 @@ func TestSearchMessages(t *testing.T) {
 	request(t, s, "POST", path, "c", q, 404)
 	request(t, s, "POST", path, "a", `{"query":" "}`, 400)
 	request(t, s, "POST", path, "a", `{"around":"4"}`, 404)
+	request(t, s, "POST", path, "a", `{"around":"01"}`, 400)
+	request(t, s, "POST", path, "a", `{"around":"+1"}`, 400)
+	request(t, s, "POST", path, "a", `{"around":"2","query":"one"}`, 400)
 	search := func(body string, want int, more bool) []searchHit {
 		t.Helper()
 		response := request(t, s, "POST", path, "b", body, 200)
