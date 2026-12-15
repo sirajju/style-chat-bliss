@@ -1,20 +1,22 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ArrowLeft, Phone, Video, Info } from "lucide-react";
+import { ArrowLeft, Phone, Video } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
-import { Chat } from "@/pages/Index";
+import { ConversationSearch } from "./ConversationSearch";
+import { Chat, Message } from "@/pages/Index";
 
 interface ChatHeaderProps {
   selectedChat: Chat;
   typing?: boolean;
+  previewMessages?: Message[];
   onBack: () => void;
 }
 
-export function ChatHeader({ onBack, selectedChat, typing = false }: ChatHeaderProps) {
+export function ChatHeader({ previewMessages, onBack, selectedChat, typing = false }: ChatHeaderProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const {fetch,loading}=useAxios();
@@ -74,7 +76,9 @@ export function ChatHeader({ onBack, selectedChat, typing = false }: ChatHeaderP
           <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <div className="relative shrink-0">
+          <button type="button" aria-label="Contact information"
+            className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
@@ -82,9 +86,9 @@ export function ChatHeader({ onBack, selectedChat, typing = false }: ChatHeaderP
               </AvatarFallback>
             </Avatar>
             {connected === true && (
-              <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full"></div>
+              <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full" />
             )}
-          </div>
+          </button>
           <div className="min-w-0">
             <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
             <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
@@ -93,15 +97,14 @@ export function ChatHeader({ onBack, selectedChat, typing = false }: ChatHeaderP
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
           <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button>
-          <Button aria-label="Contact information" onClick={() => toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
-            <Info className="h-4 w-4" />
-          </Button>
+
         </div>
       </div>
     </div>
