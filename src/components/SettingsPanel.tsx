@@ -74,6 +74,31 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
     else toast({title: 'Privacy setting could not be saved', variant: 'destructive'});
   };
 
+  const {fetch: fetchReceipts, loading: receiptsLoading} = useAxios<{enabled: boolean}>();
+  const [receipts, setReceipts] = useState<boolean | null>(null);
+  const [receiptsError, setReceiptsError] = useState(false);
+  const [receiptsRetry, setReceiptsRetry] = useState(0);
+  useEffect(() => {
+    if (preview) return;
+    const controller = new AbortController();
+    setReceiptsError(false);
+    void fetchReceipts('/privacy/read-receipts', {signal: controller.signal}).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.status === 200 && typeof result.data.enabled === 'boolean') setReceipts(result.data.enabled);
+      else setReceiptsError(true);
+    });
+    return () => controller.abort();
+  }, [fetchReceipts, preview, receiptsRetry]);
+  const saveReceipts = async (enabled: boolean) => {
+    const result = await fetchReceipts('/privacy/read-receipts', {method: 'PUT', data: {enabled}});
+    if (result.status === 200 && typeof result.data.enabled === 'boolean') setReceipts(result.data.enabled);
+    else {
+      setReceipts(null);
+      setReceiptsError(true);
+      toast({title: 'Read receipt setting could not be confirmed', variant: 'destructive'});
+    }
+  };
+
   const initials = profile?.name.trim().split(/\s+/).slice(0, 2)
     .map(word => Array.from(word)[0]).join('').toUpperCase();
 
@@ -82,7 +107,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
       title: 'Account',
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
-        { icon: Shield, label: 'Privacy', description: 'Manage connection status visibility' },
+        { icon: Shield, label: 'Privacy', description: 'Manage connection status and read receipts' },
         { icon: Bell, label: 'Notifications', description: 'Notification preferences not yet available' },
       ]
     },
@@ -148,12 +173,20 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
             Quick Settings
           </h3>
           <div className="space-y-4">
-            {['Notifications', 'Read Receipts'].map(label => (
+            {['Notifications'].map(label => (
               <div key={label} className="flex items-center justify-between gap-3">
                 <p className="font-medium text-gray-900 dark:text-foreground">{label}</p>
                 <span className="text-sm text-muted-foreground">Not yet configurable</span>
               </div>
             ))}
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium">Read receipts</p>
+                <p className="text-sm text-muted-foreground">Let senders see when you read messages. Your unread counts still update when disabled.</p>
+              </div>
+              {receipts !== null && !preview ? <Switch aria-label="Read receipts" checked={receipts} disabled={receiptsLoading} onCheckedChange={saveReceipts} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : receiptsError ? 'Unavailable' : 'Loading…'}</span>}
+            </div>
+            {receiptsError && <Button variant="outline" size="sm" disabled={receiptsLoading} onClick={() => setReceiptsRetry(n => n + 1)}>Retry read receipts</Button>}
           </div>
         </div>
 
@@ -211,7 +244,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
         <DialogContent><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
           {section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
-          section === "Privacy" ? <p className="text-sm text-muted-foreground">Use Show connection status in Settings to manage visibility. Typing and read receipt controls are not yet available.</p> :
+          section === "Privacy" ? <p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
         </DialogContent>

@@ -137,3 +137,6 @@ Added authenticated GET/PUT /privacy/read-receipts, default enabled, additive pr
 
 ## Read receipt privacy regression coverage — 2026-12-15
 Added HTTP regression tests for default preference, account isolation, invalid payloads, authorization, private unread counts, monotonic cursors, sender-visible history, re-enable semantics, revoked sessions and transactional rollback. Reviewed exact-head receipt handler, message history, integration fixture and roadmap. Tests authored but not executed; no build or browser verification. Next: file-backed reopen regression and frontend settings integration, then execute full suite.
+
+## Read receipt settings integration — 2026-12-15
+Connected the existing Quick Settings row to authenticated GET/PUT /privacy/read-receipts using the enabled boolean contract verified in backend HTTP tests. Server-confirmed state, loading, retry after ambiguous save failure, accessible switch and preview isolation; existing theme retained. Reviewed development head c96c031, roadmap, SettingsPanel, Axios and backend regression source; unique replacement anchors checked. No build or runtime tests executed. Next: file-backed reopen regression, full Go/frontend tests and two-client privacy verification.
