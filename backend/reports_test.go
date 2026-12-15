@@ -74,7 +74,7 @@ func TestReportPendingQuota(t *testing.T) {
  s := fixture(t)
  // Seed distinct messages and pending reports directly to avoid the HTTP rate limiter.
  for i := 0; i < 100; i++ {
-  res, err := s.db.Exec("INSERT INTO messages(chat_id,sender_id,body) VALUES('ab','a','quota')")
+  res, err := s.db.Exec("INSERT INTO messages(chat_id,sender_id,body,created) VALUES('ab','a','quota',1)")
   if err != nil { t.Fatal(err) }
   id, err := res.LastInsertId()
   if err != nil { t.Fatal(err) }
