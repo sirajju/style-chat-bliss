@@ -2,16 +2,19 @@ import GlobalLoader from "@/components/GlobalLoader";
 import { useAxios } from "@/hooks/use-axios";
 import { API } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { useEffect, useState } from "react";
+import { clearAccountDrafts } from "@/lib/chat-drafts";
+import { createContext, useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
+
+export const AccountIdContext = createContext<string | null>(null);
 
 type SessionState = "checking" | "authenticated" | "anonymous" | "unavailable" | "banned";
 
 export default function Protected({children,isPublic}:{children:ReactNode;isPublic?:boolean}) {
   const {fetch} = useAxios();
   const location = useLocation();
-  const [result,setResult] = useState<{path:string;state:SessionState}>({path:"",state:"checking"});
+  const [result,setResult] = useState<{path:string;state:SessionState;accountId?:string}>({path:"",state:"checking"});
   const [retry,setRetry] = useState(0);
   const state = result.path === location.pathname ? result.state : "checking";
   useEffect(()=>{
@@ -23,9 +26,15 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       const response=await fetch(API.GET_SESSION);
       if(!active || version!==sequence)return;
       const next:SessionState=response.status===200?"authenticated":response.status===401?"anonymous":response.status===403?"banned":"unavailable";
-      setResult({path,state:next});
+      if (next === "anonymous" || next === "banned") clearAccountDrafts();
+      const accountId = next === "authenticated" ? response.data?.id : undefined;
+      if (next === "authenticated" && !accountId) {
+        setResult({ path, state: "unavailable" });
+        return;
+      }
+      setResult({ path, state: next, accountId });
     };
-    const expired=()=>{sequence++;setResult({path,state:"anonymous"});};
+    const expired=()=>{clearAccountDrafts();sequence++;setResult({path,state:"anonymous"});};
     const visible=()=>{if(!document.hidden && !isPublic)void check();};
     window.addEventListener("bliss:session-expired",expired);
     document.addEventListener("visibilitychange",visible);
@@ -37,5 +46,9 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
   if(state==="unavailable" && !isPublic)return <div className="min-h-[100dvh] grid place-items-center bg-background p-6"><div role="alert" className="max-w-sm space-y-4 text-center"><h1 className="text-xl font-semibold">Unable to connect</h1><p className="text-muted-foreground">Your session could not be checked. Check your connection and try again.</p><Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{setResult({path:location.pathname,state:"checking"});setRetry(n=>n+1);}}>Retry</Button></div></div>;
   if(state==="anonymous" && !isPublic)return <Navigate to="/login" replace/>;
   if(state==="authenticated" && isPublic)return <Navigate to="/chat" replace/>;
-  return <>{children}</>;
+  return (
+    <AccountIdContext.Provider key={result.accountId} value={result.accountId ?? null}>
+      {children}
+    </AccountIdContext.Provider>
+  );
 }

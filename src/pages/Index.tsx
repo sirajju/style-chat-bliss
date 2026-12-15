@@ -5,7 +5,9 @@ import { ChatArea } from "@/components/ChatArea";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { AccountIdContext } from "@/auth/Protected";
+import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
+import { useContext, useState, useEffect, useRef, useCallback } from "react";
 import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -21,11 +23,6 @@ export interface Chat {
   isOnline: boolean;
   pendingDelivery?: string;
   draftPreview?: string;
-}
-
-export interface ChatDraft {
-  text: string;
-  replyId?: string;
 }
 
 export interface Message {
@@ -79,7 +76,11 @@ const Index = () => {
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
-  const [drafts, setDrafts] = useState(() => new Map<string, ChatDraft>());
+  const accountId = useContext(AccountIdContext);
+  const [drafts, setDrafts] = useState(() => readDrafts(accountId));
+  useEffect(() => {
+    saveDrafts(accountId, drafts);
+  }, [accountId, drafts]);
   const draft = selectedChat ? drafts.get(selectedChat.id) : undefined;
   const updateDraft = (change: Partial<ChatDraft>) => {
     if (!selectedChat) return;

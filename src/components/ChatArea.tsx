@@ -1,5 +1,6 @@
 
-import { Chat, ChatDraft, Message, ActivePanel } from "@/pages/Index";
+import type { ChatDraft } from "@/lib/chat-drafts";
+import { Chat, Message, ActivePanel } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import { OnboardingScreen } from "./OnboardingScreen";
 import { ChatHeader } from "./ChatHeader";
@@ -138,11 +139,25 @@ export function ChatArea({ draft, onDraftChange, onBack, selectedChat, messages,
         onPreviewMessage={preview ? undefined : id => {previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;setPreviewId(id);}}
       />
 
-      {reply && <div className="shrink-0 border-t border-emerald-100 dark:border-emerald-900 bg-background px-4 py-3 flex items-center gap-3"><div className="min-w-0 flex-1 border-l-4 border-emerald-500 rounded-sm bg-emerald-50 dark:bg-emerald-950/40 px-3 py-2"><p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{reply.isOwn ? "You" : selectedChat.name}</p><p className="truncate text-sm text-muted-foreground">{reply.text}</p></div><Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => onDraftChange({ replyId: undefined })}><X className="h-4 w-4"/></Button></div>}
+      {draft?.replyId && (
+        <div className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
+          <div className="min-w-0 flex-1 rounded-sm border-l-4 border-emerald-500 bg-emerald-50 px-3 py-2 dark:bg-emerald-950/40">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              {reply ? (reply.isOwn ? "You" : selectedChat.name) : "Original message unavailable"}
+            </p>
+            <p className="truncate text-sm text-muted-foreground">
+              {reply ? reply.text || reply.attachment?.name : "Cancel reply to send as a new message."}
+            </p>
+          </div>
+          <Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => onDraftChange({ replyId: undefined })}>
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
       <EnhancedMessageInput
         message={draft?.text ?? ""}
         setMessage={text => onDraftChange({ text })}
-        onTyping={onTyping} disabled={busy} onAttachment={preview ? undefined : async (file, signal, progress) => {
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} onAttachment={preview ? undefined : async (file, signal, progress) => {
         const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
         if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:String(result.data?.code || 'Try again'),variant:'destructive'});
         return result.status===201;

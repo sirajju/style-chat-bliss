@@ -1,3 +1,4 @@
+import { clearAccountDrafts } from "@/lib/chat-drafts";
 
 import { useEffect, useState } from 'react';
 import { 
@@ -235,7 +236,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
           <Button 
             variant="destructive" 
             className="w-full py-3 bg-red-500 hover:bg-red-600"
-            disabled={loading} onClick={async () => {const {status} = await fetch("/auth/logout", {method:"POST"}); if(status===200) navigate("/login", {replace:true}); else toast({title:"Sign out failed",variant:"destructive"});}}
+            disabled={loading} onClick={async () => {const {status} = await fetch("/auth/logout", {method:"POST"}); if(status===200) { clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>
