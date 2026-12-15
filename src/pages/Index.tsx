@@ -1,3 +1,4 @@
+import { useMessageAlerts } from "@/hooks/use-message-alerts";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -21,6 +22,7 @@ export interface Chat {
   timestamp: string;
   unreadCount: number;
   isOnline: boolean;
+  lastIncomingId?: string;
   pendingDelivery?: string;
   draftPreview?: string;
 }
@@ -177,11 +179,11 @@ const Index = () => {
     if(preview) return;
     let stopped=false, running=false, queued=false;
     const tick=async()=>{
-      if(stopped || document.hidden)return;
+      if(stopped)return;
       if(mutation.current){refreshPending.current=true;return;}
       if(running){queued=true;return;}
       running=true;
-      try{do{queued=false;await refreshChats();if(selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
+      try{do{queued=false;await refreshChats();if(!document.hidden&&selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
     };
     const stream = eventStream.current;
@@ -270,10 +272,11 @@ const Index = () => {
       : [{...contact, unreadCount: 0}, ...prev]);
   };
 
+  const alerts = useMessageAlerts(accountId, chats, visibleChat.current, handleContactSelect);
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel onBack={() => setActivePanel('chat')} onPanelChange={panel => {
+        return <SettingsPanel alerts={alerts} onBack={() => setActivePanel('chat')} onPanelChange={panel => {
           setEditProfile(panel === 'profile');
           setActivePanel(panel);
         }} />;
