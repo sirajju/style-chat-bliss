@@ -1,3 +1,4 @@
+import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
 
 import { useEffect, useState } from 'react';
@@ -27,11 +28,12 @@ import { Switch } from "@/components/ui/switch";
 type ProfileSummary = { avatar: string; name: string; about: string };
 
 interface SettingsPanelProps {
+  alerts: ReturnType<typeof useMessageAlerts>;
   onBack: () => void;
   onPanelChange?: (panel: ActivePanel) => void;
 }
 
-export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => {
+export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelProps) => {
   const {theme, setTheme} = useTheme();
   const {toast} = useToast();
   const {fetch, loading} = useAxios<ProfileSummary>();
@@ -109,7 +111,7 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
         { icon: Shield, label: 'Privacy', description: 'Manage connection status and read receipts' },
-        { icon: Bell, label: 'Notifications', description: 'Notification preferences not yet available' },
+        { icon: Bell, label: 'Notifications', description: 'In-app and browser alerts' },
       ]
     },
     {
@@ -175,12 +177,14 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
             Quick Settings
           </h3>
           <div className="space-y-4">
-            {['Notifications'].map(label => (
-              <div key={label} className="flex items-center justify-between gap-3">
-                <p className="font-medium text-gray-900 dark:text-foreground">{label}</p>
-                <span className="text-sm text-muted-foreground">Not yet configurable</span>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">Message alerts</p>
+                <p className="text-sm text-muted-foreground">Show the sender’s name in Bliss while viewing other chats.</p>
               </div>
-            ))}
+              <Switch aria-label="Message alerts" disabled={!alerts.signedIn || alerts.pending}
+                checked={alerts.mode !== "off"} onCheckedChange={on => alerts.change(on ? "app" : "off")} />
+            </div>
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-medium">Read receipts</p>
@@ -245,7 +249,24 @@ export const SettingsPanel = ({ onBack, onPanelChange }: SettingsPanelProps) => 
       </div>
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
         <DialogContent><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
-          {section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
+          {section === "Notifications" ? <div className="space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <span>Message alerts</span>
+              <Switch aria-label="Message alerts" checked={alerts.mode !== "off"} disabled={!alerts.signedIn || alerts.pending}
+                onCheckedChange={on => alerts.change(on ? "app" : "off")} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span>Browser alerts</span>
+              <Switch aria-label="Browser alerts" checked={alerts.mode === "desktop"}
+                disabled={!alerts.signedIn || !alerts.available || alerts.pending}
+                onCheckedChange={on => on ? void alerts.enableDesktop() : alerts.change("app")} />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {!alerts.signedIn ? "Sign in to manage alerts." : !alerts.available ? "Browser alerts require a supported browser on HTTPS or localhost." :
+              "Browser alerts also enable in-app alerts. Keep Bliss open in a background tab to receive them. Sender names and message text stay hidden outside Bliss."}
+            </p>
+          </div> :
+          section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
           section === "Privacy" ? <p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
