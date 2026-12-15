@@ -140,3 +140,6 @@ Added HTTP regression tests for default preference, account isolation, invalid p
 
 ## Read receipt settings integration — 2026-12-15
 Connected the existing Quick Settings row to authenticated GET/PUT /privacy/read-receipts using the enabled boolean contract verified in backend HTTP tests. Server-confirmed state, loading, retry after ambiguous save failure, accessible switch and preview isolation; existing theme retained. Reviewed development head c96c031, roadmap, SettingsPanel, Axios and backend regression source; unique replacement anchors checked. No build or runtime tests executed. Next: file-backed reopen regression, full Go/frontend tests and two-client privacy verification.
+
+## File-backed read privacy restart coverage — 2026-12-15
+Added a production-schema WAL SQLite close/reopen HTTP regression for persisted sessions, disabled read receipts and independent private/public/delivery cursors. Reviewed development head c83add8, roadmap, main.go, receipts.go and prior regression diff. Test authored, not executed; no build or browser verification. Next: execute Go suite and two-client privacy verification.
