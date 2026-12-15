@@ -161,3 +161,7 @@ Reviewed development head cb25337, report handler and regression tests. Report i
 
 ## Report dialog quota feedback — 2026-12-16
 Reviewed development head b8a65c5, roadmap, MessageReports, Axios response contract and report handler. Distinguishes pending queue capacity from request throttling, retains selected reason on failure, adds synchronous in-flight guard and submission label; existing dialog styling retained. Unique source replacement anchors checked. Local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 and Node 22.16.0 available. No full build, Go tests or browser tests executed. Next: execute moderation suite and browser smoke tests, assess queue abuse resistance.
+
+
+## Conversation report quota — 2026-12-16
+Reviewed development head ea116c9, roadmap, report SQL, schema and integration fixture. Added a 500 pending-report cap per conversation within the existing atomic insert, preserving duplicate retries and authorization-safe 429 feedback. Adjusted global quota fixture to use another conversation and added saturation, isolation, release and duplicate regression cases. Existing backlog is not deleted. Source replacement anchors checked; compilation, Go tests and browser tests not executed. Next: run moderation suite, measure quota query cost and assess fair review scheduling.
