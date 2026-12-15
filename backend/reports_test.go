@@ -80,7 +80,7 @@ func TestReportPendingQuota(t *testing.T) {
   if err != nil { t.Fatal(err) }
   if _, err = s.db.Exec("INSERT INTO reports(id,message_id,reporter,reason) VALUES(lower(hex(randomblob(8))),?,'b','Spam')", id); err != nil { t.Fatal(err) }
  }
- request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,404)
+ request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,429)
  if _, err := s.db.Exec("DELETE FROM reports WHERE reporter='b' AND message_id=(SELECT min(message_id) FROM reports WHERE reporter='b')"); err != nil { t.Fatal(err) }
  request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,200)
  request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,200)
@@ -95,7 +95,10 @@ func TestReportGlobalQuota(t *testing.T) {
  SELECT 'global-'||id,id,'c','Spam' FROM messages WHERE body='global quota'`); err != nil { t.Fatal(err) }
  path := "/chats/ab/messages/1/report"
  body := `{"reason":"Spam","text":"one"}`
- request(t,s,"POST",path,"b",body,404)
+ request(t,s,"POST",path,"b",body,429)
+ request(t,s,"POST",path,"c",body,404)
+ request(t,s,"POST",path,"a",body,404)
+ request(t,s,"POST",path,"b",`{"reason":"Spam","text":"stale"}`,404)
  if _, err := s.db.Exec("DELETE FROM reports WHERE id=(SELECT min(id) FROM reports)"); err != nil { t.Fatal(err) }
  request(t,s,"POST",path,"b",body,200)
  request(t,s,"POST",path,"b",body,200)

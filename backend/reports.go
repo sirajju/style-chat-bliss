@@ -55,7 +55,13 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 400, "INVALID_MESSAGE")
 		return
 	}
-	res, err := s.db.ExecContext(r.Context(), `INSERT INTO reports(id,message_id,reporter,reason)
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500, "REPORT_FAILED")
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(r.Context(), `INSERT INTO reports(id,message_id,reporter,reason)
  SELECT ?,m.id,?,? FROM messages m JOIN participants p ON p.chat_id=m.chat_id
  WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.body=? AND m.sender_id<>? AND p.user_id=?
  AND (EXISTS(SELECT 1 FROM reports WHERE message_id=m.id AND reporter=?2)
@@ -66,8 +72,27 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 500, "REPORT_FAILED")
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		fail(w, 404, "MESSAGE_NOT_FOUND")
+	n, err := res.RowsAffected()
+	if err != nil {
+		fail(w, 500, "REPORT_FAILED")
+		return
+	}
+	if n == 0 {
+		// Only disclose capacity to callers eligible to report this exact message.
+		var eligible int
+		err = tx.QueryRowContext(r.Context(), `SELECT 1 FROM messages m JOIN participants p ON p.chat_id=m.chat_id
+ WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.body=? AND m.sender_id<>? AND p.user_id=?`, id, chat, x.Text, u.ID, u.ID).Scan(&eligible)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 404, "MESSAGE_NOT_FOUND")
+		} else if err != nil {
+			fail(w, 500, "REPORT_FAILED")
+		} else {
+			fail(w, 429, "REPORT_QUEUE_FULL")
+		}
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		fail(w, 500, "REPORT_FAILED")
 		return
 	}
 	send(w, 200, true)

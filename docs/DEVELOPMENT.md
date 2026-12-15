@@ -153,3 +153,7 @@ Reviewed development head b25ed57 and actual report handlers, owner CLI and regr
 
 ## Global pending report quota — 2026-12-15
 Reviewed development head 638557e, roadmap and report handler/tests. Added atomic global cap of 10,000 pending reports, with bounded count scan and duplicate retry exemption. Added HTTP regression for saturation, capacity release and retry. Existing backlog is retained; new reports rejected until capacity returns. Generic 404 retained to avoid changing eligibility disclosure. Source anchor checked; Go tests and browser build not executed. Next: run moderation suite and assess quota feedback and abuse resistance.
+
+
+## Authorized report quota feedback — 2026-12-16
+Reviewed development head cb25337, report handler and regression tests. Report insertion and eligibility fallback now share a SQLite transaction; eligible quota rejection returns 429 REPORT_QUEUE_FULL, while nonmembers, authors and stale message snapshots retain 404. Commit failures return 500. Updated quota regression expectations and added saturated-queue privacy assertions. Unique replacement anchors checked; Go compilation, runtime tests and frontend build not executed. Next: run moderation suite, surface quota feedback in the actual report UI and assess queue abuse resistance.
