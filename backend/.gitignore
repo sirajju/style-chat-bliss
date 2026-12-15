@@ -1,2 +1,4 @@
 bliss.db*
 bliss-server
+/web/
+/bliss

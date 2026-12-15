@@ -1,0 +1,37 @@
+name: Ubuntu executable
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'backend/**'
+      - 'src/**'
+      - 'public/**'
+      - 'package*.json'
+      - 'index.html'
+      - '*.config.*'
+      - '.github/workflows/ubuntu.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: npm ci
+      - run: npm run build:ubuntu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bliss-ubuntu-amd64
+          path: backend/bliss
+          if-no-files-found: error

@@ -1,0 +1,43 @@
+//go:build standalone
+
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"log"
+	"net/http"
+	"path/filepath"
+)
+
+//go:embed web
+var frontend embed.FS
+
+const localAddress = "127.0.0.1:8090"
+
+func standaloneHandler(api http.Handler, address string) http.Handler {
+	web, err := fs.Sub(frontend, "web")
+	if err != nil {
+		log.Fatal(err)
+	}
+	files := http.FileServer(http.FS(web))
+	mux := http.NewServeMux()
+	mux.Handle("/api/", http.StripPrefix("/api", api))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if filepath.Ext(r.URL.Path) == "" {
+			r.URL.Path = "/"
+		}
+		files.ServeHTTP(w, r)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != address {
+			http.Error(w, "Unexpected host", http.StatusBadRequest)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
