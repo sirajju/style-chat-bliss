@@ -150,3 +150,6 @@ Reviewed development head 35de515, search handler and regression tests. Reject n
 
 ## Pending report quota — 2026-12-15
 Reviewed development head b25ed57 and actual report handlers, owner CLI and regression tests. Added an indexed per-reporter cap of 100 pending reports, enforced inside the insertion statement; existing duplicate reports remain idempotent and resolving reports frees capacity. Quota rejection uses the existing generic 404 to avoid exposing message eligibility. Added regression coverage for cap, release and duplicate retry. Source anchors checked; Go compilation and runtime tests not executed. Next: run moderation regression suite, improve quota feedback and review global retention bounds.
+
+## Global pending report quota — 2026-12-15
+Reviewed development head 638557e, roadmap and report handler/tests. Added atomic global cap of 10,000 pending reports, with bounded count scan and duplicate retry exemption. Added HTTP regression for saturation, capacity release and retry. Existing backlog is retained; new reports rejected until capacity returns. Generic 404 retained to avoid changing eligibility disclosure. Source anchor checked; Go tests and browser build not executed. Next: run moderation suite and assess quota feedback and abuse resistance.

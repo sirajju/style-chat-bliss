@@ -85,3 +85,20 @@ func TestReportPendingQuota(t *testing.T) {
  request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,200)
  request(t,s,"POST","/chats/ab/messages/1/report","b",`{"reason":"Spam","text":"one"}`,200)
 }
+
+func TestReportGlobalQuota(t *testing.T) {
+ s := fixture(t)
+ // Seed a backlog belonging to another reporter, bypassing the HTTP quota.
+ if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+ INSERT INTO messages(chat_id,sender_id,body,created) SELECT 'ab','a','global quota',1 FROM n`); err != nil { t.Fatal(err) }
+ if _, err := s.db.Exec(`INSERT INTO reports(id,message_id,reporter,reason)
+ SELECT 'global-'||id,id,'c','Spam' FROM messages WHERE body='global quota'`); err != nil { t.Fatal(err) }
+ path := "/chats/ab/messages/1/report"
+ body := `{"reason":"Spam","text":"one"}`
+ request(t,s,"POST",path,"b",body,404)
+ if _, err := s.db.Exec("DELETE FROM reports WHERE id=(SELECT min(id) FROM reports)"); err != nil { t.Fatal(err) }
+ request(t,s,"POST",path,"b",body,200)
+ request(t,s,"POST",path,"b",body,200)
+ var count int
+ if err := s.db.QueryRow("SELECT count(*) FROM reports").Scan(&count); err != nil || count != 10000 { t.Fatal(count,err) }
+}

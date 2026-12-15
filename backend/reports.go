@@ -59,7 +59,8 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
  SELECT ?,m.id,?,? FROM messages m JOIN participants p ON p.chat_id=m.chat_id
  WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.body=? AND m.sender_id<>? AND p.user_id=?
  AND (EXISTS(SELECT 1 FROM reports WHERE message_id=m.id AND reporter=?2)
- OR (SELECT count(*) FROM reports WHERE reporter=?2)<100)
+ OR ((SELECT count(*) FROM reports WHERE reporter=?2)<100
+ AND (SELECT count(*) FROM (SELECT 1 FROM reports LIMIT 10000))<10000))
  ON CONFLICT(message_id,reporter) DO UPDATE SET reason=reports.reason`, token()[:16], u.ID, x.Reason, id, chat, x.Text, u.ID, u.ID)
 	if err != nil {
 		fail(w, 500, "REPORT_FAILED")
