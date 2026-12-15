@@ -5,12 +5,13 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
 
 func TestStandaloneRoutes(t *testing.T) {
-	handler := standaloneHandler(fixture(t).routes())
+	handler := standaloneHandler(fixture(t).routes(), localAddress)
 	for _, tc := range []struct {
 		path     string
 		status   int
@@ -28,5 +29,26 @@ func TestStandaloneRoutes(t *testing.T) {
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.contains) {
 			t.Errorf("%s: got %d %s", tc.path, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestLANIdentity(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0", "127.0.0.1", "203.0.113.1"} {
+		if _, err := privateAddress(addr); err == nil {
+			t.Fatalf("accepted %s", addr)
+		}
+	}
+	dir := t.TempDir()
+	path, first, err := certificate(dir, "192.168.1.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, second, err := certificate(dir, "192.168.1.2")
+	if err != nil || first == "" || first != second {
+		t.Fatalf("certificate not reused: %v", err)
+	}
+	file, err := os.Stat(path)
+	if err != nil || file.Mode().Perm() != 0600 {
+		t.Fatalf("private certificate permissions: %v", err)
 	}
 }

@@ -32,13 +32,20 @@ CMD users: use `set CGO_ENABLED=1`, `set BLISS_ORIGIN=http://localhost:8080`, an
 
 ## Standalone Ubuntu executable
 
-On GitHub, open Actions → Ubuntu executable and download the `bliss-ubuntu-amd64` artifact from a successful development build. Extract `bliss` into a writable directory on Ubuntu 22.04 or newer (x86-64).
+Download `bliss` from the `ubuntu-amd64` branch into a writable directory on Ubuntu 22.04 or newer (x86-64). Use the same Linux account for all commands.
 
 ```sh
 chmod +x bliss
 ./bliss
+./bliss status
+./bliss restart
+./bliss stop
 ```
 
-Open http://127.0.0.1:8090/register on the host. For remote access, run `ssh -N -L 8090:127.0.0.1:8090 user@server` on your computer and use that same URL. The executable binds to loopback. Press Ctrl+C to stop, then run `./bliss` to restart. It creates `bliss.db` beside the executable by default. Keep the database and its SQLite sidecar files together when updating the binary.
+Start returns to the shell. The process runs independently of the terminal. Running the command again prints its status. Use `./bliss --foreground` for live output and Ctrl+C. The default URL is http://127.0.0.1:8090/register.
+
+For home network access, run `./bliss --lan` when stopped, or `./bliss restart --lan` when running. Open the HTTPS URL printed in the terminal. On a multi-interface server, select the server’s own private IPv4 address with e.g. `./bliss --lan=192.168.1.20`. Restart preserves a running server’s LAN address. Stop and run `./bliss` to return to local access.
+
+The LAN certificate is self-signed. Compare the SHA-256 fingerprint in the browser with `./bliss status` before trusting it. A new IP address or certificate renewal changes the fingerprint. Anyone who can reach the LAN listener can register. Keep the private key in `.bliss/` on the server. The log is `.bliss/bliss.log`. The executable creates `bliss.db` alongside itself by default. When upgrading, stop Bliss, replace only the executable and retain the database, SQLite sidecar files and `.bliss/` directory.
 
 To build from the repository root on Ubuntu with Node 22, Go 1.23+ and GCC installed, run `npm ci` followed by `npm run build:ubuntu`. The output is `backend/bliss`. The standalone build embeds the production UI and serves the API under `/api`.
