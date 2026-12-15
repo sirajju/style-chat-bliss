@@ -133,3 +133,7 @@ Added HTTP regression coverage for default visibility, authenticated reads/write
 
 ## Read receipt privacy backend — 2026-12-15
 Added authenticated GET/PUT /privacy/read-receipts, default enabled, additive private read cursor and atomic receipt updates. Existing public cursor remains compatible with old databases; hidden reads clear private unread counts without advancing public read status. Re-enabling alone does not publish the private cursor; subsequent visible cumulative reads can imply earlier reads. Existing presence contract unchanged. Reviewed development head and actual schema, receipt handler and roadmap; unique source replacement anchors checked. No Go compilation, integration or browser tests executed. Next: regression tests for hidden reads, re-enable and restart; wire settings toggle and verify frontend receipt behavior.
+
+
+## Read receipt privacy regression coverage — 2026-12-15
+Added HTTP regression tests for default preference, account isolation, invalid payloads, authorization, private unread counts, monotonic cursors, sender-visible history, re-enable semantics, revoked sessions and transactional rollback. Reviewed exact-head receipt handler, message history, integration fixture and roadmap. Tests authored but not executed; no build or browser verification. Next: file-backed reopen regression and frontend settings integration, then execute full suite.
