@@ -27,7 +27,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   useEffect(()=>()=>transfer.current?.abort(),[]);
   const upload=async(file:File)=>{
     if(!onAttachment || transfer.current || disabled)return false;
-    if(!file.size || file.size>2*1024*1024){toast({title:'Choose a nonempty file up to 2 MiB',variant:'destructive'});return false;}
+    if(!file.size || file.size>25*1024*1024){toast({title:'Choose a nonempty file up to 25 MiB',variant:'destructive'});return false;}
     const controller=new AbortController();transfer.current=controller;setProgress(0);
     try{return await onAttachment(file,controller.signal,n=>{if(!controller.signal.aborted)setProgress(Math.min(100,n));});}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});return false;}finally{transfer.current=null;setProgress(null);}
   };

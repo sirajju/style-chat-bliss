@@ -28,8 +28,9 @@ func(h *eventHub) notify(ids ...string){
  for _,id:=range ids{for c:=range h.clients[id]{select{case c<-struct{}{}:default:}}}
 }
 func(s *server) notifyChat(ctx context.Context,id string){
- var a,b string
- if s.db.QueryRowContext(ctx,"SELECT a,b FROM chats WHERE id=?",id).Scan(&a,&b)==nil{s.events.notify(a,b)}
+ rows,err:=s.db.QueryContext(ctx,"SELECT user_id FROM participants WHERE chat_id=?",id)
+ if err!=nil{return};defer rows.Close()
+ for rows.Next(){var uid string;if rows.Scan(&uid)==nil{s.events.notify(uid)}}
 }
 func(s *server) stream(w http.ResponseWriter,r *http.Request,u user){
  c,release,ok:=s.events.subscribe(u.ID);if !ok{fail(w,429,"STREAM_LIMIT");return};defer release()

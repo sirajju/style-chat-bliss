@@ -1,3 +1,5 @@
+import { PushSettings } from "./PushSettings";
+import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
 
@@ -110,8 +112,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
       title: 'Account',
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
+        { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
         { icon: Shield, label: 'Privacy', description: 'Manage connection status and read receipts' },
-        { icon: Bell, label: 'Notifications', description: 'In-app and browser alerts' },
+        { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
       ]
     },
     {
@@ -248,8 +251,8 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         </div>
       </div>
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
-        <DialogContent><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
-          {section === "Notifications" ? <div className="space-y-5">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
+          {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3">
               <span>Message alerts</span>
               <Switch aria-label="Message alerts" checked={alerts.mode !== "off"} disabled={!alerts.signedIn || alerts.pending}
@@ -261,6 +264,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
                 disabled={!alerts.signedIn || !alerts.available || alerts.pending}
                 onCheckedChange={on => on ? void alerts.enableDesktop() : alerts.change("app")} />
             </div>
+            {alerts.signedIn && <PushSettings onEnabled={()=>alerts.change("app")}/>}
             <p className="text-sm text-muted-foreground">
               {!alerts.signedIn ? "Sign in to manage alerts." : !alerts.available ? "Browser alerts require a supported browser on HTTPS or localhost." :
               "Browser alerts also enable in-app alerts. Keep Bliss open in a background tab to receive them. Sender names and message text stay hidden outside Bliss."}

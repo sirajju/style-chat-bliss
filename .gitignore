@@ -49,3 +49,4 @@ package-lock.json
 # Standalone server state
 .bliss/
 bliss.db*
+bliss-mail.json

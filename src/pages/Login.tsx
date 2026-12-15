@@ -50,6 +50,7 @@ const Login = () => {
       },
       withCredentials: true,
     });
+    if (status === 429) { setLoading(false); return setError("Too many attempts. Try again in 15 minutes."); }
     if ([401, 404].includes(status)) {
       setLoading(false);
       return setError("Invalid email or password");

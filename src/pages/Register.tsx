@@ -20,6 +20,7 @@ const Register = () => {
     password: '',
     confirmPassword: ''
   });
+  const [challenge,setChallenge] = useState("");
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState<'details' | 'otp'>('details');
   const [isLoading, setIsLoading] = useState(false);
@@ -66,38 +67,22 @@ const Register = () => {
       return;
     }
 
+    await register("");
+  };
+
+  const register = async (code:string) => {
     setIsLoading(true);
-    
     try {
-      const {status, data} = await fetch("/auth/register", {method: "POST", data: {firstName: formData.firstName, lastName: formData.lastName, email: formData.email, password: formData.password}});
-      if (status === 201 && data?.code === "REGISTER_SUCCESS") {toast({title: "Account created"}); navigate("/chat");}
-      else toast({title: "Registration failed", description: "Check your details or try signing in.", variant: "destructive"});
-    } finally { setIsLoading(false); }
+      const {firstName,lastName,email,password}=formData;
+      const {status,data}=await fetch("/auth/register",{method:"POST",data:{firstName,lastName,email,password,challenge:code?challenge:"",code}});
+      if(status===201) navigate("/chat");
+      else if(status===202){
+        setStep("otp");setChallenge(data.challenge);setOtp("");setTimeLeft(60);setCanResend(false);
+      } else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send email":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
+    } finally {setIsLoading(false)}
   };
-
-  const handleOTPSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (otp.length !== 6) {
-      toast({
-        title: "Invalid Code",
-        description: "Please enter a 6-digit verification code",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setIsLoading(true);
-    
-    setIsLoading(false);
-    toast({title: "Email verification is not configured", variant: "destructive"});
-  };
-
-  const handleResend = async () => {
-    setIsResending(true);
-    
-    setIsResending(false);
-    toast({title: "Email verification is not configured", variant: "destructive"});
-  };
+  const handleOTPSubmit = async (e:React.FormEvent) => {e.preventDefault();if(otp.length===6)await register(otp)};
+  const handleResend = async () => {setIsResending(true);try{await register("")}finally{setIsResending(false)}};
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -139,12 +124,12 @@ const Register = () => {
                   className="gap-2"
                 >
                   <InputOTPGroup>
-                    <InputOTPSlot index={0} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={1} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={2} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={3} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={4} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={5} className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={0} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={1} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={2} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={3} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={4} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={5} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
                   </InputOTPGroup>
                 </InputOTP>
               </div>

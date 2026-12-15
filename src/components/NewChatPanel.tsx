@@ -21,7 +21,7 @@ interface NewChatPanelProps {
   onBack: () => void;
   preview?: boolean;
   busy?: boolean;
-  onCreateDirect?: (email:string)=>Promise<boolean>;
+  onCreateDirect?: (email:string,groupName?:string)=>Promise<boolean>;
 }
 
 export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false, onCreateDirect }: NewChatPanelProps) => {
@@ -133,7 +133,7 @@ export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false
         {/* Quick Actions */}
         <div className="p-4 border-b border-gray-100 dark:border-border">
           <div className="space-y-3">
-            <button onClick={() => preview ? setCreateType("Group") : toast({title:"Group creation is coming soon"})} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
+            <button onClick={() => setCreateType("Group")} className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors">
               <div className="w-12 h-12 bg-emerald-500 rounded-full flex items-center justify-center">
                 <Users className="text-white" size={20} />
               </div>
@@ -192,7 +192,7 @@ export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false
         </div>
       </div>
       <Dialog open={!!createType} onOpenChange={open => {if (!open) {setCreateType(null); setName("");}}}>
-        <DialogContent><DialogHeader><DialogTitle>New {createType}</DialogTitle></DialogHeader><form className="space-y-3" onSubmit={async e => {e.preventDefault(); if(!name.trim()) return; if(!preview){if(await onCreateDirect?.(name.trim())){setCreateType(null);setName("");}return;} onContactSelect({id: crypto.randomUUID(), name: name.trim(), avatar: "/placeholder.svg", lastMessage: "Start a conversation...", timestamp: "", unreadCount: 0, isOnline: false}); setCreateType(null); setName("");}}><Input type={preview?"text":"email"} placeholder={preview?"Name":"Registered email"} value={name} onChange={e => setName(e.target.value)} /><p className="text-xs text-muted-foreground">{preview ? "Creates a local conversation only; no invitations are sent." : "Start a private conversation with a registered account."}</p><Button className="bg-emerald-500 hover:bg-emerald-600" disabled={busy || !name.trim()}>Create</Button></form></DialogContent>
+        <DialogContent><DialogHeader><DialogTitle>New {createType}</DialogTitle></DialogHeader><form className="space-y-3" onSubmit={async e => {e.preventDefault(); if(!name.trim()) return; if(!preview){if(await onCreateDirect?.(createType==="Group"?String(new FormData(e.currentTarget).get("emails")):name.trim(),createType==="Group"?name.trim():undefined)){setCreateType(null);setName("");}return;} onContactSelect({id: crypto.randomUUID(), name: name.trim(), avatar: "/placeholder.svg", lastMessage: "Start a conversation...", timestamp: "", unreadCount: 0, isOnline: false}); setCreateType(null); setName("");}}><Input type={preview||createType==="Group"?"text":"email"} placeholder={createType==="Group"?"Group name":preview?"Name":"Registered email"} value={name} onChange={e => setName(e.target.value)} />{!preview&&createType==="Group"&&<Input required multiple type="email" name="emails" placeholder="Registered emails, comma separated"/>}<p className="text-xs text-muted-foreground">{createType==="Group"&&!preview?"Add up to 99 other registered users. You will be the first admin.":preview ? "Creates a local conversation only; no invitations are sent." : "Start a private conversation with a registered account."}</p><Button className="bg-emerald-500 hover:bg-emerald-600" disabled={busy || !name.trim()}>Create</Button></form></DialogContent>
       </Dialog>
     </div>
   );
