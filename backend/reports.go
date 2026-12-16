@@ -108,7 +108,7 @@ func (s *server) pendingReports(ctx context.Context, chat, reviewer string) ([]r
 	var args []any
 	if reviewer != "" {
 		query += ` AND m.chat_id=?2 AND m.sender_id<>?1 AND EXISTS(
- SELECT 1 FROM group_members g WHERE g.chat_id=m.chat_id AND g.user_id=?1 AND g.admin=1)`
+ SELECT 1 FROM group_members g WHERE g.chat_id=?2 AND g.user_id=?1 AND g.admin=1)`
 		args = []any{reviewer, chat}
 	}
 	query += ` ORDER BY r.created,r.id LIMIT 50`
