@@ -102,11 +102,17 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 
 // Empty reviewer is reserved for the owner's private Unix socket.
 func (s *server) pendingReports(ctx context.Context, chat, reviewer string) ([]reportItem, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id,u.name,m.body,r.reason,r.created
+	query := `SELECT r.id,u.name,m.body,r.reason,r.created
  FROM reports r JOIN messages m ON m.id=r.message_id JOIN users u ON u.id=m.sender_id
- WHERE m.deleted=0 AND (?1='' OR (m.chat_id=?2 AND m.sender_id<>?1 AND EXISTS(
- SELECT 1 FROM group_members g WHERE g.chat_id=m.chat_id AND g.user_id=?1 AND g.admin=1)))
- ORDER BY r.created,r.id LIMIT 50`, reviewer, chat)
+ WHERE m.deleted=0`
+	var args []any
+	if reviewer != "" {
+		query += ` AND m.chat_id=?2 AND m.sender_id<>?1 AND EXISTS(
+ SELECT 1 FROM group_members g WHERE g.chat_id=m.chat_id AND g.user_id=?1 AND g.admin=1)`
+		args = []any{reviewer, chat}
+	}
+	query += ` ORDER BY r.created,r.id LIMIT 50`
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
