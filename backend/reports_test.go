@@ -123,3 +123,31 @@ func TestReportConversationQuota(t *testing.T) {
  request(t,s,"POST",path,"b",body,200)
  request(t,s,"POST",path,"b",body,200)
 }
+
+func TestReportSchemaMigration(t *testing.T) {
+	s := fixture(t)
+	request(t, s, "POST", "/chats/ab/messages/1/report", "b", `{"reason":"Spam","text":"one"}`, 200)
+	before, err := s.pendingReports(context.Background(), "", "")
+	if err != nil || len(before) != 1 {
+		t.Fatal(err, before)
+	}
+	if _, err = s.db.Exec("DROP INDEX reports_by_date_id; CREATE INDEX reports_by_date ON reports(created)"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err = s.db.Exec(reportSchema); err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		if err = s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='reports_by_date'").Scan(&count); err != nil || count != 0 {
+			t.Fatal("legacy index", count, err)
+		}
+		if err = s.db.QueryRow("SELECT count(*) FROM pragma_index_info('reports_by_date_id') WHERE (seqno=0 AND name='created') OR (seqno=1 AND name='id')").Scan(&count); err != nil || count != 2 {
+			t.Fatal("replacement index", count, err)
+		}
+		after, err := s.pendingReports(context.Background(), "", "")
+		if err != nil || len(after) != 1 || after[0] != before[0] {
+			t.Fatal("migration changed report", err, after)
+		}
+	}
+}
