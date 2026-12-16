@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS reports (
  created INTEGER NOT NULL DEFAULT (unixepoch()),
  UNIQUE(message_id,reporter)
 );
-CREATE INDEX IF NOT EXISTS reports_by_date ON reports(created);
+CREATE INDEX IF NOT EXISTS reports_by_date_id ON reports(created,id);
+DROP INDEX IF EXISTS reports_by_date;
 CREATE INDEX IF NOT EXISTS reports_by_reporter ON reports(reporter);
 CREATE TRIGGER IF NOT EXISTS clear_stale_reports AFTER UPDATE OF deleted ON messages
  WHEN NEW.deleted=1
