@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -150,4 +152,37 @@ func TestReportSchemaMigration(t *testing.T) {
 			t.Fatal("migration changed report", err, after)
 		}
 	}
+}
+
+func TestReportRestart(t *testing.T) {
+ path := filepath.Join(t.TempDir(), "bliss.db")
+ open := func() *sql.DB {
+  db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on")
+  if err != nil { t.Fatal(err) }
+  t.Cleanup(func(){ db.Close() })
+  db.SetMaxOpenConns(1)
+  if err = schema(db); err != nil { t.Fatal(err) }
+  return db
+ }
+ db := open()
+ if _, err := db.Exec(`INSERT INTO users VALUES('a','Alice','a@example.test','x'),('b','Bob','b@example.test','x');
+ INSERT INTO chats VALUES('ab','a','b');
+ INSERT INTO messages(id,chat_id,sender_id,body,created) VALUES(1,'ab','a','one',1);
+ INSERT INTO reports(id,message_id,reporter,reason,created) VALUES('report-1',1,'b','Spam',2);
+ DROP INDEX reports_by_date_id;
+ CREATE INDEX reports_by_date ON reports(created);`); err != nil { t.Fatal(err) }
+ if err := db.Close(); err != nil { t.Fatal(err) }
+ db = open()
+ s := &server{db:db}
+ ctx := context.Background()
+ items, err := s.pendingReports(ctx,"","")
+ if err != nil || len(items)!=1 || items[0] != (reportItem{ID:"report-1",Author:"Alice",Text:"one",Reason:"Spam",Created:2}) { t.Fatal(items,err) }
+ if err = s.decideReport(ctx,"","","report-1","dismiss"); err != nil { t.Fatal(err) }
+ if err = db.Close(); err != nil { t.Fatal(err) }
+ db = open()
+ s = &server{db:db}
+ items, err = s.pendingReports(ctx,"","")
+ if err != nil || len(items)!=0 { t.Fatal(items,err) }
+ var body string
+ if err = db.QueryRow("SELECT body FROM messages WHERE id=1 AND deleted=0").Scan(&body); err != nil || body!="one" { t.Fatal(body,err) }
 }
