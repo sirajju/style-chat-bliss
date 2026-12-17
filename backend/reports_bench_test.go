@@ -56,3 +56,49 @@ SELECT i,'target','b','unreported',2 FROM n;
 		if err != nil || len(items) != 50 { b.Fatal(len(items), err) }
 	}
 }
+
+// Benchmark the production quota predicate separately from HTTP and rate limiting.
+func BenchmarkConversationReportQuota(b *testing.B) {
+ for _, dense := range []bool{false,true} {
+  name := "sparse"
+  if dense { name = "dense_history" }
+  b.Run(name, func(b *testing.B) {
+   db, err := sql.Open("sqlite3", ":memory:")
+   if err != nil { b.Fatal(err) }
+   defer db.Close()
+   db.SetMaxOpenConns(1)
+   if err = schema(db); err != nil { b.Fatal(err) }
+   if _, err = db.Exec(`
+INSERT INTO users VALUES('a','Author','a@example.test','x'),('b','Reporter','b@example.test','x');
+INSERT INTO chats(id,a,b) VALUES('other','a','b');
+INSERT INTO chats(id) VALUES('target');
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<10000)
+INSERT INTO messages(id,chat_id,sender_id,body,created)
+SELECT i,CASE WHEN i>9950 THEN 'target' ELSE 'other' END,'a','reported',1 FROM n;
+INSERT INTO reports(id,message_id,reporter,reason,created)
+SELECT printf('%08d',id),id,'b','Spam',1 FROM messages;
+`); err != nil { b.Fatal(err) }
+   if dense {
+    if _, err = db.Exec(`
+WITH RECURSIVE n(i) AS (SELECT 10001 UNION ALL SELECT i+1 FROM n WHERE i<110000)
+INSERT INTO messages(id,chat_id,sender_id,body,created)
+SELECT i,'target','a','unreported',2 FROM n;
+`); err != nil { b.Fatal(err) }
+   }
+   for _, tc := range []struct{ chat string; want int }{{"target",50},{"other",500},{"absent",0}} {
+    b.Run(tc.chat, func(b *testing.B) {
+     stmt, err := db.Prepare(`SELECT count(*) FROM (SELECT 1 FROM reports q CROSS JOIN messages qm ON qm.id=q.message_id WHERE qm.chat_id=? LIMIT 500)`)
+     if err != nil { b.Fatal(err) }
+     defer stmt.Close()
+     var got int
+     if err = stmt.QueryRow(tc.chat).Scan(&got); err != nil || got != tc.want { b.Fatal(got,err) }
+     b.ReportAllocs()
+     b.ResetTimer()
+     for i:=0; i<b.N; i++ {
+      if err = stmt.QueryRow(tc.chat).Scan(&got); err != nil || got != tc.want { b.Fatal(got,err) }
+     }
+    })
+   }
+  })
+ }
+}
