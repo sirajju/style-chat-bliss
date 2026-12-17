@@ -107,6 +107,11 @@ func (s *server) pendingReports(ctx context.Context, chat, reviewer string) ([]r
  WHERE m.deleted=0`
 	var args []any
 	if reviewer != "" {
+		// Bound group review work by the pending report queue, not chat history.
+		// The ordered report scan also avoids sorting matching message rows.
+		query = `SELECT r.id,u.name,m.body,r.reason,r.created
+ FROM reports r CROSS JOIN messages m ON m.id=r.message_id JOIN users u ON u.id=m.sender_id
+ WHERE m.deleted=0`
 		query += ` AND m.chat_id=?2 AND m.sender_id<>?1 AND EXISTS(
  SELECT 1 FROM group_members g WHERE g.chat_id=?2 AND g.user_id=?1 AND g.admin=1)`
 		args = []any{reviewer, chat}
