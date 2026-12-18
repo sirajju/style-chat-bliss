@@ -11,7 +11,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 ## Where we are now
 
 - **Live:** everything through Phase 7e runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #21) is merged into `development`; there are no open PRs.
-- **Done so far:** hosting; deletion; media and albums; themes; reactions, stickers and GIFs; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
+- **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
 - **Latest fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
 - **Next up (in order):**
   1. Install as an app (PWA), better offline behaviour, notification polish.
@@ -19,7 +19,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
   3. Status / stories that disappear after 24 h.
   4. Security follow-ups, starting with a QR code for safety numbers and a warning before sending when a contact's devices change.
 - **On hold (by request):** group features: mentions, polls, invite links, admin-only messaging, member approval, group calls, sender keys.
-- **Needs you:** a GIF API key, testing on real phones, and deciding if and when `development` should be promoted (`main` is left untouched).
+- **Needs you:** testing on real phones, and deciding if and when `development` should be promoted (`main` is left untouched).
 
 ---
 
@@ -32,7 +32,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 1 | Delete for everyone / for me, 24 h restore, purge | #7 | Merged, live |
 | 2 | Inline photos, videos, voice notes, albums, viewer, link previews | #8 | Merged, live |
 | 3 | Themes, accent colours, wallpapers, photo privacy, group photos | #9 | Merged, live |
-| 4 | Reactions, stickers, GIFs | #10 | Merged, live (GIFs need a key) |
+| 4 | Reactions, stickers, GIFs | #10 | Merged; reactions and stickers live, external GIF search on hold |
 | 5 | Blocking, disappearing messages, view once | #11 | Merged, live |
 | 5 polish | Phase 5 UI matched to the app after a browser review | #12 | Merged, live |
 | 6 | End-to-end encrypted message text | #13 | Merged, live |
@@ -150,11 +150,8 @@ Database migrations only ever add things, but an older binary won't know about t
   - make your own from any picture;
   - save stickers that others send you.
   - They're PNG, re-encoded on the server, with a maximum of 120 per user.
-- **GIFs:** GIPHY or Tenor search through the server.
-  - The API key never reaches browsers.
-  - Previews go through HMAC-signed URLs restricted to the provider's hosts.
-  - A sent GIF is downloaded by the server and stored like any video, so people in the chat never contact GIPHY or Tenor.
-- **GIFs are off until a key is set:** put `~/bliss/bliss-gif.json` on the server containing `{"provider":"giphy","key":"..."}` (or `"tenor"`). No restart is needed.
+- **External GIF search is on hold. Do not create or configure an API key for this adapter.** [Tenor sunset its third-party API](https://support.google.com/tenor/answer/10455265?hl=en_SG), and [GIPHY's standard integration rules](https://developers.giphy.com/docs/api/best-practices/) do not allow the server proxy and stored media copies used by this prototype.
+- A future keyless option is a small, locally bundled and attributed animation pack sent through normal attachments. It is not implemented; PWA, offline behavior and notifications remain the priority.
 
 ### Phase 5: privacy controls (PR #11, polished in #12)
 - **Block / unblock (direct chats):**
@@ -220,7 +217,7 @@ Database migrations only ever add things, but an older binary won't know about t
   - `POST /chats/{chat}/messages` takes `"media": {file, thumb, kind, viewOnce}` with the envelope and claims the caller's own pending blobs.
   - The media and view-once routes serve encrypted files as `application/octet-stream`. View once still opens one time per recipient, and the file is deleted afterwards.
   - Plain uploads, stickers and GIFs are refused with `E2EE_REQUIRED` once a chat is encrypted.
-  - `GET /gifs/file` lets the sender's browser fetch a GIF through the server and send it encrypted, so the server no longer learns which GIF went to which chat.
+  - The dormant external adapter was designed to let the sender fetch a GIF and encrypt it before sending. This does not hide the provider fetch from the server, and is not a supported setup.
 - **Browser:**
   - Tiles, albums, the viewer, video, voice notes, stickers, GIFs and view once decrypt into object URLs. Downloads save the decrypted file under its real name.
   - Forwarding decrypts and re-encrypts for the target chat. Saving a received sticker decrypts it first.
@@ -380,13 +377,13 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - Media is stored with random names and mode 0600.
 - Deleted data is purged with secure delete.
 - Link previews and GIF fetches are SSRF-hardened.
-- The GIF key stays on the server.
+- Do not configure credentials for the dormant GIF adapter.
 - Blocking is enforced on the server.
 
 **Limits:**
 - **Media sent before a chat became encrypted stays as it was** (readable by the server); only new media is encrypted.
 - **Media size and timing are visible:** the server sees how large each encrypted file is and whether it has a thumbnail, sticker or GIF flag.
-- **GIF searches go through the server**, which sees the search terms and which GIF a user fetched, but not which chat it was sent to.
+- If revisited, external GIF search needs a fresh privacy review: the prototype server saw search terms and media fetches even when the subsequent message was encrypted.
 - **Encrypted videos download fully before they play**, since the browser decrypts the whole file (25 MiB limit).
 - **Metadata is visible to the server:** who talks to whom and when, reactions (emoji), read receipts, typing, group names and membership, disappearing-timer settings.
 - **No forward secrecy:** there's no double ratchet. If a device's keys are compromised, past messages sent to it can be read.
@@ -427,7 +424,7 @@ On hold (group features, by request):
 - [ ] Group calls.
 
 ### Operations and housekeeping
-- [ ] Add a GIF API key (`~/bliss/bliss-gif.json`). GIFs have only been tested against a fake provider.
+- [ ] Revisit keyless local animations after the PWA work. Keep external GIF search off until a compatible integration is verified.
 - [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish, Phase 6 and Phase 6b (voice notes and GIFs over encryption not yet exercised in a browser).
 - [ ] Fix or remove the three broken frontend tests (`tests/attachment-preview`, `audio-preview`, `media-tracks`); they import `src/lib/attachment-preview.mjs`, which no longer exists.
 - [ ] Automated off-machine backups of `~/bliss` (today backups happen only before deploys).
