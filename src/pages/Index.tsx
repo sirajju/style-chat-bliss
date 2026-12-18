@@ -1,4 +1,5 @@
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
+import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { e2ee } from "@/lib/e2ee-client";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -36,6 +37,12 @@ export interface Chat {
   /** Messages in this chat are end-to-end encrypted. */
   encrypted?: boolean;
   lastE2ee?: unknown;
+  /** Your own chat management (not visible to others). */
+  pinned?: boolean;
+  archived?: boolean;
+  /** Unix seconds; -1 is muted always, 0 not muted. */
+  mutedUntil?: number;
+  markedUnread?: boolean;
 }
 
 export interface Message {
@@ -176,6 +183,7 @@ const Index = () => {
   }, [expiring]);
   // Disappearing messages leave the screen on time, before the server's sweep.
   const messages = expiring ? rawMessages.filter(m => !m.expiresAt || m.expiresAt > clock) : rawMessages;
+  const updatePrefs = useChatPrefs(preview);
   const refreshChats = useCallback(async () => {
     const {status,data} = await fetch("/chats");
     if(status !== 200 || !Array.isArray(data)) return null;
@@ -188,6 +196,11 @@ const Index = () => {
     }
     return next;
   }, [fetch]);
+  useEffect(() => {
+    const reload = () => { void refreshChats(); };
+    window.addEventListener(CHATS_CHANGED, reload);
+    return () => window.removeEventListener(CHATS_CHANGED, reload);
+  }, [refreshChats]);
   const [historyStart, setHistoryStart] = useState<Record<string, string>>({});
   const expanded = useRef<{ chatId: string; oldest: string } | null>(null);
   const fetchPage = useCallback(async (id: string, before?: string): Promise<Message[] | null> => {
@@ -454,6 +467,7 @@ const Index = () => {
   };
 
   const handleContactSelect = (contact: Chat) => {
+    if (!preview && contact.markedUnread) void updatePrefs(contact, { unread: false }, true);
     selectConversation(contact);
     setActivePanel('chat');
     if(!preview)return;
@@ -522,6 +536,7 @@ const Index = () => {
           <AppSidebar 
             selectedChat={selectedChat} 
             onChatSelect={handleContactSelect}
+            onChatPrefs={preview ? undefined : updatePrefs}
             chats={chats.map(chat => {
               const saved = drafts.get(chat.id);
               const draftPreview = saved?.text.trim() || (saved?.replyId ? "Reply" : "");

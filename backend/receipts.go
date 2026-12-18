@@ -17,6 +17,7 @@ func(s *server) receipt(w http.ResponseWriter,r *http.Request,u user){
   var enabled bool
   if err=tx.QueryRowContext(r.Context(),"SELECT COALESCE((SELECT enabled FROM read_privacy WHERE user_id=?),1)",u.ID).Scan(&enabled);err!=nil{fail(w,500,"RECEIPT_FAILED");return}
   if !enabled{read=0}
+  if _,err=tx.ExecContext(r.Context(),"UPDATE chat_prefs SET marked_unread=0 WHERE user_id=? AND chat_id=? AND marked_unread=1",u.ID,id);err!=nil{fail(w,500,"RECEIPT_FAILED");return}
  }
  res,err:=tx.ExecContext(r.Context(),`INSERT INTO chat_receipts(chat_id,user_id,delivered,read_id) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET delivered=max(delivered,excluded.delivered),read_id=max(read_id,excluded.read_id) WHERE delivered<excluded.delivered OR read_id<excluded.read_id`,id,u.ID,mid,read)
  if err!=nil{fail(w,500,"RECEIPT_FAILED");return}

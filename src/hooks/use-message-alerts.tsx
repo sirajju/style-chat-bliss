@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isMuted } from "@/components/ChatPrefsMenu";
 import type { Chat } from "@/pages/Index";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
@@ -57,7 +58,7 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
 
   useEffect(() => {
     const original = document.title;
-    const count = chats.reduce((total, chat) => total + chat.unreadCount, 0);
+    const count = chats.reduce((total, chat) => total + (chat.archived || isMuted(chat) ? 0 : chat.unreadCount), 0);
     if (account) document.title = count ? '(' + count + ') Bliss' : 'Bliss';
     return () => { document.title = original; };
   }, [account, chats]);
@@ -81,7 +82,7 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
       const id = BigInt(chat.lastIncomingId || 0);
       if (id <= (previous.current.get(chat.id) ?? 0n)) continue;
       previous.current.set(chat.id, id);
-      if (!ready.current || !chat.unreadCount || mode === "off") continue;
+      if (!ready.current || !chat.unreadCount || mode === "off" || chat.archived || isMuted(chat)) continue;
       if (document.hidden) {
         if (mode !== "desktop") continue;
         try {

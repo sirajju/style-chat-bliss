@@ -8,6 +8,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import type { Chat } from "@/pages/Index";
 import { TIMER_OPTIONS, timerLabel } from "@/lib/disappearing";
+import { ChatPrefsItems, useChatPrefs } from "./ChatPrefsMenu";
 
 /** Chat header menu: wallpaper, disappearing messages and (direct chats) blocking. */
 export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; preview: boolean; onWallpaper: () => void }) {
@@ -17,6 +18,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
   const [lockOpen, setLockOpen] = useState(false);
   const path = "/chats/" + encodeURIComponent(chat.id);
   const current = chat.disappearing || 0;
+  const updatePrefs = useChatPrefs(preview);
 
   const setTimer = async (seconds: number) => {
     if (preview) { toast({ title: "Sign in to use disappearing messages" }); return; }
@@ -52,6 +54,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
             <span className="flex-1">Disappearing messages</span>
             <span className="text-xs text-muted-foreground">{timerLabel(current) || "Off"}</span>
           </DropdownMenuItem>
+          <ChatPrefsItems chat={chat} update={updatePrefs} />
           {!chat.group && <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void toggleBlock()} disabled={loading}
