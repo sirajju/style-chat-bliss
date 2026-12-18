@@ -15,7 +15,7 @@ const maxReactionBytes = 32
 
 // reactionsColumn lists a message's reactions, oldest first, as
 // [[emoji, user id, user name], ...].
-const reactionsColumn = `COALESCE((SELECT json_group_array(json_array(r.emoji,r.user_id,(SELECT name FROM users WHERE id=r.user_id))) FROM (SELECT emoji,user_id FROM message_reactions WHERE message_id=m.id ORDER BY created,user_id) r),'[]')`
+const reactionsColumn = `COALESCE((SELECT json_group_array(json_array(r.emoji,r.user_id,(SELECT name FROM users WHERE id=r.user_id))) FROM (SELECT emoji,user_id FROM message_reactions WHERE message_id=m.id ORDER BY created,rowid) r),'[]')`
 
 func migrateReactionSchema(db *sql.DB) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS message_reactions(message_id INTEGER NOT NULL REFERENCES messages(id), user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(message_id,user_id))`)
@@ -148,7 +148,7 @@ func (s *server) react(w http.ResponseWriter, r *http.Request, u user) {
 	if x.Emoji == "" {
 		_, err = s.db.ExecContext(ctx, "DELETE FROM message_reactions WHERE message_id=? AND user_id=?", mid, u.ID)
 	} else {
-		_, err = s.db.ExecContext(ctx, "INSERT INTO message_reactions(message_id,user_id,emoji,created) VALUES(?,?,?,unixepoch()) ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created=excluded.created WHERE emoji<>excluded.emoji", mid, u.ID, x.Emoji)
+		_, err = s.db.ExecContext(ctx, "INSERT INTO message_reactions(message_id,user_id,emoji,created) VALUES(?,?,?,CAST(unixepoch('subsec')*1000 AS INTEGER)) ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji,created=excluded.created WHERE emoji<>excluded.emoji", mid, u.ID, x.Emoji)
 	}
 	if err != nil {
 		fail(w, 500, "REACTION_FAILED")

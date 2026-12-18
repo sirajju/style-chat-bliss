@@ -1,7 +1,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ArrowLeft, Phone, Video, Wallpaper as WallpaperIcon } from "lucide-react";
+import { ArrowLeft, Phone, Video } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WallpaperPicker } from "./appearance/WallpaperPicker";
 import { ChatOptionsMenu } from "./ChatOptionsMenu";
@@ -68,7 +68,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
     };
   }, [selectedChat.id, preview, fetchPresence]);
   const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
-  const statusText = selectedChat.group ? "Group chat" : preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
+  const statusText = selectedChat.group ? "Group chat" : selectedChat.blocked ? "Blocked" : preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -101,16 +101,12 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
             <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
             <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
               {typing ? "Typing…" : statusText}
-              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1 inline-flex items-center gap-0.5 align-middle" title="Disappearing messages"><Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
+              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1.5 inline-flex items-center gap-1 align-middle" title="Disappearing messages"><span aria-hidden="true">·</span><Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
-          <Button aria-label="Chat wallpaper" title="Chat wallpaper" onClick={() => setShowWallpaper(true)} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
-            <WallpaperIcon className="h-4 w-4" />
-          </Button>
-          <ChatOptionsMenu chat={selectedChat} preview={preview} />
           {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack}/> : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
@@ -118,6 +114,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
           <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button></>}
+          <ChatOptionsMenu chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
 
         </div>
       </div>

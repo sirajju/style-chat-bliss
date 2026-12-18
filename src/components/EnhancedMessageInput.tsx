@@ -85,7 +85,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     { icon: Image, label: 'Photos & Videos', color: 'bg-purple-500' },
     { icon: FileText, label: 'Document', color: 'bg-blue-500' },
     { icon: Mic, label: 'Audio', color: 'bg-red-500' },
-    { icon: Eye, label: 'View once', color: 'bg-slate-700' },
+    { icon: Eye, label: 'View once', color: 'bg-teal-600' },
   ];
 
   return (

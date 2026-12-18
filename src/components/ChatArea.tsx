@@ -203,9 +203,9 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         </div>
       )}
       {selectedChat.blocked ? (
-        <div className="shrink-0 border-t border-border bg-muted/60 px-4 py-4 text-center text-sm pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p className="text-muted-foreground">You blocked {selectedChat.name}.</p>
-          <Button variant="link" className="h-auto p-0 font-semibold" onClick={() => void unblock()}>Unblock to send messages</Button>
+          <Button variant="link" className="h-auto p-0 font-semibold text-emerald-700 dark:text-emerald-400" onClick={() => void unblock()}>Unblock to send messages</Button>
         </div>
       ) : <EnhancedMessageInput
         message={draft?.text ?? ""}
