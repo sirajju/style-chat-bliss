@@ -49,7 +49,7 @@ func groupSchema(db *sql.DB) error {
 func (s *server) group(w http.ResponseWriter, r *http.Request, u user) {
 	id := r.PathValue("chat")
 	if r.Method == "GET" {
-		rows, err := s.db.Query(`SELECT m.user_id,u.name,m.admin FROM group_members m JOIN users u ON u.id=m.user_id WHERE m.chat_id=? AND EXISTS(SELECT 1 FROM group_members WHERE chat_id=? AND user_id=?) ORDER BY m.admin DESC,u.name`, id, id, u.ID)
+		rows, err := s.db.Query(`SELECT m.user_id,u.name,m.admin,COALESCE((SELECT version FROM profile_photos pp WHERE pp.user_id=m.user_id AND `+photoVisibleSQL("m.user_id")+`),'') FROM group_members m JOIN users u ON u.id=m.user_id WHERE m.chat_id=? AND EXISTS(SELECT 1 FROM group_members WHERE chat_id=? AND user_id=?) ORDER BY m.admin DESC,u.name`, u.ID, u.ID, id, id, u.ID)
 		if err != nil {
 			fail(w, 500, "GROUP_FAILED")
 			return
@@ -57,13 +57,13 @@ func (s *server) group(w http.ResponseWriter, r *http.Request, u user) {
 		defer rows.Close()
 		var list []map[string]any
 		for rows.Next() {
-			var uid, name string
+			var uid, name, photo string
 			var admin bool
-			if rows.Scan(&uid, &name, &admin) != nil {
+			if rows.Scan(&uid, &name, &admin, &photo) != nil {
 				fail(w, 500, "GROUP_FAILED")
 				return
 			}
-			list = append(list, map[string]any{"id": uid, "name": name, "admin": admin, "self": uid == u.ID})
+			list = append(list, map[string]any{"id": uid, "name": name, "admin": admin, "self": uid == u.ID, "avatar": photoPath(photo)})
 		}
 		if rows.Err() != nil {
 			fail(w, 500, "GROUP_FAILED")
