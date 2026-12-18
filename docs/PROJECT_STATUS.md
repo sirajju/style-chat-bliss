@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 6c).
+Last updated: 2026-12-18 (after Phase 7a).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -23,6 +23,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 6 | End-to-end encrypted message text | #13 | Merged, live |
 | 6b | End-to-end encrypted media | #14 | Merged, live |
 | 6c | Recovery key for older messages, verified badge | #15 | Merged, live |
+| 7a | Contact info (view a friend's profile) | #16 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -51,6 +52,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-103052-pre-phase6` | Phase 6 |
 | `20261218-110131-pre-phase6b` | Phase 6b |
 | `20261218-112312-pre-phase6c` | Phase 6c |
+| `20261218-114354-pre-phase7a` | Phase 7a |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -224,6 +226,22 @@ Database migrations only ever add things, but an older binary won't know about t
 
 ---
 
+### Phase 7a: Contact info (PR #16)
+- **Opening it:** tap a contact's photo or name in the chat header, a member in group settings, or an author's name or avatar on a group message.
+- **What it shows:**
+  - Photo (tap to enlarge), name, email, About, and phone and location with copy buttons.
+  - Media, links and docs from the loaded messages; tap a thumbnail to open it.
+  - Encryption (opens the safety numbers) and the disappearing-messages timer.
+  - Groups in common, each opening that group.
+  - Block / Unblock in direct chats; **Message** for a group member opens or starts the direct chat.
+- **Privacy:**
+  - `GET /chats/{chat}/profile?user=` answers only for people who share that chat.
+  - The photo follows photo privacy.
+  - New setting under Settings → Privacy: "Who can see my about, email, phone and location" (People I chat with / Nobody). With Nobody, others see only the name and photo.
+  - Blocking hides the details both ways.
+  - Group messages now carry `authorId`.
+- **Verified:** Go test `TestContactProfile`; real browser on desktop and mobile widths (direct chat, group author, Message button, hidden details).
+
 ## Building, testing and deploying
 
 Everything builds on the server, because Go and Node are only installed there.
@@ -304,7 +322,8 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - [ ] Encrypt reactions and other small metadata where practical.
 - [ ] Prompt the user when a contact's devices change before sending (today there's only a notice).
 
-### Phase 7: WhatsApp parity (planned)
+### Phase 7: WhatsApp parity (in progress)
+- [x] Contact info: view a friend's profile (7a).
 - [ ] Chat management: archive, mute, pin chats, mark unread.
 - [ ] Starred / bookmarked messages view; message info screen (delivered / read per person).
 - [ ] Mentions in groups, polls, location, contact cards.
