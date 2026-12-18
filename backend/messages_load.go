@@ -13,7 +13,7 @@ var errScan = errors.New("message scan failed")
 // messageSelect returns messages as one viewer sees them (isOwn, bookmarked,
 // tick status, "You" in reply quotes). The list endpoint and typed events
 // share it so both always describe a message the same way.
-var messageSelect = "SELECT m.id,m.sender_id,(SELECT name FROM users WHERE id=m.sender_id),m.body,m.created,m.edited,COALESCE(at.name,''),COALESCE((SELECT size FROM media WHERE id=at.media_id),length(at.data),0),COALESCE((SELECT mime FROM media WHERE id=at.media_id),''),COALESCE(at.width,0),COALESCE(at.height,0),COALESCE(at.duration_ms,0),at.thumb_id IS NOT NULL,COALESCE(at.placeholder,''),COALESCE(at.waveform,''),COALESCE(q.id,0),COALESCE(q.body,''),COALESCE(u.name,''),COALESCE(q.sender_id,''),EXISTS(SELECT 1 FROM message_pins p WHERE p.message_id=m.id),EXISTS(SELECT 1 FROM message_bookmarks b WHERE b.message_id=m.id AND b.user_id=?),COALESCE((SELECT MIN(COALESCE(cr.read_id,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),COALESCE((SELECT MIN(COALESCE(cr.delivered,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),m.deleted,COALESCE(m.deleted_at,0),COALESCE(m.deleted_by,''),m.restored,m.purged,CASE WHEN EXISTS(SELECT 1 FROM groups_meta WHERE chat_id=m.chat_id) THEN COALESCE((SELECT version FROM profile_photos ap WHERE ap.user_id=m.sender_id AND " + photoVisibleSQL("m.sender_id") + "),'') ELSE '' END FROM messages m LEFT JOIN message_attachments at ON at.message_id=m.id LEFT JOIN message_replies rr ON rr.message_id=m.id LEFT JOIN messages q ON q.id=rr.reply_id AND q.deleted=0 LEFT JOIN users u ON u.id=q.sender_id"
+var messageSelect = "SELECT m.id,m.sender_id,(SELECT name FROM users WHERE id=m.sender_id),m.body,m.created,m.edited,COALESCE(at.name,''),COALESCE((SELECT size FROM media WHERE id=at.media_id),length(at.data),0),COALESCE((SELECT mime FROM media WHERE id=at.media_id),''),COALESCE(at.width,0),COALESCE(at.height,0),COALESCE(at.duration_ms,0),at.thumb_id IS NOT NULL,COALESCE(at.placeholder,''),COALESCE(at.waveform,''),COALESCE(q.id,0),COALESCE(q.body,''),COALESCE(u.name,''),COALESCE(q.sender_id,''),EXISTS(SELECT 1 FROM message_pins p WHERE p.message_id=m.id),EXISTS(SELECT 1 FROM message_bookmarks b WHERE b.message_id=m.id AND b.user_id=?),COALESCE((SELECT MIN(COALESCE(cr.read_id,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),COALESCE((SELECT MIN(COALESCE(cr.delivered,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),m.deleted,COALESCE(m.deleted_at,0),COALESCE(m.deleted_by,''),m.restored,m.purged,CASE WHEN EXISTS(SELECT 1 FROM groups_meta WHERE chat_id=m.chat_id) THEN COALESCE((SELECT version FROM profile_photos ap WHERE ap.user_id=m.sender_id AND " + photoVisibleSQL("m.sender_id") + "),'') ELSE '' END," + reactionsColumn + ",COALESCE(at.kind,'') FROM messages m LEFT JOIN message_attachments at ON at.message_id=m.id LEFT JOIN message_replies rr ON rr.message_id=m.id LEFT JOIN messages q ON q.id=rr.reply_id AND q.deleted=0 LEFT JOIN users u ON u.id=q.sender_id"
 
 // loadMessages returns up to limit messages with from <= id < before, newest first.
 // Messages deleted for everyone come back as tombstones (no text, attachment or
@@ -33,11 +33,11 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 		var attachmentMime, placeholder, waveform string
 		var width, height, durationMs int64
 		var hasThumb bool
-		var authorPhoto string
+		var authorPhoto, reactionsRaw, attachmentKind string
 		var pinned, bookmarked bool
 		var deleted, restored, purged, deletedAt int64
 		var deletedBy string
-		if rows.Scan(&mid, &sender, &author, &body, &created, &edited, &attachmentName, &attachmentSize, &attachmentMime, &width, &height, &durationMs, &hasThumb, &placeholder, &waveform, &rid, &quoted, &name, &quoteSender, &pinned, &bookmarked, &readID, &delivered, &deleted, &deletedAt, &deletedBy, &restored, &purged, &authorPhoto) != nil {
+		if rows.Scan(&mid, &sender, &author, &body, &created, &edited, &attachmentName, &attachmentSize, &attachmentMime, &width, &height, &durationMs, &hasThumb, &placeholder, &waveform, &rid, &quoted, &name, &quoteSender, &pinned, &bookmarked, &readID, &delivered, &deleted, &deletedAt, &deletedBy, &restored, &purged, &authorPhoto, &reactionsRaw, &attachmentKind) != nil {
 			return nil, errScan
 		}
 		status := "sent"
@@ -71,6 +71,9 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 		if restored != 0 {
 			item["restored"] = true
 		}
+		if reactions := summarizeReactions(reactionsRaw, u.ID); len(reactions) > 0 {
+			item["reactions"] = reactions
+		}
 		if attachmentName != "" {
 			att := map[string]any{"name": attachmentName, "size": attachmentSize}
 			if attachmentMime != "" {
@@ -91,6 +94,9 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 			}
 			if waveform != "" {
 				att["waveform"] = waveform
+			}
+			if attachmentKind == "sticker" || attachmentKind == "gif" {
+				att["kind"] = attachmentKind
 			}
 			item["attachment"] = att
 		}
