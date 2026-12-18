@@ -231,9 +231,13 @@ func runStandalone(state, lan string) error {
 	if lan == "" {
 		os.Setenv("BLISS_DEV_INSECURE_COOKIE", "1")
 	}
+	_, extraHosts, err := extraOrigins()
+	if err != nil {
+		return err
+	}
 	info := instance{os.Getpid(), origin, fingerprint}
 	serve(func(server *http.Server, app *server) error {
-		server.Handler = standaloneHandler(server.Handler, addr)
+		server.Handler = standaloneHandler(server.Handler, addr, extraHosts...)
 		listener, err := net.Listen("tcp4", addr)
 		if err != nil {
 			return err
