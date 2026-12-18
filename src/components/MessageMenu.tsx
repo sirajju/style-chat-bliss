@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Bookmark, Download, Sticker } from 'lucide-react';
+import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Star, StarOff, Download, Sticker } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +26,7 @@ interface MessageMenuProps {
   onDelete?: (messageId: string, scope: DeleteScope) => void;
   /** The message is a tombstone: only Delete for me applies. */
   deleted?: boolean;
+  bookmarked?: boolean;
   canDeleteForEveryone?: boolean;
   onCopy?: (text: string) => void;
   onReply?: (messageId: string) => void;
@@ -45,6 +46,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   messageText,
   isOwn,
   deleted = false,
+  bookmarked = false,
   canDeleteForEveryone = false,
   onEdit,
   onDelete,
@@ -107,8 +109,8 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
         </DropdownMenuItem>
         
         <DropdownMenuItem onClick={() => onBookmark?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
-          <Bookmark className="w-4 h-4 mr-2" />
-          Bookmark
+          {bookmarked ? <StarOff className="w-4 h-4 mr-2" /> : <Star className="w-4 h-4 mr-2" />}
+          {bookmarked ? "Unstar" : "Star"}
         </DropdownMenuItem>
         
         <DropdownMenuItem onClick={() => onDownload?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">

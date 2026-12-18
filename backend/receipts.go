@@ -21,6 +21,8 @@ func(s *server) receipt(w http.ResponseWriter,r *http.Request,u user){
  }
  res,err:=tx.ExecContext(r.Context(),`INSERT INTO chat_receipts(chat_id,user_id,delivered,read_id) VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET delivered=max(delivered,excluded.delivered),read_id=max(read_id,excluded.read_id) WHERE delivered<excluded.delivered OR read_id<excluded.read_id`,id,u.ID,mid,read)
  if err!=nil{fail(w,500,"RECEIPT_FAILED");return}
+ if err=logReceipt(r.Context(),tx,id,u.ID,"d",mid);err!=nil{fail(w,500,"RECEIPT_FAILED");return}
+ if read>0{if err=logReceipt(r.Context(),tx,id,u.ID,"r",read);err!=nil{fail(w,500,"RECEIPT_FAILED");return}}
  n,err:=res.RowsAffected();if err!=nil{fail(w,500,"RECEIPT_FAILED");return};if tx.Commit()!=nil{fail(w,500,"RECEIPT_FAILED");return};if n>0{s.notifyChat(r.Context(),id)}else if x.Read{s.events.notify(u.ID)}
  send(w,200,map[string]bool{"ok":true})
 }

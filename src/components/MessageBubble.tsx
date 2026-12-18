@@ -1,6 +1,6 @@
 
 import { DeleteScope, Message } from "@/pages/Index";
-import { Ban, Bookmark, Pin } from "lucide-react";
+import { Ban, Pin, Star } from "lucide-react";
 import { canDeleteMessageForEveryone, hasLink, linkify, mediaKind } from "@/lib/media";
 import { MediaTile } from "./media/MediaTile";
 import { AudioPlayer } from "./media/AudioPlayer";
@@ -65,6 +65,7 @@ export function MessageBubble({
       messageText={message.text}
       isOwn={message.isOwn}
       deleted={message.deleted}
+      bookmarked={message.bookmarked}
       canDeleteForEveryone={canDeleteForEveryone}
       onEdit={onEdit}
       onDelete={onDelete}
@@ -159,7 +160,7 @@ export function MessageBubble({
             }`}>
               {message.restored && "restored · "}{message.edited && "edited · "}{message.timestamp}
             </span>
-            {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Bookmark className="h-3 w-3" aria-label="Bookmarked"/>}
+            {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Star className="h-3 w-3 fill-current" aria-label="Starred"/>}
             <MessageStatus message={message} />
           </div>
         </div>

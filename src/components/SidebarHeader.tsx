@@ -4,6 +4,7 @@ import { Search, MessageCircle, Plus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ActivePanel } from "@/pages/Index";
+import type { ReactNode } from "react";
 
 interface SidebarHeaderProps {
   searchQuery: string;
@@ -11,6 +12,8 @@ interface SidebarHeaderProps {
   chatCount: number;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
+  /** Extra header buttons (starred messages). */
+  actions?: ReactNode;
 }
 
 export const SidebarHeader = ({ 
@@ -18,7 +21,8 @@ export const SidebarHeader = ({
   onSearchChange, 
   chatCount, 
   activePanel, 
-  onPanelChange 
+  onPanelChange,
+  actions
 }: SidebarHeaderProps) => {
   return (
     <div className="p-4 pb-4 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-emerald-950/40 dark:via-teal-950/40 dark:to-cyan-950/40 border-b border-emerald-100/50 dark:border-emerald-900/50">
@@ -47,6 +51,7 @@ export const SidebarHeader = ({
           >
             <Plus className="h-4 w-4" />
           </Button>
+          {actions}
           <ThemeToggle />
         </div>
       </div>

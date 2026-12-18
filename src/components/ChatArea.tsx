@@ -25,6 +25,7 @@ import { applyReaction } from "@/lib/reactions";
 import { StickerPanel } from "./stickers/StickerPanel";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { ContactInfo } from "./ContactInfo";
+import { MessageInfo } from "./MessageInfo";
 
 interface ChatAreaProps {
   onLoadEarlier?: () => Promise<void>;
@@ -49,6 +50,7 @@ interface ChatAreaProps {
 
 export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat }: ChatAreaProps) {
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
+  const [infoId, setInfoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { fetch } = useAxios();
   const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
@@ -116,7 +118,12 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     if (preview) return toast({title: "Sign in to report messages"});
     setReported(messages.find(m => m.id === id && !m.isOwn) ?? null);
   };
-  const handleMessageInfo = (id: string) => { const m = find(id); if (m) toast({title: "Message info", description: m.timestamp + " · " + m.status}); };
+  const handleMessageInfo = (id: string) => {
+    const m = find(id);
+    if (!m) return;
+    if (!preview && m.isOwn && !m.deleted && !m.system) setInfoId(id);
+    else toast({title: "Message info", description: m.isOwn ? m.timestamp + " · " + m.status : "Received " + m.timestamp});
+  };
   const handleDownloadMessage = async (id: string) => {
     const m = find(id); if (!m) return;
     if (m.attachment?.viewOnce) { toast({title: "View once media can't be saved"}); return; }
@@ -187,6 +194,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
+      {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
       {!preview && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => setPreviewId(id)} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
       <ChatHeader previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />
