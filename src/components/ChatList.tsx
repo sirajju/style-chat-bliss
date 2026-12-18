@@ -11,11 +11,18 @@ interface ChatListProps {
   activePanel: ActivePanel;
   onChatSelect: (chat: Chat) => void;
   onChatPrefs?: (chat: Chat, change: PrefsChange) => unknown;
+  /** Why the list may be empty, for its empty state. */
+  query?: string;
+  onClearSearch?: () => void;
+  hasArchived?: boolean;
+  onStartChat?: () => void;
 }
 
-export const ChatList = ({ chats, selectedChat, activePanel, onChatSelect, onChatPrefs }: ChatListProps) => {
+export const ChatList = ({ chats, selectedChat, activePanel, onChatSelect, onChatPrefs, query, onClearSearch, hasArchived, onStartChat }: ChatListProps) => {
   if (chats.length === 0) {
-    return <EmptyState />;
+    if (query) return <EmptyState kind="search" query={query} onClear={onClearSearch} />;
+    if (hasArchived) return <EmptyState kind="archived" />;
+    return <EmptyState kind="welcome" onStartChat={onStartChat} />;
   }
 
   return (

@@ -187,7 +187,7 @@ const Register = () => {
   return (
     <AuthLayout 
       title="Create Account" 
-      subtitle="Join millions of users in secure messaging"
+      subtitle="It takes a minute. Your chats stay on this server."
     >
       <form onSubmit={handleDetailsSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">

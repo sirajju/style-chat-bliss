@@ -62,7 +62,7 @@ export function RecoveryKeySetting({ disabled = false }: { disabled?: boolean })
   };
 
   return (
-    <section className="space-y-2">
+    <section id="recovery-key" className="scroll-mt-4 space-y-2">
       <h3 className="text-sm font-semibold">Recovery key</h3>
       {disabled ? <p className="text-xs text-muted-foreground">Sign in to set up a recovery key.</p>
         : status === undefined ? <p className="text-xs text-muted-foreground">Loading…</p>

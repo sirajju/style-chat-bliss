@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7e and the view once album fix).
+Last updated: 2026-12-18 (after Phase 7f, UI polish and welcome).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -10,9 +10,10 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
-- **Live:** everything through Phase 7e runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #21) is merged into `development`; there are no open PRs.
+- **Live:** everything through Phase 7f runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #22) is merged into `development`; there are no open PRs.
 - **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
-- **Latest fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
+- **Latest:** Phase 7f polished the UI: Bliss branding everywhere (the old "Whatsapp" name and logo are gone), an honest landing page, a welcome screen with a getting-started checklist, and tidier phone layouts (PR #22).
+- **Earlier fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
 - **Next up (in order):**
   1. Install as an app (PWA), better offline behaviour, notification polish.
   2. Calls: call history and a TURN relay so calls connect across networks.
@@ -44,6 +45,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 7d | Share a location or contact card | #19 | Merged, live |
 | 7e | Chat export and backup | #20 | Merged, live |
 | Fix | View once media no longer joins albums | #21 | Merged, live |
+| 7f | UI polish, branding, welcome | #22 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -78,6 +80,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-122613-pre-phase7d` | Phase 7d |
 | `20261218-124004-pre-phase7e` | Phase 7e |
 | `20261218-124852-pre-fix-viewonce-album` | View once album fix |
+| `20261218-140446-pre-phase7f` | Phase 7f |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -326,6 +329,24 @@ Database migrations only ever add things, but an older binary won't know about t
 - **Bug:** sending a photo and then a view once photo within a minute grouped them into an album. The album drew the view once photo as a normal tile, which can't load view once media, so it showed as broken and the "Tap to view" bubble was lost.
 - **Fix:** `isVisual()` in `src/lib/media.ts` now excludes view once media. That keeps it out of albums, the swipe-through media viewer and the Contact info media grid.
 - **Verified:** reproduced in two browsers before the fix (a two-tile album with a broken tile). After the fix the photo and the view once bubble are separate, and tapping opens the image (1280×860). E2E regressions 30/30/36.
+
+### Phase 7f: UI polish and welcome (PR #22)
+- **How it was found:** a screenshot tour of every screen at desktop and phone sizes, signed out, as a brand-new user and as an existing user.
+- **Branding:** the template's "Whatsapp" name was still in the sidebar, landing page, empty screens and fake support addresses, and the sign-in screens used the real WhatsApp logo. All replaced with a Bliss mark (`src/components/BlissLogo.tsx`), an SVG favicon and the page title "Bliss".
+- **Landing page:** rewritten (`src/pages/Landing.tsx`) to describe what Bliss actually is (self-hosted, per-chat encryption, real features). Removed fake stats ("10M+ users", "99.9% uptime"), "join millions" and the demo/debug buttons that linked to the maintenance and banned pages.
+- **Welcome:**
+  - With no chat open: a greeting by first name and a "Get set up" checklist (first chat, profile photo, recovery key, notifications). It ticks itself off, links straight to the right place (the recovery key step opens Privacy scrolled to the key) and can be hidden (`src/components/WelcomePane.tsx`).
+  - Empty chat list: "No chats yet" with a Find a friend button, instead of "No conversations found, try searching". Separate states for a search with no matches and for all chats archived.
+- **New chat:** an email field at the top starts a chat straight away; the dead "New Community" button is gone.
+- **Chat header:** "online" or "tap for info" instead of Connected/Disconnected; groups show their members ("Ben, Chitra, You").
+- **Phones:**
+  - React and ⋮ buttons appear when you tap a message, not beside every message.
+  - The attach menu is an icon grid.
+- **Pages:**
+  - Privacy and Terms are readable in dark mode, and the privacy text matches reality (encryption is per chat; the server fetches link previews in unencrypted chats).
+  - Banned and Maintenance no longer show invented case details or fake email addresses.
+- **Cleanup:** removed unused template pages and components (old landing sections, Navbar, shared status cards, NewChat/OTP/Profile pages, old empty screens).
+- **Verified:** before/after screenshot tours; checklist links; `tsc` clean, eslint 0 errors, node tests 14/14, E2E 30/30/36.
 
 ## Building, testing and deploying
 

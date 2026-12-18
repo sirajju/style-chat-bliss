@@ -78,7 +78,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button aria-label="Message actions" className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
+        <button aria-label="Message actions" className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
           <MoreVertical className="w-4 h-4 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
