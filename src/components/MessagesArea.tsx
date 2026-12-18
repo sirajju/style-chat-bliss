@@ -1,6 +1,7 @@
 
 import { useLayoutEffect, useRef, useState, useMemo } from "react";
-import { ArrowDown, Lock, MessageCircle, ShieldAlert, Timer } from "lucide-react";
+import { SelectableRow } from "./SelectableRow";
+import { Phone, Video, ArrowDown, Lock, MessageCircle, ShieldAlert, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteScope, Message } from "@/pages/Index";
 import { isVisual } from "@/lib/media";
@@ -9,6 +10,8 @@ import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
 
 interface MessagesAreaProps {
+  selection: Set<string> | null;
+  toggle: (id: string) => void;
   onLoadEarlier?: () => Promise<void>;
   messages: Message[];
   onEditMessage: (messageId: string, newText: string) => void;
@@ -36,7 +39,7 @@ interface MessagesAreaProps {
 }
 
 export function MessagesArea({
-  encrypted = false,
+  selection, toggle, encrypted = false,
   onSecurityNotice, 
   messages,
   onLoadEarlier,
@@ -86,12 +89,12 @@ export function MessagesArea({
     const out: Message[][] = [];
     for (const m of messages) {
       const row = out.at(-1), prev = row?.at(-1);
-      if (row && prev && chatId && isVisual(m) && isVisual(prev) && !m.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
+      if (!selection && row && prev && chatId && isVisual(m) && isVisual(prev) && !m.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
         && Math.abs((m.sentAt ?? 0) - (prev.sentAt ?? 0)) <= 60) row.push(m);
       else out.push([m]);
     }
     return out;
-  }, [messages, chatId]);
+  }, [messages, chatId, !!selection]);
 
   const lastId = messages.at(-1)?.id;
   useLayoutEffect(() => {
@@ -133,13 +136,27 @@ export function MessagesArea({
       {rows.map((row, index) => {
         const message = row[0];
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
-        const grouped = !!previous && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
+        const grouped = !!previous && !previous.system && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
         const authorSlot = message.author !== undefined && !message.isOwn ? (grouped ? "space" : "avatar") : undefined;
+        const props = { message, grouped, selecting: !!selection, selected: !!selection?.has(message.id), toggle };
+        if (message.system?.startsWith("call:")) {
+          const Icon = message.text.startsWith("video") ? Video : Phone;
+          const missed = message.text.endsWith("missed");
+          return <SelectableRow key={message.id} {...props}>
+            <div className="flex justify-center">
+              <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border bg-card px-3 py-2 text-xs shadow-sm">
+                <Icon size={16} className={missed && !message.isOwn ? "text-destructive" : "text-primary"}/>
+                <span className="font-medium">{message.isOwn ? "Outgoing" : "Incoming"} {message.isOwn && missed ? message.text.replace("missed", "unanswered") : message.text}</span>
+                <time className="text-muted-foreground">{message.timestamp}</time>
+              </div>
+            </div>
+          </SelectableRow>;
+        }
         if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>;
         if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
         return (
-        <div data-message={message.id} key={message.id} className={grouped ? "mt-1.5" : "mt-4"}>
-        <MessageBubble
+        <SelectableRow key={message.id} {...props}>
+        <MessageBubble onSelectMessage={toggle}
           grouped={grouped}
           authorSlot={authorSlot}
           chatId={chatId}
@@ -161,7 +178,7 @@ export function MessagesArea({
           onReact={onReactMessage}
           onSaveSticker={onSaveSticker}
           onAuthor={onAuthor}
-        /></div>);
+        /></SelectableRow>);
       })}
       </div></div>{showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}
     </div>

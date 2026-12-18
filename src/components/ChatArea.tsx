@@ -12,8 +12,8 @@ import { canDeleteMessageForEveryone, isVisual } from "@/lib/media";
 import { describeMedia, metaParams } from "@/lib/media-meta";
 import { decryptedMedia } from "@/lib/e2ee-files";
 import { sendFile } from "@/lib/e2ee-send";
-import { Pin, X, Search, Forward } from "lucide-react";
-import { useState, useRef } from "react";
+import { Pin, X, Trash2, Search, Forward } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -37,10 +37,11 @@ interface ChatAreaProps {
   messages: Message[];
   onSendMessage: (text: string, replyTo?: Message["replyTo"]) => boolean | Promise<boolean>;
   onMessagesChange: (messages: Message[]) => boolean | Promise<boolean>;
+  onDeleteSelection: (scope: DeleteScope | "clear", ids: string[]) => Promise<boolean>;
   onDeleteMessage: (messageId: string, scope: DeleteScope) => boolean | Promise<boolean>;
   onRestoreMessage: (messageId: string) => boolean | Promise<boolean>;
   chats: Chat[];
-  onForward: (chatId: string, text: string) => boolean | Promise<boolean>;
+  onForward: (chatId: string, text: string, card?: Card) => boolean | Promise<boolean>;
   busy?: boolean;
   preview?: boolean;
   onBack: () => void;
@@ -51,7 +52,7 @@ interface ChatAreaProps {
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -64,7 +65,37 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const visualMessages = messages.filter(isVisual);
   const reply = messages.find(message => message.id === draft?.replyId);
   const [edit, setEdit] = useState<{id: string; text: string} | null>(null);
-  const [forward, setForward] = useState<Message | null>(null);
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const clearThrough = useRef("");
+  const [confirm, setConfirm] = useState<"clear" | "delete" | null>(null);
+  const [forward, setForward] = useState<string[] | null>(null);
+  const selected = messages.filter(m => selection?.has(m.id));
+  const toggle = (id: string) => {
+    if (selection && selection.size >= 500 && !selection.has(id)) {
+      toast({ title: "Select up to 500 messages at once" });
+      return;
+    }
+    setSelection(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size ? next : null;
+    });
+  };
+  useEffect(() => {
+    if (!selection || confirm || forward) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setSelection(null); };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [selection, confirm, forward]);
+  const remove = async (scope: DeleteScope | "clear") => {
+    const ids = scope === "clear" ? [clearThrough.current] : selected.map(m => m.id);
+    if (await onDeleteSelection(scope, ids)) {
+      if (scope === "clear" || ids.includes(draft?.replyId ?? "")) onDraftChange({ replyId: undefined });
+      setConfirm(null);
+      setSelection(null);
+    }
+  };
   const [securityOpen, setSecurityOpen] = useState(false);
   const forwarding = useRef(false);
   const [forwardBusy, setForwardBusy] = useState(false);
@@ -77,7 +108,16 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }
   };
   const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
-  const handleForwardMessage = (id: string) => { if (find(id)?.attachment?.viewOnce) { toast({title: "View once media can't be forwarded"}); return; } setForwardSearch(""); setForward(find(id) || null); };
+  const canForward = (m: Message) => !m.deleted && !m.system && !m.e2eeError && !m.attachment?.viewOnce;
+  const beginForward = (items: Message[]) => {
+    if (!items.length || !items.every(canForward)) {
+      toast({title: "Remove call events, deleted, unavailable or view-once messages before forwarding."});
+      return;
+    }
+    setForwardSearch("");
+    setForward(items.map(m => m.id));
+  };
+  const handleForwardMessage = (id: string) => beginForward(messages.filter(m => m.id === id));
   const unblock = async () => {
     if (!selectedChat) return;
     const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/block", { method: "DELETE" });
@@ -143,16 +183,10 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     const a = document.createElement("a"); a.href = url; a.download = "message.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const forwardTo = async (chatId: string) => {
-    if (!forward || !selectedChat || forwarding.current || busy) return;
-    forwarding.current = true;
-    setForwardBusy(true);
-    try {
-      if (!forward.attachment) {
-        if (await onForward(chatId, forward.text)) setForward(null);
-        return;
-      }
-      if (preview) { toast({title: "Attachment forwarding unavailable in preview"}); return; }
+  const forwardOne = async (chatId: string, forward: Message) => {
+      if (!selectedChat || !canForward(forward)) return false;
+      if (!forward.attachment) return onForward(chatId, forward.text, forward.card);
+      if (preview) { toast({title: "Attachment forwarding unavailable in preview"}); return false; }
       const att = forward.attachment;
       let data: Blob | null = null;
       if (att.encrypted) data = await decryptedMedia(selectedChat.id, forward.id, att).catch(() => null);
@@ -161,16 +195,38 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         if (source.status === 200 && source.data instanceof Blob) data = source.data;
       }
       if (!data || data.size !== att.size || data.size > 25 * 1024 * 1024) {
-        toast({title: "Could not retrieve attachment", variant: "destructive"}); return;
+        toast({title: "Could not retrieve attachment", variant: "destructive"}); return false;
       }
       const source = data;
       const result = await sendFile(fetch, chatId, async () => {
         const file = new File([source], att.name, {type: att.mime || "application/octet-stream"});
         return {data: file, name: att.name, mime: att.mime, kind: att.kind, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
       }, {}, () => fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: att.name}), {method: "POST", data: source,timeout:180000, headers: {"Content-Type": "application/octet-stream"}}));
-      if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return; }
+      if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return false; }
+      return true;
+  };
+  const forwardTo = async (chatId: string) => {
+    if (!forward || !selectedChat || forwarding.current || busy) return;
+    forwarding.current = true;
+    setForwardBusy(true);
+    try {
+      for (const [index, id] of forward.entries()) {
+        const item = find(id);
+        if (!item || !await forwardOne(chatId, item)) {
+          toast({title: `Forwarded ${index} of ${forward.length}. Check the remaining messages.`});
+          return;
+        }
+        // Retrying a partial transfer must not duplicate successful sends.
+        setForward(forward.slice(index + 1));
+        setSelection(prev => {
+          if (!prev) return null;
+          const next = new Set(prev);
+          next.delete(id);
+          return next.size ? next : null;
+        });
+      }
       setForward(null);
-      toast({title: "Attachment forwarded"});
+      toast({title: forward.length === 1 ? "Message forwarded" : `${forward.length} messages forwarded`});
     } catch {
       toast({title: "Forwarding failed", variant: "destructive"});
     } finally {
@@ -192,10 +248,36 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
       {!preview && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => setPreviewId(id)} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
-      <ChatHeader previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />
+      {selection ? (
+        <div className="flex shrink-0 items-center gap-2 border-b bg-card px-3 py-3">
+          <Button variant="ghost" size="icon" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={20}/></Button>
+          <span className="flex-1 text-sm font-semibold" aria-live="polite">{selected.length} selected</span>
+          <Button variant="ghost" size="icon" aria-label="Forward selected" title="Forward" disabled={busy || !selected.length} onClick={() => beginForward(selected)}><Forward size={20}/></Button>
+          <Button variant="ghost" size="icon" aria-label="Delete selected" title="Delete" disabled={busy || !selected.length} onClick={() => setConfirm("delete")}><Trash2 size={20}/></Button>
+        </div>
+      ) : <ChatHeader onSelectMessages={() => setSelection(new Set())} onClear={() => {
+        if (!messages.length) return toast({ title: "Chat already empty" });
+        clearThrough.current = messages.at(-1)!.id;
+        setConfirm("clear");
+      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
-      <MessagesArea
+      <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>{confirm === "clear" ? "Clear chat?" : `Delete ${selected.length} selected?`}</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {confirm === "clear" ? "This removes all messages and call events in this chat for you across your devices. Other participants keep their history. Your separate call log stays." : "Delete for me removes these messages only from your account."}
+          </p>
+          <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button>
+          {confirm === "clear" ? <Button variant="destructive" disabled={busy || !messages.length} onClick={() => remove("clear")}>Clear for me</Button> :
+            <>
+              <Button variant="destructive" disabled={busy || !selected.length} onClick={() => remove("me")}>Delete for me</Button>
+              {selected.length > 0 && selected.every(m => !m.system && canDeleteMessageForEveryone(m)) &&
+                <Button variant="destructive" disabled={busy} onClick={() => remove("everyone")}>Delete for everyone</Button>}
+            </>}
+        </DialogContent>
+      </Dialog>
+      <MessagesArea selection={selection} toggle={toggle}
         encrypted={!!selectedChat.encrypted}
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
         onAuthor={preview ? undefined : userId => setContact({ userId })}
@@ -282,7 +364,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
           onReport={id => { setPreviewId(null); handleReportMessage(id); }} onInfo={handleMessageInfo} onDownload={id => void handleDownloadMessage(id)}
           onCopy={handleCopyMessage} onShare={handleShareMessage} />} />}
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
-      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
+      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.length === 1 ? find(forward[0])?.text || find(forward[0])?.attachment?.name : forward?.length + " messages"}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => !c.blocked && c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
   );
 }

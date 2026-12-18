@@ -71,3 +71,25 @@ func (s *server) iceServers(w http.ResponseWriter, r *http.Request, u user) {
 	mac.Write([]byte(username))
 	send(w, 200, []any{map[string]any{"urls": urls, "username": username, "credential": base64.StdEncoding.EncodeToString(mac.Sum(nil))}})
 }
+
+// Store one timeline row per call. Keep missed as the durable fallback when
+// ringing times out or the host restarts before receiving a signal.
+const callTimelineSchema = `
+CREATE INDEX IF NOT EXISTS call_message_lookup ON messages(system) WHERE system IS NOT NULL;
+CREATE TRIGGER IF NOT EXISTS call_message AFTER INSERT ON call_history BEGIN
+ INSERT INTO messages(chat_id,sender_id,body,created,system)
+ VALUES(NEW.chat,NEW.caller,NEW.mode||' call · '||NEW.outcome,NEW.started,'call:'||NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS call_outcome AFTER UPDATE OF outcome ON call_history BEGIN
+ UPDATE messages SET body=NEW.mode||' call · '||NEW.outcome WHERE system='call:'||NEW.id;
+END;`
+
+// Snapshot before opening a database cursor to keep lock ordering consistent.
+func (s *server) ringingMessage(viewer string) string {
+	s.calls.mu.Lock()
+	defer s.calls.mu.Unlock()
+	if c := s.calls.calls[s.calls.active[viewer]]; c != nil && c.Status == "ringing" && c.Expires.After(time.Now()) {
+		return "call:" + c.ID
+	}
+	return ""
+}

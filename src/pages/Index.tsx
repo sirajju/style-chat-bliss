@@ -384,6 +384,27 @@ const Index = () => {
     return true;
   };
 
+  const deleteSelection = async (scope: DeleteScope | "clear", ids: string[]) => {
+    if (!selectedChat || !messages.length) return false;
+    const id = selectedChat.id;
+    if (preview) {
+      const remaining = scope === "clear" ? messages.slice(messages.findIndex(m => m.id === ids[0]) + 1) : messages.flatMap(m => !ids.includes(m.id) ? [m] :
+        scope === "me" ? [] : [{ ...m, deleted: true, text: "", attachment: undefined, pinned: false }]);
+      setHistories(prev => ({ ...prev, [id]: remaining }));
+      setChats(prev => prev.map(c => c.id === id ? { ...c, lastMessage: remaining.at(-1)?.text || "", timestamp: remaining.at(-1)?.timestamp || "" } : c));
+      return true;
+    }
+    return run(async () => {
+      const data = scope === "clear" ? { scope, through: ids[0] } : { scope, ids };
+      const result = await fetch("/chats/" + encodeURIComponent(id) + "/delete-messages", { method: "POST", data });
+      if (result.status !== 200) return requestFailed();
+      if (scope === "clear") expanded.current = null;
+      await refreshMessages(id);
+      await refreshChats();
+      return true;
+    });
+  };
+
   const deleteMessage = async (messageId: string, scope: DeleteScope) => {
     if (!selectedChat) return false;
     const id = selectedChat.id;
@@ -520,14 +541,14 @@ const Index = () => {
               return sent;
             }}
             onMessagesChange={updateMessages}
-            onDeleteMessage={deleteMessage}
+            onDeleteSelection={deleteSelection} onDeleteMessage={deleteMessage}
             onRestoreMessage={restoreMessage}
             chats={chats}
             busy={busy}
             preview={preview}
-            onForward={async (id, text) => {
-              if(!preview)return sendTo(id,text);
-              const message: Message = {id: crypto.randomUUID(), text, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), isOwn: true, status: "sent"};
+            onForward={async (id, text, card) => {
+              if(!preview)return sendTo(id,text,undefined,card);
+              const message: Message = {id: crypto.randomUUID(), text, card, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), isOwn: true, status: "sent"};
               setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
               setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
               return true;
