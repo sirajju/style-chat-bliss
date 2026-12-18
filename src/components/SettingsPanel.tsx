@@ -116,7 +116,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
         { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
-        { icon: Shield, label: 'Privacy', description: 'Profile photo, connection status, read receipts' },
+        { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, read receipts' },
         { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
       ]
     },

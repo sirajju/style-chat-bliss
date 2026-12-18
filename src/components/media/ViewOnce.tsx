@@ -48,20 +48,27 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   const label = message.isOwn
     ? (a.openedCount ? (a.openedCount > 1 ? `Opened by ${a.openedCount}` : "Opened") : what)
     : opened ? "Opened" : what;
+  const spent = message.isOwn ? !!a.openedCount : opened;
+  const hint = message.isOwn ? `View once ${what.toLowerCase()}` : opened ? "View once" : "Tap to view · View once";
   return (
     <>
       <button type="button" onClick={() => void open()} disabled={message.isOwn || opened || busy || !chatId}
         aria-label={message.isOwn ? `View once ${what.toLowerCase()} you sent${a.openedCount ? ", opened" : ""}` : opened ? `View once ${what.toLowerCase()}, opened` : `Open view once ${what.toLowerCase()}`}
-        className={`flex min-w-[9rem] items-center gap-2 py-0.5 text-sm font-medium disabled:cursor-default ${opened && !message.isOwn ? "opacity-70" : ""}`}>
-        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <OnceIcon className={opened || message.isOwn ? "opacity-60" : ""} />}
-        <span className={opened && !message.isOwn ? "italic" : ""}>{label}</span>
+        className={`flex w-56 max-w-full min-w-0 items-center gap-3 rounded-xl p-2.5 text-left disabled:cursor-default ${message.isOwn ? "bg-white/15" : "bg-muted/70 enabled:hover:bg-muted"} focus-visible:outline focus-visible:outline-2`}>
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${spent ? (message.isOwn ? "bg-white/15" : "bg-muted text-muted-foreground") : "bg-emerald-600 text-white"}`}>
+          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <OnceIcon />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-sm font-medium ${spent && !message.isOwn ? "text-muted-foreground" : ""}`}>{label}</span>
+          <span className={`block text-xs ${message.isOwn ? "text-emerald-100" : "text-muted-foreground"}`}>{hint}</span>
+        </span>
       </button>
       {shown && (
         <div role="dialog" aria-modal="true" aria-label={`View once ${what.toLowerCase()}`} className="fixed inset-0 z-50 flex flex-col bg-black/95"
           onContextMenu={e => e.preventDefault()}>
           <div className="flex items-center justify-between p-3 text-white">
             <span className="flex items-center gap-2 text-sm"><OnceIcon />{message.isOwn ? "You" : message.author || "View once"}</span>
-            <button type="button" autoFocus onClick={close} aria-label="Close" className="rounded-full p-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-2"><X className="h-5 w-5" /></button>
+            <button type="button" autoFocus onClick={close} aria-label="Close" className="rounded-full p-2 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"><X className="h-5 w-5" /></button>
           </div>
           <div className="flex min-h-0 flex-1 items-center justify-center p-4">
             {video

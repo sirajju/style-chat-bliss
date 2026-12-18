@@ -18,7 +18,8 @@ export function MediaTile({ chatId, messageId, attachment, onOpen, box, overlay 
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const size = box ?? tileSize(attachment);
+  const tile = tileSize(attachment);
+  const size = box ?? { width: tile.width, maxWidth: "100%", aspectRatio: `${tile.width} / ${tile.height}` };
   // Photos without a thumbnail load the original (bounded by the 25 MB upload limit).
   const src = attachment.thumb ? mediaUrl(chatId, messageId, true) : video ? "" : mediaUrl(chatId, messageId);
   const label = `${video ? "Video" : "Photo"}: ${attachment.name}`;
