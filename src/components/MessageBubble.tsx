@@ -138,8 +138,8 @@ export function MessageBubble({
             : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} />
             : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} onDownload={() => onDownload(message.id)} />
           ) : <>
-            {chatId && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
-            <p className="chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+            {chatId && !message.encrypted && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
+            <p className={`chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${message.e2eeError ? "italic opacity-75" : ""}`}>
               {linkify(message.text).map((part, i) => part.href
                 ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline underline-offset-2 break-all">{part.text}</a>
                 : <span key={i}>{part.text}</span>)}
