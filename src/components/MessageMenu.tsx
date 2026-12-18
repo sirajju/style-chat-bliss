@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Star, StarOff, Download, Sticker } from 'lucide-react';
+import { CheckSquare, MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Star, StarOff, Download, Sticker } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import type { DeleteScope } from '@/pages/Index';
 
 interface MessageMenuProps {
+  onSelectMessage?: (id: string) => void;
   messageId: string;
   messageText: string;
   isOwn: boolean;
@@ -44,7 +45,7 @@ interface MessageMenuProps {
 }
 
 const MessageMenu: React.FC<MessageMenuProps> = ({
-  messageId,
+  onSelectMessage, messageId,
   messageText,
   isOwn,
   deleted = false,
@@ -83,6 +84,9 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
+        {onSelectMessage && <DropdownMenuItem onSelect={() => onSelectMessage(messageId)}>
+          <CheckSquare className="w-4 h-4 mr-2"/>Select message
+        </DropdownMenuItem>}
         {!deleted && (<>
         <DropdownMenuItem onClick={() => onReply?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Reply className="w-4 h-4 mr-2" />

@@ -14,6 +14,7 @@ import { ViewOnceBubble } from "./media/ViewOnce";
 import { ReactionPicker, ReactionPills } from "./reactions/Reactions";
 
 interface MessageBubbleProps {
+  onSelectMessage: (id: string) => void;
   message: Message;
   grouped?: boolean;
   onEdit: (messageId: string, newText: string) => void;
@@ -40,7 +41,7 @@ interface MessageBubbleProps {
 }
 
 export function MessageBubble({ 
-  message, grouped,
+  message, grouped, onSelectMessage,
   onEdit, 
   onDelete, 
   onCopy, 
@@ -61,7 +62,7 @@ export function MessageBubble({
   const gif = !!chatId && message.attachment?.kind === "gif";
   const react = onReact && !message.deleted ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   const menu = (
-    <MessageMenu
+    <MessageMenu onSelectMessage={onSelectMessage}
       messageId={message.id}
       messageText={message.text}
       isOwn={message.isOwn}

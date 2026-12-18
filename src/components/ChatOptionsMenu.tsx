@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
 import { ExportChatDialog } from "./ExportChat";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { TIMER_OPTIONS, timerLabel } from "@/lib/disappearing";
 import { ChatPrefsItems, useChatPrefs } from "./ChatPrefsMenu";
 
 /** Chat header menu: wallpaper, disappearing messages and (direct chats) blocking. */
-export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; preview: boolean; onWallpaper: () => void }) {
+export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear }: { onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
   const { fetch, loading } = useAxios();
   const { toast } = useToast();
   const [timerOpen, setTimerOpen] = useState(false);
@@ -42,7 +42,10 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent" aria-label="Chat options"><MoreVertical className="h-4 w-4" /></Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent align="end" className="w-64 max-h-[70dvh] overflow-y-auto">
+          <DropdownMenuItem onSelect={onSelectMessages} className="cursor-pointer gap-3 py-2.5">
+            <CheckSquare size={16}/>Select messages
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to use encryption" }) : setLockOpen(true)} className="cursor-pointer gap-3 py-2.5">
             {chat.encrypted ? <Lock className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <LockOpen className="h-4 w-4 text-muted-foreground" />}
             <span className="flex-1">Encryption</span>
@@ -59,6 +62,9 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
           <ChatPrefsItems chat={chat} update={updatePrefs} />
           <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to export chats" }) : setExportOpen(true)} className="cursor-pointer gap-3 py-2.5">
             <FileArchive className="h-4 w-4 text-muted-foreground" />Export chat
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onClear} className="cursor-pointer gap-3 py-2.5 text-destructive">
+            <Trash2 size={16}/>Clear chat
           </DropdownMenuItem>
           {!chat.group && <>
             <DropdownMenuSeparator />

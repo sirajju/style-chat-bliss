@@ -71,7 +71,7 @@ func (s *server) deleteMessage(w http.ResponseWriter, r *http.Request, u user, c
 		send(w, 200, map[string]bool{"ok": true})
 		return
 	}
-	res, err := s.db.ExecContext(r.Context(), "UPDATE messages SET deleted=1,deleted_at=?,deleted_by=?,restored=0 WHERE id=? AND chat_id=? AND sender_id=? AND deleted=0 AND created>?", now, u.ID, mid, chat, u.ID, now-deleteWindowSeconds)
+	res, err := s.db.ExecContext(r.Context(), "UPDATE messages SET deleted=1,deleted_at=?,deleted_by=?,restored=0 WHERE id=? AND chat_id=? AND sender_id=? AND system IS NULL AND deleted=0 AND created>?", now, u.ID, mid, chat, u.ID, now-deleteWindowSeconds)
 	if err != nil {
 		fail(w, 500, "MESSAGE_FAILED")
 		return
