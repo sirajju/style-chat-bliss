@@ -48,4 +48,36 @@ For home network access, run `./bliss --lan` when stopped, or `./bliss restart -
 
 The LAN certificate is self-signed. Compare the SHA-256 fingerprint in the browser with `./bliss status` before trusting it. A new IP address or certificate renewal changes the fingerprint. Anyone who can reach the LAN listener can register. Keep the private key in `.bliss/` on the server. The log is `.bliss/bliss.log`. The executable creates `bliss.db` alongside itself by default. When upgrading, stop Bliss, replace only the executable and retain the database, SQLite sidecar files and `.bliss/` directory.
 
+### Tailscale (or another TLS reverse proxy)
+
+The standalone server accepts only its own address as `Host` and `Origin`. To also reach it through a proxy, list each proxy origin exactly (scheme, host and port, no path) in `BLISS_EXTRA_ORIGINS`, comma-separated. Bliss refuses to start if an entry is not an origin. Example with `tailscale serve` on the tailnet name `box.tailnet.ts.net` (run `sudo tailscale set --operator=$USER` once so `serve` needs no root):
+
+```sh
+tailscale serve --bg --https=8090 https+insecure://192.168.1.20:8090
+BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090 ./bliss --lan=192.168.1.20
+```
+
+`tailscale serve` presents a trusted certificate, so tailnet browsers see no warning. The variable is read at start, so pass it again on `./bliss restart`.
+
+### Start on boot
+
+With a systemd user unit (requires `loginctl enable-linger $USER` so it runs without a login session), `~/.config/systemd/user/bliss.service`:
+
+```ini
+[Unit]
+Description=Bliss chat
+
+[Service]
+WorkingDirectory=%h/bliss
+Environment=BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090
+ExecStart=%h/bliss/bliss --foreground --lan=192.168.1.20
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+Then `systemctl --user daemon-reload && systemctl --user enable --now bliss`. Manage it with `systemctl --user restart|stop bliss` rather than `./bliss restart|stop`; `./bliss status` still works. `Restart=always` retries until the LAN address is assigned after boot.
+
 To build from the repository root on Ubuntu with Node 22, Go 1.23+ and GCC installed, run `npm ci` followed by `npm run build:ubuntu`. The output is `backend/bliss`. The standalone build embeds the production UI and serves the API under `/api`.
