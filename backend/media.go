@@ -231,8 +231,12 @@ func (s *server) migrateMedia(ctx context.Context) error {
 	}
 	if moved > 0 {
 		log.Printf("moved %d attachments to %s", moved, s.mediaDir)
+		// In WAL mode VACUUM lands in the -wal file; checkpoint so the main
+		// file shrinks and the old attachment bytes are gone from disk now.
 		if _, err := s.db.ExecContext(ctx, "VACUUM"); err != nil {
 			log.Printf("vacuum after media migration: %v", err)
+		} else if _, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+			log.Printf("checkpoint after media migration: %v", err)
 		}
 	}
 	return nil
