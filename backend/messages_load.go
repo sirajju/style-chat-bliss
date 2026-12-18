@@ -111,7 +111,22 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 			if attachmentKind == "sticker" || attachmentKind == "gif" {
 				att["kind"] = attachmentKind
 			}
-			if viewOnce != 0 {
+			if attachmentMime == e2eeMime {
+				// Name, type, size and previews are inside the envelope.
+				att = map[string]any{"name": "Encrypted file", "size": attachmentSize, "encrypted": true}
+				if hasThumb {
+					att["thumb"] = true
+				}
+				if attachmentKind == "sticker" || attachmentKind == "gif" {
+					att["kind"] = attachmentKind
+				}
+			}
+			if viewOnce != 0 && attachmentMime == e2eeMime {
+				att = map[string]any{"name": "Encrypted file", "encrypted": true, "viewOnce": true, "opened": openedByMe}
+				if sender == u.ID {
+					att["openedCount"] = openedCount
+				}
+			} else if viewOnce != 0 {
 				// Nothing that previews the picture: no size, thumbnail or blur.
 				att = map[string]any{"name": attachmentName, "mime": attachmentMime, "inline": false, "viewOnce": true, "opened": openedByMe}
 				if sender == u.ID {

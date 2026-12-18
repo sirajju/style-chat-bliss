@@ -38,6 +38,9 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 404, "CHAT_NOT_FOUND")
 		return
 	}
+	if s.plainMediaRefused(w, r.Context(), chat) {
+		return
+	}
 	if !acquireAttachment(w) {
 		return
 	}

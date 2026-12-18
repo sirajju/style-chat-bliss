@@ -75,6 +75,9 @@ export interface Message {
     opened?: boolean;
     /** View once, sender only: how many recipients opened it. */
     openedCount?: number;
+    /** End-to-end encrypted; e2ee holds the keys once decrypted here. */
+    encrypted?: boolean;
+    e2ee?: import("@/lib/e2ee-files").E2EEAttachment["e2ee"];
   };
   /** Unix seconds when a disappearing message goes away. */
   expiresAt?: number;
@@ -343,7 +346,7 @@ const Index = () => {
       }
       const target=removed||edited!;
       const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
-      const patch=async(force:boolean)=>{const env=await e2ee.encrypt(id,{t:target.text},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
+      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,info?{t:target.text,f:info}:{t:target.text},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
       let res;
       try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
       catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}

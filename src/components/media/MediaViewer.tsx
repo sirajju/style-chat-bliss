@@ -2,7 +2,15 @@ import { useEffect, useRef, useState, type ReactNode, type PointerEvent as React
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import type { Message } from "@/pages/Index";
-import { mediaKind, mediaUrl } from "@/lib/media";
+import { mediaKind } from "@/lib/media";
+import { useMediaSrc } from "@/lib/e2ee-files";
+
+const NONE = { name: "", size: 0 };
+
+function StripThumb({ chatId, m }: { chatId: string; m: Message }) {
+  const src = useMediaSrc(chatId, m.id, m.attachment ?? NONE, true, !!m.attachment?.thumb);
+  return src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="block h-full w-full bg-white/20" />;
+}
 
 interface Props {
   chatId: string;
@@ -30,6 +38,8 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
   useEffect(() => setZoom({ scale: 1, x: 0, y: 0 }), [index]);
   const go = (step: number) => setIndex(i => Math.min(items.length - 1, Math.max(0, i + step)));
 
+  const fullSrc = useMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, false, !!current?.attachment);
+  const posterSrc = useMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, true, !!current?.attachment?.thumb);
   if (!current?.attachment) return null;
   const video = mediaKind(current.attachment) === "video";
 
@@ -91,10 +101,10 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
             onDoubleClick={() => !video && setZoom(z => (z.scale > 1 ? { scale: 1, x: 0, y: 0 } : { scale: 2.5, x: 0, y: 0 }))}>
             {video ? (
-              <video key={current.id} src={mediaUrl(chatId, current.id)} poster={current.attachment.thumb ? mediaUrl(chatId, current.id, true) : undefined}
+              <video key={current.id} src={fullSrc || undefined} poster={posterSrc || undefined}
                 controls autoPlay playsInline className="max-h-full max-w-full" aria-label={current.attachment.name} />
             ) : (
-              <img key={current.id} src={mediaUrl(chatId, current.id)} alt={current.attachment.name} draggable={false}
+              <img key={current.id} src={fullSrc || undefined} alt={current.attachment.name} draggable={false}
                 style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`, transition: gesture.current ? "none" : "transform 150ms ease-out",
                   backgroundImage: current.attachment.placeholder ? `url(${current.attachment.placeholder})` : undefined, backgroundSize: "cover" }}
                 className="max-h-full max-w-full object-contain" />
@@ -113,7 +123,7 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
             {items.length > 1 && items.slice(Math.max(0, index - 6), index + 7).map(m => (
               <button key={m.id} type="button" aria-label={`Show ${m.attachment?.name}`} onClick={() => setIndex(items.indexOf(m))}
                 className={`h-11 w-11 shrink-0 overflow-hidden rounded-md border-2 ${m.id === current.id ? "border-white" : "border-transparent opacity-60"}`}>
-                {m.attachment?.thumb ? <img src={mediaUrl(chatId, m.id, true)} alt="" className="h-full w-full object-cover" /> : <span className="block h-full w-full bg-white/20" />}
+                <StripThumb chatId={chatId} m={m} />
               </button>
             ))}
           </div>

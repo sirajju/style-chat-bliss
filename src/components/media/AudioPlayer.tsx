@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Pause, Play, Music } from "lucide-react";
-import { Attachment, decodeWaveform, formatDuration, markPlayed, mediaUrl, wasPlayed } from "@/lib/media";
+import { Attachment, decodeWaveform, formatDuration, markPlayed, wasPlayed } from "@/lib/media";
+import { useMediaSrc } from "@/lib/e2ee-files";
 
 const SPEEDS = [1, 1.5, 2];
 const PLAY_EVENT = "bliss:audio-play";
@@ -15,6 +16,7 @@ interface Props {
 /** Voice note or audio file: play/pause, waveform or bar seek, speed, played state. */
 export function AudioPlayer({ chatId, messageId, attachment, isOwn }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
+  const src = useMediaSrc(chatId, messageId, attachment);
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [length, setLength] = useState((attachment.duration || 0) / 1000);
@@ -59,7 +61,7 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn }: Props) {
 
   return (
     <div className="flex w-64 max-w-full items-center gap-2.5 py-0.5">
-      <audio ref={audio} src={mediaUrl(chatId, messageId)} preload="none"
+      <audio ref={audio} src={src || undefined} preload="none"
         onPlay={() => { setPlaying(true); if (!played && !isOwn) { markPlayed(messageId); setPlayed(true); } }}
         onPause={() => setPlaying(false)}
         onEnded={() => { setPlaying(false); setPosition(0); }}

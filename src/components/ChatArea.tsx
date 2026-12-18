@@ -10,6 +10,8 @@ import { MediaViewer } from "./media/MediaViewer";
 import MessageMenu from "./MessageMenu";
 import { canDeleteMessageForEveryone, isVisual } from "@/lib/media";
 import { describeMedia, metaParams } from "@/lib/media-meta";
+import { decryptedMedia } from "@/lib/e2ee-files";
+import { sendFile } from "@/lib/e2ee-send";
 import { EmptyChat } from "./EmptyChat";
 import { Pin, X, Search, Forward } from "lucide-react";
 import { useState, useRef } from "react";
@@ -97,7 +99,12 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   };
   const handleSaveSticker = async (id: string) => {
     if (preview || !selectedChat) return;
-    const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/sticker", { method: "POST" });
+    const m = find(id);
+    let r: { status: number };
+    if (m?.attachment?.encrypted) {
+      const png = await decryptedMedia(selectedChat.id, id, m.attachment).catch(() => null);
+      r = png ? await fetch("/stickers", { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 }) : { status: 0 };
+    } else r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/sticker", { method: "POST" });
     toast(r.status === 201 ? { title: "Saved to your stickers" } : r.status === 200 ? { title: "Already in your stickers" }
       : { title: "Sticker not saved", description: r.status === 409 ? "You can keep up to 120 stickers." : undefined, variant: "destructive" });
   };
@@ -111,9 +118,11 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     const m = find(id); if (!m) return;
     if (m.attachment?.viewOnce) { toast({title: "View once media can't be saved"}); return; }
     if (m.attachment && selectedChat && !preview) {
-      const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {timeout:180000,responseType:"blob"});
-      if(result.status!==200 || !(result.data instanceof Blob)){toast({title:"Download failed",variant:"destructive"});return;}
-      const url=URL.createObjectURL(result.data);
+      let blob: Blob | null = null;
+      if (m.attachment.encrypted) blob = await decryptedMedia(selectedChat.id, id, m.attachment).catch(() => null);
+      else { const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {timeout:180000,responseType:"blob"}); if (result.status === 200 && result.data instanceof Blob) blob = result.data; }
+      if(!blob){toast({title:"Download failed",variant:"destructive"});return;}
+      const url=URL.createObjectURL(blob);
       const a=document.createElement("a");a.href=url;a.download=m.attachment.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
     }
     const url = URL.createObjectURL(new Blob([m.text], {type: "text/plain"}));
@@ -130,11 +139,21 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         return;
       }
       if (preview) { toast({title: "Attachment forwarding unavailable in preview"}); return; }
-      const source = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(forward.id) + "/attachment", {timeout:180000,responseType: "blob"});
-      if (source.status !== 200 || !(source.data instanceof Blob) || source.data.size !== forward.attachment.size || source.data.size > 25 * 1024 * 1024) {
+      const att = forward.attachment;
+      let data: Blob | null = null;
+      if (att.encrypted) data = await decryptedMedia(selectedChat.id, forward.id, att).catch(() => null);
+      else {
+        const source = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(forward.id) + "/attachment", {timeout:180000,responseType: "blob"});
+        if (source.status === 200 && source.data instanceof Blob) data = source.data;
+      }
+      if (!data || data.size !== att.size || data.size > 25 * 1024 * 1024) {
         toast({title: "Could not retrieve attachment", variant: "destructive"}); return;
       }
-      const result = await fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: forward.attachment.name}), {method: "POST", data: source.data,timeout:180000, headers: {"Content-Type": "application/octet-stream"}});
+      const source = data;
+      const result = await sendFile(fetch, chatId, async () => {
+        const file = new File([source], att.name, {type: att.mime || "application/octet-stream"});
+        return {data: file, name: att.name, mime: att.mime, kind: att.kind, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
+      }, {}, () => fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: att.name}), {method: "POST", data: source,timeout:180000, headers: {"Content-Type": "application/octet-stream"}}));
       if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return; }
       setForward(null);
       toast({title: "Attachment forwarded"});
@@ -218,12 +237,15 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
         const chat = encodeURIComponent(selectedChat.id);
         if (options?.viewOnce) { // no thumbnail or preview metadata
-          const once = await fetch('/chats/'+chat+'/attachments?'+new URLSearchParams({name: file.name, viewOnce: '1'}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
-          if (once.status !== 201 && !signal.aborted) toast({title:'Upload failed',description:once.data?.code==='VIEW_ONCE_MEDIA'?'View once works with photos and videos.':once.data?.code==='BLOCKED'?"You can't send messages in this chat.":'Please try again.',variant:'destructive'});
+          if (!/^(image|video)\//.test(file.type)) { toast({title:'Upload failed',description:'View once works with photos and videos.',variant:'destructive'}); return false; }
+          const once = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, viewOnce: true}, {signal, progress},
+            () => fetch('/chats/'+chat+'/attachments?'+new URLSearchParams({name: file.name, viewOnce: '1'}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))}));
+          if (once.status !== 201 && !signal.aborted) toast({title:'Upload failed',description:once.data?.code==='VIEW_ONCE_MEDIA'?'View once works with photos and videos.':once.data?.code==='BLOCKED'?"You can't send messages in this chat.":once.data?.code==='E2EE_UNAVAILABLE'?"Couldn't encrypt it on this browser. Reload and try again.":'Please try again.',variant:'destructive'});
           return once.status === 201;
         }
         const meta = await describeMedia(file);
         if (signal.aborted) return false;
+        const result = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, meta}, {signal, progress}, async () => {
         let params: Record<string, string> = {name: file.name, ...metaParams(meta)};
         if (meta.thumb) {
           const thumb = await fetch('/chats/'+chat+'/thumbnails', {method:'POST', data: meta.thumb, headers:{'Content-Type':'image/jpeg'}, signal});
@@ -232,7 +254,9 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         const send = () => fetch('/chats/'+chat+'/attachments?'+new URLSearchParams(params),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
         let result = await send();
         if (result.status === 400 && result.data?.code === 'INVALID_MEDIA_META' && !signal.aborted) { params = {name: file.name}; result = await send(); }
-        if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:result.data?.code==='ATTACHMENT_QUOTA'?'512 MiB storage limit reached. Delete older files.':'Choose a file up to 25 MiB or retry later.',variant:'destructive'});
+        return result;
+        });
+        if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:result.data?.code==='ATTACHMENT_QUOTA'?'512 MiB storage limit reached. Delete older files.':result.data?.code==='E2EE_UNAVAILABLE'?"Couldn't encrypt the file on this browser. Reload and try again.":'Choose a file up to 25 MiB or retry later.',variant:'destructive'});
         return result.status===201;
       }} onSendMessage={text => onSendMessage(text, reply ? {
         id: reply.id,
