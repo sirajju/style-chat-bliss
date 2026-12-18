@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7a).
+Last updated: 2026-12-18 (after Phase 7b).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -24,6 +24,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 6b | End-to-end encrypted media | #14 | Merged, live |
 | 6c | Recovery key for older messages, verified badge | #15 | Merged, live |
 | 7a | Contact info (view a friend's profile) | #16 | Merged, live |
+| 7b | Archive, mute, pin, mark unread | #17 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -53,6 +54,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-110131-pre-phase6b` | Phase 6b |
 | `20261218-112312-pre-phase6c` | Phase 6c |
 | `20261218-114354-pre-phase7a` | Phase 7a |
+| `20261218-115927-pre-phase7b` | Phase 7b |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -242,6 +244,21 @@ Database migrations only ever add things, but an older binary won't know about t
   - Group messages now carry `authorId`.
 - **Verified:** Go test `TestContactProfile`; real browser on desktop and mobile widths (direct chat, group author, Message button, hidden details).
 
+### Phase 7b: chat management (PR #17)
+- **Where:** each chat in the list has a menu (the arrow on hover, right-click, or long-press on phones). The chat header's ⋮ menu also has Mute and Archive.
+- **Pin chat:** up to 3 pinned chats stay on top, newest pin first.
+- **Mute notifications** for 8 hours, 1 week or always:
+  - Muted chats show a bell-off icon and a grey badge.
+  - They get no push or in-app alerts and don't count in the tab title.
+- **Archive chat:**
+  - Moves the chat to an "Archived" row at the top of the list, with Undo.
+  - Archived chats stay archived when new messages arrive and don't notify.
+  - Search still finds them.
+  - Archiving unpins; pinning unarchives.
+- **Mark as unread / read:** a dot until the chat is opened. "Mark as read" on real unread messages sends the read receipt.
+- **Server:** all of it is per user and private. `PUT /chats/{chat}/prefs` with `pinned`, `archived`, `mute` (seconds, -1 for always, 0 to unmute) and `unread`; table `chat_prefs`. `GET /chats` returns `pinned`, `archived`, `mutedUntil` and `markedUnread`, and sorts pinned chats first.
+- **Verified:** Go test `TestChatPrefs` (pin order and limit, archive/pin interplay, mute expiry, no push when muted or archived, a read clears unread); real browser on desktop and phone widths.
+
 ## Building, testing and deploying
 
 Everything builds on the server, because Go and Node are only installed there.
@@ -324,7 +341,7 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 
 ### Phase 7: WhatsApp parity (in progress)
 - [x] Contact info: view a friend's profile (7a).
-- [ ] Chat management: archive, mute, pin chats, mark unread.
+- [x] Chat management: archive, mute, pin chats, mark unread (7b).
 - [ ] Starred / bookmarked messages view; message info screen (delivered / read per person).
 - [ ] Mentions in groups, polls, location, contact cards.
 - [ ] Group invite links, admin-only messaging, member approval.
