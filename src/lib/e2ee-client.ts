@@ -1,3 +1,4 @@
+import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
 import axios from "axios";
 import {
   decryptEnvelope, e2eeSupported, encryptPayload, forgetDevice, localDevice, publicKeys, safetyNumber, setDeviceId,
@@ -95,6 +96,20 @@ class E2EEClient {
    * Encrypts for everyone in the chat, or returns null when the chat should stay
    * plain for now (not yet encrypted and someone has no device).
    */
+  /** Whether a message sent now would be encrypted; throws if it must be but can't. */
+  async mode(chatId: string, force = false): Promise<"e2ee" | "plain"> {
+    const me = await this.me();
+    let keys = await this.chatKeys(chatId, force);
+    if (keys && me?.deviceId && !keys.devices.some(d => d.id === me.deviceId && !d.revoked)) keys = await this.chatKeys(chatId, true);
+    if (!keys) throw new Error("keys unavailable");
+    const ready = !!me?.deviceId && keys.devices.some(d => d.id === me.deviceId && !d.revoked);
+    if (!ready) {
+      if (keys.encrypted) throw new Error("this browser has no encryption keys");
+      return "plain";
+    }
+    return !keys.encrypted && this.missing(keys).length ? "plain" : "e2ee";
+  }
+
   async encrypt(chatId: string, payload: Payload, force = false): Promise<Envelope | null> {
     const me = await this.me();
     let keys = await this.chatKeys(chatId, force);
@@ -131,17 +146,22 @@ class E2EEClient {
   }
 
   /** Replaces envelopes with readable text; undecryptable ones get an explanation. */
-  async decryptMessages<T extends { text: string; e2ee?: unknown; encrypted?: boolean; e2eeError?: boolean; replyTo?: { text: string; e2ee?: unknown } }>(chatId: string, list: T[]): Promise<T[]> {
+  async decryptMessages<T extends { text: string; e2ee?: unknown; encrypted?: boolean; e2eeError?: boolean; replyTo?: { text: string; e2ee?: unknown }; attachment?: E2EEAttachment }>(chatId: string, list: T[]): Promise<T[]> {
     if (!list.some(m => m.e2ee || m.replyTo?.e2ee)) return list;
     return Promise.all(list.map(async m => {
       let next = m;
       if (m.e2ee) {
         const r = await this.open(chatId, m.e2ee as Envelope);
         next = { ...next, text: r.text, encrypted: true, e2eeError: !r.ok || undefined };
+        const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
+        if (m.attachment?.encrypted) {
+          next = f ? { ...next, attachment: mergeFileInfo(m.attachment, f) } : { ...next, attachment: undefined, e2eeError: true, text: r.ok ? "🔒 This file couldn't be read." : r.text };
+        }
       }
       if (m.replyTo?.e2ee) {
         const r = await this.open(chatId, m.replyTo.e2ee as Envelope);
-        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? r.text : "🔒 Encrypted message" } };
+        const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
+        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? r.text || (f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
       }
       return next;
     }));
@@ -152,7 +172,8 @@ class E2EEClient {
     return Promise.all(chats.map(async c => {
       if (!c.lastE2ee) return c;
       const r = await this.open(c.id, c.lastE2ee as Envelope);
-      return { ...c, lastMessage: r.ok ? r.text : "🔒 Encrypted message" };
+      const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
+      return { ...c, lastMessage: r.ok ? r.text || (f ? fileLabel(f) : "") : "🔒 Encrypted message" };
     }));
   }
 

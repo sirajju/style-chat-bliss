@@ -49,7 +49,7 @@ func (s *server) openViewOnce(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 500, "VIEW_ONCE_FAILED")
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 || mediaID == "" || !validMediaID(mediaID) || !inlineTypes[mimeType] {
+	if n, _ := res.RowsAffected(); n == 0 || mediaID == "" || !validMediaID(mediaID) || !inlineTypes[mimeType] && mimeType != e2eeMime {
 		fail(w, 410, "VIEW_ONCE_OPENED")
 		return
 	}
@@ -61,6 +61,9 @@ func (s *server) openViewOnce(w http.ResponseWriter, r *http.Request, u user) {
 	defer f.Close()
 	s.publishMessage(ctx, chat, mid, "edit") // the sender sees it was opened
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
+	if mimeType == e2eeMime {
+		mimeType = "application/octet-stream"
+	}
 	w.Header().Set("Content-Type", mimeType)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

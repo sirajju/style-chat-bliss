@@ -434,41 +434,55 @@ func (s *server) sendGif(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 404, "CHAT_NOT_FOUND")
 		return
 	}
-	c, ok := gifSettings()
-	if !ok {
-		fail(w, 404, "GIFS_DISABLED")
+	if s.plainMediaRefused(w, ctx, chat) {
 		return
 	}
 	var x struct{ ID string }
 	if !decode(w, r, &x) {
 		return
 	}
-	if !gifIDRule.MatchString(x.ID) {
-		fail(w, 400, "INVALID_GIF")
+	body, width, height, ok := s.fetchGif(w, r, u, x.ID)
+	if !ok {
 		return
+	}
+	s.sendMediaMessage(w, r, u, chat, bytes.NewReader(body), mediaMessage{name: "gif.mp4", body: "GIF", kind: "gif", width: width, height: height}, "video/mp4")
+}
+
+// fetchGif looks a GIF up by id with the provider (never trusting a client
+// URL) and downloads its MP4. It answers the request itself on failure.
+func (s *server) fetchGif(w http.ResponseWriter, r *http.Request, u user, id string) ([]byte, int64, int64, bool) {
+	ctx := r.Context()
+	c, ok := gifSettings()
+	if !ok {
+		fail(w, 404, "GIFS_DISABLED")
+		return nil, 0, 0, false
+	}
+	if !gifIDRule.MatchString(id) {
+		fail(w, 400, "INVALID_GIF")
+		return nil, 0, 0, false
 	}
 	if !allowGifRequest(u.ID, 3) {
 		fail(w, 429, "TOO_MANY_REQUESTS")
-		return
+		return nil, 0, 0, false
 	}
-	items, _, err := gifQuery(ctx, c, "", "", x.ID)
-	if err != nil || len(items) != 1 || items[0].ID != x.ID || !gifURLAllowed(c.Provider, items[0].Full) {
+	items, _, err := gifQuery(ctx, c, "", "", id)
+	if err != nil || len(items) != 1 || items[0].ID != id || !gifURLAllowed(c.Provider, items[0].Full) {
 		fail(w, 404, "GIF_NOT_FOUND")
-		return
+		return nil, 0, 0, false
 	}
 	it := items[0]
 	_, body, err := gifGet(ctx, it.Full, maxGifBytes)
 	if errors.Is(err, errMediaRead) {
 		fail(w, 413, "GIF_TOO_LARGE")
-		return
+		return nil, 0, 0, false
 	}
 	if err != nil {
 		fail(w, 502, "GIFS_UNAVAILABLE")
-		return
+		return nil, 0, 0, false
 	}
 	width, height := int64(it.W), int64(it.H)
 	if width <= 0 || height <= 0 || width > 4096 || height > 4096 {
 		width, height = 0, 0
 	}
-	s.sendMediaMessage(w, r, u, chat, bytes.NewReader(body), mediaMessage{name: "gif.mp4", body: "GIF", kind: "gif", width: width, height: height}, "video/mp4")
+	return body, width, height, true
 }

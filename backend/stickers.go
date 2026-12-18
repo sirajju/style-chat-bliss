@@ -173,6 +173,9 @@ type mediaMessage struct {
 // one message. It answers the request itself.
 func (s *server) sendMediaMessage(w http.ResponseWriter, r *http.Request, u user, chat string, data io.Reader, mm mediaMessage, wantMime string) {
 	ctx := r.Context()
+	if s.plainMediaRefused(w, ctx, chat) {
+		return
+	}
 	m, err := s.storeMedia(data, mm.name)
 	if err != nil {
 		if errors.Is(err, errMediaRead) {

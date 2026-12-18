@@ -89,7 +89,7 @@ export function EncryptionDialog({ chat, open, onOpenChange }: { chat: Chat; ope
                 </section>
               ))}
               <p className="text-xs text-muted-foreground">
-                Photos, files and voice notes are not end-to-end encrypted yet. Anyone can still screenshot what they see.
+                Photos, videos, voice notes, files, stickers and GIFs are end-to-end encrypted too. Anyone can still screenshot what they see.
               </p>
             </div>
           )}

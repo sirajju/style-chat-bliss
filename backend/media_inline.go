@@ -223,9 +223,13 @@ func (s *server) serveInlineMedia(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 404, "MEDIA_NOT_FOUND")
 		return
 	}
-	if !inlineTypes[mimeType] {
+	encrypted := mimeType == e2eeMime
+	if !inlineTypes[mimeType] && !encrypted {
 		fail(w, 415, "MEDIA_NOT_INLINE")
 		return
+	}
+	if encrypted {
+		mimeType = "application/octet-stream"
 	}
 	if !thumb {
 		wait, cancel := context.WithTimeout(r.Context(), 10*time.Second)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
-import { mediaUrl } from "@/lib/media";
+import { useMediaSrc } from "@/lib/e2ee-files";
 import type { Message } from "@/pages/Index";
 
 type Attachment = NonNullable<Message["attachment"]>;
@@ -18,20 +18,21 @@ export function GifTile({ chatId, messageId, attachment }: { chatId: string; mes
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(!reducedMotion());
   const size = fit(attachment, 260);
+  const src = useMediaSrc(chatId, messageId, attachment);
 
   useEffect(() => {
     const el = video.current;
-    if (!el) return;
+    if (!el || !src) return;
     if (!playing) { el.pause(); return; }
     const io = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) void el.play().catch(() => setPlaying(false)); else el.pause(); });
     io.observe(el);
     return () => io.disconnect();
-  }, [playing]);
+  }, [playing, src]);
 
   return (
     <button type="button" onClick={() => setPlaying(p => !p)} aria-label={playing ? "Pause GIF" : "Play GIF"}
       className="relative block overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2" style={size}>
-      <video ref={video} src={mediaUrl(chatId, messageId)} muted loop playsInline preload="auto" className="h-full w-full object-cover" />
+      <video ref={video} src={src || undefined} muted loop playsInline preload="auto" className="h-full w-full object-cover" />
       <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">GIF</span>
       {!playing && <span className="absolute inset-0 grid place-items-center"><span className="grid h-11 w-11 place-items-center rounded-full bg-black/55 text-white"><Play className="h-5 w-5" /></span></span>}
     </button>
@@ -42,6 +43,8 @@ export function GifTile({ chatId, messageId, attachment }: { chatId: string; mes
 export function StickerImage({ chatId, messageId, attachment }: { chatId: string; messageId: string; attachment: Attachment }) {
   const w = attachment.width || 512, h = attachment.height || 512;
   const k = 150 / Math.max(w, h);
-  return <img src={mediaUrl(chatId, messageId)} alt="Sticker" loading="lazy" draggable={false}
+  const src = useMediaSrc(chatId, messageId, attachment);
+  if (!src) return <span role="img" aria-label="Sticker" className="block" style={{ width: Math.round(w * k), height: Math.round(h * k) }} />;
+  return <img src={src} alt="Sticker" loading="lazy" draggable={false}
     width={Math.round(w * k)} height={Math.round(h * k)} className="block select-none drop-shadow-sm" />;
 }

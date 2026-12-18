@@ -1,0 +1,169 @@
+/**
+ * End-to-end encrypted media. Each file (and its thumbnail) is encrypted in
+ * the browser with its own random AES-256-GCM key; the server stores opaque
+ * bytes. The key, real name, type, size, dimensions and previews travel in the
+ * signed message envelope as `f` (see FileInfo), so only chat members can read
+ * them, and a swapped file fails authentication.
+ */
+import { useEffect, useState } from "react";
+
+const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
+const AAD = new TextEncoder().encode("bliss-e2ee-v1 media");
+
+export interface FileKey { k: string; iv: string }
+
+/** What the envelope says about an attached file. */
+export interface FileInfo extends FileKey {
+  n: string;            // name
+  m: string;            // mime type
+  s: number;            // plaintext size
+  w?: number; h?: number;
+  d?: number;           // duration, ms
+  p?: string;           // base64 JPEG placeholder
+  wf?: string;          // waveform
+  th?: FileKey;         // encrypted thumbnail
+  kind?: "sticker" | "gif";
+  once?: boolean;       // view once
+}
+
+/** Types shown inline; anything else is offered as a download only. */
+export const INLINE_TYPES = new Set([
+  "image/png", "image/jpeg", "image/gif", "image/webp",
+  "video/mp4", "video/webm", "video/quicktime",
+  "audio/mpeg", "audio/ogg", "audio/mp4", "audio/aac", "audio/wave", "audio/webm", "application/ogg",
+]);
+
+const b64 = (bytes: Uint8Array) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+export async function encryptBytes(data: ArrayBuffer | Uint8Array): Promise<{ cipher: Uint8Array; key: FileKey }> {
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: AAD }, key, data));
+  return { cipher, key: { k: b64(raw), iv: b64(iv) } };
+}
+
+export async function decryptBytes(cipher: ArrayBuffer, fk: FileKey): Promise<ArrayBuffer> {
+  const raw = unb64(fk.k), iv = unb64(fk.iv);
+  if (raw.length !== 32 || iv.length !== 12) throw new Error("bad key");
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: AAD }, key, cipher);
+}
+
+const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : undefined;
+const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined;
+const fkey = (v: unknown): FileKey | undefined => {
+  const o = v as Record<string, unknown> | null;
+  const k = str(o?.k, 64), iv = str(o?.iv, 32);
+  return k && iv ? { k, iv } : undefined;
+};
+
+/** Validates the `f` part of a decrypted payload. */
+export function parseFileInfo(v: unknown): FileInfo | undefined {
+  const o = v as Record<string, unknown> | null;
+  const key = fkey(o);
+  if (!o || !key) return undefined;
+  const name = Array.from(str(o.n, 200) || "file", c => c === "/" || c === "\\" || c.charCodeAt(0) < 32 ? "_" : c).join("");
+  const kind = o.kind === "sticker" || o.kind === "gif" ? o.kind : undefined;
+  const p = str(o.p, 8000);
+  return {
+    ...key, n: name, m: (str(o.m, 100) || "application/octet-stream").toLowerCase(), s: num(o.s) || 0,
+    w: num(o.w), h: num(o.h), d: num(o.d), p: p && /^[A-Za-z0-9+/=]+$/.test(p) ? p : undefined,
+    wf: str(o.wf, 400), th: fkey(o.th), kind, once: o.once === true || undefined,
+  };
+}
+
+/** Attachment fields for display, from what the server sent plus the envelope. */
+export interface E2EEAttachment {
+  name: string; size: number; mime?: string; inline?: boolean;
+  width?: number; height?: number; duration?: number; thumb?: boolean;
+  placeholder?: string; waveform?: string; kind?: "sticker" | "gif";
+  viewOnce?: boolean; opened?: boolean; openedCount?: number;
+  encrypted?: boolean; e2ee?: { file: FileKey; thumb?: FileKey; info?: FileInfo };
+}
+
+export function mergeFileInfo<A extends E2EEAttachment>(att: A, f: FileInfo): A {
+  return {
+    ...att, name: f.n, size: f.s || att.size, mime: f.m, inline: INLINE_TYPES.has(f.m),
+    width: f.w, height: f.h, duration: f.d, waveform: f.wf,
+    placeholder: f.p && !att.viewOnce ? "data:image/jpeg;base64," + f.p : undefined,
+    thumb: !!f.th && !!att.thumb, kind: att.kind ?? f.kind,
+    e2ee: { file: { k: f.k, iv: f.iv }, thumb: att.thumb ? f.th : undefined, info: f },
+  };
+}
+
+/** Short text for chat-list previews and reply quotes. */
+export function fileLabel(f: FileInfo): string {
+  if (f.kind === "sticker") return "Sticker";
+  if (f.kind === "gif") return "GIF";
+  const what = f.m.startsWith("image/") ? "Photo" : f.m.startsWith("video/") ? "Video" : f.m.startsWith("audio/") || f.m === "application/ogg" ? (f.wf ? "Voice message" : "Audio") : "";
+  if (f.once) return "View once " + (what || "photo").toLowerCase();
+  const icon: Record<string, string> = { Photo: "📷", Video: "🎥", "Voice message": "🎤", Audio: "🎵" };
+  return what ? icon[what] + " " + what : "📄 " + f.n;
+}
+
+function rawUrl(chatId: string, messageId: string, thumb: boolean) {
+  return `${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/media${thumb ? "?thumb=1" : ""}`;
+}
+
+/** Downloads and decrypts; the Blob gets the real type only if it is displayable. */
+export async function fetchDecrypted(url: string, init: RequestInit, fk: FileKey, mime?: string): Promise<Blob> {
+  const r = await fetch(url, { credentials: "same-origin", cache: "no-store", ...init });
+  if (!r.ok) throw Object.assign(new Error("download failed"), { status: r.status });
+  const plain = await decryptBytes(await r.arrayBuffer(), fk);
+  return new Blob([plain], { type: mime && INLINE_TYPES.has(mime) ? mime : "application/octet-stream" });
+}
+
+/** Decrypted copy of an encrypted attachment (or its thumbnail). */
+export function decryptedMedia(chatId: string, messageId: string, att: E2EEAttachment, thumb = false): Promise<Blob> {
+  const fk = thumb ? att.e2ee?.thumb : att.e2ee?.file;
+  if (!fk) return Promise.reject(new Error("not readable here"));
+  return fetchDecrypted(rawUrl(chatId, messageId, thumb), {}, fk, thumb ? "image/jpeg" : att.mime);
+}
+
+// Object URLs of decrypted media, shared by every view of a message. Full-size
+// files are few and large, so only the most recent ones are kept.
+const urls = new Map<string, { url: Promise<string>; big: boolean }>();
+const MAX_BIG = 6, MAX_SMALL = 300;
+
+function remember(key: string, big: boolean, url: Promise<string>) {
+  urls.set(key, { url, big });
+  const same = [...urls.entries()].filter(([, v]) => v.big === big);
+  for (const [k, v] of same.slice(0, Math.max(0, same.length - (big ? MAX_BIG : MAX_SMALL)))) {
+    urls.delete(k);
+    void v.url.then(u => setTimeout(() => URL.revokeObjectURL(u), 30000), () => {});
+  }
+}
+
+export function decryptedUrl(chatId: string, messageId: string, att: E2EEAttachment, thumb = false): Promise<string> {
+  const key = chatId + ":" + messageId + ":" + (thumb ? "t" : "f");
+  const hit = urls.get(key);
+  if (hit) { urls.delete(key); urls.set(key, hit); return hit.url; }
+  const url = decryptedMedia(chatId, messageId, att, thumb).then(b => URL.createObjectURL(b));
+  url.catch(() => urls.delete(key));
+  remember(key, !thumb && att.size > 512 * 1024, url);
+  return url;
+}
+
+/**
+ * Source for an <img>/<video>/<audio>: the server URL for plain media, a
+ * decrypted object URL for encrypted media ("" while loading or not wanted,
+ * null if it can't be decrypted here).
+ */
+export function useMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true): string | null {
+  const encrypted = !!att.encrypted;
+  const [src, setSrc] = useState<string | null>("");
+  const fk = thumb ? att.e2ee?.thumb?.k : att.e2ee?.file?.k;
+  useEffect(() => {
+    if (!encrypted || !enabled) return;
+    let live = true;
+    setSrc("");
+    if (!fk) { setSrc(null); return; }
+    decryptedUrl(chatId, messageId, att, thumb).then(u => { if (live) setSrc(u); }, () => { if (live) setSrc(null); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [encrypted, enabled, chatId, messageId, thumb, fk]);
+  if (!encrypted) return rawUrl(chatId, messageId, thumb);
+  return enabled ? src : "";
+}

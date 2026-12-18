@@ -3,6 +3,7 @@ import { Loader2, X } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import type { Message } from "@/pages/Index";
+import { decryptBytes, INLINE_TYPES } from "@/lib/e2ee-files";
 
 /** The "1" badge used for view-once media. */
 export function OnceIcon({ className = "" }: { className?: string }) {
@@ -37,7 +38,16 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
     try {
       const r = await fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/view`, { method: "POST", responseType: "blob", timeout: 180000 });
       setOpenedHere(true);
-      if (r.status === 200 && r.data instanceof Blob) setShown(URL.createObjectURL(r.data));
+      let blob = r.status === 200 && r.data instanceof Blob ? r.data : null;
+      if (blob && a.encrypted) {
+        try {
+          blob = new Blob([await decryptBytes(await blob.arrayBuffer(), a.e2ee!.file)], { type: a.mime && INLINE_TYPES.has(a.mime) ? a.mime : "application/octet-stream" });
+        } catch {
+          toast({ title: `${what} couldn't be decrypted`, variant: "destructive" });
+          return;
+        }
+      }
+      if (blob) setShown(URL.createObjectURL(blob));
       else toast({ title: r.status === 410 ? "Already opened" : `${what} unavailable`, description: r.status === 410 ? "View once media can only be opened one time." : undefined });
     } finally {
       setBusy(false);
