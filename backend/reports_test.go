@@ -187,3 +187,21 @@ func TestReportRestart(t *testing.T) {
  var body string
  if err = db.QueryRow("SELECT body FROM messages WHERE id=1 AND deleted=0").Scan(&body); err != nil || body!="one" { t.Fatal(body,err) }
 }
+
+func TestHiddenMessageReport(t *testing.T) {
+	s := fixture(t)
+	path := "/chats/ab/messages/1/report"
+	body := `{"reason":"Spam","text":"one"}`
+	if _, err := s.db.Exec("INSERT INTO message_hidden(user_id,message_id) VALUES('b',1)"); err != nil {
+		t.Fatal(err)
+	}
+	request(t, s, "POST", path, "b", body, 404)
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM reports").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if _, err := s.db.Exec("DELETE FROM message_hidden WHERE user_id='b' AND message_id=1"); err != nil {
+		t.Fatal(err)
+	}
+	request(t, s, "POST", path, "b", body, 200)
+}
