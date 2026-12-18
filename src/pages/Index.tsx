@@ -1,5 +1,6 @@
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
+import { jumpToMessage } from "@/components/StarredMessages";
 import { e2ee } from "@/lib/e2ee-client";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -537,6 +538,10 @@ const Index = () => {
             selectedChat={selectedChat} 
             onChatSelect={handleContactSelect}
             onChatPrefs={preview ? undefined : updatePrefs}
+            onOpenStarred={preview ? undefined : (chatId, messageId) => {
+              setEditProfile(false); setActivePanel('chat'); openChatById(chatId);
+              jumpToMessage(messageId, () => toast({ title: "Scroll up to find this message", description: "It's older than the messages loaded in the chat." }));
+            }}
             chats={chats.map(chat => {
               const saved = drafts.get(chat.id);
               const draftPreview = saved?.text.trim() || (saved?.replyId ? "Reply" : "");

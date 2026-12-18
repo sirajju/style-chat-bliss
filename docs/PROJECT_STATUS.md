@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7b).
+Last updated: 2026-12-18 (after Phase 7c).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -25,6 +25,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 6c | Recovery key for older messages, verified badge | #15 | Merged, live |
 | 7a | Contact info (view a friend's profile) | #16 | Merged, live |
 | 7b | Archive, mute, pin, mark unread | #17 | Merged, live |
+| 7c | Starred messages, message info | #18 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -55,6 +56,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-112312-pre-phase6c` | Phase 6c |
 | `20261218-114354-pre-phase7a` | Phase 7a |
 | `20261218-115927-pre-phase7b` | Phase 7b |
+| `20261218-121015-pre-phase7c` | Phase 7c |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -259,6 +261,21 @@ Database migrations only ever add things, but an older binary won't know about t
 - **Server:** all of it is per user and private. `PUT /chats/{chat}/prefs` with `pinned`, `archived`, `mute` (seconds, -1 for always, 0 to unmute) and `unread`; table `chat_prefs`. `GET /chats` returns `pinned`, `archived`, `mutedUntil` and `markedUnread`, and sorts pinned chats first.
 - **Verified:** Go test `TestChatPrefs` (pin order and limit, archive/pin interplay, mute expiry, no push when muted or archived, a read clears unread); real browser on desktop and phone widths.
 
+### Phase 7c: starred messages and message info (PR #18)
+- **Starred messages:**
+  - The message menu has Star / Unstar (formerly Bookmark), and a star appears next to the time.
+  - The ☆ button in the sidebar header opens every starred message from all chats, newest first, decrypted in the browser.
+  - Tap one to open its chat and jump to it, highlighted. Unstar from the list.
+  - `GET /starred`.
+- **Message info:**
+  - On your own messages it shows the sent time.
+  - In direct chats it shows when the message was delivered and read.
+  - In groups it lists who read it, who has it, and who is still waiting, each with a time.
+  - It refreshes as the ticks change.
+  - `GET /chats/{chat}/messages/{message}/info` answers only for the sender.
+- **Receipt times:** come from a new `receipt_log`, written when receipts advance. Read times exist only while the reader shares read receipts; people who turned them off show as delivered. Messages sent before this phase show "Yes" instead of a time.
+- **Verified:** Go tests `TestMessageInfo` and `TestStarred`; real browser (direct and group info, star, the starred panel, jump to the message).
+
 ## Building, testing and deploying
 
 Everything builds on the server, because Go and Node are only installed there.
@@ -342,7 +359,7 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 ### Phase 7: WhatsApp parity (in progress)
 - [x] Contact info: view a friend's profile (7a).
 - [x] Chat management: archive, mute, pin chats, mark unread (7b).
-- [ ] Starred / bookmarked messages view; message info screen (delivered / read per person).
+- [x] Starred / bookmarked messages view; message info screen (delivered / read per person) (7c).
 - [ ] Mentions in groups, polls, location, contact cards.
 - [ ] Group invite links, admin-only messaging, member approval.
 - [ ] Status / stories (24 h).

@@ -13,6 +13,7 @@ import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
 import { ArrowLeft, Archive } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
+import { StarredMessages } from "./StarredMessages";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
@@ -21,6 +22,7 @@ interface AppSidebarProps {
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
   onChatPrefs?: (chat: Chat, change: PrefsChange) => unknown;
+  onOpenStarred?: (chatId: string, messageId: string) => void;
 }
 
 export const mockChats: Chat[] = [
@@ -98,7 +100,7 @@ export const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, onChatPrefs }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, onChatPrefs, onOpenStarred }: AppSidebarProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
@@ -128,6 +130,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           chatCount={filteredChats.length}
           activePanel={activePanel}
           onPanelChange={change}
+          actions={onOpenStarred && <StarredMessages onOpen={(chatId, id) => { onOpenStarred(chatId, id); setOpenMobile(false); }} />}
         />
       </SidebarHeader>
       
