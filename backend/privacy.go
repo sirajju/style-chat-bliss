@@ -8,17 +8,18 @@ func (s *server) privacy(w http.ResponseWriter, r *http.Request, u user) {
 	type preferences struct {
 		ShowPresence    *bool   `json:"showPresence"`
 		PhotoVisibility *string `json:"photoVisibility"`
+		InfoVisibility  *string `json:"infoVisibility"`
 	}
 	var x preferences
 	if r.Method == "PUT" {
 		if !decode(w, r, &x) {
 			return
 		}
-		if x.ShowPresence == nil && x.PhotoVisibility == nil {
+		if x.ShowPresence == nil && x.PhotoVisibility == nil && x.InfoVisibility == nil {
 			fail(w, 400, "INVALID_PRIVACY")
 			return
 		}
-		if x.PhotoVisibility != nil && *x.PhotoVisibility != "chats" && *x.PhotoVisibility != "nobody" {
+		if x.PhotoVisibility != nil && *x.PhotoVisibility != "chats" && *x.PhotoVisibility != "nobody" || x.InfoVisibility != nil && *x.InfoVisibility != "chats" && *x.InfoVisibility != "nobody" {
 			fail(w, 400, "INVALID_PRIVACY")
 			return
 		}
@@ -35,12 +36,18 @@ func (s *server) privacy(w http.ResponseWriter, r *http.Request, u user) {
 			}
 			s.notifyProfile(r.Context(), u.ID) // peers refresh avatars
 		}
+		if x.InfoVisibility != nil {
+			if _, err := s.db.ExecContext(r.Context(), "INSERT INTO user_privacy(user_id,show_presence,info_visibility) VALUES(?,1,?) ON CONFLICT(user_id) DO UPDATE SET info_visibility=excluded.info_visibility", u.ID, *x.InfoVisibility); err != nil {
+				fail(w, 500, "PRIVACY_FAILED")
+				return
+			}
+		}
 	}
 	var visible bool
-	var photos string
-	if err := s.db.QueryRowContext(r.Context(), "SELECT COALESCE((SELECT show_presence FROM user_privacy WHERE user_id=?1),1),COALESCE((SELECT photo_visibility FROM user_privacy WHERE user_id=?1),'chats')", u.ID).Scan(&visible, &photos); err != nil {
+	var photos, info string
+	if err := s.db.QueryRowContext(r.Context(), "SELECT COALESCE((SELECT show_presence FROM user_privacy WHERE user_id=?1),1),COALESCE((SELECT photo_visibility FROM user_privacy WHERE user_id=?1),'chats'),COALESCE((SELECT info_visibility FROM user_privacy WHERE user_id=?1),'chats')", u.ID).Scan(&visible, &photos, &info); err != nil {
 		fail(w, 500, "PRIVACY_FAILED")
 		return
 	}
-	send(w, 200, preferences{ShowPresence: &visible, PhotoVisibility: &photos})
+	send(w, 200, preferences{ShowPresence: &visible, PhotoVisibility: &photos, InfoVisibility: &info})
 }

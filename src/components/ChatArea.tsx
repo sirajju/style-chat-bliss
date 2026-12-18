@@ -24,6 +24,7 @@ import { useChatTyping } from "@/hooks/use-chat-typing";
 import { applyReaction } from "@/lib/reactions";
 import { StickerPanel } from "./stickers/StickerPanel";
 import { EncryptionDialog } from "./EncryptionDialog";
+import { ContactInfo } from "./ContactInfo";
 
 interface ChatAreaProps {
   onLoadEarlier?: () => Promise<void>;
@@ -43,9 +44,11 @@ interface ChatAreaProps {
   onPanelChange: (panel: ActivePanel) => void;
   /** Update one message locally (optimistic changes). */
   onPatchMessage?: (messageId: string, patch: Partial<Message>) => void;
+  onOpenChat?: (chatId: string) => void;
 }
 
-export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat }: ChatAreaProps) {
+  const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const { toast } = useToast();
   const { fetch } = useAxios();
   const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
@@ -184,12 +187,15 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
-      <ChatHeader previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} />
+      {!preview && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
+        messages={messages} onOpenMedia={id => setPreviewId(id)} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
+      <ChatHeader previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <MessagesArea
         encrypted={!!selectedChat.encrypted}
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
+        onAuthor={preview ? undefined : userId => setContact({ userId })}
         onLoadEarlier={onLoadEarlier}
         messages={messages}
         onEditMessage={handleEditMessage}
