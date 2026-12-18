@@ -40,7 +40,17 @@ export interface Message {
   edited?: boolean;
   pinned?: boolean;
   bookmarked?: boolean;
+  /** Send time in Unix seconds; timestamp is the formatted label. */
+  sentAt?: number;
+  /** Deleted for everyone: shown as a tombstone without content. */
+  deleted?: boolean;
+  /** Unix seconds until the sender can restore a deleted message. */
+  restorableUntil?: number;
+  restored?: boolean;
+  removedByAdmin?: boolean;
 }
+
+export type DeleteScope = 'me' | 'everyone';
 
 export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 
@@ -125,7 +135,7 @@ const Index = () => {
       toast({title:"You no longer have access to this conversation"});
     }
     if (status !== 200 || !Array.isArray(data)) return null;
-    return data.map(message => ({ ...message, timestamp: fmt(message.timestamp) }));
+    return data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) }));
   }, [fetch]);
 
   const loadEarlier = async () => {
@@ -197,7 +207,7 @@ const Index = () => {
     // patch cannot apply safely falls back to a full refresh.
     const onMessage=(e:MessageEvent)=>{
       if(stopped)return;
-      let d:{chat:string;op:"new"|"edit"|"delete";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
+      let d:{chat:string;op:"new"|"edit"|"delete"|"restore"|"hide";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
       try{d=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
       if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
       const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
@@ -206,9 +216,9 @@ const Index = () => {
         setHistories(prev=>{
           const cur=prev[open];
           if(!cur){applied=false;return prev;}
-          if(d.op==="delete")return {...prev,[open]:cur.filter(m=>m.id!==d.id)};
+          if(d.op==="hide")return {...prev,[open]:cur.filter(m=>m.id!==d.id)};
           if(!d.message){applied=false;return prev;}
-          const m:Message={...d.message,timestamp:fmt(d.message.timestamp)};
+          const m:Message={...d.message,sentAt:d.message.timestamp,timestamp:fmt(d.message.timestamp)};
           const i=cur.findIndex(x=>x.id===m.id);
           if(i>=0){const next=[...cur];next[i]=m;return {...prev,[open]:next};}
           if(d.op==="new"&&(!cur.length||BigInt(m.id)>BigInt(cur[cur.length-1].id)))return {...prev,[open]:[...cur,m]};
@@ -267,6 +277,43 @@ const Index = () => {
     const last = next[next.length - 1];
     setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: last?.text || 'Start a conversation...', timestamp: last?.timestamp || ''} : c));
     return true;
+  };
+
+  const deleteMessage = async (messageId: string, scope: DeleteScope) => {
+    if (!selectedChat) return false;
+    const id = selectedChat.id;
+    if (preview) {
+      setHistories(prev => ({...prev, [id]: (prev[id] || []).flatMap(m => m.id !== messageId ? [m] : scope === "me" ? [] : [{...m, text: "", deleted: true, attachment: undefined, replyTo: undefined, pinned: false, restorableUntil: Math.floor(Date.now() / 1000) + 86400}])}));
+      return true;
+    }
+    return run(async () => {
+      const {status, data} = await fetch("/chats/" + encodeURIComponent(id) + "/messages/" + encodeURIComponent(messageId) + (scope === "me" ? "?scope=me" : ""), {method: "DELETE"});
+      if (status === 403 && data?.code === "DELETE_WINDOW_EXPIRED") {
+        toast({title: "Too late to delete for everyone", description: "Messages can be deleted for everyone up to 60 hours after sending. You can still delete it for yourself."});
+        return false;
+      }
+      if (status !== 200) return requestFailed();
+      await refreshMessages(id); await refreshChats(); return true;
+    });
+  };
+
+  const restoreMessage = async (messageId: string) => {
+    if (!selectedChat) return false;
+    const id = selectedChat.id;
+    if (preview) {
+      setHistories(prev => ({...prev, [id]: (prev[id] || []).map(m => m.id === messageId ? {...m, deleted: false, restored: true, restorableUntil: undefined} : m)}));
+      return true;
+    }
+    return run(async () => {
+      const {status} = await fetch("/chats/" + encodeURIComponent(id) + "/messages/" + encodeURIComponent(messageId) + "/restore", {method: "POST"});
+      if (status === 404) {
+        toast({title: "Can’t restore this message", description: "Messages can be restored for 24 hours after deleting."});
+        await refreshMessages(id);
+        return false;
+      }
+      if (status !== 200) return requestFailed();
+      await refreshMessages(id); await refreshChats(); return true;
+    });
   };
 
   const addMessage = async (text: string, replyTo?: Message["replyTo"]) => {
@@ -342,6 +389,8 @@ const Index = () => {
               return sent;
             }}
             onMessagesChange={updateMessages}
+            onDeleteMessage={deleteMessage}
+            onRestoreMessage={restoreMessage}
             chats={chats}
             busy={busy}
             preview={preview}

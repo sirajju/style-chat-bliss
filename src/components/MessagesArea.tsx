@@ -2,14 +2,16 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Message } from "@/pages/Index";
+import { DeleteScope, Message } from "@/pages/Index";
 import { MessageBubble } from "./MessageBubble";
 
 interface MessagesAreaProps {
   onLoadEarlier?: () => Promise<void>;
   messages: Message[];
   onEditMessage: (messageId: string, newText: string) => void;
-  onDeleteMessage: (messageId: string) => void;
+  onDeleteMessage: (messageId: string, scope: DeleteScope) => void;
+  onRestoreMessage: (messageId: string) => void;
+  contactName?: string;
   onCopyMessage: (text: string) => void;
   onReplyMessage: (messageId: string) => void;
   onForwardMessage: (messageId: string) => void;
@@ -26,7 +28,7 @@ export function MessagesArea({
   messages,
   onLoadEarlier,
   onEditMessage, 
-  onDeleteMessage, 
+  onDeleteMessage, onRestoreMessage, contactName,
   onCopyMessage, 
   onReplyMessage, 
   onForwardMessage, 
@@ -101,6 +103,8 @@ export function MessagesArea({
           message={message}
           onEdit={onEditMessage}
           onDelete={onDeleteMessage}
+          onRestore={onRestoreMessage}
+          contactName={contactName}
           onCopy={onCopyMessage}
           onReply={onReplyMessage}
           onForward={onForwardMessage}

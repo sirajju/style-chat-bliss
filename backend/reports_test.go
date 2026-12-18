@@ -67,8 +67,9 @@ func TestGroupReview(t *testing.T) {
 	report = get()
 	request(t, s, "POST", report, "a", action, 200)
 	request(t, s, "POST", report, "a", action, 404)
-	if request(t, s, "GET", messages, "b", "", 200).Body.String() != "[]\n" {
-		t.Fatal("message still present")
+	// The removed message remains only as a tombstone marked as an admin removal.
+	if body := request(t, s, "GET", messages, "b", "", 200).Body.String(); !strings.Contains(body, `"removedByAdmin":true`) || strings.Contains(body, "edited") {
+		t.Fatalf("message still present: %s", body)
 	}
 }
 
