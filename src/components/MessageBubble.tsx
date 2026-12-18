@@ -7,6 +7,7 @@ import { AudioPlayer } from "./media/AudioPlayer";
 import { DocumentCard } from "./media/DocumentCard";
 import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 interface MessageBubbleProps {
   message: Message;
@@ -27,6 +28,8 @@ interface MessageBubbleProps {
   onPreview?: (messageId: string) => void;
   /** Set when media can be loaded from the server (not in the preview demo). */
   chatId?: string;
+  /** Group messages from others: show the author's photo, or keep its space in a run. */
+  authorSlot?: "avatar" | "space";
 }
 
 export function MessageBubble({ 
@@ -41,7 +44,7 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
@@ -67,6 +70,16 @@ export function MessageBubble({
       onDownload={onDownload}
     />
   );
+  const authorColumn = authorSlot && (
+    <div className="w-7 shrink-0 self-start">
+      {authorSlot === "avatar" && (
+        <Avatar className="h-7 w-7">
+          <AvatarImage src={message.authorAvatar} alt="" />
+          <AvatarFallback className="text-[10px]">{(message.author || "?").split(/\s+/).map(w => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
+        </Avatar>
+      )}
+    </div>
+  );
   if (message.deleted) {
     const label = message.isOwn ? "You deleted this message"
       : message.removedByAdmin ? "This message was removed by an admin"
@@ -75,6 +88,7 @@ export function MessageBubble({
     return (
       <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
         <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
+          {authorColumn}
           {message.isOwn && menu}
           <div className={`px-3.5 py-2 rounded-2xl border border-dashed min-w-0 text-muted-foreground ${message.isOwn ? 'border-teal-600/40 bg-teal-50/70 dark:bg-teal-950/30' : 'border-border bg-card/70'}`}>
             <p className="flex items-center gap-1.5 text-sm italic"><Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}</p>
@@ -95,6 +109,7 @@ export function MessageBubble({
   return (
     <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
       <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
+        {authorColumn}
         {message.isOwn && menu}
         
         <div
@@ -104,7 +119,7 @@ export function MessageBubble({
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
           }`}
         >
-          {!message.isOwn && message.author && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>}
+          {!message.isOwn && message.author && authorSlot !== "space" && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>}
           {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
           {message.attachment ? (
             visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} />
@@ -112,7 +127,7 @@ export function MessageBubble({
             : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} onDownload={() => onDownload(message.id)} />
           ) : <>
             {chatId && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
-            <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+            <p className="chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
               {linkify(message.text).map((part, i) => part.href
                 ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline underline-offset-2 break-all">{part.text}</a>
                 : <span key={i}>{part.text}</span>)}

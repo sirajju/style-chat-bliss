@@ -1,11 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"database/sql"
-	"errors"
-	"image/jpeg"
 	"net/http"
 	"strings"
 )
@@ -39,22 +35,11 @@ func (s *server) profile(w http.ResponseWriter, r *http.Request, u user) {
 		}
 		var photo []byte
 		if x.Photo != nil && len(*x.Photo) > 0 {
-			config, err := jpeg.DecodeConfig(bytes.NewReader(*x.Photo))
-			if err != nil || config.Width != 256 || config.Height != 256 {
+			var err error
+			if photo, err = cleanPhoto(*x.Photo); err != nil {
 				fail(w, 400, "INVALID_PHOTO")
 				return
 			}
-			img, err := jpeg.Decode(bytes.NewReader(*x.Photo))
-			if err != nil {
-				fail(w, 400, "INVALID_PHOTO")
-				return
-			}
-			var clean bytes.Buffer
-			if jpeg.Encode(&clean, img, &jpeg.Options{Quality: 90}) != nil {
-				fail(w, 400, "INVALID_PHOTO")
-				return
-			}
-			photo = clean.Bytes()
 		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -110,26 +95,9 @@ func photoPath(version string) string {
 	return "/profile/photos/" + version
 }
 
-func (s *server) profilePhoto(w http.ResponseWriter, r *http.Request, u user) {
-	var data []byte
-	err := s.db.QueryRowContext(r.Context(), `SELECT data FROM profile_photos p WHERE version=? AND
- (p.user_id=? OR EXISTS(SELECT 1 FROM chats WHERE (a=p.user_id AND b=?) OR (b=p.user_id AND a=?)))`, r.PathValue("version"), u.ID, u.ID, u.ID).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, 404, "PHOTO_NOT_FOUND")
-		return
-	}
-	if err != nil {
-		fail(w, 500, "PHOTO_FAILED")
-		return
-	}
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Content-Type", "image/jpeg")
-	w.Write(data)
-}
-
 func (s *server) notifyProfile(ctx context.Context, uid string) {
 	s.events.notify(uid)
-	rows, err := s.db.QueryContext(ctx, "SELECT CASE WHEN a=? THEN b ELSE a END FROM chats WHERE a=? OR b=?", uid, uid, uid)
+	rows, err := s.db.QueryContext(ctx, "SELECT CASE WHEN a=? THEN b ELSE a END FROM chats WHERE a=? OR b=? UNION SELECT m.user_id FROM group_members m JOIN group_members me ON me.chat_id=m.chat_id WHERE me.user_id=? AND m.user_id<>?", uid, uid, uid, uid, uid)
 	if err != nil {
 		return
 	}

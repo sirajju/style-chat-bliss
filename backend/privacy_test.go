@@ -19,23 +19,23 @@ func TestPrivacyAuthorizationAndPresence(t *testing.T) {
  }
  request(t,s,"GET",path,"","",401)
  request(t,s,"PUT",path,"",`{"showPresence":false}`,401)
- check("GET",path,"b","",`{"showPresence":true}`)
+ check("GET",path,"b","",`{"showPresence":true,"photoVisibility":"chats"}`)
  _,release,ok := s.events.subscribe("b", false)
  if !ok { t.Fatal("subscribe") }
  defer release()
  check("GET","/chats/ab/presence","a","",`{"connected":true}`)
- check("PUT",path,"b",`{"showPresence":false}`,`{"showPresence":false}`)
- check("GET",path,"b","",`{"showPresence":false}`)
- check("GET",path,"a","",`{"showPresence":true}`)
+ check("PUT",path,"b",`{"showPresence":false}`,`{"showPresence":false,"photoVisibility":"chats"}`)
+ check("GET",path,"b","",`{"showPresence":false,"photoVisibility":"chats"}`)
+ check("GET",path,"a","",`{"showPresence":true,"photoVisibility":"chats"}`)
  check("GET","/chats/ab/presence","a","",`{"connected":null}`)
  request(t,s,"GET","/chats/ab/presence","c","",404)
  for _,body := range []string{`{}`,`{"showPresence":null}`,`{"showPresence":"true"}`,`{"showPresence":true,"userId":"a"}`} {
   request(t,s,"PUT",path,"b",body,400)
  }
- check("GET",path,"b","",`{"showPresence":false}`)
+ check("GET",path,"b","",`{"showPresence":false,"photoVisibility":"chats"}`)
  var visible bool
  if err := s.db.QueryRow("SELECT show_presence FROM user_privacy WHERE user_id='b'").Scan(&visible); err != nil || visible { t.Fatalf("stored preference: %v %v",visible,err) }
- check("PUT",path,"b",`{"showPresence":true}`,`{"showPresence":true}`)
+ check("PUT",path,"b",`{"showPresence":true}`,`{"showPresence":true,"photoVisibility":"chats"}`)
  check("GET","/chats/ab/presence","a","",`{"connected":true}`)
  release()
  check("GET","/chats/ab/presence","a","",`{"connected":false}`)

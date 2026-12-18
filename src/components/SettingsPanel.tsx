@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
+import { AppearanceSettings } from './appearance/AppearanceSettings';
+import { PhotoPrivacySetting } from './PhotoPrivacySetting';
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -113,14 +115,14 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
         { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
-        { icon: Shield, label: 'Privacy', description: 'Manage connection status and read receipts' },
+        { icon: Shield, label: 'Privacy', description: 'Profile photo, connection status, read receipts' },
         { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
       ]
     },
     {
       title: 'Appearance',
       items: [
-        { icon: Palette, label: 'Theme', description: 'Light, dark, system default' },
+        { icon: Palette, label: 'Theme', description: 'Mode, colour, wallpaper, text size' },
         { icon: Globe, label: 'Language', description: 'English (device language)' },
       ]
     },
@@ -270,8 +272,8 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
               "Browser alerts also enable in-app alerts. Keep Bliss open in a background tab to receive them. Sender names and message text stay hidden outside Bliss."}
             </p>
           </div> :
-          section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
-          section === "Privacy" ? <p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p> :
+          section === "Theme" ? <AppearanceSettings signedIn={!preview} /> :
+          section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
         </DialogContent>

@@ -9,6 +9,7 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useRef, useCallback } from "react";
+import { useTheme } from "@/contexts/ThemeContext";
 import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -30,6 +31,8 @@ export interface Chat {
 
 export interface Message {
   author?: string;
+  /** Profile photo of the author in group chats. */
+  authorAvatar?: string;
   id: string;
   text: string;
   timestamp: string;
@@ -108,6 +111,8 @@ const Index = () => {
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
   const accountId = useContext(AccountIdContext);
+  const { refreshAppearance } = useTheme();
+  useEffect(() => { if (!preview && accountId) void refreshAppearance(); }, [preview, accountId, refreshAppearance]);
   const [drafts, setDrafts] = useState(() => readDrafts(accountId));
   useEffect(() => {
     saveDrafts(accountId, drafts);
