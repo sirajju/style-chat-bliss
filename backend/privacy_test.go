@@ -20,7 +20,7 @@ func TestPrivacyAuthorizationAndPresence(t *testing.T) {
  request(t,s,"GET",path,"","",401)
  request(t,s,"PUT",path,"",`{"showPresence":false}`,401)
  check("GET",path,"b","",`{"showPresence":true}`)
- _,release,ok := s.events.subscribe("b")
+ _,release,ok := s.events.subscribe("b", false)
  if !ok { t.Fatal("subscribe") }
  defer release()
  check("GET","/chats/ab/presence","a","",`{"connected":true}`)
@@ -79,7 +79,7 @@ func TestPresencePrivacySurvivesDatabaseReopen(t *testing.T) {
 	}
 
 	reopened := open()
-	_, release, ok := reopened.events.subscribe("b")
+	_, release, ok := reopened.events.subscribe("b", false)
 	if !ok {
 		t.Fatal("subscribe after restart")
 	}

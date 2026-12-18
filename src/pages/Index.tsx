@@ -64,7 +64,7 @@ const Index = () => {
   useEffect(() => {
     if (preview) return;
     const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
-    const stream = new EventSource(base + "/events", { withCredentials: true });
+    const stream = new EventSource(base + "/events?v=2", { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
@@ -193,16 +193,45 @@ const Index = () => {
       try{do{queued=false;await refreshChats();if(!document.hidden&&selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
     };
+    // Typed message events patch the open conversation in place; anything the
+    // patch cannot apply safely falls back to a full refresh.
+    const onMessage=(e:MessageEvent)=>{
+      if(stopped)return;
+      let d:{chat:string;op:"new"|"edit"|"delete";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
+      try{d=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
+      if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
+      const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
+      if(open){
+        let applied=true;
+        setHistories(prev=>{
+          const cur=prev[open];
+          if(!cur){applied=false;return prev;}
+          if(d.op==="delete")return {...prev,[open]:cur.filter(m=>m.id!==d.id)};
+          if(!d.message){applied=false;return prev;}
+          const m:Message={...d.message,timestamp:fmt(d.message.timestamp)};
+          const i=cur.findIndex(x=>x.id===m.id);
+          if(i>=0){const next=[...cur];next[i]=m;return {...prev,[open]:next};}
+          if(d.op==="new"&&(!cur.length||BigInt(m.id)>BigInt(cur[cur.length-1].id)))return {...prev,[open]:[...cur,m]};
+          applied=false;return prev;
+        });
+        if(!applied){void tick();return;}
+        if(d.op==="new"&&d.message&&!d.message.isOwn&&visibleChat.current===open&&receiptSent.current[open]!==d.id){
+          void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200)receiptSent.current[open]=d.id;});
+        }
+      }
+      void refreshChats();
+    };
     const stream = eventStream.current;
     if (!stream) return;
     stream.addEventListener("change",tick);
     stream.addEventListener("open",tick);
+    stream.addEventListener("message",onMessage as EventListener);
     const visible=()=>{if(!document.hidden)void tick();};
     document.addEventListener("visibilitychange",visible);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
     void tick();
-    return()=>{stopped=true;stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
-  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages]);
+    return()=>{stopped=true;stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);

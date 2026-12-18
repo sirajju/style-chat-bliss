@@ -138,10 +138,10 @@ func TestChatPresenceAuthorizationAndMultipleStreams(t *testing.T) {
  request(t,s,"GET",path,"","",401)
  request(t,s,"GET",path,"c","",404)
  expect("a",false)
- _,release,ok := s.events.subscribe("b")
+ _,release,ok := s.events.subscribe("b", false)
  if !ok { t.Fatal("subscribe") }
  defer release()
- _,release2,ok := s.events.subscribe("b")
+ _,release2,ok := s.events.subscribe("b", false)
  if !ok { t.Fatal("subscribe second") }
  defer release2()
  expect("a",true)
