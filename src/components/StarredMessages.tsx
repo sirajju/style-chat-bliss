@@ -6,13 +6,15 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { e2ee } from "@/lib/e2ee-client";
 import type { Message } from "@/pages/Index";
+import { cardLabel } from "@/lib/cards";
 
 type Raw = Omit<Message, "timestamp"> & { timestamp: number };
 type Entry = { chatId: string; chatName: string; group: boolean; message: Raw };
 
 /** A short description of a message for lists: its text, or what it carries. */
-export function messageSummary(m: Pick<Message, "text" | "attachment" | "e2eeError">): string {
+export function messageSummary(m: Pick<Message, "text" | "attachment" | "e2eeError" | "card">): string {
   if (m.e2eeError) return "🔒 Encrypted message";
+  if (m.card) return m.text ? `${cardLabel(m.card)} · ${m.text}` : cardLabel(m.card);
   const a = m.attachment;
   if (!a) return m.text;
   let label: string;
