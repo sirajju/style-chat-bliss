@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +74,21 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 400, "INVALID_MEDIA_META")
 		return
 	}
+	viewOnce := r.URL.Query().Get("viewOnce") == "1"
+	body := "Attachment: " + name
+	if viewOnce {
+		isPhoto, isVideo := strings.HasPrefix(m.mime, "image/"), strings.HasPrefix(m.mime, "video/")
+		if !inlineTypes[m.mime] || !(isPhoto || isVideo) {
+			fail(w, 400, "VIEW_ONCE_MEDIA")
+			return
+		}
+		meta = mediaMeta{} // no thumbnail or blurred preview
+		name = "view-once" + strings.ToLower(filepath.Ext(name))
+		body = "View once photo"
+		if isVideo {
+			body = "View once video"
+		}
+	}
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")
@@ -97,7 +113,7 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	now := time.Now().Unix()
-	res, err := tx.ExecContext(r.Context(), "INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)", chat, u.ID, "Attachment: "+name, now)
+	res, err := tx.ExecContext(r.Context(), "INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)", chat, u.ID, body, now)
 	if err != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")
 		return
@@ -107,7 +123,7 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 500, "ATTACHMENT_FAILED")
 		return
 	}
-	if _, err = tx.ExecContext(r.Context(), "INSERT INTO message_attachments(message_id,name,data,media_id,width,height,duration_ms,thumb_id,placeholder,waveform) VALUES(?,?,X'',?,?,?,?,?,?,?)", id, name, m.id, nullInt(meta.width), nullInt(meta.height), nullInt(meta.durationMs), nullStr(meta.thumb), nullStr(meta.placeholder), nullStr(meta.waveform)); err != nil {
+	if _, err = tx.ExecContext(r.Context(), "INSERT INTO message_attachments(message_id,name,data,media_id,width,height,duration_ms,thumb_id,placeholder,waveform,view_once) VALUES(?,?,X'',?,?,?,?,?,?,?,?)", id, name, m.id, nullInt(meta.width), nullInt(meta.height), nullInt(meta.durationMs), nullStr(meta.thumb), nullStr(meta.placeholder), nullStr(meta.waveform), viewOnce); err != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")
 		return
 	}
@@ -147,7 +163,7 @@ func (s *server) downloadAttachment(w http.ResponseWriter, r *http.Request, u us
 	defer releaseAttachment()
 	var name, mediaID string
 	var data []byte
-	if s.db.QueryRowContext(r.Context(), "SELECT a.name,COALESCE(a.media_id,''),a.data FROM message_attachments a JOIN messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=? AND m.deleted=0", r.PathValue("message"), chat).Scan(&name, &mediaID, &data) != nil {
+	if s.db.QueryRowContext(r.Context(), "SELECT a.name,COALESCE(a.media_id,''),a.data FROM message_attachments a JOIN messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND a.view_once=0", r.PathValue("message"), chat).Scan(&name, &mediaID, &data) != nil {
 		fail(w, 404, "ATTACHMENT_NOT_FOUND")
 		return
 	}

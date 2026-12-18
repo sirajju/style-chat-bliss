@@ -218,7 +218,7 @@ func (s *server) serveInlineMedia(w http.ResponseWriter, r *http.Request, u user
 		col = "a.thumb_id"
 	}
 	var name, mediaID, mimeType string
-	err := s.db.QueryRowContext(r.Context(), "SELECT a.name,md.id,md.mime FROM message_attachments a JOIN messages m ON m.id=a.message_id JOIN media md ON md.id="+col+" WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?)", r.PathValue("message"), chat, u.ID).Scan(&name, &mediaID, &mimeType)
+	err := s.db.QueryRowContext(r.Context(), "SELECT a.name,md.id,md.mime FROM message_attachments a JOIN messages m ON m.id=a.message_id JOIN media md ON md.id="+col+" WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND a.view_once=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?)", r.PathValue("message"), chat, u.ID).Scan(&name, &mediaID, &mimeType)
 	if err != nil || !validMediaID(mediaID) {
 		fail(w, 404, "MEDIA_NOT_FOUND")
 		return

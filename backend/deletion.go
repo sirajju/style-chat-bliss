@@ -144,6 +144,7 @@ func (s *server) purgeDeleted(ctx context.Context) (int, error) {
 			"DELETE FROM message_bookmarks WHERE message_id=?",
 			"DELETE FROM message_replies WHERE message_id=?",
 			"DELETE FROM message_reactions WHERE message_id=?",
+			"DELETE FROM view_once_opens WHERE message_id=?",
 		} {
 			if _, err := tx.ExecContext(ctx, q, id); err != nil {
 				return 0, err
@@ -168,6 +169,14 @@ func (s *server) janitor() {
 			log.Printf("purge: %v", err)
 		} else if n > 0 {
 			log.Printf("purged %d deleted messages", n)
+		}
+		if n, err := s.expireMessages(ctx); err != nil {
+			log.Printf("expire: %v", err)
+		} else if n > 0 {
+			log.Printf("erased %d disappearing messages", n)
+		}
+		if err := s.purgeViewOnce(ctx); err != nil {
+			log.Printf("view once: %v", err)
 		}
 		if i%10 == 0 {
 			s.sweepMedia(ctx)
