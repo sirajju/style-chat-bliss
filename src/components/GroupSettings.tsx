@@ -12,20 +12,32 @@ import {
   DialogTrigger,
 } from "./ui/dialog";
 import type { Chat } from "@/pages/Index";
+import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
+import { ProfilePhoto } from "./ProfilePhoto";
 
-type Member = { id: string; name: string; admin: boolean; self: boolean };
+type Member = { id: string; name: string; admin: boolean; self: boolean; avatar?: string };
 export function GroupSettings({
   chat,
   onBack,
+  onMember,
 }: {
   chat: Chat;
   onBack: () => void;
+  /** Opens a member's Contact info. */
+  onMember?: (userId: string) => void;
 }) {
   const { fetch, loading } = useAxios();
   const [open, setOpen] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [error, setError] = useState("");
   const admin = members.some((m) => m.self && m.admin);
+  const [photo, setPhoto] = useState<string | null>(null);
+  async function savePhoto(data: string) {
+    setError("");
+    const r = await fetch(path + "/photo", { method: "PUT", data: { photo: data.split(",").pop() || "" } });
+    if (r.status === 200) setPhoto(data ? data : "");
+    else setError(r.status === 403 ? "Only admins can do that." : "That photo could not be used.");
+  }
   const path = "/groups/" + encodeURIComponent(chat.id);
   async function load() {
     const r = await fetch(path);
@@ -98,6 +110,9 @@ export function GroupSettings({
           </p>
         )}
         {admin && (
+          <ProfilePhoto src={photo ?? chat.avatar} editing disabled={loading} onChange={(data) => void savePhoto(data)} onBusy={() => {}} />
+        )}
+        {admin && (
           <>
             <GroupReports chatId={chat.id}/>
             <form
@@ -148,8 +163,14 @@ export function GroupSettings({
               key={m.id}
               className="py-2 flex items-center justify-between flex-wrap gap-2"
             >
-              <span className="min-w-0 break-all">
-                {m.name}
+              <span className="flex min-w-0 items-center gap-2 break-all">
+                <Avatar className="h-8 w-8 shrink-0">
+                  <AvatarImage src={m.avatar} alt="" />
+                  <AvatarFallback className="text-xs">{m.name.split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
+                </Avatar>
+                {onMember && !m.self
+                  ? <button type="button" className="rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" onClick={() => onMember(m.id)}>{m.name}</button>
+                  : m.name}
                 {m.self ? " (you)" : ""}
                 {m.admin ? " · Admin" : ""}
               </span>

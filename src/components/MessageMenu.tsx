@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Bookmark, Download } from 'lucide-react';
+import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Star, StarOff, Download, Sticker } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,13 +16,20 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import type { DeleteScope } from '@/pages/Index';
 
 interface MessageMenuProps {
   messageId: string;
   messageText: string;
   isOwn: boolean;
   onEdit?: (messageId: string, newText: string) => void;
-  onDelete?: (messageId: string) => void;
+  onDelete?: (messageId: string, scope: DeleteScope) => void;
+  /** The message is a tombstone: only Delete for me applies. */
+  deleted?: boolean;
+  bookmarked?: boolean;
+  /** Location and contact cards can't be edited or forwarded as text. */
+  card?: boolean;
+  canDeleteForEveryone?: boolean;
   onCopy?: (text: string) => void;
   onReply?: (messageId: string) => void;
   onForward?: (messageId: string) => void;
@@ -32,12 +39,18 @@ interface MessageMenuProps {
   onReport?: (messageId: string) => void;
   onInfo?: (messageId: string) => void;
   onDownload?: (messageId: string) => void;
+  /** Offered on stickers from others. */
+  onSaveSticker?: (messageId: string) => void;
 }
 
 const MessageMenu: React.FC<MessageMenuProps> = ({
   messageId,
   messageText,
   isOwn,
+  deleted = false,
+  bookmarked = false,
+  card = false,
+  canDeleteForEveryone = false,
   onEdit,
   onDelete,
   onCopy,
@@ -48,7 +61,8 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   onBookmark,
   onReport,
   onInfo,
-  onDownload
+  onDownload,
+  onSaveSticker
 }) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
 
@@ -56,28 +70,29 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
     onCopy?.(messageText);
   };
 
-  const handleDelete = () => {
-    onDelete?.(messageId);
+  const handleDelete = (scope: DeleteScope) => {
+    onDelete?.(messageId, scope);
     setIsDeleteDialogOpen(false);
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button aria-label="Message actions" className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
+        <button aria-label="Message actions" className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
           <MoreVertical className="w-4 h-4 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
+        {!deleted && (<>
         <DropdownMenuItem onClick={() => onReply?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Reply className="w-4 h-4 mr-2" />
           Reply
         </DropdownMenuItem>
         
-        <DropdownMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        {!card && <DropdownMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Forward className="w-4 h-4 mr-2" />
           Forward
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         
         <DropdownMenuItem onClick={handleCopy} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Copy className="w-4 h-4 mr-2" />
@@ -97,14 +112,20 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
         </DropdownMenuItem>
         
         <DropdownMenuItem onClick={() => onBookmark?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
-          <Bookmark className="w-4 h-4 mr-2" />
-          Bookmark
+          {bookmarked ? <StarOff className="w-4 h-4 mr-2" /> : <Star className="w-4 h-4 mr-2" />}
+          {bookmarked ? "Unstar" : "Star"}
         </DropdownMenuItem>
         
         <DropdownMenuItem onClick={() => onDownload?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Download className="w-4 h-4 mr-2" />
           Save Message
         </DropdownMenuItem>
+        {onSaveSticker && (
+          <DropdownMenuItem onClick={() => onSaveSticker(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+            <Sticker className="w-4 h-4 mr-2" />
+            Save sticker
+          </DropdownMenuItem>
+        )}
         
         <DropdownMenuSeparator className="bg-border dark:bg-border" />
         
@@ -116,10 +137,10 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
         {isOwn && (
           <>
             <DropdownMenuSeparator className="bg-border dark:bg-border" />
-            <DropdownMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+            {!card && <DropdownMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
               <Edit className="w-4 h-4 mr-2" />
               Edit Message
-            </DropdownMenuItem>
+            </DropdownMenuItem>}
           </>
         )}
         
@@ -135,6 +156,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
           </DropdownMenuItem>
         )}
         
+        </>)}
         <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
           <DialogTrigger asChild>
             <DropdownMenuItem 
@@ -145,33 +167,30 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
               className="cursor-pointer text-destructive dark:text-destructive focus:text-destructive focus:bg-destructive/10 dark:focus:bg-destructive/10"
             >
               <Trash2 className="w-4 h-4 mr-2" />
-              Delete Message
+              Delete
             </DropdownMenuItem>
           </DialogTrigger>
-          <DialogContent className="bg-background dark:bg-background border-border dark:border-border">
+          <DialogContent className="bg-background dark:bg-background border-border dark:border-border sm:max-w-sm">
             <DialogHeader>
-              <DialogTitle className="text-foreground dark:text-foreground">Delete Message</DialogTitle>
+              <DialogTitle className="text-foreground dark:text-foreground">Delete message?</DialogTitle>
             </DialogHeader>
-            <div className="py-4">
-              <p className="text-sm text-muted-foreground dark:text-muted-foreground mb-4">
-                Are you sure you want to delete this message? This action cannot be undone.
-              </p>
-              <div className="flex justify-end space-x-2">
-                <Button 
-                  variant="outline" 
-                  onClick={() => setIsDeleteDialogOpen(false)}
-                  className="border-border dark:border-border hover:bg-accent dark:hover:bg-accent"
-                >
-                  Cancel
+            <p className="text-sm text-muted-foreground dark:text-muted-foreground">
+              {canDeleteForEveryone
+                ? "Delete for everyone replaces it with a notice for everyone in this chat. You can restore it for 24 hours."
+                : "Delete for me removes it from your view only."}
+            </p>
+            <div className="flex flex-col gap-2 pt-2">
+              {canDeleteForEveryone && (
+                <Button variant="destructive" onClick={() => handleDelete('everyone')}>
+                  Delete for everyone
                 </Button>
-                <Button 
-                  variant="destructive" 
-                  onClick={handleDelete}
-                  className="bg-destructive dark:bg-destructive hover:bg-destructive/90 dark:hover:bg-destructive/90"
-                >
-                  Delete
-                </Button>
-              </div>
+              )}
+              <Button variant={canDeleteForEveryone ? 'outline' : 'destructive'} onClick={() => handleDelete('me')}>
+                Delete for me
+              </Button>
+              <Button variant="ghost" onClick={() => setIsDeleteDialogOpen(false)}>
+                Cancel
+              </Button>
             </div>
           </DialogContent>
         </Dialog>

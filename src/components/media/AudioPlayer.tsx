@@ -1,0 +1,95 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Mic, Pause, Play, Music } from "lucide-react";
+import { Attachment, decodeWaveform, formatDuration, markPlayed, wasPlayed } from "@/lib/media";
+import { useMediaSrc } from "@/lib/e2ee-files";
+
+const SPEEDS = [1, 1.5, 2];
+const PLAY_EVENT = "bliss:audio-play";
+
+interface Props {
+  chatId: string;
+  messageId: string;
+  attachment: Attachment;
+  isOwn: boolean;
+}
+
+/** Voice note or audio file: play/pause, waveform or bar seek, speed, played state. */
+export function AudioPlayer({ chatId, messageId, attachment, isOwn }: Props) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const src = useMediaSrc(chatId, messageId, attachment);
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [length, setLength] = useState((attachment.duration || 0) / 1000);
+  const [speed, setSpeed] = useState(1);
+  const [played, setPlayed] = useState(() => wasPlayed(messageId));
+  const [error, setError] = useState(false);
+  const voice = /^voice-/.test(attachment.name) || !!attachment.waveform;
+  const bars = useMemo(() => {
+    const w = decodeWaveform(attachment.waveform);
+    return w.length ? w : Array.from({ length: 40 }, (_, i) => 0.25 + 0.2 * Math.abs(Math.sin(i * 1.7)));
+  }, [attachment.waveform]);
+
+  // Only one audio message plays at a time.
+  useEffect(() => {
+    const stop = (e: Event) => { if ((e as CustomEvent).detail !== messageId) audio.current?.pause(); };
+    window.addEventListener(PLAY_EVENT, stop);
+    return () => window.removeEventListener(PLAY_EVENT, stop);
+  }, [messageId]);
+
+  const toggle = async () => {
+    const a = audio.current;
+    if (!a) return;
+    if (!a.paused) { a.pause(); return; }
+    window.dispatchEvent(new CustomEvent(PLAY_EVENT, { detail: messageId }));
+    a.playbackRate = speed;
+    try { await a.play(); setError(false); } catch { setError(true); }
+  };
+  const seek = (fraction: number) => {
+    const a = audio.current;
+    if (!a || !length) return;
+    a.currentTime = Math.max(0, Math.min(length, fraction * length));
+    setPosition(a.currentTime);
+  };
+  const cycleSpeed = () => {
+    const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    setSpeed(next);
+    if (audio.current) audio.current.playbackRate = next;
+  };
+  const progress = length ? position / length : 0;
+  const accent = isOwn ? "bg-white" : "bg-emerald-600 dark:bg-emerald-400";
+  const muted = isOwn ? "bg-white/40" : "bg-foreground/25";
+
+  return (
+    <div className="flex w-64 max-w-full items-center gap-2.5 py-0.5">
+      <audio ref={audio} src={src || undefined} preload="none"
+        onPlay={() => { setPlaying(true); if (!played && !isOwn) { markPlayed(messageId); setPlayed(true); } }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setPosition(0); }}
+        onTimeUpdate={e => setPosition(e.currentTarget.currentTime)}
+        onLoadedMetadata={e => { if (Number.isFinite(e.currentTarget.duration)) setLength(e.currentTarget.duration); }}
+        onError={() => setError(true)} />
+      <button type="button" onClick={() => void toggle()} aria-label={playing ? "Pause" : "Play"}
+        className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${isOwn ? "bg-white/20 hover:bg-white/30" : "bg-emerald-600 text-white hover:bg-emerald-700"} focus-visible:outline focus-visible:outline-2`}>
+        {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(position)}
+          onClick={e => { const r = e.currentTarget.getBoundingClientRect(); seek((e.clientX - r.left) / r.width); }}
+          onKeyDown={e => { if (e.key === "ArrowRight") seek(progress + 0.05); if (e.key === "ArrowLeft") seek(progress - 0.05); }}
+          className="flex h-8 cursor-pointer items-center gap-[2px] focus-visible:outline focus-visible:outline-2">
+          {bars.map((h, i) => (
+            <span key={i} className={`w-[3px] flex-1 rounded-full ${i / bars.length < progress ? accent : muted}`} style={{ height: `${Math.max(12, h * 100)}%` }} />
+          ))}
+        </div>
+        <div className={`flex items-center justify-between text-[11px] ${isOwn ? "text-emerald-100" : "text-muted-foreground"}`}>
+          <span>{error ? "Can’t play this file" : formatDuration((playing || position ? position : length) * 1000)}</span>
+          {voice ? <Mic className={`h-3 w-3 ${played || isOwn ? (isOwn ? "text-sky-200" : "text-sky-500") : ""}`} aria-label={played ? "Played" : "Not played"} /> : <Music className="h-3 w-3" aria-hidden="true" />}
+        </div>
+      </div>
+      <button type="button" onClick={cycleSpeed} aria-label={`Playback speed ${speed}×`}
+        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${isOwn ? "bg-white/20" : "bg-muted"} focus-visible:outline focus-visible:outline-2`}>
+        {speed}×
+      </button>
+    </div>
+  );
+}

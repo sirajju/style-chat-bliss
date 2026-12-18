@@ -32,6 +32,23 @@ func TestStandaloneRoutes(t *testing.T) {
 	}
 }
 
+func TestStandaloneExtraHosts(t *testing.T) {
+	handler := standaloneHandler(fixture(t).routes(), "192.168.1.2:8090", "box.tail.ts.net:8090")
+	for host, status := range map[string]int{
+		"192.168.1.2:8090":     200,
+		"box.tail.ts.net:8090": 200,
+		"box.tail.ts.net":      400,
+		"evil.example":         400,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://"+host+"/api/health", nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Errorf("%s: got %d", host, w.Code)
+		}
+	}
+}
+
 func TestLANIdentity(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0", "127.0.0.1", "203.0.113.1"} {
 		if _, err := privateAddress(addr); err == nil {

@@ -44,15 +44,26 @@ export default function VideoCall(){
   };
   const setup=async(c:Call)=>{
    if(pc.current)return pc.current;
+   setStatus("Connecting media…");
    if(!navigator.mediaDevices?.getUserMedia)throw Error("Camera and microphone require HTTPS or localhost.");
    const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.mode==="video"});
    if(stopped){stream.getTracks().forEach(t=>t.stop());throw Error("Call closed");}
    media.current=stream;if(local.current)local.current.srcObject=stream;
    const iceServers:RTCIceServer[]=import.meta.env.VITE_STUN_URL?[{urls:import.meta.env.VITE_STUN_URL}]:[];
+   const relay=await fetch("/ice-servers",{timeout:5000});
+   if(stopped)throw Error("Call closed");
+   if(relay.status===200&&Array.isArray(relay.data))iceServers.push(...relay.data);
    const peer=new RTCPeerConnection({iceServers});pc.current=peer;
    stream.getTracks().forEach(t=>peer.addTrack(t,stream));
    peer.ontrack=e=>{if(remote.current)remote.current.srcObject=e.streams[0]||new MediaStream([e.track]);};
-   peer.onicecandidate=e=>{if(e.candidate)void send("ice",e.candidate.toJSON()).catch(()=>{});};
+   let foundCandidate=false;
+   peer.onicegatheringstatechange=()=>{
+     if (!stopped && !terminal && !foundCandidate && peer.iceGatheringState==="complete") {
+       setStatus("No media connection available");
+       setError("Check your network and TURN relay, then end the call and retry.");
+     }
+   };
+   peer.onicecandidate=e=>{if(e.candidate){foundCandidate=true;void send("ice",e.candidate.toJSON()).catch(()=>{});}};
    peer.onconnectionstatechange=()=>{
     if(stopped||terminal||failed)return;
     const state=peer.connectionState;

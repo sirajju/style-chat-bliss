@@ -1,15 +1,21 @@
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, MessageCircle } from "lucide-react";
+import { useLayoutEffect, useRef, useState, useMemo } from "react";
+import { ArrowDown, Lock, MessageCircle, ShieldAlert, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Message } from "@/pages/Index";
+import { DeleteScope, Message } from "@/pages/Index";
+import { isVisual } from "@/lib/media";
+import { AlbumBubble } from "./media/AlbumBubble";
+import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
 
 interface MessagesAreaProps {
   onLoadEarlier?: () => Promise<void>;
   messages: Message[];
   onEditMessage: (messageId: string, newText: string) => void;
-  onDeleteMessage: (messageId: string) => void;
+  onDeleteMessage: (messageId: string, scope: DeleteScope) => void;
+  onRestoreMessage: (messageId: string) => void;
+  contactName?: string;
+  chatId?: string;
   onCopyMessage: (text: string) => void;
   onReplyMessage: (messageId: string) => void;
   onForwardMessage: (messageId: string) => void;
@@ -19,14 +25,23 @@ interface MessagesAreaProps {
   onReportMessage: (messageId: string) => void;
   onMessageInfo: (messageId: string) => void;
   onDownloadMessage: (messageId: string) => void;
+  onReactMessage?: (messageId: string, emoji: string) => void;
+  onSaveSticker?: (messageId: string) => void;
+  /** Groups: opens the author's Contact info. */
+  onAuthor?: (userId: string) => void;
   onPreviewMessage?: (messageId: string) => void;
+  /** Show the end-to-end encryption banner. */
+  encrypted?: boolean;
+  onSecurityNotice?: () => void;
 }
 
-export function MessagesArea({ 
+export function MessagesArea({
+  encrypted = false,
+  onSecurityNotice, 
   messages,
   onLoadEarlier,
   onEditMessage, 
-  onDeleteMessage, 
+  onDeleteMessage, onRestoreMessage, contactName, chatId,
   onCopyMessage, 
   onReplyMessage, 
   onForwardMessage, 
@@ -35,7 +50,7 @@ export function MessagesArea({
   onBookmarkMessage, 
   onReportMessage, 
   onMessageInfo, 
-  onDownloadMessage, onPreviewMessage 
+  onDownloadMessage, onPreviewMessage, onReactMessage, onSaveSticker, onAuthor 
 }: MessagesAreaProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -66,6 +81,18 @@ export function MessagesArea({
     }
   };
 
+  // Photos and videos one sender sends within a minute form an album (view once media never joins one).
+  const rows = useMemo(() => {
+    const out: Message[][] = [];
+    for (const m of messages) {
+      const row = out.at(-1), prev = row?.at(-1);
+      if (row && prev && chatId && isVisual(m) && isVisual(prev) && !m.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
+        && Math.abs((m.sentAt ?? 0) - (prev.sentAt ?? 0)) <= 60) row.push(m);
+      else out.push([m]);
+    }
+    return out;
+  }, [messages, chatId]);
+
   const lastId = messages.at(-1)?.id;
   useLayoutEffect(() => {
     if (nearBottom.current || messages.at(-1)?.isOwn) jump();
@@ -83,8 +110,9 @@ export function MessagesArea({
 
   return (
     <div className="relative flex-1 min-h-0 min-w-0">
+      <ChatWallpaper chatId={chatId} />
       <div ref={viewport} onScroll={updatePosition}
-        className="h-full [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5 bg-gradient-to-br from-background via-muted/5 to-accent/5">
+        className="relative h-full [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5">
         <div className="max-w-4xl mx-auto">
       {onLoadEarlier && (
         <div className="flex justify-center">
@@ -93,14 +121,33 @@ export function MessagesArea({
           </Button>
         </div>
       )}
+      {encrypted && (
+        <div className="mb-3 flex justify-center">
+          <p className="max-w-md rounded-lg border border-amber-200/70 bg-amber-50/95 px-3 py-1.5 text-center text-xs leading-relaxed text-amber-900 shadow-sm dark:border-border/60 dark:bg-card/90 dark:text-muted-foreground">
+            <Lock className="mr-1 inline h-3 w-3 -translate-y-px align-middle" aria-hidden="true" />
+            Messages are end-to-end encrypted. No one outside this chat, not even Bliss, can read them.
+          </p>
+        </div>
+      )}
       {!messages.length && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
-      {messages.map((message, index) => (
-        <div data-message={message.id} key={message.id} className={index > 0 && messages[index-1].isOwn === message.isOwn ? "mt-1.5" : "mt-4"}>
+      {rows.map((row, index) => {
+        const message = row[0];
+        const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
+        const grouped = !!previous && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
+        const authorSlot = message.author !== undefined && !message.isOwn ? (grouped ? "space" : "avatar") : undefined;
+        if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>;
+        if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
+        return (
+        <div data-message={message.id} key={message.id} className={grouped ? "mt-1.5" : "mt-4"}>
         <MessageBubble
-          grouped={index > 0 && messages[index-1].isOwn === message.isOwn}
+          grouped={grouped}
+          authorSlot={authorSlot}
+          chatId={chatId}
           message={message}
           onEdit={onEditMessage}
           onDelete={onDeleteMessage}
+          onRestore={onRestoreMessage}
+          contactName={contactName}
           onCopy={onCopyMessage}
           onReply={onReplyMessage}
           onForward={onForwardMessage}
@@ -111,8 +158,11 @@ export function MessagesArea({
           onInfo={onMessageInfo}
           onDownload={onDownloadMessage}
           onPreview={onPreviewMessage}
-        /></div>
-      ))}
+          onReact={onReactMessage}
+          onSaveSticker={onSaveSticker}
+          onAuthor={onAuthor}
+        /></div>);
+      })}
       </div></div>{showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}
     </div>
   );

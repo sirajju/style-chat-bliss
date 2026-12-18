@@ -1,4 +1,8 @@
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
+import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
+import { jumpToMessage } from "@/components/StarredMessages";
+import { OPEN_CHAT, type Card } from "@/lib/cards";
+import { e2ee } from "@/lib/e2ee-client";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -9,6 +13,8 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useRef, useCallback } from "react";
+import { useTheme } from "@/contexts/ThemeContext";
+import type { Reaction } from "@/lib/reactions";
 import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -26,21 +32,84 @@ export interface Chat {
   lastIncomingId?: string;
   pendingDelivery?: string;
   draftPreview?: string;
+  /** Disappearing-messages timer in seconds (0 or absent: off). */
+  disappearing?: number;
+  /** You blocked the other person. */
+  blocked?: boolean;
+  /** Messages in this chat are end-to-end encrypted. */
+  encrypted?: boolean;
+  lastE2ee?: unknown;
+  /** Your own chat management (not visible to others). */
+  pinned?: boolean;
+  archived?: boolean;
+  /** Unix seconds; -1 is muted always, 0 not muted. */
+  mutedUntil?: number;
+  markedUnread?: boolean;
 }
 
 export interface Message {
   author?: string;
+  /** Profile photo of the author in group chats. */
+  authorAvatar?: string;
+  reactions?: Reaction[];
   id: string;
   text: string;
   timestamp: string;
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
-  replyTo?: { id: string; text: string; sender: string };
-  attachment?: { name: string; size: number };
+  replyTo?: { id: string; text: string; sender: string; e2ee?: unknown };
+  /** Group messages: the sender's user id. */
+  authorId?: string;
+  /** Encrypted envelope as sent by the server (text holds the decrypted copy). */
+  e2ee?: unknown;
+  encrypted?: boolean;
+  /** Couldn't be decrypted on this browser; text explains why. */
+  e2eeError?: boolean;
+  /** A shared location or contact. */
+  card?: Card;
+  attachment?: {
+    name: string;
+    size: number;
+    mime?: string;
+    /** The server will serve it for inline display. */
+    inline?: boolean;
+    width?: number;
+    height?: number;
+    /** Milliseconds. */
+    duration?: number;
+    thumb?: boolean;
+    /** data: URL of a tiny blurred preview. */
+    placeholder?: string;
+    waveform?: string;
+    /** Shown as a sticker (no bubble) or a looping GIF. */
+    kind?: "sticker" | "gif";
+    viewOnce?: boolean;
+    /** View once: the viewer has opened it. */
+    opened?: boolean;
+    /** View once, sender only: how many recipients opened it. */
+    openedCount?: number;
+    /** End-to-end encrypted; e2ee holds the keys once decrypted here. */
+    encrypted?: boolean;
+    e2ee?: import("@/lib/e2ee-files").E2EEAttachment["e2ee"];
+  };
+  /** Unix seconds when a disappearing message goes away. */
+  expiresAt?: number;
+  /** A chat notice (e.g. "disappearing:604800"), not a normal message. */
+  system?: string;
   edited?: boolean;
   pinned?: boolean;
   bookmarked?: boolean;
+  /** Send time in Unix seconds; timestamp is the formatted label. */
+  sentAt?: number;
+  /** Deleted for everyone: shown as a tombstone without content. */
+  deleted?: boolean;
+  /** Unix seconds until the sender can restore a deleted message. */
+  restorableUntil?: number;
+  restored?: boolean;
+  removedByAdmin?: boolean;
 }
+
+export type DeleteScope = 'me' | 'everyone';
 
 export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
 
@@ -64,7 +133,7 @@ const Index = () => {
   useEffect(() => {
     if (preview) return;
     const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
-    const stream = new EventSource(base + "/events", { withCredentials: true });
+    const stream = new EventSource(base + "/events?v=2", { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
@@ -80,10 +149,16 @@ const Index = () => {
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
     void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
   },[preview,fetch,navigate]);
+  useEffect(() => {
+    if (preview) return;
+    void fetch("/auth/get-session").then(r => { if (r.status === 200 && r.data?.id) void e2ee.start(String(r.data.id)); });
+  }, [preview, fetch]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
   const accountId = useContext(AccountIdContext);
+  const { refreshAppearance } = useTheme();
+  useEffect(() => { if (!preview && accountId) void refreshAppearance(); }, [preview, accountId, refreshAppearance]);
   const [drafts, setDrafts] = useState(() => readDrafts(accountId));
   useEffect(() => {
     saveDrafts(accountId, drafts);
@@ -101,11 +176,22 @@ const Index = () => {
     });
   };
 
-  const messages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const expiring = rawMessages.some(m => m.expiresAt);
+  const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    if (!expiring) return;
+    setClock(Math.floor(Date.now() / 1000));
+    const timer = window.setInterval(() => setClock(Math.floor(Date.now() / 1000)), 15000);
+    return () => window.clearInterval(timer);
+  }, [expiring]);
+  // Disappearing messages leave the screen on time, before the server's sweep.
+  const messages = expiring ? rawMessages.filter(m => !m.expiresAt || m.expiresAt > clock) : rawMessages;
+  const updatePrefs = useChatPrefs(preview);
   const refreshChats = useCallback(async () => {
     const {status,data} = await fetch("/chats");
     if(status !== 200 || !Array.isArray(data)) return null;
-    const next: Chat[] = data.map(c => ({...c,timestamp:fmt(c.timestamp)}));
+    const next: Chat[] = await e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)})));
     setChats(next);
     // Acknowledge receipt of conversation metadata, not reading message bodies.
     const pending = next.filter(c=>c.pendingDelivery);
@@ -114,6 +200,11 @@ const Index = () => {
     }
     return next;
   }, [fetch]);
+  useEffect(() => {
+    const reload = () => { void refreshChats(); };
+    window.addEventListener(CHATS_CHANGED, reload);
+    return () => window.removeEventListener(CHATS_CHANGED, reload);
+  }, [refreshChats]);
   const [historyStart, setHistoryStart] = useState<Record<string, string>>({});
   const expanded = useRef<{ chatId: string; oldest: string } | null>(null);
   const fetchPage = useCallback(async (id: string, before?: string): Promise<Message[] | null> => {
@@ -125,7 +216,7 @@ const Index = () => {
       toast({title:"You no longer have access to this conversation"});
     }
     if (status !== 200 || !Array.isArray(data)) return null;
-    return data.map(message => ({ ...message, timestamp: fmt(message.timestamp) }));
+    return e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) })) as Message[]);
   }, [fetch]);
 
   const loadEarlier = async () => {
@@ -182,6 +273,12 @@ const Index = () => {
       if(ack.status===200)receiptSent.current[id]=incoming.id;
     }
   }, [fetch, fetchPage]);
+  // A recovery key was entered: older messages can now be decrypted.
+  useEffect(() => {
+    const again = () => { void refreshChats(); if (visibleChat.current) void refreshMessages(visibleChat.current); };
+    window.addEventListener("bliss:e2ee-restored", again);
+    return () => window.removeEventListener("bliss:e2ee-restored", again);
+  }, [refreshChats, refreshMessages]);
   useEffect(() => {
     if(preview) return;
     let stopped=false, running=false, queued=false;
@@ -193,16 +290,58 @@ const Index = () => {
       try{do{queued=false;await refreshChats();if(!document.hidden&&selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
     };
+    // Typed message events patch the open conversation in place; anything the
+    // patch cannot apply safely falls back to a full refresh.
+    type MessageEvent2={chat:string;op:"new"|"edit"|"delete"|"restore"|"hide"|"react";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
+    let chain=Promise.resolve();
+    const onMessage=(e:MessageEvent)=>{
+      if(stopped)return;
+      let parsed:MessageEvent2;
+      try{parsed=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
+      chain=chain.then(async()=>{
+        let d=parsed;
+        if(d.message?.system?.startsWith("security:"))e2ee.invalidate(d.chat);
+        if(d.message&&(d.message.e2ee||d.message.replyTo?.e2ee))d={...d,message:(await e2ee.decryptMessages(d.chat,[d.message]))[0]};
+        applyMessage(d);
+      }).catch(()=>{refreshPending.current=true;});
+    };
+    const applyMessage=(d:MessageEvent2)=>{
+      if(stopped)return;
+      if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
+      const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
+      if(open){
+        let applied=true;
+        setHistories(prev=>{
+          const cur=prev[open];
+          if(!cur){applied=false;return prev;}
+          if(d.op==="hide")return {...prev,[open]:cur.filter(m=>m.id!==d.id)};
+          if(!d.message){applied=false;return prev;}
+          const m:Message={...d.message,sentAt:d.message.timestamp,timestamp:fmt(d.message.timestamp)};
+          const i=cur.findIndex(x=>x.id===m.id);
+          if(i>=0){const next=[...cur];next[i]=m;return {...prev,[open]:next};}
+          if(d.op==="new"&&(!cur.length||BigInt(m.id)>BigInt(cur[cur.length-1].id)))return {...prev,[open]:[...cur,m]};
+          applied=false;return prev;
+        });
+        if(!applied){void tick();return;}
+        if(d.op==="new"&&d.message&&!d.message.isOwn&&visibleChat.current===open&&receiptSent.current[open]!==d.id){
+          void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200)receiptSent.current[open]=d.id;});
+        }
+      }
+      void refreshChats();
+    };
     const stream = eventStream.current;
     if (!stream) return;
+    const keysChanged=()=>e2ee.invalidate();
+    stream.addEventListener("change",keysChanged);
     stream.addEventListener("change",tick);
     stream.addEventListener("open",tick);
+    stream.addEventListener("message",onMessage as EventListener);
     const visible=()=>{if(!document.hidden)void tick();};
     document.addEventListener("visibilitychange",visible);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
     void tick();
-    return()=>{stopped=true;stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
-  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages]);
+    return()=>{stopped=true;stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);
@@ -231,13 +370,55 @@ const Index = () => {
         if(status!==200)return requestFailed();await refreshMessages(id);return true;
       }
       const target=removed||edited!;
-      const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id),removed?{method:"DELETE"}:{method:"PATCH",data:{text:target.text}});
+      const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
+      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,info?{t:target.text,f:info}:{t:target.text},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
+      let res;
+      try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
+      catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}
+      const {status}=res;
       if(status!==200)return requestFailed();await refreshMessages(id);await refreshChats();return true;
     });
     setHistories(prev => ({...prev, [id]: next}));
     const last = next[next.length - 1];
     setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: last?.text || 'Start a conversation...', timestamp: last?.timestamp || ''} : c));
     return true;
+  };
+
+  const deleteMessage = async (messageId: string, scope: DeleteScope) => {
+    if (!selectedChat) return false;
+    const id = selectedChat.id;
+    if (preview) {
+      setHistories(prev => ({...prev, [id]: (prev[id] || []).flatMap(m => m.id !== messageId ? [m] : scope === "me" ? [] : [{...m, text: "", deleted: true, attachment: undefined, replyTo: undefined, pinned: false, restorableUntil: Math.floor(Date.now() / 1000) + 86400}])}));
+      return true;
+    }
+    return run(async () => {
+      const {status, data} = await fetch("/chats/" + encodeURIComponent(id) + "/messages/" + encodeURIComponent(messageId) + (scope === "me" ? "?scope=me" : ""), {method: "DELETE"});
+      if (status === 403 && data?.code === "DELETE_WINDOW_EXPIRED") {
+        toast({title: "Too late to delete for everyone", description: "Messages can be deleted for everyone up to 60 hours after sending. You can still delete it for yourself."});
+        return false;
+      }
+      if (status !== 200) return requestFailed();
+      await refreshMessages(id); await refreshChats(); return true;
+    });
+  };
+
+  const restoreMessage = async (messageId: string) => {
+    if (!selectedChat) return false;
+    const id = selectedChat.id;
+    if (preview) {
+      setHistories(prev => ({...prev, [id]: (prev[id] || []).map(m => m.id === messageId ? {...m, deleted: false, restored: true, restorableUntil: undefined} : m)}));
+      return true;
+    }
+    return run(async () => {
+      const {status} = await fetch("/chats/" + encodeURIComponent(id) + "/messages/" + encodeURIComponent(messageId) + "/restore", {method: "POST"});
+      if (status === 404) {
+        toast({title: "Can’t restore this message", description: "Messages can be restored for 24 hours after deleting."});
+        await refreshMessages(id);
+        return false;
+      }
+      if (status !== 200) return requestFailed();
+      await refreshMessages(id); await refreshChats(); return true;
+    });
   };
 
   const addMessage = async (text: string, replyTo?: Message["replyTo"]) => {
@@ -254,10 +435,34 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"]) => run(async()=>{
-    const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{text,...(replyTo?{replyId:replyTo.id}:{})}});
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card) => run(async()=>{
+    const post=async(force:boolean)=>{
+      const env=await e2ee.encrypt(id,card?{t:text,c:card}:{t:text},force);
+      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+    };
+    let res;
+    try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
+    catch{toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
+    const {status}=res;
     if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
   });
+  // Opens a chat by id (from Contact info); a just-created chat appears after a refresh.
+  const pendingOpen = useRef<string | null>(null);
+  useEffect(() => {
+    const id = pendingOpen.current;
+    const c = id ? chats.find(x => x.id === id) : undefined;
+    if (c) { pendingOpen.current = null; selectConversation(c); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chats]);
+  useEffect(() => {
+    const open = (e: Event) => { const id = (e as CustomEvent<{ id: string }>).detail?.id; if (id) { setActivePanel('chat'); openChatById(id); } };
+    window.addEventListener(OPEN_CHAT, open);
+    return () => window.removeEventListener(OPEN_CHAT, open);
+  });
+  const openChatById = (id: string) => {
+    const c = chats.find(x => x.id === id);
+    if (c) selectConversation(c); else { pendingOpen.current = id; void refreshChats(); }
+  };
   const selectConversation = (contact: Chat | null) => {
     const previousId = expanded.current?.chatId;
     if (previousId && previousId !== contact?.id) {
@@ -271,6 +476,7 @@ const Index = () => {
   };
 
   const handleContactSelect = (contact: Chat) => {
+    if (!preview && contact.markedUnread) void updatePrefs(contact, { unread: false }, true);
     selectConversation(contact);
     setActivePanel('chat');
     if(!preview)return;
@@ -293,13 +499,14 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"}
+          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
             onDraftChange={updateDraft}
+            onPatchMessage={(messageId, patch) => { const open = selectedChat?.id; if (open) setHistories(prev => ({...prev, [open]: (prev[open] || []).map(m => m.id === messageId ? {...m, ...patch} : m)})); }}
             onSendMessage={async (text, reply) => {
               const sent = await addMessage(text, reply);
               if (sent && selectedChat) {
@@ -313,6 +520,8 @@ const Index = () => {
               return sent;
             }}
             onMessagesChange={updateMessages}
+            onDeleteMessage={deleteMessage}
+            onRestoreMessage={restoreMessage}
             chats={chats}
             busy={busy}
             preview={preview}
@@ -336,6 +545,11 @@ const Index = () => {
           <AppSidebar 
             selectedChat={selectedChat} 
             onChatSelect={handleContactSelect}
+            onChatPrefs={preview ? undefined : updatePrefs}
+            onOpenStarred={preview ? undefined : (chatId, messageId) => {
+              setEditProfile(false); setActivePanel('chat'); openChatById(chatId);
+              jumpToMessage(messageId, () => toast({ title: "Scroll up to find this message", description: "It's older than the messages loaded in the chat." }));
+            }}
             chats={chats.map(chat => {
               const saved = drafts.get(chat.id);
               const draftPreview = saved?.text.trim() || (saved?.replyId ? "Reply" : "");

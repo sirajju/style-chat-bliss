@@ -1,0 +1,450 @@
+# Bliss: project status
+
+Development now includes Phases 7g–7j and device verification safeguards. Phase 7f is the last documented server deployment.
+
+Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
+
+For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT.md). For server configuration, see [backend/README.md](../backend/README.md).
+
+---
+
+## Where we are now
+
+- **Live:** everything through Phase 7f runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #22) is merged into `development`; there are no open PRs.
+- **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
+- **Last deployed:** Phase 7f polished the UI: Bliss branding everywhere (the old "Whatsapp" name and logo are gone), an honest landing page, a welcome screen with a getting-started checklist, and tidier phone layouts (PR #22).
+- **Earlier fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
+- **New in source:** installable app shell and offline reconnect, notification badges and a local display test, call history and optional TURN credentials, 24-hour encrypted text updates, passphrase-protected read-only ZIP imports, QR safety numbers and device-change checks. See [setup and limitations](../backend/README.md).
+- **Before deployment:** configure the optional TURN relay and backup destination, test on real phones and verify provider delivery. The scheduled backup is opt-in. ZIP imports never add messages to the live conversation.
+- **On hold (by request):** group features: mentions, polls, invite links, admin-only messaging, member approval, group calls, sender keys.
+- **Needs you:** testing on real phones, and deciding if and when `development` should be promoted (`main` is left untouched).
+
+---
+
+## At a glance
+
+| Phase | Theme | PR | Status |
+|---|---|---|---|
+| Hosting | Serve behind Tailscale HTTPS, start on boot | #5 | Merged, live |
+| 0 | Foundation: typed live events, attachments on disk | #6 | Merged, live |
+| 1 | Delete for everyone / for me, 24 h restore, purge | #7 | Merged, live |
+| 2 | Inline photos, videos, voice notes, albums, viewer, link previews | #8 | Merged, live |
+| 3 | Themes, accent colours, wallpapers, photo privacy, group photos | #9 | Merged, live |
+| 4 | Reactions, stickers, GIFs | #10 | Merged; reactions and stickers live, external GIF search on hold |
+| 5 | Blocking, disappearing messages, view once | #11 | Merged, live |
+| 5 polish | Phase 5 UI matched to the app after a browser review | #12 | Merged, live |
+| 6 | End-to-end encrypted message text | #13 | Merged, live |
+| 6b | End-to-end encrypted media | #14 | Merged, live |
+| 6c | Recovery key for older messages, verified badge | #15 | Merged, live |
+| 7a | Contact info (view a friend's profile) | #16 | Merged, live |
+| 7b | Archive, mute, pin, mark unread | #17 | Merged, live |
+| 7c | Starred messages, message info | #18 | Merged, live |
+| 7d | Share a location or contact card | #19 | Merged, live |
+| 7e | Chat export and backup | #20 | Merged, live |
+| Fix | View once media no longer joins albums | #21 | Merged, live |
+| 7f | UI polish, branding, welcome | #22 | Merged, live |
+| 7 | WhatsApp feature parity | — | Planned |
+
+All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
+
+---
+
+## Where it runs (last documented deployment)
+
+- **Server:** Ubuntu machine on the LAN (`192.168.1.230`), running as a systemd **user** service `bliss` that restarts automatically and starts on boot.
+  - Binary: `~/bliss/bliss`
+  - Database: `~/bliss/bliss.db` (SQLite, WAL mode)
+  - Media files: `~/bliss/media/`
+- **Access:** HTTPS on port 8090, on the LAN address and through `tailscale serve`. Extra allowed origins come from `BLISS_EXTRA_ORIGINS` (PR #5).
+- **Source build tree on the server:** `~/bliss-src`. Go (`/usr/local/go/bin`) and Node 22 (`~/.local/opt/node/bin`) are installed only there.
+- **Backups:** `~/bliss-backups/<timestamp>-pre-<phase>/` contains the old binary and `bliss.db*`. One is taken before every deploy with the service stopped:
+
+| Backup | Taken before |
+|---|---|
+| `20261218-062513-pre-phase0` | Phase 0 |
+| `20261218-072702-pre-phase1` | Phase 1 |
+| `20261218-080619-pre-phase2` | Phase 2 |
+| `20261218-090812-pre-phase3` | Phase 3 (copied while running; integrity check passed) |
+| `20261218-092649-pre-phase4` | Phase 4 |
+| `20261218-095537-pre-phase5` | Phase 5 |
+| `20261218-101222-pre-phase5-polish` | Phase 5 polish |
+| `20261218-103052-pre-phase6` | Phase 6 |
+| `20261218-110131-pre-phase6b` | Phase 6b |
+| `20261218-112312-pre-phase6c` | Phase 6c |
+| `20261218-114354-pre-phase7a` | Phase 7a |
+| `20261218-115927-pre-phase7b` | Phase 7b |
+| `20261218-121015-pre-phase7c` | Phase 7c |
+| `20261218-122613-pre-phase7d` | Phase 7d |
+| `20261218-124004-pre-phase7e` | Phase 7e |
+| `20261218-124852-pre-fix-viewonce-album` | View once album fix |
+| `20261218-140446-pre-phase7f` | Phase 7f |
+
+**Rolling back:**
+1. `systemctl --user stop bliss`
+2. Copy `bliss` and `bliss.db*` back from the backup folder into `~/bliss/`.
+3. `systemctl --user start bliss`
+
+Database migrations only ever add things, but an older binary won't know about the new columns.
+
+---
+
+## What each phase delivered
+
+### Hosting (PR #5)
+- `BLISS_EXTRA_ORIGINS`: a comma-separated list of extra exact origins, so the app works behind a TLS reverse proxy such as `tailscale serve`.
+- Invalid entries stop startup (fail closed).
+- The systemd user unit and Tailscale setup are documented in `backend/README.md`.
+
+### Phase 0: foundation (PR #6)
+- **Typed live events:** `/events?v=2` streams `message` events (`new`, `edit`, `delete`, later `restore`, `hide`, `react`). Each carries the message as that viewer sees it, so the open chat updates in place instead of refetching.
+  - Every stream is capped at 32 queued events plus one coalesced "change" flag, so writers never block.
+- **Single message query:** `loadMessages` serves both history and events.
+- **Attachments on disk:**
+  - Files are stored in a `media` table (owner, sniffed MIME type, size, SHA-256), with random file names under mode 0600.
+  - Uploads are written to a temp file, fsynced, and renamed before the database commit.
+  - Downloads support range requests.
+  - Existing database BLOBs were migrated to files; the live database shrank from 3.1 MB to 241 KB.
+  - A janitor removes orphaned files.
+
+### Phase 1: deletion (PR #7)
+- **Delete for everyone:** the sender has 60 h after sending. Everyone then sees a tombstone ("You deleted this message").
+- **Delete for me:** anyone, any time; the message is hidden only for that person.
+- **Restore:** within 24 h of deleting. The message comes back labelled "restored".
+- **Purge:** after the restore window the janitor permanently erases the text, attachment file, pins, bookmarks and reply link. SQLite runs with `secure_delete`, and the WAL is checkpointed.
+- **Moderation removals** are labelled "removed by an admin" and can't be restored.
+
+### Phase 2: media (PR #8)
+- **Photos:** inline at their true shape, with a blurred placeholder until they load.
+- **Albums:** photos and videos sent within a minute are grouped.
+- **Videos:** play inline, with a poster and duration.
+- **Full-screen viewer:** swipe, zoom, pan and a thumbnail strip.
+- **Voice notes and audio:** waveform, playback speed.
+- **Documents:** shown as cards.
+- **Composer:** multi-select and paste.
+- **Previews are made in the sender's browser** (thumbnail, placeholder, waveform). The server checks them but never decodes or transcodes media.
+- **Media is served inline only for safe types**, with `nosniff`, a sandboxing CSP, and revalidation so deleted media stops loading from cache.
+- **Link previews** are fetched by the server with SSRF hardening:
+  - addresses are checked at connection time;
+  - private, loopback, metadata and CGNAT addresses are blocked;
+  - ports 80/443 only;
+  - size and time limits apply;
+  - images are re-encoded.
+- Deferred: PDF first-page thumbnails.
+
+### Phase 3: themes and photos (PR #9)
+- **Settings → Theme:**
+  - light, dark or system;
+  - six accent colours;
+  - three text sizes;
+  - wallpapers: an original doodle pattern, colours, gradients, up to 6 of your own pictures, or none, with a dim slider for dark mode.
+- **Per-chat wallpaper.** (Since Phase 5 polish this is under the chat's ⋮ menu.)
+- **Sync:** settings follow the account across devices.
+- **Profile-photo privacy:** "People I chat with" or "Nobody".
+- **Group photos:** set by admins.
+- **Server checks:** strict allowlists (CSS injection is rejected). Uploaded pictures are re-encoded, which strips EXIF and location.
+
+### Phase 4: reactions, stickers, GIFs (PR #10)
+- **Reactions:** one per person per message, as in WhatsApp. Chips show the counts and who reacted, and update live. Pill order is the order reactions were added (fixed in #12 by using millisecond timestamps).
+- **Stickers:**
+  - a built-in "Blip" pack of 12 original drawings;
+  - make your own from any picture;
+  - save stickers that others send you.
+  - They're PNG, re-encoded on the server, with a maximum of 120 per user.
+- **External GIF search is on hold. Do not create or configure an API key for this adapter.** [Tenor sunset its third-party API](https://support.google.com/tenor/answer/10455265?hl=en_SG), and [GIPHY's standard integration rules](https://developers.giphy.com/docs/api/best-practices/) do not allow the server proxy and stored media copies used by this prototype.
+- A future keyless option is a small, locally bundled and attributed animation pack sent through normal attachments. It is not implemented; PWA, offline behavior and notifications remain the priority.
+
+### Phase 5: privacy controls (PR #11, polished in #12)
+- **Block / unblock (direct chats):**
+  - Neither side can message, call, react or send media to the other.
+  - The blocked person can't see the blocker's photo or online status.
+  - The composer is replaced by an Unblock banner.
+  - Settings → Privacy lists blocked contacts.
+  - It's enforced on the server for every sending route.
+- **Disappearing messages:** 24 h, 7 days, 90 days or off, per chat (admins only in groups).
+  - A database trigger stamps the expiry time on every new message.
+  - Expired messages vanish from screens on time and are erased by the janitor within a minute.
+  - A chat notice announces each change.
+- **View once:** for one photo or video.
+  - No thumbnail, size or original file name is stored.
+  - The normal media and download routes refuse it.
+  - It opens once, full screen, and is then marked "Opened".
+  - The file is deleted once everyone has opened it, or after 14 days.
+- **Phase 5 polish (#12), after a headless-browser review in dark mode, light mode and at 390 px:**
+  - ⋮ is now the last header icon and holds Wallpaper, Disappearing messages and Block.
+  - Notices became neutral cards.
+  - The timer dialog uses the same radio rows as Privacy.
+  - View-once messages look like document cards.
+  - The blocked banner and Unblock link use the app's colours.
+  - Photos no longer overflow on phones.
+  - The browser's default focus rings were replaced with the app's colours.
+
+### Phase 6: end-to-end encrypted message text (PR #13)
+- **Devices:**
+  - Every browser creates two P-256 key pairs: ECDH to receive, ECDSA to sign.
+  - The private keys are non-extractable and live only in that browser's IndexedDB.
+  - The browser registers its public keys with `POST /devices`, up to 10 active devices per user.
+- **Sending:**
+  1. A random AES-256-GCM key encrypts `{t: text}`, bound to the chat and the sender device.
+  2. That key is wrapped for every active device of every participant (ephemeral ECDH → HKDF-SHA256 → AES-GCM).
+  3. The whole envelope, including the key list, is signed.
+  - This uses only WebCrypto, with no new dependencies.
+- **What the server checks:**
+  - the envelope's shape;
+  - that the sender device is the caller's and is active;
+  - that every recipient device belongs to a current participant;
+  - that the sender's own device is included.
+  - It stores `body = ''` plus the envelope.
+- **When a chat switches on:** automatically once every member has a device. From then on, plain text is refused (`E2EE_REQUIRED`), so the server can't downgrade the chat.
+- **Covered:** sends, edits, replies (the quote is decrypted too), forwards (re-encrypted for the target chat), chat-list previews, and live events.
+- **What changes in encrypted chats:**
+  - search runs locally over the loaded messages;
+  - link previews are off;
+  - reports store the text the reporter saw, labelled as such.
+- **Safety numbers:** ⋮ → Encryption shows a 60-digit number per person, with "Mark as verified". A warning appears if the number changes. Linking or unlinking a device posts "X's security code changed".
+- **Settings → Privacy → Linked devices** lists the account's browsers, with Unlink.
+- **Verified with two separate browser profiles:**
+  - each read the other's messages;
+  - the database held only ciphertext;
+  - both computed the same safety number.
+
+### Phase 6b: end-to-end encrypted media (PR #14)
+- **Every attachment in an encrypted chat is encrypted in the sender's browser:** photos, videos, voice notes, files, stickers, GIFs and view-once media.
+  - Each file gets its own random AES-256-GCM key; its thumbnail is encrypted separately.
+  - The key, real file name, type, size, dimensions, duration, waveform and blurred preview go inside the signed message envelope (`f`).
+  - The server stores opaque bytes (`application/x-bliss-e2ee`, named `encrypted`) and an empty message body. A swapped file fails decryption.
+- **Server:**
+  - `POST /chats/{chat}/blobs` stores an encrypted upload as pending: it counts against the 512 MiB quota, at most 24 can be pending per user, and unclaimed ones are swept after an hour.
+  - `POST /chats/{chat}/messages` takes `"media": {file, thumb, kind, viewOnce}` with the envelope and claims the caller's own pending blobs.
+  - The media and view-once routes serve encrypted files as `application/octet-stream`. View once still opens one time per recipient, and the file is deleted afterwards.
+  - Plain uploads, stickers and GIFs are refused with `E2EE_REQUIRED` once a chat is encrypted.
+  - The dormant external adapter was designed to let the sender fetch a GIF and encrypt it before sending. This does not hide the provider fetch from the server, and is not a supported setup.
+- **Browser:**
+  - Tiles, albums, the viewer, video, voice notes, stickers, GIFs and view once decrypt into object URLs. Downloads save the decrypted file under its real name.
+  - Forwarding decrypts and re-encrypts for the target chat. Saving a received sticker decrypts it first.
+  - Chat-list previews and reply quotes ("📷 Photo", "🎤 Voice message", "📄 name") come from the envelope.
+  - Editing a caption keeps the file details.
+  - Files this browser can't decrypt show an explanation.
+- **Verified with two browser profiles:**
+  - Asha sent a photo, a document, a view-once photo and a sticker; Ben's browser displayed, opened and downloaded all of them.
+  - Every stored file starts with random bytes; the document text and the file names appear nowhere in the database or on disk.
+  - The view-once file was deleted after Ben opened it.
+
+### Phase 6c: recovery key and verified badge (PR #15)
+- **Settings → Privacy → Recovery key** lets a newly linked browser read messages and files sent before it was linked.
+  - Creating a key makes an extra recipient "device" in the browser. Its private key is sealed with a 24-character recovery code (Crockford base32, 120 bits; PBKDF2-SHA256 with 300,000 rounds; AES-GCM bound to the user) and stored on the server.
+  - The code is shown once, with Copy and "I've saved my recovery key"; it never leaves the browser.
+  - Every message and file is then also encrypted to the recovery key, with no change to the envelope format.
+  - On a new browser, "Enter key on this browser" unlocks everything sent since the key was made, and the open chat re-decrypts. Case, spaces, dashes, O/0 and I/L/1 are forgiven. Locked messages point to this setting.
+  - The recovery key can't send: its signing key is discarded and the server refuses it as a sender.
+  - Replace and Turn off retire it, and unlinking it removes the sealed key. Creating, replacing or removing it posts "security code changed", because the safety number includes it, so a server-added key can't hide.
+  - API: `GET`/`PUT`/`DELETE /e2ee/recovery`; column `user_devices.backup`; table `key_backups`. Device lists flag it as `recovery`; Linked devices hides it.
+- **Verified badge:** the chat header shows a green shield when every safety number in the chat was marked verified on this browser, and an amber "Changed" badge when one no longer matches. Both open the Encryption screen.
+- **Verified with four browser profiles:**
+  - Ben created a key on his first browser; Asha sent a text and a photo, then verified Ben (shield shown).
+  - A brand-new Ben browser showed both messages locked; after Ben entered the code there, both the text and the photo decrypted.
+  - Another fresh browser without the key still showed them locked.
+  - Asha's header switched to "Changed" once Ben linked new browsers.
+  - The server held only the sealed key; the code appeared nowhere in the database, WAL or log.
+
+---
+
+### Phase 7a: Contact info (PR #16)
+- **Opening it:** tap a contact's photo or name in the chat header, a member in group settings, or an author's name or avatar on a group message.
+- **What it shows:**
+  - Photo (tap to enlarge), name, email, About, and phone and location with copy buttons.
+  - Media, links and docs from the loaded messages; tap a thumbnail to open it.
+  - Encryption (opens the safety numbers) and the disappearing-messages timer.
+  - Groups in common, each opening that group.
+  - Block / Unblock in direct chats; **Message** for a group member opens or starts the direct chat.
+- **Privacy:**
+  - `GET /chats/{chat}/profile?user=` answers only for people who share that chat.
+  - The photo follows photo privacy.
+  - New setting under Settings → Privacy: "Who can see my about, email, phone and location" (People I chat with / Nobody). With Nobody, others see only the name and photo.
+  - Blocking hides the details both ways.
+  - Group messages now carry `authorId`.
+- **Verified:** Go test `TestContactProfile`; real browser on desktop and mobile widths (direct chat, group author, Message button, hidden details).
+
+### Phase 7b: chat management (PR #17)
+- **Where:** each chat in the list has a menu (the arrow on hover, right-click, or long-press on phones). The chat header's ⋮ menu also has Mute and Archive.
+- **Pin chat:** up to 3 pinned chats stay on top, newest pin first.
+- **Mute notifications** for 8 hours, 1 week or always:
+  - Muted chats show a bell-off icon and a grey badge.
+  - They get no push or in-app alerts and don't count in the tab title.
+- **Archive chat:**
+  - Moves the chat to an "Archived" row at the top of the list, with Undo.
+  - Archived chats stay archived when new messages arrive and don't notify.
+  - Search still finds them.
+  - Archiving unpins; pinning unarchives.
+- **Mark as unread / read:** a dot until the chat is opened. "Mark as read" on real unread messages sends the read receipt.
+- **Server:** all of it is per user and private. `PUT /chats/{chat}/prefs` with `pinned`, `archived`, `mute` (seconds, -1 for always, 0 to unmute) and `unread`; table `chat_prefs`. `GET /chats` returns `pinned`, `archived`, `mutedUntil` and `markedUnread`, and sorts pinned chats first.
+- **Verified:** Go test `TestChatPrefs` (pin order and limit, archive/pin interplay, mute expiry, no push when muted or archived, a read clears unread); real browser on desktop and phone widths.
+
+### Phase 7c: starred messages and message info (PR #18)
+- **Starred messages:**
+  - The message menu has Star / Unstar (formerly Bookmark), and a star appears next to the time.
+  - The ☆ button in the sidebar header opens every starred message from all chats, newest first, decrypted in the browser.
+  - Tap one to open its chat and jump to it, highlighted. Unstar from the list.
+  - `GET /starred`.
+- **Message info:**
+  - On your own messages it shows the sent time.
+  - In direct chats it shows when the message was delivered and read.
+  - In groups it lists who read it, who has it, and who is still waiting, each with a time.
+  - It refreshes as the ticks change.
+  - `GET /chats/{chat}/messages/{message}/info` answers only for the sender.
+- **Receipt times:** come from a new `receipt_log`, written when receipts advance. Read times exist only while the reader shares read receipts; people who turned them off show as delivered. Messages sent before this phase show "Yes" instead of a time.
+- **Verified:** Go tests `TestMessageInfo` and `TestStarred`; real browser (direct and group info, star, the starred panel, jump to the message).
+
+### Phase 7d: location and contact cards (PR #19)
+- **Where:** the attach menu has Location and Contact.
+- **Location:**
+  - Sends where you are now, once (not live), with an optional place name.
+  - The bubble shows a map-like tile drawn locally, the coordinates and accuracy, Open in Maps (OpenStreetMap, only when tapped) and Copy. No map service is contacted to draw it.
+- **Contact:**
+  - Sends your own card, or that of someone you chat with: the name plus whichever of phone and email they let you see. Either can be left out.
+  - The bubble has Message (opens or starts a chat by email) and Copy.
+- **Encryption:** in encrypted chats the card is inside the envelope (payload `c`), so the server never sees the place or the contact. In other chats the server validates it and stores canonical JSON in `messages.card`.
+- **Display:** chat-list previews and reply quotes read "📍 Place" or "👤 Name". Cards can't be edited or forwarded as text.
+- **Verified:**
+  - Go test `TestCards`.
+  - Two real browsers in an encrypted chat: the location (simulated position) and the contact were readable by the other side, and Message opened the chat.
+  - The database held only an envelope; the place name appeared nowhere in it.
+  - A blocked contact's details couldn't be shared.
+
+### Phase 7e: chat export and backup (PR #20)
+- **Where:** chat menu > **Export chat** (one chat), and Settings > Chats > **Chat backup** (every chat in one ZIP, a folder per chat).
+- **Contents:** `chat.txt` (readable, `[date time] Name: text`), `chat.json` (structured: ids, senders, edits, cards, replies, reactions) and, optionally, `media/` with photos, videos, voice notes and documents, up to 500 MB per export.
+- **Encryption:** everything is built in the browser. Encrypted messages and files are decrypted on the device, so the server never sees plaintext. The ZIP itself is not encrypted, and the dialog says so.
+- **Rules:** view once media is never exported; deleted messages appear as "This message was deleted"; files over the limit or that fail to download are listed as omitted in `chat.txt`.
+- **Code:** `src/lib/zip.ts` (stored ZIP writer, no dependency), `src/lib/chat-export.ts`, `src/components/ExportChat.tsx`. Unit test `tests/zip.test.mjs` checks CRC-32 and that Python's `zipfile` reads the archive with UTF-8 names.
+- **Verified:**
+  - In a real browser in an encrypted chat: the exported text matched what was sent, and the database held only the envelope ("blue door" appeared nowhere in it).
+  - An encrypted photo came out byte-identical to the original.
+  - Full backup produced folders for a direct chat, a blocked contact and a group.
+- **Limits:** the export is held in memory (hence the 500 MB media cap); there is no restore/import yet.
+
+### Fix: view once media in albums (PR #21)
+- **Bug:** sending a photo and then a view once photo within a minute grouped them into an album. The album drew the view once photo as a normal tile, which can't load view once media, so it showed as broken and the "Tap to view" bubble was lost.
+- **Fix:** `isVisual()` in `src/lib/media.ts` now excludes view once media. That keeps it out of albums, the swipe-through media viewer and the Contact info media grid.
+- **Verified:** reproduced in two browsers before the fix (a two-tile album with a broken tile). After the fix the photo and the view once bubble are separate, and tapping opens the image (1280×860). E2E regressions 30/30/36.
+
+### Phase 7f: UI polish and welcome (PR #22)
+- **How it was found:** a screenshot tour of every screen at desktop and phone sizes, signed out, as a brand-new user and as an existing user.
+- **Branding:** the template's "Whatsapp" name was still in the sidebar, landing page, empty screens and fake support addresses, and the sign-in screens used the real WhatsApp logo. All replaced with a Bliss mark (`src/components/BlissLogo.tsx`), an SVG favicon and the page title "Bliss".
+- **Landing page:** rewritten (`src/pages/Landing.tsx`) to describe what Bliss actually is (self-hosted, per-chat encryption, real features). Removed fake stats ("10M+ users", "99.9% uptime"), "join millions" and the demo/debug buttons that linked to the maintenance and banned pages.
+- **Welcome:**
+  - With no chat open: a greeting by first name and a "Get set up" checklist (first chat, profile photo, recovery key, notifications). It ticks itself off, links straight to the right place (the recovery key step opens Privacy scrolled to the key) and can be hidden (`src/components/WelcomePane.tsx`).
+  - Empty chat list: "No chats yet" with a Find a friend button, instead of "No conversations found, try searching". Separate states for a search with no matches and for all chats archived.
+- **New chat:** an email field at the top starts a chat straight away; the dead "New Community" button is gone.
+- **Chat header:** "online" or "tap for info" instead of Connected/Disconnected; groups show their members ("Ben, Chitra, You").
+- **Phones:**
+  - React and ⋮ buttons appear when you tap a message, not beside every message.
+  - The attach menu is an icon grid.
+- **Pages:**
+  - Privacy and Terms are readable in dark mode, and the privacy text matches reality (encryption is per chat; the server fetches link previews in unencrypted chats).
+  - Banned and Maintenance no longer show invented case details or fake email addresses.
+- **Cleanup:** removed unused template pages and components (old landing sections, Navbar, shared status cards, NewChat/OTP/Profile pages, old empty screens).
+- **Verified:** before/after screenshot tours; checklist links; `tsc` clean, eslint 0 errors, node tests 14/14, E2E 30/30/36.
+
+## Building, testing and deploying
+
+Everything builds on the server, because Go and Node are only installed there.
+
+```sh
+# On 192.168.1.230
+cd ~/bliss-src
+export PATH=$HOME/.local/opt/node/bin:/usr/local/go/bin:$PATH
+npm run build:ubuntu            # vite build -> Go tests -> backend/bliss binary
+npx tsc -p tsconfig.app.json --noEmit
+npx eslint <files>
+node --test tests/e2ee.test.mjs  # crypto unit tests
+cd backend && go vet -tags standalone . && go test -race -tags standalone .
+```
+
+**End-to-end scripts** live in the developer's `build/` folder (gitignored). Each one starts a throwaway server with its own database on `127.0.0.1:8090` and runs curl checks:
+
+| Script | Phase | Checks |
+|---|---|---|
+| `e2e3.sh` | 3 | 36 |
+| `e2e4.sh` | 4 | 30 |
+| `e2e5.sh` | 5 | 30 |
+
+Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check, because curl can't do the crypto. Make sure nothing else is using `127.0.0.1:8090` while they run.
+
+**Deploy:**
+1. `git archive` HEAD, then extract it into `~/bliss-src` on the server.
+2. `npm run build:ubuntu`.
+3. `systemctl --user stop bliss`.
+4. Back up `~/bliss/bliss` and `bliss.db*` to `~/bliss-backups/<ts>-pre-<phase>`.
+5. Copy in `backend/bliss`.
+6. `systemctl --user start bliss`.
+7. Check:
+   - the LAN and Tailscale addresses return 200;
+   - `pragma integrity_check` passes (use python3's `sqlite3`, since the CLI isn't installed);
+   - the service has 0 restarts.
+
+**Browser review:** headless Edge driven over the DevTools protocol (`build/cdp.py`), with an SSH tunnel to a seeded review instance (`build/uiseed.sh`). Claude in Chrome / Playwright were not available in these sessions.
+
+**Resources:** the service uses about 5–7 MB of memory.
+
+---
+
+## Security model and known limits
+
+**What it protects:**
+- Message text (from Phase 6) can't be read, changed, moved between chats or forged by the server.
+- Media is stored with random names and mode 0600.
+- Deleted data is purged with secure delete.
+- Link previews and GIF fetches are SSRF-hardened.
+- Do not configure credentials for the dormant GIF adapter.
+- Blocking is enforced on the server.
+
+**Limits:**
+- **Media sent before a chat became encrypted stays as it was** (readable by the server); only new media is encrypted.
+- **Media size and timing are visible:** the server sees how large each encrypted file is and whether it has a thumbnail, sticker or GIF flag.
+- If revisited, external GIF search needs a fresh privacy review: the prototype server saw search terms and media fetches even when the subsequent message was encrypted.
+- **Encrypted videos download fully before they play**, since the browser decrypts the whole file (25 MiB limit).
+- **Metadata is visible to the server:** who talks to whom and when, reactions (emoji), read receipts, typing, group names and membership, disappearing-timer settings.
+- **No forward secrecy:** there's no double ratchet. If a device's keys are compromised, past messages sent to it can be read.
+- **Key distribution:** the server hands out public keys. Comparing safety numbers is what defeats a malicious key swap.
+- **Device scope:** a newly linked browser can read older messages only with the recovery key, and only those sent after the key was made. Replacing the key makes earlier messages unrecoverable on new browsers. Clearing a browser's site data loses its keys. Anyone with the recovery code and access to the account can read the history, so the code must be kept safe.
+- **Screenshots:** can't be prevented on the web, which matters for view once and disappearing messages. The UI says so.
+- **A blocked person gets an explicit error** when sending, rather than WhatsApp's silent single tick.
+
+---
+
+## Pending work
+
+### Phase 6 follow-ups
+- [ ] Chunked media encryption so large encrypted videos can stream and seek.
+- [ ] Pad encrypted files to size buckets to hide exact sizes.
+- [ ] History transfer from an old browser to a new one (covers messages from before a recovery key existed).
+- [ ] Forward secrecy: double ratchet, or periodically rotated keys.
+- [ ] Sender keys for large groups (today every message wraps a key per device).
+- [x] QR code for comparing safety numbers.
+- [ ] Optional sender-side link previews embedded in the encrypted message.
+- [ ] Encrypt reactions and other small metadata where practical.
+- [x] Check devices before sending. Changed verified numbers block sending pending review.
+
+### Phase 7: WhatsApp parity (in progress)
+- [x] Contact info: view a friend's profile (7a).
+- [x] Chat management: archive, mute, pin chats, mark unread (7b).
+- [x] Starred / bookmarked messages view; message info screen (delivered / read per person) (7c).
+- [x] Location and contact cards (7d).
+- [x] Chat export and backup for users (7e). Private ZIP imports are available in Settings.
+- [x] Installable PWA, offline shell, automatic reconnect and notification controls.
+- [x] Call history and TURN client support. Deployment of a relay is separate.
+- [x] Encrypted text updates (24 h). Photo and video stories remain future work.
+- [x] Restore a ZIP as a private browser archive.
+
+On hold (group features, by request):
+- [ ] Mentions in groups, polls.
+- [ ] Group invite links, admin-only messaging, member approval.
+- [ ] Group calls.
+
+### Operations and housekeeping
+- [ ] Revisit keyless local animations after the PWA work. Keep external GIF search off until a compatible integration is verified.
+- [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish, Phase 6 and Phase 6b (voice notes and GIFs over encryption not yet exercised in a browser).
+- [x] Replace the retired preview tests with media rendering and album regressions.
+- [ ] Enable the off-machine backup timer in `ops/` and run a restore drill on the target host.
+- [ ] CI that runs `npm run build:ubuntu` and the Go race tests on each PR.
+- [ ] Decide when `development` is promoted.

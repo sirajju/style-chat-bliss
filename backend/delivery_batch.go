@@ -27,6 +27,7 @@ func(s *server) batchDelivery(w http.ResponseWriter,r *http.Request,u user){
   res,err:=tx.ExecContext(r.Context(),`INSERT INTO chat_receipts(chat_id,user_id,delivered,read_id) VALUES(?,?,?,0) ON CONFLICT(chat_id,user_id) DO UPDATE SET delivered=max(delivered,excluded.delivered) WHERE delivered<excluded.delivered`,entry.ChatID,u.ID,mid)
   if err!=nil{fail(w,500,"RECEIPT_FAILED");return}
   n,err:=res.RowsAffected();if err!=nil{fail(w,500,"RECEIPT_FAILED");return}
+  if n>0{if err=logReceipt(r.Context(),tx,entry.ChatID,u.ID,"d",mid);err!=nil{fail(w,500,"RECEIPT_FAILED");return}}
   if n>0{changed[entry.ChatID]=true}
  }
  if tx.Commit()!=nil{fail(w,500,"RECEIPT_FAILED");return}

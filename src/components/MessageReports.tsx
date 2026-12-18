@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Flag } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -25,37 +25,46 @@ export function ReportDialog({
   const { toast } = useToast();
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
+  const submitting = useRef(false);
   async function submit() {
+    if (!reason || submitting.current) return;
+    submitting.current = true;
     setError("");
-    const result = await fetch(
-      "/chats/" +
-        encodeURIComponent(chat.id) +
-        "/messages/" +
-        encodeURIComponent(message.id) +
-        "/report",
-      { method: "POST", data: { reason, text: message.text } },
-    );
-    if (result.status === 200) {
-      close();
-      toast({
-        title: "Report submitted",
-        description:
-          "The message will stay visible until a reviewer removes it.",
-      });
-    } else
-      setError(
-        result.status === 404
-          ? "Message changed or no longer available. Close this form and check the chat."
-          : result.status === 429
-            ? "Too many reports. Try again later."
-            : "Could not submit the report. Please try again.",
+    try {
+      const result = await fetch(
+        "/chats/" +
+          encodeURIComponent(chat.id) +
+          "/messages/" +
+          encodeURIComponent(message.id) +
+          "/report",
+        { method: "POST", data: { reason, text: message.text } },
       );
+      if (result.status === 200) {
+        close();
+        toast({
+          title: "Report submitted",
+          description:
+            "The message will stay visible until a reviewer removes it.",
+        });
+      } else
+        setError(
+          result.status === 404
+            ? "Message changed or no longer available. Close this form and check the chat."
+            : result.status === 429
+              ? result.data?.code === "REPORT_QUEUE_FULL"
+                ? "The pending report limit has been reached. Try again after reports are reviewed."
+                : "Too many report attempts. Try again later."
+              : "Could not submit the report. Please try again.",
+        );
+    } finally {
+      submitting.current = false;
+    }
   }
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !loading) close();
+        if (!open && !submitting.current) close();
       }}
     >
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -105,7 +114,7 @@ export function ReportDialog({
             Cancel
           </Button>
           <Button disabled={!reason || loading} onClick={submit}>
-            Submit report
+            {loading ? "Submitting…" : "Submit report"}
           </Button>
         </div>
       </DialogContent>

@@ -1,4 +1,6 @@
 
+import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
@@ -13,6 +15,19 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     react(),
+    {
+      name: "bliss-offline-shell",
+      apply: "build" as const,
+      writeBundle(options, bundle) {
+        const dir = options.dir!;
+        const worker = path.join(dir,"bliss-push.js");
+        const assets = ["/", "/manifest.webmanifest", "/favicon.svg", "/bliss-192.png", "/bliss-512.png", "/bliss-maskable.png",
+          ...Object.keys(bundle).filter(name => name.startsWith("assets/") && !name.endsWith(".map")).map(name=>"/"+name)];
+        const revision = createHash("sha256");
+        for (const asset of assets) revision.update(readFileSync(path.join(dir,asset==="/"?"index.html":asset)));
+        writeFileSync(worker,readFileSync(worker,"utf8").replace("/*SHELL*/ []",JSON.stringify(assets)).replace("BUILD_REVISION",revision.digest("hex")));
+      }
+    },
     mode === 'development' && componentTagger(),
   ].filter(Boolean),
   resolve: {

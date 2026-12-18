@@ -62,7 +62,7 @@ Web Push works with the tab closed when the browser and OS permit background del
 
 PUT /chats/{chat}/messages/{message}/flags accepts exactly one boolean field: pinned (shared by participants) or bookmarked (private to current account). Idempotent updates; deleted messages excluded from history. Existing databases gain tables on startup.
 
-Signaling foundation: POST /chats/{chat}/calls (mode audio/video), GET /calls, GET /calls/{call}, POST /calls/{call}/signals (kind accept/decline/end/offer/answer/ice, optional data). Participant-only, ephemeral single-process state, SSE invalidation; clients deduplicate signals by seq. Browser WebRTC integration exists; no media relay or two-device verification yet. Ringing expires after one minute; accepted calls after two hours; ended state retained one minute. Limits are configuration, not benchmark results.
+Signaling foundation: POST /chats/{chat}/calls (mode audio/video), GET /calls, GET /calls/{call}, POST /calls/{call}/signals (kind accept/decline/end/offer/answer/ice, optional data). Participant-only, ephemeral single-process state, SSE invalidation; clients deduplicate signals by seq. Browser WebRTC integration exists; optional TURN configuration is described below. Ringing expires after one minute; accepted calls after two hours; ended state retained one minute. Limits are configuration, not benchmark results.
 
 ### Windows PowerShell
 ```powershell
@@ -96,4 +96,91 @@ For home network access, run `./bliss --lan` when stopped, or `./bliss restart -
 
 The LAN certificate is self-signed. Compare the SHA-256 fingerprint in the browser with `./bliss status` before trusting it. A new IP address or certificate renewal changes the fingerprint. Anyone who can reach the LAN listener can register. Keep the private key in `.bliss/` on the server. The log is `.bliss/bliss.log`. The executable creates `bliss.db` alongside itself by default. When upgrading, stop Bliss, replace only the executable and retain the database, SQLite sidecar files and `.bliss/` directory.
 
+### Tailscale (or another TLS reverse proxy)
+
+The standalone server accepts only its own address as `Host` and `Origin`. To also reach it through a proxy, list each proxy origin exactly (scheme, host and port, no path) in `BLISS_EXTRA_ORIGINS`, comma-separated. Bliss refuses to start if an entry is not an origin. Example with `tailscale serve` on the tailnet name `box.tailnet.ts.net` (run `sudo tailscale set --operator=$USER` once so `serve` needs no root):
+
+```sh
+tailscale serve --bg --https=8090 https+insecure://192.168.1.20:8090
+BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090 ./bliss --lan=192.168.1.20
+```
+
+`tailscale serve` presents a trusted certificate, so tailnet browsers see no warning. The variable is read at start, so pass it again on `./bliss restart`.
+
+### Start on boot
+
+With a systemd user unit (requires `loginctl enable-linger $USER` so it runs without a login session), `~/.config/systemd/user/bliss.service`:
+
+```ini
+[Unit]
+Description=Bliss chat
+
+[Service]
+WorkingDirectory=%h/bliss
+Environment=BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090
+ExecStart=%h/bliss/bliss --foreground --lan=192.168.1.20
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+Then `systemctl --user daemon-reload && systemctl --user enable --now bliss`. Manage it with `systemctl --user restart|stop bliss` rather than `./bliss restart|stop`; `./bliss status` still works. `Restart=always` retries until the LAN address is assigned after boot.
+
 To build from the repository root on Ubuntu with Node 22, Go 1.23+ and GCC installed, run `npm ci` followed by `npm run build:ubuntu`. The output is `backend/bliss`. The standalone build embeds the production UI and serves the API under `/api`.
+
+## Install and reconnect
+
+Build with `npm ci` and `npm run build:ubuntu`. Visit the HTTPS site, then open Settings and choose Install app. On iOS use Safari → Share → Add to Home Screen. A trusted certificate or localhost is required. Android and desktop install prompts depend on browser policy. After one successful visit the production worker caches only public UI files. Reloading offline presents a reconnect screen. Private history and unsent requests are never cached by the worker. Reconnect before sending. Web Push uses the same worker. Settings → Notifications includes a local display test when subscribed. This tests the device's permission and notification UI only.
+
+## Calls and TURN
+
+Settings → Call history shows the latest 100 audio and video calls for this account. Records older than 90 days are cleaned up hourly. Only metadata is stored. Calls still work directly where networks permit.
+
+To relay WebRTC across restrictive networks, use an existing coturn service with `use-auth-secret` and a strong `static-auth-secret`. Configure these values in a private server environment file, e.g. `~/.config/bliss/turn.env` with mode 0600.
+
+```ini
+BLISS_TURN_URLS=turn:relay.example.org:3478?transport=udp,turns:relay.example.org:5349?transport=tcp
+BLISS_TURN_SECRET=replace-with-the-same-shared-secret-as-coturn
+```
+
+Add `EnvironmentFile=%h/.config/bliss/turn.env` to the user service's Service section. Run `systemctl --user daemon-reload && systemctl --user restart bliss`. The relay needs reachable listener and media ports, a valid certificate for TURN over TLS, and its own access restrictions and quotas. Authenticated clients receive temporary credentials valid for three hours. Keep the secret out of Vite variables and Git.
+
+## Chat imports, updates and verification
+
+Settings → Chat backup → Imported chats accepts an original uncompressed Bliss ZIP up to 600 MiB with entries up to 64 MiB each. Choose a new passphrase of at least 12 characters. Bliss stores one encrypted read-only archive per browser account using PBKDF2 and AES-GCM. Importing another replaces the previous archive after confirmation. Large files need sufficient browser memory and storage. Clearing site data removes the import. Keep your original ZIP safe because it is plaintext. Imported text, sender labels and downloadable files are untrusted. Imports never post to a live conversation.
+
+Status updates let you share one encrypted text update with up to ten selected direct contacts. It expires after 24 hours. Replacing or deleting it removes the previous post. A recipient can still copy or screenshot it. The server sees the audience and timing. The viewer refreshes every 30 seconds while open.
+
+In Chat options → Encryption, compare the safety number or scan the QR with a trusted reader. Verify only if the digits match. Changed verified numbers stop sends until you review the new devices. A changed unverified device list asks for confirmation before sending.
+
+## Scheduled off-machine backup
+
+Optional for the systemd user deployment. The timer runs at 03:15 local time and catches up after downtime. It stops the service briefly to snapshot the database and media, restarts it before encryption, then transfers a GPG-encrypted archive over SSH. Allow space for the snapshot and ciphertext. Requires Bash, GNU coreutils, tar, GPG, flock, SSH and SCP. Use the default database and media layout under `~/bliss`. For custom paths, adapt the script before enabling it.
+
+1. Import a backup recipient's public GPG key and verify its full fingerprint. Keep the private key separately. Set up non-interactive SSH and verify the remote host key. Create the destination directory and configure remote retention.
+2. From the repository root install the files.
+
+```sh
+install -d -m 700 ~/.config/bliss ~/.config/systemd/user
+install -m 700 ops/backup.sh ~/.config/bliss/
+install -m 644 ops/bliss-backup.{service,timer} ~/.config/systemd/user/
+```
+
+3. Create `~/.config/bliss/backup.env` with mode 0600 and your values.
+
+```ini
+BLISS_BACKUP_DEST=backup-host:/backups/bliss
+BLISS_BACKUP_RECIPIENT=REPLACE_WITH_FULL_FINGERPRINT
+```
+
+4. Run a test backup, verify decryption on the recovery machine, then enable scheduling.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user start bliss-backup.service
+systemctl --user enable --now bliss-backup.timer
+```
+
+For recovery, decrypt into a new private directory using `gpg --decrypt snapshot.tar.gpg | tar -xf - -C /path/to/empty-directory`. Verify the database with SQLite integrity_check. Preserve the old deployment before switching systemd to the recovered files with the service stopped. The snapshot includes the executable, database, media and optional mail settings. Service settings, TLS files and browser encryption keys are separate. Keep recovery keys offline. Restoring a snapshot can restore old sessions, deleted items and push subscriptions. Review them before exposing the restored server.

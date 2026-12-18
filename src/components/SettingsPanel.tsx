@@ -1,3 +1,7 @@
+import { ImportChats } from "./ImportChats";
+import { CallHistory } from "./CallHistory";
+import { Phone } from "lucide-react";
+import { InstallBliss } from "./InstallBliss";
 import { PushSettings } from "./PushSettings";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
@@ -14,10 +18,18 @@ import {
   HelpCircle, 
   Info,
   ChevronRight,
-  Edit
+  Edit,
+  FileArchive,
 } from 'lucide-react';
+import { ChatBackupSetting } from './ExportChat';
+import { SETTINGS_SECTION_KEY } from '@/lib/settings-section';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
+import { AppearanceSettings } from './appearance/AppearanceSettings';
+import { InfoPrivacySetting, PhotoPrivacySetting } from './PhotoPrivacySetting';
+import { BlockedContacts } from './BlockedContacts';
+import { LinkedDevices } from './LinkedDevices';
+import { RecoveryKeySetting } from './RecoveryKey';
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -40,7 +52,20 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
   const {toast} = useToast();
   const {fetch, loading} = useAxios<ProfileSummary>();
   const navigate = useNavigate();
-  const [section, setSection] = useState<string | null>(null);
+  // The welcome checklist can ask for a section (Privacy, Notifications) to open straight away.
+  // "Privacy#recovery-key" opens Privacy and scrolls to that part of it.
+  const [wanted] = useState(() => {
+    const value = sessionStorage.getItem(SETTINGS_SECTION_KEY);
+    sessionStorage.removeItem(SETTINGS_SECTION_KEY);
+    const [name, anchor] = (value || "").split("#");
+    return { name: name || null, anchor };
+  });
+  const [section, setSection] = useState<string | null>(wanted.name);
+  useEffect(() => {
+    if (!wanted.anchor) return;
+    const timer = setTimeout(() => document.getElementById(wanted.anchor)?.scrollIntoView({ block: "start", behavior: "smooth" }), 400);
+    return () => clearTimeout(timer);
+  }, [wanted]);
   const preview = useLocation().pathname === '/preview';
   const [profile, setProfile] = useState<ProfileSummary | null>(null);
   const [profileError, setProfileError] = useState(false);
@@ -113,14 +138,21 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
         { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
-        { icon: Shield, label: 'Privacy', description: 'Manage connection status and read receipts' },
+        { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, devices, recovery key' },
         { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
+      ]
+    },
+    {
+      title: 'Chats',
+      items: [
+        { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
+        { icon: FileArchive, label: 'Chat backup', description: 'Export or import a Bliss ZIP' },
       ]
     },
     {
       title: 'Appearance',
       items: [
-        { icon: Palette, label: 'Theme', description: 'Light, dark, system default' },
+        { icon: Palette, label: 'Theme', description: 'Mode, colour, wallpaper, text size' },
         { icon: Globe, label: 'Language', description: 'English (device language)' },
       ]
     },
@@ -174,6 +206,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
           </div>
         </div>
 
+        <InstallBliss/>
         {/* Quick Settings */}
         <div className="p-4 border-b border-gray-100 dark:border-border">
           <h3 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
@@ -251,7 +284,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         </div>
       </div>
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] rounded-2xl overflow-y-auto p-4 sm:p-6"><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3">
               <span>Message alerts</span>
@@ -270,8 +303,10 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
               "Browser alerts also enable in-app alerts. Keep Bliss open in a background tab to receive them. Sender names and message text stay hidden outside Bliss."}
             </p>
           </div> :
-          section === "Theme" ? <div className="flex gap-2">{(["light","dark","system"] as const).map(t => <Button key={t} variant={theme === t ? "default" : "outline"} onClick={() => setTheme(t)}>{t}</Button>)}</div> :
-          section === "Privacy" ? <p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p> :
+          section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
+          section === "Theme" ? <AppearanceSettings signedIn={!preview} /> :
+          section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
+          section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
         </DialogContent>

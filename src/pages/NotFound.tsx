@@ -125,12 +125,12 @@ const NotFound = () => {
           {/* Help text */}
           <div className="mt-8 pt-6 border-t border-border">
             <p className="text-sm text-muted-foreground">
-              Still can't find what you're looking for? 
+              Looking for your conversations? 
               <Link 
                 to="/chat" 
                 className="text-emerald-600 dark:text-emerald-400 hover:underline ml-1 font-medium"
               >
-                Contact our support team
+                Open your chats
               </Link>
             </p>
           </div>

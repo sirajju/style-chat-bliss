@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Paperclip, Mic, Image, FileText } from 'lucide-react';
+import { Send, Paperclip, Mic, Image, FileText, Eye, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -13,23 +13,39 @@ interface EnhancedMessageInputProps {
   onSendMessage: (text: string) => boolean | Promise<boolean> | void;
   disabled?: boolean;
   onTyping?: (active: boolean) => void;
-  onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void)=>Promise<boolean>;
+  onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void, options?: {viewOnce?: boolean})=>Promise<boolean>;
+  /** Another composer button, e.g. stickers and GIFs. */
+  extraAction?: React.ReactNode;
+  /** More attach-menu buttons (location, contact). */
+  extraAttachments?: { label: string; icon: LucideIcon; color: string; onSelect: () => void }[];
 }
 
-export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
   const voice = useVoiceRecording();
   const voiceBusy = voice.phase !== 'idle';
   const fileRef=useRef<HTMLInputElement>(null);
+  const onceNext=useRef(false); // the next picked file is view once
   const transfer=useRef<AbortController|null>(null);
   const [progress,setProgress]=useState<number|null>(null);
+  const [batch,setBatch]=useState<{index:number;total:number}|null>(null);
   useEffect(()=>()=>transfer.current?.abort(),[]);
-  const upload=async(file:File)=>{
+  const upload=async(file:File,viewOnce=false)=>{
     if(!onAttachment || transfer.current || disabled)return false;
     if(!file.size || file.size>25*1024*1024){toast({title:'Choose a nonempty file up to 25 MiB',variant:'destructive'});return false;}
     const controller=new AbortController();transfer.current=controller;setProgress(0);
-    try{return await onAttachment(file,controller.signal,n=>{if(!controller.signal.aborted)setProgress(Math.min(100,n));});}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});return false;}finally{transfer.current=null;setProgress(null);}
+    try{return await onAttachment(file,controller.signal,n=>{if(!controller.signal.aborted)setProgress(Math.min(100,n));},{viewOnce});}catch{if(!controller.signal.aborted)toast({title:'Upload failed',variant:'destructive'});return false;}finally{transfer.current=null;setProgress(null);}
+  };
+  // Several photos or videos upload one after another, so they arrive as an album.
+  const uploadAll=async(list:File[],viewOnce=false)=>{
+    const files=list.slice(0,30);
+    if(list.length>30)toast({title:'Up to 30 files at a time'});
+    for(let i=0;i<files.length;i++){
+      setBatch(files.length>1?{index:i+1,total:files.length}:null);
+      if(!(await upload(files[i],viewOnce)))break;
+    }
+    setBatch(null);
   };
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -71,27 +87,36 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     { icon: Image, label: 'Photos & Videos', color: 'bg-purple-500' },
     { icon: FileText, label: 'Document', color: 'bg-blue-500' },
     { icon: Mic, label: 'Audio', color: 'bg-red-500' },
+    { icon: Eye, label: 'View once', color: 'bg-teal-600' },
   ];
 
   return (
     <div className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <input ref={fileRef} type="file" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}} />
-      {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
+      <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';const once=onceNext.current;onceNext.current=false;if(list.length)void uploadAll(once?list.slice(0,1):list,once);}} />
+      {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Attachment Menu */}
       {showAttachments && (
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div role="group" aria-label="Attach" className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-border/70 bg-card p-2 shadow-lg animate-in fade-in slide-in-from-bottom-2 sm:grid-cols-6">
           {attachmentOptions.map((option, index) => (
             <button
               key={index}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
+              className={`flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2`}
               onClick={() => {
                 setShowAttachments(false);
                 if(!onAttachment){toast({title:"Attachments unavailable in preview"});return;}
-                if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.click();}
+                onceNext.current=option.label==="View once";if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"||option.label==="View once"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.multiple=option.label==="Photos & Videos";fileRef.current.click();}
               }}
             >
-              <option.icon size={16} />
-              <span>{option.label}</span>
+              <span className={`grid h-11 w-11 place-items-center rounded-full text-white shadow-sm ${option.color}`}><option.icon size={20} aria-hidden="true" /></span>
+              <span className="text-center leading-tight">{option.label}</span>
+            </button>
+          ))}
+          {extraAttachments.map(option => (
+            <button key={option.label} type="button"
+              className={`flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2`}
+              onClick={() => { setShowAttachments(false); option.onSelect(); }}>
+              <span className={`grid h-11 w-11 place-items-center rounded-full text-white shadow-sm ${option.color}`}><option.icon size={20} aria-hidden="true" /></span>
+              <span className="text-center leading-tight">{option.label}</span>
             </button>
           ))}
         </div>
@@ -109,6 +134,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
         >
           <Paperclip className="h-4 w-4" />
         </Button>
+        {!voiceBusy && extraAction}
 
         {/* Message Input Container */}
         <div className="flex-1 relative">
@@ -118,6 +144,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             onChange={(e) => { setMessage(e.target.value); onTyping?.(!!e.target.value.trim()); }}
             onBlur={() => onTyping?.(false)}
             onKeyDown={handleKeyPress}
+            onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && progress === null && !disabled) { e.preventDefault(); void uploadAll(pasted); } }}
             placeholder="Type a message..."
             disabled={disabled || voiceBusy}
             className="pr-12 bg-gray-50/80 dark:bg-muted border-gray-200/50 dark:border-border focus:bg-white dark:focus:bg-background transition-colors"

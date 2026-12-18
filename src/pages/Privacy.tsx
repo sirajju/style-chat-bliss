@@ -1,76 +1,36 @@
+import { LegalPage } from '@/components/LegalPage';
 
-import React from 'react';
-import { Link } from 'react-router-dom';
-import { AuthLayout } from '@/components/AuthLayout';
-import { ArrowLeft } from 'lucide-react';
+const sections = [
+  {
+    title: 'Who runs this',
+    body: 'Bliss is self-hosted. Your account and chats live on the server run by whoever set up this copy of Bliss, not on a company\'s cloud. That person is responsible for the server and its backups.',
+  },
+  {
+    title: 'What the server stores',
+    body: 'Your name, email, password hash, optional profile details (photo, about, phone, location), the chats you are in, and your messages and media. For chats with end-to-end encryption turned on, the server stores only encrypted data it cannot read.',
+  },
+  {
+    title: 'End-to-end encryption',
+    body: 'Encryption is turned on per chat, from the chat menu. In an encrypted chat, messages, photos, files, locations and contact cards are encrypted on your device and can only be read on your linked browsers and those of the people you chat with. Chats without it are protected in transit but readable by the server.',
+  },
+  {
+    title: 'Who can see your details',
+    body: 'People you chat with see your name and photo. Your about, phone and location follow your privacy settings. Blocked people see none of it.',
+  },
+  {
+    title: 'Deleting things',
+    body: 'Deleted messages are removed for everyone or just for you, as you choose. Disappearing messages are removed automatically after the time you set. View once media can be opened one time.',
+  },
+  {
+    title: 'No tracking',
+    body: 'Bliss has no ads and no analytics, and doesn\'t sell or share your data. In chats without encryption the server may fetch a preview of links you send. Map links only open an outside site when you tap them.',
+  },
+  {
+    title: 'Your choices',
+    body: 'You can edit your profile, export your chats from Settings, and ask the person who runs this server to delete your account.',
+  },
+];
 
-const Privacy = () => {
-  return (
-    <AuthLayout title="Privacy Policy">
-      <div className="space-y-6 max-h-96 overflow-y-auto">
-        <div className="space-y-4 text-sm text-gray-600">
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">Information We Collect</h3>
-            <p>
-              We collect information you provide directly to us, such as when you create an account, send messages, or contact us for support.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">How We Use Your Information</h3>
-            <p>
-              We use the information we collect to provide, maintain, and improve our services, process transactions, and communicate with you.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">Information Sharing</h3>
-            <p>
-              We do not sell, trade, or otherwise transfer your personal information to third parties without your consent, except as described in this policy.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">Data Security</h3>
-            <p>
-              We implement appropriate security measures to protect your personal information against unauthorized access, alteration, disclosure, or destruction.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">Message Encryption</h3>
-            <p>
-              All messages are encrypted end-to-end, meaning only you and the intended recipient can read them. We cannot access the content of your messages.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">Data Retention</h3>
-            <p>
-              We retain your information only as long as necessary to provide our services and fulfill the purposes outlined in this policy.
-            </p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-gray-800 mb-2">Your Rights</h3>
-            <p>
-              You have the right to access, update, or delete your personal information. Contact us if you wish to exercise these rights.
-            </p>
-          </section>
-        </div>
-
-        <div className="text-center pt-4 border-t border-gray-200">
-          <Link 
-            to="/register"
-            className="inline-flex items-center space-x-2 text-emerald-600 hover:text-emerald-700 font-medium"
-          >
-            <ArrowLeft size={16} />
-            <span>Back to registration</span>
-          </Link>
-        </div>
-      </div>
-    </AuthLayout>
-  );
-};
+const Privacy = () => <LegalPage title="Privacy" intro="What Bliss stores, and who can read it." sections={sections} />;
 
 export default Privacy;
