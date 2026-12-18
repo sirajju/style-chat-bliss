@@ -1,6 +1,6 @@
 
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Paperclip, Mic, Image, FileText, Eye } from 'lucide-react';
+import { Send, Paperclip, Mic, Image, FileText, Eye, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -16,9 +16,11 @@ interface EnhancedMessageInputProps {
   onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void, options?: {viewOnce?: boolean})=>Promise<boolean>;
   /** Another composer button, e.g. stickers and GIFs. */
   extraAction?: React.ReactNode;
+  /** More attach-menu buttons (location, contact). */
+  extraAttachments?: { label: string; icon: LucideIcon; color: string; onSelect: () => void }[];
 }
 
-export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping, extraAction }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
   const voice = useVoiceRecording();
@@ -105,6 +107,14 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
                 onceNext.current=option.label==="View once";if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"||option.label==="View once"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.multiple=option.label==="Photos & Videos";fileRef.current.click();}
               }}
             >
+              <option.icon size={16} />
+              <span>{option.label}</span>
+            </button>
+          ))}
+          {extraAttachments.map(option => (
+            <button key={option.label} type="button"
+              className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
+              onClick={() => { setShowAttachments(false); option.onSelect(); }}>
               <option.icon size={16} />
               <span>{option.label}</span>
             </button>

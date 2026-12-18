@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7c).
+Last updated: 2026-12-18 (after Phase 7d).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -26,6 +26,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 7a | Contact info (view a friend's profile) | #16 | Merged, live |
 | 7b | Archive, mute, pin, mark unread | #17 | Merged, live |
 | 7c | Starred messages, message info | #18 | Merged, live |
+| 7d | Share a location or contact card | #19 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -57,6 +58,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-114354-pre-phase7a` | Phase 7a |
 | `20261218-115927-pre-phase7b` | Phase 7b |
 | `20261218-121015-pre-phase7c` | Phase 7c |
+| `20261218-122613-pre-phase7d` | Phase 7d |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -276,6 +278,22 @@ Database migrations only ever add things, but an older binary won't know about t
 - **Receipt times:** come from a new `receipt_log`, written when receipts advance. Read times exist only while the reader shares read receipts; people who turned them off show as delivered. Messages sent before this phase show "Yes" instead of a time.
 - **Verified:** Go tests `TestMessageInfo` and `TestStarred`; real browser (direct and group info, star, the starred panel, jump to the message).
 
+### Phase 7d: location and contact cards (PR #19)
+- **Where:** the attach menu has Location and Contact.
+- **Location:**
+  - Sends where you are now, once (not live), with an optional place name.
+  - The bubble shows a map-like tile drawn locally, the coordinates and accuracy, Open in Maps (OpenStreetMap, only when tapped) and Copy. No map service is contacted to draw it.
+- **Contact:**
+  - Sends your own card, or that of someone you chat with: the name plus whichever of phone and email they let you see. Either can be left out.
+  - The bubble has Message (opens or starts a chat by email) and Copy.
+- **Encryption:** in encrypted chats the card is inside the envelope (payload `c`), so the server never sees the place or the contact. In other chats the server validates it and stores canonical JSON in `messages.card`.
+- **Display:** chat-list previews and reply quotes read "📍 Place" or "👤 Name". Cards can't be edited or forwarded as text.
+- **Verified:**
+  - Go test `TestCards`.
+  - Two real browsers in an encrypted chat: the location (simulated position) and the contact were readable by the other side, and Message opened the chat.
+  - The database held only an envelope; the place name appeared nowhere in it.
+  - A blocked contact's details couldn't be shared.
+
 ## Building, testing and deploying
 
 Everything builds on the server, because Go and Node are only installed there.
@@ -360,7 +378,8 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - [x] Contact info: view a friend's profile (7a).
 - [x] Chat management: archive, mute, pin chats, mark unread (7b).
 - [x] Starred / bookmarked messages view; message info screen (delivered / read per person) (7c).
-- [ ] Mentions in groups, polls, location, contact cards.
+- [x] Location and contact cards (7d).
+- [ ] Mentions in groups, polls (skipped for now: group features are on hold).
 - [ ] Group invite links, admin-only messaging, member approval.
 - [ ] Status / stories (24 h).
 - [ ] Calls: group calls, a TURN server for calls across networks, call history.

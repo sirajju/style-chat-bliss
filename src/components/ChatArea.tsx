@@ -26,6 +26,9 @@ import { StickerPanel } from "./stickers/StickerPanel";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { ContactInfo } from "./ContactInfo";
 import { MessageInfo } from "./MessageInfo";
+import { ShareContactDialog, ShareLocationDialog } from "./ShareCards";
+import { MapPin, UserRound } from "lucide-react";
+import type { Card } from "@/lib/cards";
 
 interface ChatAreaProps {
   onLoadEarlier?: () => Promise<void>;
@@ -46,9 +49,11 @@ interface ChatAreaProps {
   /** Update one message locally (optimistic changes). */
   onPatchMessage?: (messageId: string, patch: Partial<Message>) => void;
   onOpenChat?: (chatId: string) => void;
+  onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
+  const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
   const { toast } = useToast();
@@ -194,6 +199,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
+      {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
+      {onSendCard && <ShareContactDialog open={share === "contact"} onOpenChange={o => { if (!o) setShare(null); }} chats={chats} onSend={onSendCard} />}
       {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
       {!preview && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => setPreviewId(id)} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
@@ -248,7 +255,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       ) : <EnhancedMessageInput
         message={draft?.text ?? ""}
         setMessage={text => onDraftChange({ text })}
-        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
         const chat = encodeURIComponent(selectedChat.id);
         if (options?.viewOnce) { // no thumbnail or preview metadata
           if (!/^(image|video)\//.test(file.type)) { toast({title:'Upload failed',description:'View once works with photos and videos.',variant:'destructive'}); return false; }

@@ -1,3 +1,4 @@
+import { cardLabel, parseCard, type Card } from "./cards";
 import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
 import axios from "axios";
 import {
@@ -181,13 +182,15 @@ class E2EEClient {
   }
 
   /** Replaces envelopes with readable text; undecryptable ones get an explanation. */
-  async decryptMessages<T extends { text: string; e2ee?: unknown; encrypted?: boolean; e2eeError?: boolean; replyTo?: { text: string; e2ee?: unknown }; attachment?: E2EEAttachment }>(chatId: string, list: T[]): Promise<T[]> {
+  async decryptMessages<T extends { text: string; card?: Card; e2ee?: unknown; encrypted?: boolean; e2eeError?: boolean; replyTo?: { text: string; e2ee?: unknown }; attachment?: E2EEAttachment }>(chatId: string, list: T[]): Promise<T[]> {
     if (!list.some(m => m.e2ee || m.replyTo?.e2ee)) return list;
     return Promise.all(list.map(async m => {
       let next = m;
       if (m.e2ee) {
         const r = await this.open(chatId, m.e2ee as Envelope);
         next = { ...next, text: r.text, encrypted: true, e2eeError: !r.ok || undefined };
+        const card = r.ok ? parseCard(r.payload?.c) : undefined;
+        if (card) next = { ...next, card };
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
         if (m.attachment?.encrypted) {
           next = f ? { ...next, attachment: mergeFileInfo(m.attachment, f) } : { ...next, attachment: undefined, e2eeError: true, text: r.ok ? "🔒 This file couldn't be read." : r.text };
@@ -196,7 +199,8 @@ class E2EEClient {
       if (m.replyTo?.e2ee) {
         const r = await this.open(chatId, m.replyTo.e2ee as Envelope);
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
-        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? r.text || (f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
+        const rc = r.ok ? parseCard(r.payload?.c) : undefined;
+        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? r.text || (rc ? cardLabel(rc) : f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
       }
       return next;
     }));
@@ -208,7 +212,8 @@ class E2EEClient {
       if (!c.lastE2ee) return c;
       const r = await this.open(c.id, c.lastE2ee as Envelope);
       const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
-      return { ...c, lastMessage: r.ok ? r.text || (f ? fileLabel(f) : "") : "🔒 Encrypted message" };
+      const card = r.ok ? parseCard(r.payload?.c) : undefined;
+      return { ...c, lastMessage: r.ok ? r.text || (card ? cardLabel(card) : f ? fileLabel(f) : "") : "🔒 Encrypted message" };
     }));
   }
 

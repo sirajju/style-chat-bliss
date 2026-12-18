@@ -1,6 +1,7 @@
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
+import { OPEN_CHAT, type Card } from "@/lib/cards";
 import { e2ee } from "@/lib/e2ee-client";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -64,6 +65,8 @@ export interface Message {
   encrypted?: boolean;
   /** Couldn't be decrypted on this browser; text explains why. */
   e2eeError?: boolean;
+  /** A shared location or contact. */
+  card?: Card;
   attachment?: {
     name: string;
     size: number;
@@ -432,10 +435,10 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"]) => run(async()=>{
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card) => run(async()=>{
     const post=async(force:boolean)=>{
-      const env=await e2ee.encrypt(id,{t:text},force);
-      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text}),...(replyTo?{replyId:replyTo.id}:{})}});
+      const env=await e2ee.encrypt(id,card?{t:text,c:card}:{t:text},force);
+      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
     };
     let res;
     try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
@@ -451,6 +454,11 @@ const Index = () => {
     if (c) { pendingOpen.current = null; selectConversation(c); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chats]);
+  useEffect(() => {
+    const open = (e: Event) => { const id = (e as CustomEvent<{ id: string }>).detail?.id; if (id) { setActivePanel('chat'); openChatById(id); } };
+    window.addEventListener(OPEN_CHAT, open);
+    return () => window.removeEventListener(OPEN_CHAT, open);
+  });
   const openChatById = (id: string) => {
     const c = chats.find(x => x.id === id);
     if (c) selectConversation(c); else { pendingOpen.current = id; void refreshChats(); }
@@ -491,7 +499,7 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById}
+          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&

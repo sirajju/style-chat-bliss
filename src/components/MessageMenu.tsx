@@ -27,6 +27,8 @@ interface MessageMenuProps {
   /** The message is a tombstone: only Delete for me applies. */
   deleted?: boolean;
   bookmarked?: boolean;
+  /** Location and contact cards can't be edited or forwarded as text. */
+  card?: boolean;
   canDeleteForEveryone?: boolean;
   onCopy?: (text: string) => void;
   onReply?: (messageId: string) => void;
@@ -47,6 +49,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   isOwn,
   deleted = false,
   bookmarked = false,
+  card = false,
   canDeleteForEveryone = false,
   onEdit,
   onDelete,
@@ -86,10 +89,10 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
           Reply
         </DropdownMenuItem>
         
-        <DropdownMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+        {!card && <DropdownMenuItem onClick={() => onForward?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Forward className="w-4 h-4 mr-2" />
           Forward
-        </DropdownMenuItem>
+        </DropdownMenuItem>}
         
         <DropdownMenuItem onClick={handleCopy} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Copy className="w-4 h-4 mr-2" />
@@ -134,10 +137,10 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
         {isOwn && (
           <>
             <DropdownMenuSeparator className="bg-border dark:bg-border" />
-            <DropdownMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+            {!card && <DropdownMenuItem onClick={() => onEdit?.(messageId, messageText)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
               <Edit className="w-4 h-4 mr-2" />
               Edit Message
-            </DropdownMenuItem>
+            </DropdownMenuItem>}
           </>
         )}
         

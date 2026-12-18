@@ -1,6 +1,7 @@
 
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban, Pin, Star } from "lucide-react";
+import { CardBubble } from "./CardBubble";
 import { canDeleteMessageForEveryone, hasLink, linkify, mediaKind } from "@/lib/media";
 import { MediaTile } from "./media/MediaTile";
 import { AudioPlayer } from "./media/AudioPlayer";
@@ -66,6 +67,7 @@ export function MessageBubble({
       isOwn={message.isOwn}
       deleted={message.deleted}
       bookmarked={message.bookmarked}
+      card={!!message.card}
       canDeleteForEveryone={canDeleteForEveryone}
       onEdit={onEdit}
       onDelete={onDelete}
@@ -145,12 +147,13 @@ export function MessageBubble({
             : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} />
             : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} onDownload={() => onDownload(message.id)} />
           ) : <>
-            {chatId && !message.encrypted && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
-            <p className={`chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${message.e2eeError ? "italic opacity-75" : ""}`}>
+            {message.card && <CardBubble card={message.card} own={message.isOwn} />}
+            {chatId && !message.encrypted && !message.card && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
+            {(!message.card || message.text) && <p className={`chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${message.e2eeError ? "italic opacity-75" : ""}`}>
               {linkify(message.text).map((part, i) => part.href
                 ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline underline-offset-2 break-all">{part.text}</a>
                 : <span key={i}>{part.text}</span>)}
-            </p>
+            </p>}
           </>}
           <div className={`flex items-center gap-1 mt-1 ${sticker ? 'w-fit rounded-full bg-black/45 px-2 py-0.5 text-white ' + (message.isOwn ? 'ml-auto' : '') : visual ? 'px-1.5 pb-0.5' : ''} ${
             message.isOwn ? 'justify-end' : 'justify-start'
