@@ -1,7 +1,7 @@
 import {ReportDialog} from "./MessageReports";
 
 import type { ChatDraft } from "@/lib/chat-drafts";
-import { Chat, Message, ActivePanel } from "@/pages/Index";
+import { Chat, Message, ActivePanel, DeleteScope } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import { OnboardingScreen } from "./OnboardingScreen";
 import { ChatHeader } from "./ChatHeader";
@@ -25,6 +25,8 @@ interface ChatAreaProps {
   messages: Message[];
   onSendMessage: (text: string, replyTo?: Message["replyTo"]) => boolean | Promise<boolean>;
   onMessagesChange: (messages: Message[]) => boolean | Promise<boolean>;
+  onDeleteMessage: (messageId: string, scope: DeleteScope) => boolean | Promise<boolean>;
+  onRestoreMessage: (messageId: string) => boolean | Promise<boolean>;
   chats: Chat[];
   onForward: (chatId: string, text: string) => boolean | Promise<boolean>;
   busy?: boolean;
@@ -33,7 +35,7 @@ interface ChatAreaProps {
   onPanelChange: (panel: ActivePanel) => void;
 }
 
-export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
   const { toast } = useToast();
   const { fetch } = useAxios();
   const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
@@ -49,7 +51,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const [forwardSearch, setForwardSearch] = useState("");
   const find = (id: string) => messages.find(m => m.id === id);
   const handleEditMessage = (id: string, text: string) => { if (find(id)?.isOwn) setEdit({id, text}); };
-  const handleDeleteMessage = (id: string) => { if (find(id) && (preview || find(id)?.isOwn)) onMessagesChange(messages.filter(m => m.id !== id)); };
+  const handleDeleteMessage = (id: string, scope: DeleteScope) => { const m = find(id); if (m && (scope === 'me' || m.isOwn)) void onDeleteMessage(id, scope); };
   const handleCopyMessage = async (text: string) => {
     try { await navigator.clipboard.writeText(text); toast({title: "Copied"}); }
     catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }
@@ -135,6 +137,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         messages={messages}
         onEditMessage={handleEditMessage}
         onDeleteMessage={handleDeleteMessage}
+        onRestoreMessage={id => void onRestoreMessage(id)}
+        contactName={selectedChat?.group ? undefined : selectedChat?.name}
         onCopyMessage={handleCopyMessage}
         onReplyMessage={handleReplyMessage}
         onForwardMessage={handleForwardMessage}

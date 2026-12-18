@@ -1,13 +1,15 @@
 
-import { Message } from "@/pages/Index";
-import { Bookmark, Pin, FileText, Download } from "lucide-react";
+import { DeleteScope, Message } from "@/pages/Index";
+import { Ban, Bookmark, Pin, FileText, Download } from "lucide-react";
 import MessageMenu from "./MessageMenu";
 
 interface MessageBubbleProps {
   message: Message;
   grouped?: boolean;
   onEdit: (messageId: string, newText: string) => void;
-  onDelete: (messageId: string) => void;
+  onDelete: (messageId: string, scope: DeleteScope) => void;
+  onRestore?: (messageId: string) => void;
+  contactName?: string;
   onCopy: (text: string) => void;
   onReply: (messageId: string) => void;
   onForward: (messageId: string) => void;
@@ -32,29 +34,59 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview 
+  onDownload, onPreview, onRestore, contactName
 }: MessageBubbleProps) {
+  const now = Date.now() / 1000;
+  const canDeleteForEveryone = message.isOwn && !message.deleted && (message.sentAt === undefined || now - message.sentAt < 60 * 3600);
+  const menu = (
+    <MessageMenu
+      messageId={message.id}
+      messageText={message.text}
+      isOwn={message.isOwn}
+      deleted={message.deleted}
+      canDeleteForEveryone={canDeleteForEveryone}
+      onEdit={onEdit}
+      onDelete={onDelete}
+      onCopy={onCopy}
+      onReply={onReply}
+      onForward={onForward}
+      onPin={onPin}
+      onShare={onShare}
+      onBookmark={onBookmark}
+      onReport={onReport}
+      onInfo={onInfo}
+      onDownload={onDownload}
+    />
+  );
+  if (message.deleted) {
+    const label = message.isOwn ? "You deleted this message"
+      : message.removedByAdmin ? "This message was removed by an admin"
+      : `${message.author || contactName || "The sender"} deleted this message`;
+    const until = message.isOwn && !message.removedByAdmin ? message.restorableUntil : undefined;
+    return (
+      <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
+        <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
+          {message.isOwn && menu}
+          <div className={`px-3.5 py-2 rounded-2xl border border-dashed min-w-0 text-muted-foreground ${message.isOwn ? 'border-teal-600/40 bg-teal-50/70 dark:bg-teal-950/30' : 'border-border bg-card/70'}`}>
+            <p className="flex items-center gap-1.5 text-sm italic"><Ban className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}</p>
+            <div className="mt-1 flex items-center justify-end gap-2">
+              {until && until > now && onRestore && (
+                <button type="button" onClick={() => onRestore(message.id)} className="text-xs font-semibold text-teal-700 dark:text-teal-300 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2">
+                  Restore · {Math.max(1, Math.ceil((until - now) / 3600))}h left
+                </button>
+              )}
+              <span className="text-xs">{message.timestamp}</span>
+            </div>
+          </div>
+          {!message.isOwn && menu}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
       <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
-        {message.isOwn && (
-          <MessageMenu
-            messageId={message.id}
-            messageText={message.text}
-            isOwn={message.isOwn}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onCopy={onCopy}
-            onReply={onReply}
-            onForward={onForward}
-            onPin={onPin}
-            onShare={onShare}
-            onBookmark={onBookmark}
-            onReport={onReport}
-            onInfo={onInfo}
-            onDownload={onDownload}
-          />
-        )}
+        {message.isOwn && menu}
         
         <div
           className={`px-3.5 py-2.5 rounded-2xl shadow-sm min-w-0 break-words ${
@@ -74,7 +106,7 @@ export function MessageBubble({
             <span className={`text-xs flex-shrink-0 ${
               message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
             }`}>
-              {message.edited && "edited · "}{message.timestamp}
+              {message.restored && "restored · "}{message.edited && "edited · "}{message.timestamp}
             </span>
             {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Bookmark className="h-3 w-3" aria-label="Bookmarked"/>}
             {message.isOwn && (
@@ -99,24 +131,7 @@ export function MessageBubble({
           </div>
         </div>
         
-        {!message.isOwn && (
-          <MessageMenu
-            messageId={message.id}
-            messageText={message.text}
-            isOwn={message.isOwn}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onCopy={onCopy}
-            onReply={onReply}
-            onForward={onForward}
-            onPin={onPin}
-            onShare={onShare}
-            onBookmark={onBookmark}
-            onReport={onReport}
-            onInfo={onInfo}
-            onDownload={onDownload}
-          />
-        )}
+        {!message.isOwn && menu}
       </div>
     </div>
   );
