@@ -55,6 +55,22 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
   const preview = location.pathname === "/preview";
   const [presence, setPresence] = useState<{chatId: string; connected: boolean | null} | null>(null);
   const [showPhoto, setShowPhoto] = useState(false);
+  // Groups: "Ben, Chitra, You" under the name.
+  const { fetch: fetchMembers } = useAxios();
+  const [memberLine, setMemberLine] = useState<{ chatId: string; text: string } | null>(null);
+  useEffect(() => {
+    if (preview || !selectedChat.group) return;
+    const chatId = selectedChat.id;
+    let live = true;
+    void fetchMembers("/groups/" + encodeURIComponent(chatId)).then(r => {
+      if (!live || r.status !== 200 || !Array.isArray(r.data)) return;
+      const list = r.data as { name: string; self?: boolean }[];
+      const others = list.filter(m => !m.self).map(m => m.name.split(" ")[0]);
+      const names = [...others, ...(list.some(m => m.self) ? ["You"] : [])];
+      setMemberLine({ chatId, text: names.length ? names.join(", ") : "" });
+    });
+    return () => { live = false; };
+  }, [selectedChat.id, selectedChat.group, preview, fetchMembers]);
   const [showWallpaper, setShowWallpaper] = useState(false);
   useEffect(() => {
     if (preview || selectedChat.group) return;
@@ -89,9 +105,10 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [selectedChat.id, preview, fetchPresence]);
+  }, [selectedChat.id, selectedChat.group, preview, fetchPresence]);
   const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
-  const statusText = selectedChat.group ? "Group chat" : selectedChat.blocked ? "Blocked" : preview ? (connected ? "Online" : "Last seen recently") : connected === true ? "Connected" : connected === false ? "Disconnected" : "Connection status unavailable";
+  const groupLine = memberLine?.chatId === selectedChat.id && memberLine.text ? memberLine.text : "Group";
+  const statusText = selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "tap for info" : preview ? "last seen recently" : "";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -136,7 +153,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
             </h3>
             <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
               {typing ? "Typing…" : statusText}
-              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1.5 inline-flex items-center gap-1 align-middle" title="Disappearing messages"><span aria-hidden="true">·</span><Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
+              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1.5 inline-flex items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
             </p>
           </div>
         </div>

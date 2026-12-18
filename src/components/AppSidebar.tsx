@@ -127,7 +127,8 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <CustomSidebarHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          chatCount={filteredChats.length}
+          chatCount={query ? filteredChats.length : chats.length}
+          searching={!!query}
           activePanel={activePanel}
           onPanelChange={change}
           actions={onOpenStarred && <StarredMessages onOpen={(chatId, id) => { onOpenStarred(chatId, id); setOpenMobile(false); }} />}
@@ -161,6 +162,10 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           selectedChat={selectedChat}
           activePanel={activePanel}
           onChatSelect={select}
+          query={searchQuery.trim()}
+          onClearSearch={() => setSearchQuery('')}
+          hasArchived={!archiveView && archived.length > 0}
+          onStartChat={() => change('new-chat')}
         />
       </SidebarContent>
 

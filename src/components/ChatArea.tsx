@@ -3,7 +3,7 @@ import {ReportDialog} from "./MessageReports";
 import type { ChatDraft } from "@/lib/chat-drafts";
 import { Chat, Message, ActivePanel, DeleteScope } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
-import { OnboardingScreen } from "./OnboardingScreen";
+import { WelcomePane } from "./WelcomePane";
 import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
 import { MediaViewer } from "./media/MediaViewer";
@@ -12,7 +12,6 @@ import { canDeleteMessageForEveryone, isVisual } from "@/lib/media";
 import { describeMedia, metaParams } from "@/lib/media-meta";
 import { decryptedMedia } from "@/lib/e2ee-files";
 import { sendFile } from "@/lib/e2ee-send";
-import { EmptyChat } from "./EmptyChat";
 import { Pin, X, Search, Forward } from "lucide-react";
 import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
@@ -180,19 +179,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     }
   };
 
-  const handleStartChat = () => {
-    onPanelChange('new-chat');
-  };
-
-  // Show onboarding if no chat is selected and no messages
-  if (!selectedChat && messages.length === 0) {
-    return (
-      <OnboardingScreen onStartChat={handleStartChat} />
-    );
-  }
-
   if (!selectedChat) {
-    return <EmptyChat />;
+    return <WelcomePane chatCount={chats.length} onPanelChange={onPanelChange} preview={preview} />;
   }
 
   return (

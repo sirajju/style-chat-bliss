@@ -96,27 +96,27 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Attachment Menu */}
       {showAttachments && (
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div role="group" aria-label="Attach" className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-border/70 bg-card p-2 shadow-lg animate-in fade-in slide-in-from-bottom-2 sm:grid-cols-6">
           {attachmentOptions.map((option, index) => (
             <button
               key={index}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
+              className={`flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2`}
               onClick={() => {
                 setShowAttachments(false);
                 if(!onAttachment){toast({title:"Attachments unavailable in preview"});return;}
                 onceNext.current=option.label==="View once";if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"||option.label==="View once"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.multiple=option.label==="Photos & Videos";fileRef.current.click();}
               }}
             >
-              <option.icon size={16} />
-              <span>{option.label}</span>
+              <span className={`grid h-11 w-11 place-items-center rounded-full text-white shadow-sm ${option.color}`}><option.icon size={20} aria-hidden="true" /></span>
+              <span className="text-center leading-tight">{option.label}</span>
             </button>
           ))}
           {extraAttachments.map(option => (
             <button key={option.label} type="button"
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg ${option.color} text-white text-sm hover:opacity-80 transition-opacity`}
+              className={`flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2`}
               onClick={() => { setShowAttachments(false); option.onSelect(); }}>
-              <option.icon size={16} />
-              <span>{option.label}</span>
+              <span className={`grid h-11 w-11 place-items-center rounded-full text-white shadow-sm ${option.color}`}><option.icon size={20} aria-hidden="true" /></span>
+              <span className="text-center leading-tight">{option.label}</span>
             </button>
           ))}
         </div>

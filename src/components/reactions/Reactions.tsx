@@ -41,7 +41,7 @@ export function ReactionPicker({ reactions, onReact, align }: { reactions?: Reac
   return (
     <Popover open={open} onOpenChange={o => { setOpen(o); if (!o) setMore(false); }}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label="React" className="rounded p-1 opacity-100 transition-opacity hover:bg-accent focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100 data-[state=open]:opacity-100">
+        <button type="button" aria-label="React" className="rounded p-1 transition-opacity hover:bg-accent opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto">
           <SmilePlus className="h-4 w-4 text-muted-foreground" />
         </button>
       </PopoverTrigger>

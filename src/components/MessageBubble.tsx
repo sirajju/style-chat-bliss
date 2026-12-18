@@ -102,7 +102,7 @@ export function MessageBubble({
       : `${message.author || contactName || "The sender"} deleted this message`;
     const until = message.isOwn && !message.removedByAdmin ? message.restorableUntil : undefined;
     return (
-      <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
+      <div tabIndex={-1} className={`flex group outline-none ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
         <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
           {authorColumn}
           {message.isOwn && menu}
@@ -123,7 +123,7 @@ export function MessageBubble({
     );
   }
   return (
-    <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
+    <div tabIndex={-1} className={`flex group outline-none ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
       <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
         {authorColumn}
         {message.isOwn && <>{menu}{react}</>}

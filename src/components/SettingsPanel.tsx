@@ -18,6 +18,7 @@ import {
   FileArchive,
 } from 'lucide-react';
 import { ChatBackupSetting } from './ExportChat';
+import { SETTINGS_SECTION_KEY } from '@/lib/settings-section';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { AppearanceSettings } from './appearance/AppearanceSettings';
@@ -47,7 +48,20 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
   const {toast} = useToast();
   const {fetch, loading} = useAxios<ProfileSummary>();
   const navigate = useNavigate();
-  const [section, setSection] = useState<string | null>(null);
+  // The welcome checklist can ask for a section (Privacy, Notifications) to open straight away.
+  // "Privacy#recovery-key" opens Privacy and scrolls to that part of it.
+  const [wanted] = useState(() => {
+    const value = sessionStorage.getItem(SETTINGS_SECTION_KEY);
+    sessionStorage.removeItem(SETTINGS_SECTION_KEY);
+    const [name, anchor] = (value || "").split("#");
+    return { name: name || null, anchor };
+  });
+  const [section, setSection] = useState<string | null>(wanted.name);
+  useEffect(() => {
+    if (!wanted.anchor) return;
+    const timer = setTimeout(() => document.getElementById(wanted.anchor)?.scrollIntoView({ block: "start", behavior: "smooth" }), 400);
+    return () => clearTimeout(timer);
+  }, [wanted]);
   const preview = useLocation().pathname === '/preview';
   const [profile, setProfile] = useState<ProfileSummary | null>(null);
   const [profileError, setProfileError] = useState(false);

@@ -260,7 +260,7 @@ const Login = () => {
   }
 
   return (
-    <AuthLayout title="Welcome Back" subtitle="Sign in to your account">
+    <AuthLayout title="Welcome back" subtitle="Sign in to pick up your conversations">
       <form onSubmit={handleCredentialsSubmit} className="space-y-6">
         <div className="space-y-2">
           <Label

@@ -1,6 +1,7 @@
 
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { Search, MessageCircle, Plus, X } from "lucide-react";
+import { Search, Plus, X } from "lucide-react";
+import { BlissMark } from "./BlissLogo";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ActivePanel } from "@/pages/Index";
@@ -10,6 +11,8 @@ interface SidebarHeaderProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
   chatCount: number;
+  /** chatCount counts search matches rather than all chats. */
+  searching?: boolean;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
   /** Extra header buttons (starred messages). */
@@ -20,6 +23,7 @@ export const SidebarHeader = ({
   searchQuery, 
   onSearchChange, 
   chatCount, 
+  searching,
   activePanel, 
   onPanelChange,
   actions
@@ -28,14 +32,10 @@ export const SidebarHeader = ({
     <div className="p-4 pb-4 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-emerald-950/40 dark:via-teal-950/40 dark:to-cyan-950/40 border-b border-emerald-100/50 dark:border-emerald-900/50">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <div className="relative">
-            <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl flex items-center justify-center shadow-lg shadow-emerald-500/25">
-              <MessageCircle className="h-5 w-5 text-white" />
-            </div>
-          </div>
+          <BlissMark className="h-10 w-10 drop-shadow-md" />
           <div>
-            <h1 className="font-bold text-xl text-gray-900 dark:text-foreground tracking-tight">Whatsapp</h1>
-            <p className="text-xs text-gray-600 dark:text-muted-foreground font-medium">{chatCount} {chatCount === 1 ? 'chat' : 'chats'}</p>
+            <h1 className="font-bold text-xl text-gray-900 dark:text-foreground tracking-tight">Bliss</h1>
+            <p className="text-xs text-gray-600 dark:text-muted-foreground font-medium">{searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
