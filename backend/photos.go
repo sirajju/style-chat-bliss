@@ -28,7 +28,7 @@ func migratePhotoSchema(db *sql.DB) error {
 // photoVisibleSQL is a condition that the profile photo of owner (an SQL
 // expression) may be shown to the viewer. It takes the viewer's id twice.
 func photoVisibleSQL(owner string) string {
-	return fmt.Sprintf(`(%[1]s=? OR (COALESCE((SELECT photo_visibility FROM user_privacy WHERE user_id=%[1]s),'chats')='chats' AND EXISTS(SELECT 1 FROM participants pa JOIN participants pb ON pb.chat_id=pa.chat_id WHERE pa.user_id=%[1]s AND pb.user_id=?)))`, owner)
+	return fmt.Sprintf(`(%[1]s=? OR (COALESCE((SELECT photo_visibility FROM user_privacy WHERE user_id=%[1]s),'chats')='chats' AND EXISTS(SELECT 1 FROM participants pa JOIN participants pb ON pb.chat_id=pa.chat_id WHERE pa.user_id=%[1]s AND pb.user_id=? AND NOT EXISTS(SELECT 1 FROM user_blocks ub WHERE (ub.blocker=%[1]s AND ub.blocked=pb.user_id) OR (ub.blocker=pb.user_id AND ub.blocked=%[1]s)))))`, owner)
 }
 
 var errInvalidPhoto = errors.New("invalid photo")

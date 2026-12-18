@@ -136,7 +136,7 @@ func (s *server) react(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	var one int
-	err = s.db.QueryRowContext(ctx, "SELECT 1 FROM messages m WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?)", mid, chat, u.ID).Scan(&one)
+	err = s.db.QueryRowContext(ctx, "SELECT 1 FROM messages m WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.system IS NULL AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?)", mid, chat, u.ID).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "MESSAGE_NOT_FOUND")
 		return

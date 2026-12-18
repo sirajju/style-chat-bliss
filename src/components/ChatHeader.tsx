@@ -4,6 +4,9 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ArrowLeft, Phone, Video, Wallpaper as WallpaperIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WallpaperPicker } from "./appearance/WallpaperPicker";
+import { ChatOptionsMenu } from "./ChatOptionsMenu";
+import { timerLabel } from "@/lib/disappearing";
+import { Timer } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -98,6 +101,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
             <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
             <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
               {typing ? "Typing…" : statusText}
+              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1 inline-flex items-center gap-0.5 align-middle" title="Disappearing messages"><Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
             </p>
           </div>
         </div>
@@ -106,6 +110,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
           <Button aria-label="Chat wallpaper" title="Chat wallpaper" onClick={() => setShowWallpaper(true)} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <WallpaperIcon className="h-4 w-4" />
           </Button>
+          <ChatOptionsMenu chat={selectedChat} preview={preview} />
           {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack}/> : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
