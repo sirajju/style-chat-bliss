@@ -1,5 +1,7 @@
 # Development roadmap
 
+> Current state of the project, every phase and the pending work: see [PROJECT_STATUS.md](PROJECT_STATUS.md). The notes below predate the phased roadmap.
+
 Work exclusively on development; main is the original design reference. Preserve emerald/teal/cyan gradients, typography, avatar treatments, existing layout and branding. Improve unfinished components using existing shadcn primitives; no generic redesign or misleading success states.
 
 ## Current pass
