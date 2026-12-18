@@ -254,6 +254,12 @@ const Index = () => {
       if(ack.status===200)receiptSent.current[id]=incoming.id;
     }
   }, [fetch, fetchPage]);
+  // A recovery key was entered: older messages can now be decrypted.
+  useEffect(() => {
+    const again = () => { void refreshChats(); if (visibleChat.current) void refreshMessages(visibleChat.current); };
+    window.addEventListener("bliss:e2ee-restored", again);
+    return () => window.removeEventListener("bliss:e2ee-restored", again);
+  }, [refreshChats, refreshMessages]);
   useEffect(() => {
     if(preview) return;
     let stopped=false, running=false, queued=false;

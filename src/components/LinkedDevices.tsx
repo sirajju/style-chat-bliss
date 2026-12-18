@@ -5,7 +5,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { e2ee } from "@/lib/e2ee-client";
 
-type Device = { id: string; label: string; created: number; lastSeen: number };
+type Device = { id: string; label: string; created: number; lastSeen: number; recovery?: boolean };
 const day = (t: number) => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 
 /** Browsers that hold this account's encryption keys. */
@@ -18,7 +18,7 @@ export function LinkedDevices({ disabled = false }: { disabled?: boolean }) {
   useEffect(() => {
     if (disabled) return;
     void e2ee.currentDeviceId().then(setCurrent);
-    void fetch("/devices").then(r => { if (r.status === 200 && Array.isArray(r.data)) setList(r.data); });
+    void fetch("/devices").then(r => { if (r.status === 200 && Array.isArray(r.data)) setList(r.data.filter(d => !d.recovery)); });
   }, [fetch, disabled]);
 
   const unlink = async (d: Device) => {
@@ -46,7 +46,7 @@ export function LinkedDevices({ disabled = false }: { disabled?: boolean }) {
               </li>
             ))}
           </ul>}
-      <p className="text-xs text-muted-foreground">Each browser has its own encryption keys, stored only on that browser. A newly linked browser can't read messages sent before it was linked. Clearing this browser's site data removes its keys.</p>
+      <p className="text-xs text-muted-foreground">Each browser has its own encryption keys, stored only on that browser. A newly linked browser can't read messages sent before it was linked unless you enter your recovery key. Clearing this browser's site data removes its keys.</p>
     </section>
   );
 }

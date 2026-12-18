@@ -210,3 +210,79 @@ export async function safetyNumber(a: { userId: string; keys: string[] }, b: { u
   const [x, y] = await Promise.all([part(a), part(b)]);
   return a.userId < b.userId ? x + y : y + x;
 }
+
+// ---- recovery key ----
+//
+// An extra recipient "device" whose private key is sealed with a recovery code
+// (24 characters, 120 bits) and stored on the server. A new browser that is
+// given the code can open everything addressed to it. The code never leaves
+// the browser; a strong random code keeps an offline guess out of reach even
+// though the server holds the sealed key.
+
+export interface Sealed { v: 1; salt: string; iter: number; iv: string; ct: string }
+export interface RecoveryKeys { deviceId: string; enc: CryptoKeyPair }
+
+const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32
+const CODE_LENGTH = 24;
+const RECOVERY_ITER = 300_000;
+
+export function newRecoveryCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
+  const raw = Array.from(bytes, b => CODE_ALPHABET[b & 31]).join("");
+  return raw.match(/.{4}/g)!.join("-");
+}
+
+/** Canonical form of a typed code (case, spaces, dashes, O/0 and I/L/1 forgiven), or null. */
+export function normalizeRecoveryCode(input: string): string | null {
+  const s = input.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  return s.length === CODE_LENGTH && [...s].every(c => CODE_ALPHABET.includes(c)) ? s : null;
+}
+
+async function recoveryKek(code: string, salt: Uint8Array, iter: number) {
+  const norm = normalizeRecoveryCode(code);
+  if (!norm) throw new Error("invalid code");
+  const base = await crypto.subtle.importKey("raw", te.encode(norm), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+const recoveryAad = (userId: string) => te.encode("bliss-e2ee-v1 recovery|" + userId);
+
+/** Makes a recovery key: public keys to register, the sealed private key, and the code to show once. */
+export async function createRecovery(userId: string): Promise<{ code: string; enc: string; sig: string; sealed: Sealed }> {
+  const pair = await crypto.subtle.generateKey(ENC, true, ["deriveBits"]) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const pub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  // Only the public half of the signing key is kept: a recovery key never sends.
+  const signer = await crypto.subtle.generateKey(SIG, false, ["sign", "verify"]) as CryptoKeyPair;
+  const sig = b64(await crypto.subtle.exportKey("raw", signer.publicKey));
+  const code = newRecoveryCode();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const kek = await recoveryKek(code, salt, RECOVERY_ITER);
+  const body = te.encode(JSON.stringify({ k: b64(pkcs8), p: b64(pub) }));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: recoveryAad(userId) }, kek, body);
+  pkcs8.fill(0);
+  return { code, enc: b64(pub), sig, sealed: { v: 1, salt: b64(salt), iter: RECOVERY_ITER, iv: b64(iv), ct: b64(ct) } };
+}
+
+/** Opens a sealed recovery key with its code; throws if the code is wrong. */
+export async function openRecovery(userId: string, code: string, sealed: Sealed): Promise<{ enc: CryptoKeyPair; pub: string }> {
+  if (sealed?.v !== 1 || sealed.iter < 100_000 || sealed.iter > 5_000_000) throw new Error("unsupported");
+  const kek = await recoveryKek(code, unb64(sealed.salt), sealed.iter);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(sealed.iv), additionalData: recoveryAad(userId) }, kek, unb64(sealed.ct));
+  const { k, p } = JSON.parse(td.decode(plain)) as { k: string; p: string };
+  const privateKey = await crypto.subtle.importKey("pkcs8", unb64(k), ENC, false, ["deriveBits"]);
+  const publicKey = await crypto.subtle.importKey("raw", unb64(p), ENC, true, []);
+  return { enc: { privateKey, publicKey }, pub: p };
+}
+
+/** Decrypts with the recovery key (same envelope rules as a device). */
+export function decryptWithRecovery(chatId: string, userId: string, keys: RecoveryKeys, e: Envelope, devices: Map<string, DeviceKey>) {
+  return decryptEnvelope(chatId, { userId, deviceId: keys.deviceId, enc: keys.enc, sig: keys.enc }, e, devices);
+}
+
+type RecoveryRecord = RecoveryKeys & { userId: string };
+const recoveryRecord = (userId: string) => userId + "#recovery";
+export const loadRecovery = (userId: string) =>
+  idbDo<RecoveryRecord | undefined>("readonly", s => s.get(recoveryRecord(userId)) as IDBRequest<RecoveryRecord | undefined>).catch(() => undefined);
+export const saveRecovery = (userId: string, keys: RecoveryKeys) => idbDo("readwrite", s => s.put({ userId: recoveryRecord(userId), ...keys }));
+export const forgetRecovery = (userId: string) => idbDo("readwrite", s => s.delete(recoveryRecord(userId)));
