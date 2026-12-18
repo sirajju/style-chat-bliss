@@ -66,7 +66,7 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 	defer tx.Rollback()
 	res, err := tx.ExecContext(r.Context(), `INSERT INTO reports(id,message_id,reporter,reason)
  SELECT ?,m.id,?,? FROM messages m JOIN participants p ON p.chat_id=m.chat_id
- WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.body=? OR m.e2ee IS NOT NULL) AND m.sender_id<>? AND p.user_id=?
+ WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.body=? OR m.e2ee IS NOT NULL) AND m.sender_id<>? AND p.user_id=? AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=p.user_id)
  AND (EXISTS(SELECT 1 FROM reports WHERE message_id=m.id AND reporter=?2)
  OR ((SELECT count(*) FROM (SELECT 1 FROM reports WHERE reporter=?2 LIMIT 100))<100
  AND (SELECT count(*) FROM (SELECT 1 FROM reports LIMIT 10000))<10000
@@ -85,7 +85,7 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 		// Only disclose capacity to callers eligible to report this exact message.
 		var eligible int
 		err = tx.QueryRowContext(r.Context(), `SELECT 1 FROM messages m JOIN participants p ON p.chat_id=m.chat_id
- WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.body=? OR m.e2ee IS NOT NULL) AND m.sender_id<>? AND p.user_id=?`, id, chat, x.Text, u.ID, u.ID).Scan(&eligible)
+ WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.body=? OR m.e2ee IS NOT NULL) AND m.sender_id<>? AND p.user_id=? AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=p.user_id)`, id, chat, x.Text, u.ID, u.ID).Scan(&eligible)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "MESSAGE_NOT_FOUND")
 		} else if err != nil {
