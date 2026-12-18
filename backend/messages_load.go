@@ -12,7 +12,7 @@ var errScan = errors.New("message scan failed")
 // messageSelect returns messages as one viewer sees them (isOwn, bookmarked,
 // tick status, "You" in reply quotes). The list endpoint and typed events
 // share it so both always describe a message the same way.
-const messageSelect = "SELECT m.id,m.sender_id,(SELECT name FROM users WHERE id=m.sender_id),m.body,m.created,m.edited,COALESCE(at.name,''),COALESCE(length(at.data),0),COALESCE(q.id,0),COALESCE(q.body,''),COALESCE(u.name,''),COALESCE(q.sender_id,''),EXISTS(SELECT 1 FROM message_pins p WHERE p.message_id=m.id),EXISTS(SELECT 1 FROM message_bookmarks b WHERE b.message_id=m.id AND b.user_id=?),COALESCE((SELECT MIN(COALESCE(cr.read_id,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),COALESCE((SELECT MIN(COALESCE(cr.delivered,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0) FROM messages m LEFT JOIN message_attachments at ON at.message_id=m.id LEFT JOIN message_replies rr ON rr.message_id=m.id LEFT JOIN messages q ON q.id=rr.reply_id AND q.deleted=0 LEFT JOIN users u ON u.id=q.sender_id"
+const messageSelect = "SELECT m.id,m.sender_id,(SELECT name FROM users WHERE id=m.sender_id),m.body,m.created,m.edited,COALESCE(at.name,''),COALESCE((SELECT size FROM media WHERE id=at.media_id),length(at.data),0),COALESCE((SELECT mime FROM media WHERE id=at.media_id),''),COALESCE(q.id,0),COALESCE(q.body,''),COALESCE(u.name,''),COALESCE(q.sender_id,''),EXISTS(SELECT 1 FROM message_pins p WHERE p.message_id=m.id),EXISTS(SELECT 1 FROM message_bookmarks b WHERE b.message_id=m.id AND b.user_id=?),COALESCE((SELECT MIN(COALESCE(cr.read_id,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),COALESCE((SELECT MIN(COALESCE(cr.delivered,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0) FROM messages m LEFT JOIN message_attachments at ON at.message_id=m.id LEFT JOIN message_replies rr ON rr.message_id=m.id LEFT JOIN messages q ON q.id=rr.reply_id AND q.deleted=0 LEFT JOIN users u ON u.id=q.sender_id"
 
 // loadMessages returns up to limit messages with from <= id < before, newest first.
 func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, from int64, limit int) ([]map[string]any, error) {
@@ -27,8 +27,9 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 		var mid, created, edited, rid, readID, delivered int64
 		var author, sender, body, quoted, name, quoteSender, attachmentName string
 		var attachmentSize int64
+		var attachmentMime string
 		var pinned, bookmarked bool
-		if rows.Scan(&mid, &sender, &author, &body, &created, &edited, &attachmentName, &attachmentSize, &rid, &quoted, &name, &quoteSender, &pinned, &bookmarked, &readID, &delivered) != nil {
+		if rows.Scan(&mid, &sender, &author, &body, &created, &edited, &attachmentName, &attachmentSize, &attachmentMime, &rid, &quoted, &name, &quoteSender, &pinned, &bookmarked, &readID, &delivered) != nil {
 			return nil, errScan
 		}
 		status := "sent"
@@ -42,7 +43,11 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 			item["author"] = author
 		}
 		if attachmentName != "" {
-			item["attachment"] = map[string]any{"name": attachmentName, "size": attachmentSize}
+			att := map[string]any{"name": attachmentName, "size": attachmentSize}
+			if attachmentMime != "" {
+				att["mime"] = attachmentMime
+			}
+			item["attachment"] = att
 		}
 		if rid != 0 {
 			if quoteSender == u.ID {

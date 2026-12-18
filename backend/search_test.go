@@ -32,7 +32,7 @@ func TestSearchMessages(t *testing.T) {
 		t.Fatal(hit)
 	}
 	search(`{"query":"private"}`, 0, false)
-	if _, err := s.db.Exec("INSERT INTO message_attachments VALUES(2,'Invoice.PDF',X'00')"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO message_attachments(message_id,name,data) VALUES(2,'Invoice.PDF',X'00')"); err != nil {
 		t.Fatal(err)
 	}
 	if hit := search(`{"query":"invoice.pdf"}`, 1, false)[0]; hit.ID != "2" {
