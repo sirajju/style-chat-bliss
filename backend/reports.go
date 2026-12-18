@@ -153,7 +153,7 @@ func (s *server) decideReport(ctx context.Context, chat, reviewer, id, action st
 	case "dismiss":
 		_, err = tx.ExecContext(ctx, "DELETE FROM reports WHERE id=?", id)
 	case "remove":
-		_, err = tx.ExecContext(ctx, "UPDATE messages SET deleted=1 WHERE id=?", mid)
+		_, err = tx.ExecContext(ctx, "UPDATE messages SET deleted=1,deleted_at=unixepoch(),deleted_by=? WHERE id=?", moderationRemoval, mid)
 	default:
 		return errors.New("unknown action")
 	}

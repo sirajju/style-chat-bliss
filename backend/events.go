@@ -142,8 +142,9 @@ func (s *server) participants(ctx context.Context, chat string) []string {
 	return ids
 }
 
-// publishMessage tells every participant about a new, edited or deleted
-// message. Typed streams receive the message as that participant sees it.
+// publishMessage tells every participant about a new, edited, deleted or
+// restored message. Typed streams receive the message as that participant sees
+// it (a deleted message arrives as its tombstone).
 func (s *server) publishMessage(ctx context.Context, chat string, mid int64, op string) {
 	id := strconv.FormatInt(mid, 10)
 	for _, uid := range s.participants(ctx, chat) {
@@ -155,15 +156,12 @@ func (s *server) publishMessage(ctx context.Context, chat string, mid int64, op 
 			s.events.notify(uid)
 			continue
 		}
-		payload := map[string]any{"chat": chat, "op": op, "id": id}
-		if op != "delete" {
-			list, err := s.loadMessages(ctx, uid, chat, mid+1, mid, 1)
-			if err != nil || len(list) == 0 {
-				s.events.notify(uid)
-				continue
-			}
-			payload["message"] = list[0]
+		list, err := s.loadMessages(ctx, uid, chat, mid+1, mid, 1)
+		if err != nil || len(list) == 0 { // e.g. the viewer deleted it for themselves
+			s.events.notify(uid)
+			continue
 		}
+		payload := map[string]any{"chat": chat, "op": op, "id": id, "message": list[0]}
 		data, err := json.Marshal(payload)
 		if err != nil {
 			log.Printf("event encode: %v", err)

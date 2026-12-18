@@ -71,9 +71,16 @@ func TestMediaStoredOnDisk(t *testing.T) {
 		t.Fatalf("range: %d %q %s", rw.Code, rw.Body.Bytes(), rw.Header().Get("Content-Type"))
 	}
 
-	// Deleting the message removes the file and the row.
+	// Deleting keeps the file for the restore window; purge removes file and row.
 	request(t, s, "DELETE", "/chats/ab/messages/"+out.ID, "a", "", 200)
 	s.sweepMedia(context.Background())
+	if _, err := os.Stat(s.mediaPath(id)); err != nil {
+		t.Fatal("file removed before the restore window ended")
+	}
+	s.db.Exec("UPDATE messages SET deleted_at=0 WHERE id=?", out.ID)
+	if _, err := s.purgeDeleted(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(s.mediaPath(id)); !os.IsNotExist(err) {
 		t.Fatal("file survived delete and sweep")
 	}

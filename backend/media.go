@@ -297,12 +297,3 @@ func (s *server) sweepMedia(ctx context.Context) {
 		return nil
 	})
 }
-
-func (s *server) mediaJanitor() {
-	s.sweepMedia(context.Background())
-	t := time.NewTicker(10 * time.Minute)
-	defer t.Stop()
-	for range t.C {
-		s.sweepMedia(context.Background())
-	}
-}

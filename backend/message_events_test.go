@@ -64,15 +64,15 @@ func TestTypedMessageEvents(t *testing.T) {
 	nextEvent(t, a)
 
 	request(t, s, "DELETE", "/chats/ab/messages/"+sent.ID, "a", "", 200)
-	if e := nextEvent(t, b); e.Op != "delete" || e.ID != sent.ID || e.Message != nil {
+	if e := nextEvent(t, b); e.Op != "delete" || e.ID != sent.ID || e.Message["deleted"] != true || e.Message["text"] != "" {
 		t.Fatalf("delete %+v", e)
 	}
 
-	// The list endpoint still returns oldest first through the shared loader.
+	// The list endpoint returns oldest first, the deleted message as a tombstone.
 	list := request(t, s, "GET", "/chats/ab/messages", "b", "", 200)
 	var rows []map[string]any
 	json.Unmarshal(list.Body.Bytes(), &rows)
-	if len(rows) != 4 || rows[0]["id"] != "1" || rows[3]["id"] != "5" || rows[2]["isOwn"] != true {
+	if len(rows) != 5 || rows[0]["id"] != "1" || rows[3]["id"] != "5" || rows[2]["isOwn"] != true || rows[4]["deleted"] != true {
 		t.Fatalf("list %v", rows)
 	}
 }
