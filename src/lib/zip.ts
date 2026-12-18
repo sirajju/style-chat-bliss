@@ -16,7 +16,8 @@ const CRC_TABLE = (() => {
 
 export function crc32(data: Uint8Array): number {
   let c = 0xffffffff;
-  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  for (let i = 0; i < data.length; i++)
+    c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
@@ -77,5 +78,95 @@ export function makeZip(entries: ZipEntry[]): Blob {
   end.setUint16(10, entries.length, true);
   end.setUint32(12, size, true);
   end.setUint32(16, offset, true);
-  return new Blob([...parts, ...central, end.buffer], { type: "application/zip" });
+  return new Blob([...parts, ...central, end.buffer], {
+    type: "application/zip",
+  });
+}
+
+// Only accept the stored, UTF-8 ZIP subset emitted above. Never extract paths
+// to a filesystem or decompress arbitrary uploads.
+export async function readZip(blob: Blob) {
+  const files = new Map<string, Blob>();
+  const invalid = () => new Error("Invalid or unsupported Bliss ZIP");
+  if (blob.size < 22 || blob.size > 600 * 1024 * 1024) throw invalid();
+  const end = new DataView(await blob.slice(-22).arrayBuffer());
+  const count = end.getUint16(10, true),
+    size = end.getUint32(12, true),
+    start = end.getUint32(16, true);
+  if (
+    end.getUint32(0, true) !== 0x06054b50 ||
+    end.getUint32(4, true) !== 0 ||
+    end.getUint16(8, true) !== count ||
+    end.getUint16(20, true) !== 0 ||
+    !count ||
+    size > 32 * 1024 * 1024 ||
+    start + size !== blob.size - 22
+  )
+    throw invalid();
+  const directory = new DataView(
+    await blob.slice(start, start + size).arrayBuffer(),
+  );
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let pos = 0,
+    offset = 0;
+  for (let i = 0; i < count; i++) {
+    const word = (n: number) => directory.getUint16(pos + n, true);
+    const long = (n: number) => directory.getUint32(pos + n, true);
+    if (
+      pos + 46 > size ||
+      long(0) !== 0x02014b50 ||
+      word(8) !== 0x800 ||
+      word(10) !== 0 ||
+      long(20) !== long(24) ||
+      word(30) ||
+      word(32) ||
+      word(34) ||
+      long(42) !== offset
+    )
+      throw invalid();
+    const length = word(28),
+      bytes = long(20);
+    if (
+      !length ||
+      length > 1024 ||
+      pos + 46 + length > size ||
+      bytes > 64 * 1024 * 1024 ||
+      offset + 30 + length + bytes > start
+    )
+      throw invalid();
+    const name = decoder.decode(
+      new Uint8Array(directory.buffer, pos + 46, length),
+    );
+    if (
+      files.has(name) ||
+      name.includes("\\") ||
+      name.includes("\0") ||
+      name.split("/").some((p) => !p || p === "." || p === "..")
+    )
+      throw invalid();
+    const header = new DataView(
+      await blob.slice(offset, offset + 30 + length).arrayBuffer(),
+    );
+    if (
+      header.getUint32(0, true) !== 0x04034b50 ||
+      header.getUint16(6, true) !== 0x800 ||
+      header.getUint16(8, true) !== 0 ||
+      header.getUint32(14, true) !== long(16) ||
+      header.getUint32(18, true) !== bytes ||
+      header.getUint32(22, true) !== bytes ||
+      header.getUint16(26, true) !== length ||
+      header.getUint16(28, true) ||
+      decoder.decode(new Uint8Array(header.buffer, 30)) !== name
+    )
+      throw invalid();
+    offset += 30 + length;
+    const file = blob.slice(offset, offset + bytes);
+    if (crc32(new Uint8Array(await file.arrayBuffer())) !== long(16))
+      throw invalid();
+    files.set(name, file);
+    offset += bytes;
+    pos += 46 + length;
+  }
+  if (offset !== start || pos !== size) throw invalid();
+  return files;
 }

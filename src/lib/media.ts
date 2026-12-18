@@ -3,7 +3,7 @@ import type { Message } from "@/pages/Index";
 export type Attachment = NonNullable<Message["attachment"]>;
 export type MediaKind = "image" | "video" | "audio" | "document";
 
-const API_BASE: string = import.meta.env.VITE_API_BASE_URL || "/api";
+const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
 
 /** URL of an attachment for inline display (cookie-authenticated, same origin). */
 export function mediaUrl(chatId: string, messageId: string, thumb = false) {

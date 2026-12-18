@@ -1,3 +1,4 @@
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Lock, LockOpen, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ function MemberNumber({ chatId, member }: { chatId: string; member: ChatKeys["me
           {member.name}'s safety number changed since you verified it. This happens when they link or remove a browser. Compare it again.
         </p>
       )}
+      <QRCodeSVG className="mx-auto" size={168} value={number} marginSize={4} title="Safety number QR code"/>
+      <p className="text-xs text-muted-foreground">Scan with a QR reader and compare all 60 digits on both devices before marking verified.</p>
       <Digits value={number} />
       <div className="flex items-center justify-between gap-2">
         <span className={`flex items-center gap-1.5 text-sm ${verified === number ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>

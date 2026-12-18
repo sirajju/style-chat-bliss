@@ -1,3 +1,7 @@
+import { ImportChats } from "./ImportChats";
+import { CallHistory } from "./CallHistory";
+import { Phone } from "lucide-react";
+import { InstallBliss } from "./InstallBliss";
 import { PushSettings } from "./PushSettings";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
@@ -141,7 +145,8 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
     {
       title: 'Chats',
       items: [
-        { icon: FileArchive, label: 'Chat backup', description: 'Export your chats, with or without media' },
+        { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
+        { icon: FileArchive, label: 'Chat backup', description: 'Export or import a Bliss ZIP' },
       ]
     },
     {
@@ -201,6 +206,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
           </div>
         </div>
 
+        <InstallBliss/>
         {/* Quick Settings */}
         <div className="p-4 border-b border-gray-100 dark:border-border">
           <h3 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
@@ -278,7 +284,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         </div>
       </div>
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] rounded-2xl overflow-y-auto p-4 sm:p-6"><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3">
               <span>Message alerts</span>
@@ -297,8 +303,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
               "Browser alerts also enable in-app alerts. Keep Bliss open in a background tab to receive them. Sender names and message text stay hidden outside Bliss."}
             </p>
           </div> :
+          section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
           section === "Theme" ? <AppearanceSettings signedIn={!preview} /> :
-          section === "Chat backup" ? <ChatBackupSetting disabled={preview} /> :
+          section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
           section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}

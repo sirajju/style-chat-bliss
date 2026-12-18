@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Bliss Messenger",
+  "short_name": "Bliss",
+  "description": "Private chats on your own server",
+  "start_url": "/chat",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0d9488",
+  "background_color": "#101d20",
+  "icons": [
+    {"src":"/bliss-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/bliss-512.png","sizes":"512x512","type":"image/png"},
+    {"src":"/bliss-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+  ],
+  "shortcuts": [{"name":"New chat","url":"/new-chat"},{"name":"Settings","url":"/settings"}]
+}

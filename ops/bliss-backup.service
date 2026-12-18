@@ -1,0 +1,9 @@
+[Unit]
+Description=Encrypted off-machine Bliss backup
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/bliss/backup.env
+ExecStart=/bin/bash %h/.config/bliss/backup.sh
+UMask=0077
+TimeoutStartSec=2h

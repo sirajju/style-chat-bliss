@@ -85,6 +85,12 @@ export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
           ? "Receive private alerts even with Bliss closed. Replaces browser alerts on this device until sign-out or session expiry. Your browser’s push service delivers them."
           : "Requires a supported browser and trusted HTTPS or localhost."}
       </p>
+      {enabled && <button type="button" className="text-sm font-medium underline" onClick={async()=>{
+        try {
+          const worker=await navigator.serviceWorker.ready;
+          await worker.showNotification("Bliss",{body:"Notifications are enabled on this device.",icon:"/bliss-192.png",tag:"bliss-local-test"});
+        } catch {setError("Check notification permissions for this site.")}
+      }}>Test local notification</button>}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

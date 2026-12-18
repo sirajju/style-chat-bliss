@@ -35,3 +35,18 @@ for i in z.infolist():
   assert.match(lines[1], /^Ben Thomas\/media\/00001-photo é\.jpg 70000 /);
   assert.match(lines[2], /^empty\.json 0 /);
 });
+
+import {readZip} from "../src/lib/zip.ts";
+test("import checks file contents and refuses unsafe paths",async()=>{
+ const data=new TextEncoder().encode("hello");
+ const blob=makeZip([{name:"chat.json",data}]);
+ const files=await readZip(blob);
+ assert.equal(await files.get("chat.json").text(),"hello");
+ const bytes=new Uint8Array(await blob.arrayBuffer());
+ bytes[39]^=1;
+ await assert.rejects(readZip(new Blob([bytes])));
+ for(const name of ["../chat.json","/etc/x","media/../x","a\\b"]){
+   await assert.rejects(readZip(makeZip([{name,data}])));
+ }
+ await assert.rejects(readZip(makeZip([{name:"x",data},{name:"x",data}])));
+});

@@ -165,6 +165,7 @@ func (s *server) purgeDeleted(ctx context.Context) (int, error) {
 func (s *server) janitor() {
 	ctx := context.Background()
 	tick := func(i int) {
+		_, _ = s.db.ExecContext(ctx, "DELETE FROM status_updates WHERE created<=unixepoch()-86400")
 		if n, err := s.purgeDeleted(ctx); err != nil {
 			log.Printf("purge: %v", err)
 		} else if n > 0 {

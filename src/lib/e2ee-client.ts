@@ -108,13 +108,15 @@ class E2EEClient {
   async verification(chatId: string): Promise<"verified" | "changed" | null> {
     const keys = await this.chatKeys(chatId);
     const others = keys?.members.filter(m => !m.me) ?? [];
-    if (!others.length) return null;
+    if (!others.length || !keys) return null;
+    const key = this.deviceKey(chatId, keys);
+    if (!localStorage.getItem(key)) localStorage.setItem(key, this.deviceList(keys));
     let all = true;
     for (const m of others) {
       const stored = localStorage.getItem(`bliss-verified:${chatId}:${m.userId}`);
       if (!stored) { all = false; continue; }
       const now = await this.safetyNumberWith(chatId, m.userId);
-      if (now && now !== stored) return "changed";
+      if (!now || now !== stored) return "changed";
     }
     return all ? "verified" : null;
   }
@@ -124,16 +126,43 @@ class E2EEClient {
     return k.members.filter(m => !k.devices.some(d => d.userId === m.userId && !d.revoked));
   }
 
-  /**
-   * Encrypts for everyone in the chat, or returns null when the chat should stay
-   * plain for now (not yet encrypted and someone has no device).
-   */
+  private deviceKey(chatId:string,keys:ChatKeys) {
+    return "bliss-devices:"+keys.members.find(m=>m.me)?.userId+":"+chatId;
+  }
+
+  private deviceList(keys:ChatKeys) {
+    return JSON.stringify(keys.devices.filter(d=>!d.revoked).map(d=>[d.userId,d.id,d.enc,d.sig].join(":")).sort());
+  }
+
+  // Check the exact recipients used for this send, including retries and file uploads.
+  private async checkRecipients(chatId:string,keys:ChatKeys) {
+    const key=this.deviceKey(chatId,keys);
+    const previous=localStorage.getItem(key);
+    const current=this.deviceList(keys);
+    const changed=!!previous && previous!==current;
+    const own=keys.members.find(m=>m.me);
+    if(!own || own.userId!==this.userId)throw Error("Account changed");
+    const signatures=(id:string)=>keys.devices.filter(d=>d.userId===id&&!d.revoked).map(d=>d.sig);
+    for(const member of keys.members){
+      if(member.me)continue;
+      const verified=localStorage.getItem(`bliss-verified:${chatId}:${member.userId}`);
+      if(!verified)continue;
+      const actual=await safetyNumber({userId:own.userId,keys:signatures(own.userId)},{userId:member.userId,keys:signatures(member.userId)});
+      if(verified!==actual){
+        window.alert("A verified safety number has changed. Open Encryption and verify the new number before sending.");
+        throw Error("Verification required");
+      }
+    }
+    if(changed && !window.confirm("The devices or members in this chat have changed. Cancel to compare safety numbers, or continue sending to the current devices."))throw Error("Send cancelled");
+    localStorage.setItem(key,current);
+  }
+
   /** Whether a message sent now would be encrypted; throws if it must be but can't. */
-  async mode(chatId: string, force = false): Promise<"e2ee" | "plain"> {
+  async mode(chatId: string, _force = false): Promise<"e2ee" | "plain"> {
     const me = await this.me();
-    let keys = await this.chatKeys(chatId, force);
-    if (keys && me?.deviceId && !keys.devices.some(d => d.id === me.deviceId && !d.revoked)) keys = await this.chatKeys(chatId, true);
+    const keys = await this.chatKeys(chatId, true);
     if (!keys) throw new Error("keys unavailable");
+    await this.checkRecipients(chatId,keys);
     const ready = !!me?.deviceId && keys.devices.some(d => d.id === me.deviceId && !d.revoked);
     if (!ready) {
       if (keys.encrypted) throw new Error("this browser has no encryption keys");
@@ -142,11 +171,11 @@ class E2EEClient {
     return !keys.encrypted && this.missing(keys).length ? "plain" : "e2ee";
   }
 
-  async encrypt(chatId: string, payload: Payload, force = false): Promise<Envelope | null> {
+  async encrypt(chatId: string, payload: Payload, _force = false): Promise<Envelope | null> {
     const me = await this.me();
-    let keys = await this.chatKeys(chatId, force);
-    if (keys && me?.deviceId && !keys.devices.some(d => d.id === me.deviceId && !d.revoked)) keys = await this.chatKeys(chatId, true);
+    const keys = await this.chatKeys(chatId, true);
     if (!keys) throw new Error("keys unavailable");
+    await this.checkRecipients(chatId,keys);
     const ready = !!me?.deviceId && keys.devices.some(d => d.id === me.deviceId && !d.revoked);
     if (!ready) {
       if (keys.encrypted) throw new Error("this browser has no encryption keys");
@@ -154,6 +183,25 @@ class E2EEClient {
     }
     if (!keys.encrypted && this.missing(keys).length) return null;
     return encryptPayload(chatId, me!, keys.devices, payload);
+  }
+
+  async encryptStatus(chatId: string, text: string) {
+    const me = await this.me();
+    const keys = await this.chatKeys(chatId, true);
+    if (!me?.deviceId || !keys || this.missing(keys).length) throw Error("Missing device");
+    await this.checkRecipients(chatId, keys);
+    return encryptPayload("status:" + chatId, me, keys.devices, {t: text});
+  }
+
+  async openStatus(chatId: string, author:string, envelope:Envelope) {
+    const me = await this.me();
+    const keys = await this.chatKeys(chatId);
+    const devices = new Map(keys?.devices.map(d=>[d.id,d]));
+    if (me && devices.get(envelope.s)?.userId === author) {
+      const result = await decryptEnvelope("status:" + chatId, me, envelope, devices);
+      if (result.ok && typeof result.payload.t==="string") return result.payload.t;
+    }
+    return "This device can't decrypt this update.";
   }
 
   private async open(chatId: string, env: Envelope): Promise<{ ok: boolean; text: string; payload?: Payload }> {

@@ -60,7 +60,10 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
     const original = document.title;
     const count = chats.reduce((total, chat) => total + (chat.archived || isMuted(chat) ? 0 : chat.unreadCount), 0);
     if (account) document.title = count ? '(' + count + ') Bliss' : 'Bliss';
-    return () => { document.title = original; };
+    if (account && "setAppBadge" in navigator) {
+      void (count ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(()=>{});
+    }
+    return () => { document.title = original; if ("clearAppBadge" in navigator) void navigator.clearAppBadge().catch(()=>{}); };
   }, [account, chats]);
 
   useEffect(() => {

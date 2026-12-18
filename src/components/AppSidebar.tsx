@@ -7,6 +7,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
+import { StatusUpdates } from "./StatusUpdates";
 import { useState } from "react";
 import { QuickActions } from "./QuickActions";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
@@ -136,6 +137,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
       </SidebarHeader>
       
       <SidebarContent className="p-2 overscroll-contain">
+        {onOpenStarred && !archiveView && !query && <StatusUpdates chats={chats}/>}
         {archiveView && !query && (
           <div className="mb-1 flex items-center gap-2 px-1">
             <button type="button" onClick={() => setShowArchived(false)} aria-label="Back to chats"

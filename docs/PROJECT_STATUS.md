@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7f, UI polish and welcome).
+Development now includes Phases 7g–7j and device verification safeguards. Phase 7f is the last documented server deployment.
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -12,13 +12,10 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 - **Live:** everything through Phase 7f runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #22) is merged into `development`; there are no open PRs.
 - **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
-- **Latest:** Phase 7f polished the UI: Bliss branding everywhere (the old "Whatsapp" name and logo are gone), an honest landing page, a welcome screen with a getting-started checklist, and tidier phone layouts (PR #22).
+- **Last deployed:** Phase 7f polished the UI: Bliss branding everywhere (the old "Whatsapp" name and logo are gone), an honest landing page, a welcome screen with a getting-started checklist, and tidier phone layouts (PR #22).
 - **Earlier fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
-- **Next up (in order):**
-  1. Install as an app (PWA), better offline behaviour, notification polish.
-  2. Calls: call history and a TURN relay so calls connect across networks.
-  3. Status / stories that disappear after 24 h.
-  4. Security follow-ups, starting with a QR code for safety numbers and a warning before sending when a contact's devices change.
+- **New in source:** installable app shell and offline reconnect, notification badges and a local display test, call history and optional TURN credentials, 24-hour encrypted text updates, passphrase-protected read-only ZIP imports, QR safety numbers and device-change checks. See [setup and limitations](../backend/README.md).
+- **Before deployment:** configure the optional TURN relay and backup destination, test on real phones and verify provider delivery. The scheduled backup is opt-in. ZIP imports never add messages to the live conversation.
 - **On hold (by request):** group features: mentions, polls, invite links, admin-only messaging, member approval, group calls, sender keys.
 - **Needs you:** testing on real phones, and deciding if and when `development` should be promoted (`main` is left untouched).
 
@@ -52,7 +49,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 
 ---
 
-## Where it runs
+## Where it runs (last documented deployment)
 
 - **Server:** Ubuntu machine on the LAN (`192.168.1.230`), running as a systemd **user** service `bliss` that restarts automatically and starts on boot.
   - Binary: `~/bliss/bliss`
@@ -423,21 +420,21 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - [ ] History transfer from an old browser to a new one (covers messages from before a recovery key existed).
 - [ ] Forward secrecy: double ratchet, or periodically rotated keys.
 - [ ] Sender keys for large groups (today every message wraps a key per device).
-- [ ] QR code for comparing safety numbers.
+- [x] QR code for comparing safety numbers.
 - [ ] Optional sender-side link previews embedded in the encrypted message.
 - [ ] Encrypt reactions and other small metadata where practical.
-- [ ] Prompt the user when a contact's devices change before sending (today there's only a notice).
+- [x] Check devices before sending. Changed verified numbers block sending pending review.
 
 ### Phase 7: WhatsApp parity (in progress)
 - [x] Contact info: view a friend's profile (7a).
 - [x] Chat management: archive, mute, pin chats, mark unread (7b).
 - [x] Starred / bookmarked messages view; message info screen (delivered / read per person) (7c).
 - [x] Location and contact cards (7d).
-- [x] Chat export and backup for users (7e). Import / restore is not built yet.
-- [ ] **Next:** installable PWA, better offline behaviour, push notification polish.
-- [ ] Calls: a TURN server for calls across networks, call history.
-- [ ] Status / stories (24 h).
-- [ ] Restore / import a chat export.
+- [x] Chat export and backup for users (7e). Private ZIP imports are available in Settings.
+- [x] Installable PWA, offline shell, automatic reconnect and notification controls.
+- [x] Call history and TURN client support. Deployment of a relay is separate.
+- [x] Encrypted text updates (24 h). Photo and video stories remain future work.
+- [x] Restore a ZIP as a private browser archive.
 
 On hold (group features, by request):
 - [ ] Mentions in groups, polls.
@@ -447,7 +444,7 @@ On hold (group features, by request):
 ### Operations and housekeeping
 - [ ] Revisit keyless local animations after the PWA work. Keep external GIF search off until a compatible integration is verified.
 - [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish, Phase 6 and Phase 6b (voice notes and GIFs over encryption not yet exercised in a browser).
-- [ ] Fix or remove the three broken frontend tests (`tests/attachment-preview`, `audio-preview`, `media-tracks`); they import `src/lib/attachment-preview.mjs`, which no longer exists.
-- [ ] Automated off-machine backups of `~/bliss` (today backups happen only before deploys).
+- [x] Replace the retired preview tests with media rendering and album regressions.
+- [ ] Enable the off-machine backup timer in `ops/` and run a restore drill on the target host.
 - [ ] CI that runs `npm run build:ubuntu` and the Go race tests on each PR.
 - [ ] Decide when `development` is promoted.
