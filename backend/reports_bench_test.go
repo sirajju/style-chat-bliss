@@ -87,15 +87,15 @@ SELECT i,'target','a','unreported',2 FROM n;
    }
    for _, tc := range []struct{ chat string; want int }{{"target",50},{"other",500},{"absent",0}} {
     b.Run(tc.chat, func(b *testing.B) {
-     stmt, err := db.Prepare(`SELECT count(*) FROM (SELECT 1 FROM reports q CROSS JOIN messages qm ON qm.id=q.message_id WHERE qm.chat_id=? LIMIT 500)`)
+     stmt, err := db.Prepare(conversationReportQuotaSQL)
      if err != nil { b.Fatal(err) }
      defer stmt.Close()
      var got int
-     if err = stmt.QueryRow(tc.chat).Scan(&got); err != nil || got != tc.want { b.Fatal(got,err) }
+     if err = stmt.QueryRow(nil, nil, nil, nil, tc.chat).Scan(&got); err != nil || got != tc.want { b.Fatal(got,err) }
      b.ReportAllocs()
      b.ResetTimer()
      for i:=0; i<b.N; i++ {
-      if err = stmt.QueryRow(tc.chat).Scan(&got); err != nil || got != tc.want { b.Fatal(got,err) }
+      if err = stmt.QueryRow(nil, nil, nil, nil, tc.chat).Scan(&got); err != nil || got != tc.want { b.Fatal(got,err) }
      }
     })
    }
