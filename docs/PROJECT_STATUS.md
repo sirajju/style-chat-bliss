@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 6).
+Last updated: 2026-12-18 (after Phase 6b).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -20,8 +20,8 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 4 | Reactions, stickers, GIFs | #10 | Merged, live (GIFs need a key) |
 | 5 | Blocking, disappearing messages, view once | #11 | Merged, live |
 | 5 polish | Phase 5 UI matched to the app after a browser review | #12 | Merged, live |
-| 6 | End-to-end encrypted message text | #13 | **Open**, live on the server |
-| 6b | End-to-end encrypted media | — | Next |
+| 6 | End-to-end encrypted message text | #13 | Merged, live |
+| 6b | End-to-end encrypted media | #14 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -48,6 +48,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-095537-pre-phase5` | Phase 5 |
 | `20261218-101222-pre-phase5-polish` | Phase 5 polish |
 | `20261218-103052-pre-phase6` | Phase 6 |
+| `20261218-110131-pre-phase6b` | Phase 6b |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -151,7 +152,7 @@ Database migrations only ever add things, but an older binary won't know about t
   - Photos no longer overflow on phones.
   - The browser's default focus rings were replaced with the app's colours.
 
-### Phase 6: end-to-end encrypted message text (PR #13, open)
+### Phase 6: end-to-end encrypted message text (PR #13)
 - **Devices:**
   - Every browser creates two P-256 key pairs: ECDH to receive, ECDSA to sign.
   - The private keys are non-extractable and live only in that browser's IndexedDB.
@@ -179,6 +180,28 @@ Database migrations only ever add things, but an older binary won't know about t
   - each read the other's messages;
   - the database held only ciphertext;
   - both computed the same safety number.
+
+### Phase 6b: end-to-end encrypted media (PR #14)
+- **Every attachment in an encrypted chat is encrypted in the sender's browser:** photos, videos, voice notes, files, stickers, GIFs and view-once media.
+  - Each file gets its own random AES-256-GCM key; its thumbnail is encrypted separately.
+  - The key, real file name, type, size, dimensions, duration, waveform and blurred preview go inside the signed message envelope (`f`).
+  - The server stores opaque bytes (`application/x-bliss-e2ee`, named `encrypted`) and an empty message body. A swapped file fails decryption.
+- **Server:**
+  - `POST /chats/{chat}/blobs` stores an encrypted upload as pending: it counts against the 512 MiB quota, at most 24 can be pending per user, and unclaimed ones are swept after an hour.
+  - `POST /chats/{chat}/messages` takes `"media": {file, thumb, kind, viewOnce}` with the envelope and claims the caller's own pending blobs.
+  - The media and view-once routes serve encrypted files as `application/octet-stream`. View once still opens one time per recipient, and the file is deleted afterwards.
+  - Plain uploads, stickers and GIFs are refused with `E2EE_REQUIRED` once a chat is encrypted.
+  - `GET /gifs/file` lets the sender's browser fetch a GIF through the server and send it encrypted, so the server no longer learns which GIF went to which chat.
+- **Browser:**
+  - Tiles, albums, the viewer, video, voice notes, stickers, GIFs and view once decrypt into object URLs. Downloads save the decrypted file under its real name.
+  - Forwarding decrypts and re-encrypts for the target chat. Saving a received sticker decrypts it first.
+  - Chat-list previews and reply quotes ("📷 Photo", "🎤 Voice message", "📄 name") come from the envelope.
+  - Editing a caption keeps the file details.
+  - Files this browser can't decrypt show an explanation.
+- **Verified with two browser profiles:**
+  - Asha sent a photo, a document, a view-once photo and a sticker; Ben's browser displayed, opened and downloaded all of them.
+  - Every stored file starts with random bytes; the document text and the file names appear nowhere in the database or on disk.
+  - The view-once file was deleted after Ben opened it.
 
 ---
 
@@ -236,7 +259,10 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - Blocking is enforced on the server.
 
 **Limits:**
-- **Media is not end-to-end encrypted yet:** photos, video, voice, files, stickers, GIFs and view-once media. The server can read them, and the attachment file name appears in the chat-list preview. The Encryption screen says so. This is Phase 6b.
+- **Media sent before a chat became encrypted stays as it was** (readable by the server); only new media is encrypted.
+- **Media size and timing are visible:** the server sees how large each encrypted file is and whether it has a thumbnail, sticker or GIF flag.
+- **GIF searches go through the server**, which sees the search terms and which GIF a user fetched, but not which chat it was sent to.
+- **Encrypted videos download fully before they play**, since the browser decrypts the whole file (25 MiB limit).
 - **Metadata is visible to the server:** who talks to whom and when, reactions (emoji), read receipts, typing, group names and membership, disappearing-timer settings.
 - **No forward secrecy:** there's no double ratchet. If a device's keys are compromised, past messages sent to it can be read.
 - **Key distribution:** the server hands out public keys. Comparing safety numbers is what defeats a malicious key swap.
@@ -248,15 +274,9 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 
 ## Pending work
 
-### Phase 6b: end-to-end encrypted media (next)
-- [ ] Encrypt files in the browser with a per-file AES-GCM key. The key, real file name, MIME type, size, dimensions, waveform and duration go inside the message envelope; the server stores only the ciphertext blob.
-- [ ] Encrypted thumbnails and placeholders, decrypted in the browser; the media viewer and audio player read from decrypted blobs.
-- [ ] Encrypted stickers. Decide whether GIFs (fetched by the server) stay server-visible or are re-encrypted by the sender after download.
-- [ ] View once over E2EE: the server can still enforce one download per recipient.
-- [ ] Remove the server-generated preview text ("Attachment: name", "Sticker", "GIF") from encrypted chats.
-- [ ] Albums, forwarding (re-encrypt for the target chat) and range requests for large videos (chunked encryption).
-
 ### Phase 6 follow-ups
+- [ ] Chunked media encryption so large encrypted videos can stream and seek.
+- [ ] Pad encrypted files to size buckets to hide exact sizes.
 - [ ] Key backup / recovery (passphrase-encrypted), or history transfer to a newly linked device.
 - [ ] Forward secrecy: double ratchet, or periodically rotated keys.
 - [ ] Sender keys for large groups (today every message wraps a key per device).
@@ -277,8 +297,8 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 
 ### Operations and housekeeping
 - [ ] Add a GIF API key (`~/bliss/bliss-gif.json`). GIFs have only been tested against a fake provider.
-- [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish and Phase 6.
+- [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish, Phase 6 and Phase 6b (voice notes and GIFs over encryption not yet exercised in a browser).
 - [ ] Fix or remove the three broken frontend tests (`tests/attachment-preview`, `audio-preview`, `media-tracks`); they import `src/lib/attachment-preview.mjs`, which no longer exists.
 - [ ] Automated off-machine backups of `~/bliss` (today backups happen only before deploys).
 - [ ] CI that runs `npm run build:ubuntu` and the Go race tests on each PR.
-- [ ] Merge PR #13 into `development`; decide when `development` is promoted.
+- [ ] Decide when `development` is promoted.
