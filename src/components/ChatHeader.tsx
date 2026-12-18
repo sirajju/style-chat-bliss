@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { WallpaperPicker } from "./appearance/WallpaperPicker";
 import { ChatOptionsMenu } from "./ChatOptionsMenu";
 import { timerLabel } from "@/lib/disappearing";
-import { Timer } from "lucide-react";
+import { ShieldAlert, ShieldCheck, Timer } from "lucide-react";
+import { e2ee } from "@/lib/e2ee-client";
 import { useAxios } from "@/hooks/use-axios";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -20,9 +21,27 @@ interface ChatHeaderProps {
   typing?: boolean;
   previewMessages?: Message[];
   onBack: () => void;
+  /** Opens the Encryption screen (safety numbers). */
+  onVerify?: () => void;
 }
 
-export function ChatHeader({ previewMessages, onBack, selectedChat, typing = false }: ChatHeaderProps) {
+/** Verified / changed state of an encrypted chat's safety numbers on this browser. */
+function useVerification(chatId: string, encrypted: boolean) {
+  const [state, setState] = useState<"verified" | "changed" | null>(null);
+  useEffect(() => {
+    setState(null);
+    if (!encrypted) return;
+    let live = true;
+    const check = () => { void e2ee.verification(chatId).then(v => { if (live) setState(v); }).catch(() => {}); };
+    check();
+    window.addEventListener("bliss:e2ee-keys", check);
+    return () => { live = false; window.removeEventListener("bliss:e2ee-keys", check); };
+  }, [chatId, encrypted]);
+  return state;
+}
+
+export function ChatHeader({ previewMessages, onBack, selectedChat, typing = false, onVerify }: ChatHeaderProps) {
+  const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify);
   const navigate = useNavigate();
   const { toast } = useToast();
   const {fetch,loading}=useAxios();
@@ -98,7 +117,17 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
             )}
           </button>
           <div className="min-w-0">
-            <h3 className="font-semibold text-foreground truncate">{selectedChat.name}</h3>
+            <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+              <span className="truncate">{selectedChat.name}</span>
+              {verification === "verified" && (
+                <button type="button" onClick={onVerify} title="Safety number verified" aria-label="Safety number verified. Show encryption details"
+                  className="shrink-0 rounded-full text-emerald-600 focus-visible:outline focus-visible:outline-2 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" /></button>
+              )}
+              {verification === "changed" && (
+                <button type="button" onClick={onVerify} title="Safety number changed: compare it again" aria-label="Safety number changed. Compare it again"
+                  className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 focus-visible:outline focus-visible:outline-2 dark:bg-amber-950/60 dark:text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Changed</button>
+              )}
+            </h3>
             <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
               {typing ? "Typing…" : statusText}
               {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1.5 inline-flex items-center gap-1 align-middle" title="Disappearing messages"><span aria-hidden="true">·</span><Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}

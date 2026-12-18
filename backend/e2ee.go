@@ -86,7 +86,7 @@ func checkEnvelope(ctx context.Context, q rowQuerier, chat, uid string, raw json
 		return "", errEnvelope
 	}
 	var ok int
-	if q.QueryRowContext(ctx, "SELECT 1 FROM user_devices WHERE id=? AND user_id=? AND revoked=0", e.S, uid).Scan(&ok) != nil {
+	if q.QueryRowContext(ctx, "SELECT 1 FROM user_devices WHERE id=? AND user_id=? AND revoked=0 AND backup=0", e.S, uid).Scan(&ok) != nil {
 		return "", errEnvelope
 	}
 	seen := map[string]bool{}
@@ -246,7 +246,7 @@ func (s *server) notifyDevicePeers(ctx context.Context, uid string) {
 
 // GET /devices: the caller's linked devices.
 func (s *server) devices(w http.ResponseWriter, r *http.Request, u user) {
-	rows, err := s.db.QueryContext(r.Context(), "SELECT id,label,created,last_seen FROM user_devices WHERE user_id=? AND revoked=0 ORDER BY created", u.ID)
+	rows, err := s.db.QueryContext(r.Context(), "SELECT id,label,created,last_seen,backup FROM user_devices WHERE user_id=? AND revoked=0 ORDER BY created", u.ID)
 	if err != nil {
 		fail(w, 500, "DEVICE_FAILED")
 		return
@@ -256,11 +256,12 @@ func (s *server) devices(w http.ResponseWriter, r *http.Request, u user) {
 	for rows.Next() {
 		var id, label string
 		var created, seen int64
-		if rows.Scan(&id, &label, &created, &seen) != nil {
+		var backup bool
+		if rows.Scan(&id, &label, &created, &seen, &backup) != nil {
 			fail(w, 500, "DEVICE_FAILED")
 			return
 		}
-		out = append(out, map[string]any{"id": id, "label": label, "created": created, "lastSeen": seen})
+		out = append(out, map[string]any{"id": id, "label": label, "created": created, "lastSeen": seen, "recovery": backup})
 	}
 	send(w, 200, out)
 }
@@ -283,6 +284,10 @@ func (s *server) revokeDevice(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 404, "DEVICE_NOT_FOUND")
 		return
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM key_backups WHERE user_id=? AND device_id=?", u.ID, r.PathValue("device")); err != nil {
+		fail(w, 500, "DEVICE_FAILED")
+		return
+	}
 	notices, err := securityNotices(ctx, tx, u.ID)
 	if err != nil || tx.Commit() != nil {
 		fail(w, 500, "DEVICE_FAILED")
@@ -300,7 +305,7 @@ func (s *server) chatDevices(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 404, "CHAT_NOT_FOUND")
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT p.user_id,COALESCE(us.name,''),COALESCE(dv.id,''),COALESCE(dv.enc,''),COALESCE(dv.sig,''),COALESCE(dv.revoked,0)
+	rows, err := s.db.QueryContext(r.Context(), `SELECT p.user_id,COALESCE(us.name,''),COALESCE(dv.id,''),COALESCE(dv.enc,''),COALESCE(dv.sig,''),COALESCE(dv.revoked,0),COALESCE(dv.backup,0)
  FROM participants p JOIN users us ON us.id=p.user_id LEFT JOIN user_devices dv ON dv.user_id=p.user_id WHERE p.chat_id=? ORDER BY p.user_id,dv.created`, chat)
 	if err != nil {
 		fail(w, 500, "DEVICE_FAILED")
@@ -312,8 +317,8 @@ func (s *server) chatDevices(w http.ResponseWriter, r *http.Request, u user) {
 	seen := map[string]bool{}
 	for rows.Next() {
 		var uid, name, id, enc, sig string
-		var revoked int
-		if rows.Scan(&uid, &name, &id, &enc, &sig, &revoked) != nil {
+		var revoked, backup int
+		if rows.Scan(&uid, &name, &id, &enc, &sig, &revoked, &backup) != nil {
 			fail(w, 500, "DEVICE_FAILED")
 			return
 		}
@@ -322,7 +327,7 @@ func (s *server) chatDevices(w http.ResponseWriter, r *http.Request, u user) {
 			members = append(members, map[string]any{"userId": uid, "name": name, "me": uid == u.ID})
 		}
 		if id != "" {
-			devices = append(devices, map[string]any{"id": id, "userId": uid, "enc": enc, "sig": sig, "revoked": revoked != 0})
+			devices = append(devices, map[string]any{"id": id, "userId": uid, "enc": enc, "sig": sig, "revoked": revoked != 0, "recovery": backup != 0})
 		}
 	}
 	send(w, 200, map[string]any{"encrypted": chatEncrypted(r.Context(), s.db, chat), "members": members, "devices": devices})

@@ -1,8 +1,9 @@
 import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
 import axios from "axios";
 import {
-  decryptEnvelope, e2eeSupported, encryptPayload, forgetDevice, localDevice, publicKeys, safetyNumber, setDeviceId,
-  type DeviceKey, type Envelope, type Payload,
+  createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
+  normalizeRecoveryCode, openRecovery, publicKeys, safetyNumber, saveRecovery, setDeviceId,
+  type DeviceKey, type Envelope, type Payload, type RecoveryKeys, type Sealed,
 } from "./e2ee";
 
 /** Browser side of end-to-end encryption: one instance per page. */
@@ -19,7 +20,7 @@ type Device = Awaited<ReturnType<typeof localDevice>>;
 const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || "/api", withCredentials: true, timeout: 15000, validateStatus: () => true });
 
 const REASONS: Record<string, string> = {
-  "not-for-device": "This message was sent before this browser was linked, so it can't be read here.",
+  "not-for-device": "This message was sent before this browser was linked. Enter your recovery key in Settings › Privacy to read it here.",
   "unknown-sender": "Couldn't verify who sent this message.",
   "bad-signature": "This message failed its security check and was hidden.",
   corrupt: "This message couldn't be decrypted.",
@@ -40,6 +41,7 @@ class E2EEClient {
   private userId = "";
   private keys = new Map<string, Promise<ChatKeys | null>>();
   private plain = new Map<string, { ok: boolean; text: string; payload?: Payload }>();
+  private recovery: Promise<RecoveryKeys | null> = Promise.resolve(null);
 
   /** Creates or loads this browser's keys and registers them. Safe to call repeatedly. */
   start(userId: string): Promise<Device | null> {
@@ -47,6 +49,7 @@ class E2EEClient {
     this.userId = userId;
     this.keys.clear();
     this.plain.clear();
+    this.recovery = e2eeSupported() ? loadRecovery(userId).then(r => r ? { deviceId: r.deviceId, enc: r.enc } : null, () => null) : Promise.resolve(null);
     this.device = (async () => {
       if (!e2eeSupported()) return null;
       try {
@@ -69,6 +72,15 @@ class E2EEClient {
 
   private async me() { await this.started; return this.device; }
 
+  currentUser() { return this.userId; }
+  async recoveryHere() { return (await this.recovery)?.deviceId ?? null; }
+  /** Starts using a restored recovery key; messages that failed are tried again. */
+  useRecovery(keys: RecoveryKeys) {
+    this.recovery = Promise.resolve(keys);
+    this.plain.clear();
+    window.dispatchEvent(new Event("bliss:e2ee-restored"));
+  }
+
   /** This browser's device id, once registered. */
   async currentDeviceId() { return (await this.me())?.deviceId ?? null; }
 
@@ -85,6 +97,25 @@ class E2EEClient {
 
   invalidate(chatId?: string) {
     if (chatId) this.keys.delete(chatId); else this.keys.clear();
+    window.dispatchEvent(new Event("bliss:e2ee-keys"));
+  }
+
+  /**
+   * "verified" when every other member's safety number was marked verified on
+   * this browser and still matches; "changed" when one no longer matches.
+   */
+  async verification(chatId: string): Promise<"verified" | "changed" | null> {
+    const keys = await this.chatKeys(chatId);
+    const others = keys?.members.filter(m => !m.me) ?? [];
+    if (!others.length) return null;
+    let all = true;
+    for (const m of others) {
+      const stored = localStorage.getItem(`bliss-verified:${chatId}:${m.userId}`);
+      if (!stored) { all = false; continue; }
+      const now = await this.safetyNumberWith(chatId, m.userId);
+      if (now && now !== stored) return "changed";
+    }
+    return all ? "verified" : null;
   }
 
   /** Who in the chat has no device yet (their messages can't be encrypted to them). */
@@ -133,7 +164,11 @@ class E2EEClient {
     let keys = await this.chatKeys(chatId);
     let map = new Map((keys?.devices || []).map(d => [d.id, d]));
     if (!map.has(env.s)) { keys = await this.chatKeys(chatId, true); map = new Map((keys?.devices || []).map(d => [d.id, d])); }
-    const out = await decryptEnvelope(chatId, me, env, map);
+    let out = await decryptEnvelope(chatId, me, env, map);
+    if (out.ok !== true && (out as { reason: string }).reason === "not-for-device") {
+      const rec = await this.recovery;
+      if (rec && env.k?.some(k => k.d === rec.deviceId)) out = await decryptWithRecovery(chatId, this.userId, rec, env, map);
+    }
     if (out.ok === true) {
       const result = { ok: true, text: typeof out.payload.t === "string" ? out.payload.t : "", payload: out.payload };
       this.plain.set(cacheKey, result);
@@ -190,3 +225,44 @@ class E2EEClient {
 }
 
 export const e2ee = new E2EEClient();
+
+export type RecoveryStatus = { on: false } | { on: true; created: number; deviceId: string; here: boolean };
+
+/** Recovery key: lets a newly linked browser read older messages. */
+export const recoveryKey = {
+  async status(): Promise<RecoveryStatus | null> {
+    const r = await http.get("/e2ee/recovery");
+    if (r.status === 404) return { on: false };
+    if (r.status !== 200) return null;
+    const local = await e2ee.recoveryHere();
+    return { on: true, created: r.data.created, deviceId: r.data.deviceId, here: local === r.data.deviceId };
+  },
+  /** Creates (or replaces) the recovery key; returns the code to show once. */
+  async create(): Promise<string> {
+    const userId = e2ee.currentUser();
+    if (!userId) throw new Error("not signed in");
+    const made = await createRecovery(userId);
+    const r = await http.put("/e2ee/recovery", { enc: made.enc, sig: made.sig, sealed: made.sealed });
+    if (r.status !== 201) throw Object.assign(new Error("recovery not saved"), { code: r.data?.code });
+    e2ee.invalidate();
+    return made.code;
+  },
+  /** Unlocks older messages on this browser. */
+  async restore(code: string): Promise<"ok" | "invalid" | "wrong" | "none" | "error"> {
+    const userId = e2ee.currentUser();
+    if (!userId || !normalizeRecoveryCode(code)) return "invalid";
+    const r = await http.get("/e2ee/recovery");
+    if (r.status === 404) return "none";
+    if (r.status !== 200) return "error";
+    let opened;
+    try { opened = await openRecovery(userId, code, r.data.sealed as Sealed); } catch { return "wrong"; }
+    await saveRecovery(userId, { deviceId: r.data.deviceId, enc: opened.enc });
+    e2ee.useRecovery({ deviceId: r.data.deviceId, enc: opened.enc });
+    return "ok";
+  },
+  async turnOff(): Promise<boolean> {
+    const r = await http.delete("/e2ee/recovery");
+    e2ee.invalidate();
+    return r.status === 200;
+  },
+};

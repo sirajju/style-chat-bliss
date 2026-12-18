@@ -26,6 +26,7 @@ function MemberNumber({ chatId, member }: { chatId: string; member: ChatKeys["me
   const mark = (on: boolean) => {
     if (on) localStorage.setItem(verifiedKey(chatId, member.userId), number); else localStorage.removeItem(verifiedKey(chatId, member.userId));
     setVerified(on ? number : null);
+    window.dispatchEvent(new Event("bliss:e2ee-keys"));
   };
   return (
     <div className="space-y-3">
