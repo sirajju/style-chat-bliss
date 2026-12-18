@@ -143,6 +143,7 @@ func (s *server) purgeDeleted(ctx context.Context) (int, error) {
 			"DELETE FROM message_pins WHERE message_id=?",
 			"DELETE FROM message_bookmarks WHERE message_id=?",
 			"DELETE FROM message_replies WHERE message_id=?",
+			"DELETE FROM message_reactions WHERE message_id=?",
 		} {
 			if _, err := tx.ExecContext(ctx, q, id); err != nil {
 				return 0, err

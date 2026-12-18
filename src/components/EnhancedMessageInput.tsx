@@ -14,9 +14,11 @@ interface EnhancedMessageInputProps {
   disabled?: boolean;
   onTyping?: (active: boolean) => void;
   onAttachment?: (file: File, signal: AbortSignal, progress: (value:number)=>void)=>Promise<boolean>;
+  /** Another composer button, e.g. stickers and GIFs. */
+  extraAction?: React.ReactNode;
 }
 
-export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, onTyping, extraAction }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
   const voice = useVoiceRecording();
@@ -120,6 +122,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
         >
           <Paperclip className="h-4 w-4" />
         </Button>
+        {!voiceBusy && extraAction}
 
         {/* Message Input Container */}
         <div className="flex-1 relative">

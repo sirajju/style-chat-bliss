@@ -8,6 +8,8 @@ import { DocumentCard } from "./media/DocumentCard";
 import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { GifTile, StickerImage } from "./media/GifTile";
+import { ReactionPicker, ReactionPills } from "./reactions/Reactions";
 
 interface MessageBubbleProps {
   message: Message;
@@ -30,6 +32,8 @@ interface MessageBubbleProps {
   chatId?: string;
   /** Group messages from others: show the author's photo, or keep its space in a run. */
   authorSlot?: "avatar" | "space";
+  onReact?: (messageId: string, emoji: string) => void;
+  onSaveSticker?: (messageId: string) => void;
 }
 
 export function MessageBubble({ 
@@ -44,12 +48,15 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId, authorSlot
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, onSaveSticker
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
   const kind = message.attachment && chatId ? mediaKind(message.attachment) : "document";
   const visual = !!message.attachment && (kind === "image" || kind === "video");
+  const sticker = !!chatId && message.attachment?.kind === "sticker";
+  const gif = !!chatId && message.attachment?.kind === "gif";
+  const react = onReact && !message.deleted ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   const menu = (
     <MessageMenu
       messageId={message.id}
@@ -68,6 +75,7 @@ export function MessageBubble({
       onReport={onReport}
       onInfo={onInfo}
       onDownload={onDownload}
+      onSaveSticker={sticker && !message.isOwn ? onSaveSticker : undefined}
     />
   );
   const authorColumn = authorSlot && (
@@ -110,10 +118,10 @@ export function MessageBubble({
     <div className={`flex group ${message.isOwn ? 'justify-end' : 'justify-start'} w-full`}>
       <div className="flex items-start space-x-2 max-w-[90%] sm:max-w-[80%] min-w-0">
         {authorColumn}
-        {message.isOwn && menu}
-        
+        {message.isOwn && <>{menu}{react}</>}
+        <div className="flex min-w-0 flex-col">
         <div
-          className={`${visual ? 'p-1' : 'px-3.5 py-2.5'} rounded-2xl shadow-sm min-w-0 break-words ${
+          className={sticker ? 'min-w-0' : `${visual ? 'p-1' : 'px-3.5 py-2.5'} rounded-2xl shadow-sm min-w-0 break-words ${
             message.isOwn
               ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
@@ -122,7 +130,9 @@ export function MessageBubble({
           {!message.isOwn && message.author && authorSlot !== "space" && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>}
           {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
           {message.attachment ? (
-            visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} />
+            sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} />
+            : gif && chatId ? <GifTile chatId={chatId} messageId={message.id} attachment={message.attachment} />
+            : visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} />
             : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} />
             : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} onDownload={() => onDownload(message.id)} />
           ) : <>
@@ -133,11 +143,11 @@ export function MessageBubble({
                 : <span key={i}>{part.text}</span>)}
             </p>
           </>}
-          <div className={`flex items-center gap-1 mt-1 ${visual ? 'px-1.5 pb-0.5' : ''} ${
+          <div className={`flex items-center gap-1 mt-1 ${sticker ? 'w-fit rounded-full bg-black/45 px-2 py-0.5 text-white ' + (message.isOwn ? 'ml-auto' : '') : visual ? 'px-1.5 pb-0.5' : ''} ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
             <span className={`text-xs flex-shrink-0 ${
-              message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
+              sticker ? 'text-white' : message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
             }`}>
               {message.restored && "restored · "}{message.edited && "edited · "}{message.timestamp}
             </span>
@@ -145,8 +155,9 @@ export function MessageBubble({
             <MessageStatus message={message} />
           </div>
         </div>
-        
-        {!message.isOwn && menu}
+        <ReactionPills reactions={message.reactions} isOwn={message.isOwn} onReact={onReact ? emoji => onReact(message.id, emoji) : undefined} />
+        </div>
+        {!message.isOwn && <>{react}{menu}</>}
       </div>
     </div>
   );

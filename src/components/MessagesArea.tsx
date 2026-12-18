@@ -25,6 +25,8 @@ interface MessagesAreaProps {
   onReportMessage: (messageId: string) => void;
   onMessageInfo: (messageId: string) => void;
   onDownloadMessage: (messageId: string) => void;
+  onReactMessage?: (messageId: string, emoji: string) => void;
+  onSaveSticker?: (messageId: string) => void;
   onPreviewMessage?: (messageId: string) => void;
 }
 
@@ -41,7 +43,7 @@ export function MessagesArea({
   onBookmarkMessage, 
   onReportMessage, 
   onMessageInfo, 
-  onDownloadMessage, onPreviewMessage 
+  onDownloadMessage, onPreviewMessage, onReactMessage, onSaveSticker 
 }: MessagesAreaProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -140,6 +142,8 @@ export function MessagesArea({
           onInfo={onMessageInfo}
           onDownload={onDownloadMessage}
           onPreview={onPreviewMessage}
+          onReact={onReactMessage}
+          onSaveSticker={onSaveSticker}
         /></div>);
       })}
       </div></div>{showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}

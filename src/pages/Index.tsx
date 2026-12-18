@@ -10,6 +10,7 @@ import { AccountIdContext } from "@/auth/Protected";
 import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
+import type { Reaction } from "@/lib/reactions";
 import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -33,6 +34,7 @@ export interface Message {
   author?: string;
   /** Profile photo of the author in group chats. */
   authorAvatar?: string;
+  reactions?: Reaction[];
   id: string;
   text: string;
   timestamp: string;
@@ -53,6 +55,8 @@ export interface Message {
     /** data: URL of a tiny blurred preview. */
     placeholder?: string;
     waveform?: string;
+    /** Shown as a sticker (no bubble) or a looping GIF. */
+    kind?: "sticker" | "gif";
   };
   edited?: boolean;
   pinned?: boolean;
@@ -226,7 +230,7 @@ const Index = () => {
     // patch cannot apply safely falls back to a full refresh.
     const onMessage=(e:MessageEvent)=>{
       if(stopped)return;
-      let d:{chat:string;op:"new"|"edit"|"delete"|"restore"|"hide";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
+      let d:{chat:string;op:"new"|"edit"|"delete"|"restore"|"hide"|"react";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
       try{d=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
       if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
       const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
@@ -395,6 +399,7 @@ const Index = () => {
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
             onDraftChange={updateDraft}
+            onPatchMessage={(messageId, patch) => { const open = selectedChat?.id; if (open) setHistories(prev => ({...prev, [open]: (prev[open] || []).map(m => m.id === messageId ? {...m, ...patch} : m)})); }}
             onSendMessage={async (text, reply) => {
               const sent = await addMessage(text, reply);
               if (sent && selectedChat) {

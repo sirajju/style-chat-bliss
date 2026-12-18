@@ -53,8 +53,13 @@ func cleanPhoto(data []byte) ([]byte, error) {
 // servePhoto answers with a versioned photo. Versions change with the photo,
 // so the ETag lets browsers revalidate cheaply; access is checked every time.
 func servePhoto(w http.ResponseWriter, r *http.Request, version string, data []byte) {
+	serveImage(w, r, version, "image/jpeg", data)
+}
+
+// serveImage answers with an image whose content never changes for its tag.
+func serveImage(w http.ResponseWriter, r *http.Request, version, mime string, data []byte) {
 	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("ETag", `"`+version+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
