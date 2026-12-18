@@ -81,7 +81,7 @@ export function MessagesArea({
     }
   };
 
-  // Photos and videos one sender sends within a minute form an album.
+  // Photos and videos one sender sends within a minute form an album (view once media never joins one).
   const rows = useMemo(() => {
     const out: Message[][] = [];
     for (const m of messages) {
