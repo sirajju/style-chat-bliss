@@ -242,6 +242,10 @@ func (s *server) migrateMedia(ctx context.Context) error {
 	return nil
 }
 
+// unreferencedMedia matches media no attachment uses, as file or thumbnail.
+// A pending thumbnail is kept for orphanAge while its upload is in flight.
+const unreferencedMedia = "NOT EXISTS(SELECT 1 FROM message_attachments WHERE media_id=media.id OR thumb_id=media.id) AND (pending=0 OR created<?)"
+
 // sweepMedia removes media no attachment references (deleted messages) and
 // files left behind without a database row.
 func (s *server) sweepMedia(ctx context.Context) {
@@ -250,7 +254,7 @@ func (s *server) sweepMedia(ctx context.Context) {
 	}
 	sweepMu.Lock()
 	defer sweepMu.Unlock()
-	rows, err := s.db.QueryContext(ctx, "SELECT id FROM media WHERE NOT EXISTS(SELECT 1 FROM message_attachments WHERE media_id=media.id)")
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM media WHERE "+unreferencedMedia, time.Now().Add(-orphanAge).Unix())
 	if err != nil {
 		return
 	}
@@ -263,7 +267,7 @@ func (s *server) sweepMedia(ctx context.Context) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		res, err := s.db.ExecContext(ctx, "DELETE FROM media WHERE id=? AND NOT EXISTS(SELECT 1 FROM message_attachments WHERE media_id=?)", id, id)
+		res, err := s.db.ExecContext(ctx, "DELETE FROM media WHERE id=? AND "+unreferencedMedia, id, time.Now().Add(-orphanAge).Unix())
 		if err != nil {
 			continue
 		}
