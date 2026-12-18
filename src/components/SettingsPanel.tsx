@@ -19,7 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { AppearanceSettings } from './appearance/AppearanceSettings';
-import { PhotoPrivacySetting } from './PhotoPrivacySetting';
+import { InfoPrivacySetting, PhotoPrivacySetting } from './PhotoPrivacySetting';
 import { BlockedContacts } from './BlockedContacts';
 import { LinkedDevices } from './LinkedDevices';
 import { RecoveryKeySetting } from './RecoveryKey';
@@ -276,7 +276,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
             </p>
           </div> :
           section === "Theme" ? <AppearanceSettings signedIn={!preview} /> :
-          section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
+          section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
         </DialogContent>

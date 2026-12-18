@@ -19,9 +19,12 @@ type Member = { id: string; name: string; admin: boolean; self: boolean; avatar?
 export function GroupSettings({
   chat,
   onBack,
+  onMember,
 }: {
   chat: Chat;
   onBack: () => void;
+  /** Opens a member's Contact info. */
+  onMember?: (userId: string) => void;
 }) {
   const { fetch, loading } = useAxios();
   const [open, setOpen] = useState(false);
@@ -165,7 +168,9 @@ export function GroupSettings({
                   <AvatarImage src={m.avatar} alt="" />
                   <AvatarFallback className="text-xs">{m.name.split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
                 </Avatar>
-                {m.name}
+                {onMember && !m.self
+                  ? <button type="button" className="rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" onClick={() => onMember(m.id)}>{m.name}</button>
+                  : m.name}
                 {m.self ? " (you)" : ""}
                 {m.admin ? " · Admin" : ""}
               </span>

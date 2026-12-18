@@ -27,6 +27,8 @@ interface MessagesAreaProps {
   onDownloadMessage: (messageId: string) => void;
   onReactMessage?: (messageId: string, emoji: string) => void;
   onSaveSticker?: (messageId: string) => void;
+  /** Groups: opens the author's Contact info. */
+  onAuthor?: (userId: string) => void;
   onPreviewMessage?: (messageId: string) => void;
   /** Show the end-to-end encryption banner. */
   encrypted?: boolean;
@@ -48,7 +50,7 @@ export function MessagesArea({
   onBookmarkMessage, 
   onReportMessage, 
   onMessageInfo, 
-  onDownloadMessage, onPreviewMessage, onReactMessage, onSaveSticker 
+  onDownloadMessage, onPreviewMessage, onReactMessage, onSaveSticker, onAuthor 
 }: MessagesAreaProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -158,6 +160,7 @@ export function MessagesArea({
           onPreview={onPreviewMessage}
           onReact={onReactMessage}
           onSaveSticker={onSaveSticker}
+          onAuthor={onAuthor}
         /></div>);
       })}
       </div></div>{showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}

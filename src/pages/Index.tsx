@@ -49,6 +49,8 @@ export interface Message {
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
   replyTo?: { id: string; text: string; sender: string; e2ee?: unknown };
+  /** Group messages: the sender's user id. */
+  authorId?: string;
   /** Encrypted envelope as sent by the server (text holds the decrypted copy). */
   e2ee?: unknown;
   encrypted?: boolean;
@@ -427,6 +429,18 @@ const Index = () => {
     const {status}=res;
     if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
   });
+  // Opens a chat by id (from Contact info); a just-created chat appears after a refresh.
+  const pendingOpen = useRef<string | null>(null);
+  useEffect(() => {
+    const id = pendingOpen.current;
+    const c = id ? chats.find(x => x.id === id) : undefined;
+    if (c) { pendingOpen.current = null; selectConversation(c); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chats]);
+  const openChatById = (id: string) => {
+    const c = chats.find(x => x.id === id);
+    if (c) selectConversation(c); else { pendingOpen.current = id; void refreshChats(); }
+  };
   const selectConversation = (contact: Chat | null) => {
     const previousId = expanded.current?.chatId;
     if (previousId && previousId !== contact?.id) {
@@ -462,7 +476,7 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"}
+          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&

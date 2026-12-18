@@ -23,6 +23,10 @@ interface ChatHeaderProps {
   onBack: () => void;
   /** Opens the Encryption screen (safety numbers). */
   onVerify?: () => void;
+  /** Direct chats: opens Contact info. */
+  onContactInfo?: () => void;
+  /** Groups: opens a member's Contact info. */
+  onViewMember?: (userId: string) => void;
 }
 
 /** Verified / changed state of an encrypted chat's safety numbers on this browser. */
@@ -40,7 +44,7 @@ function useVerification(chatId: string, encrypted: boolean) {
   return state;
 }
 
-export function ChatHeader({ previewMessages, onBack, selectedChat, typing = false, onVerify }: ChatHeaderProps) {
+export function ChatHeader({ previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember }: ChatHeaderProps) {
   const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -105,7 +109,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
           </Button>
           <button type="button" aria-label="Contact information"
             className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
+            onClick={() => !selectedChat.group && onContactInfo ? onContactInfo() : selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
@@ -118,7 +122,9 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
           </button>
           <div className="min-w-0">
             <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
-              <span className="truncate">{selectedChat.name}</span>
+              {!selectedChat.group && onContactInfo
+                ? <button type="button" onClick={onContactInfo} className="truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Contact info">{selectedChat.name}</button>
+                : <span className="truncate">{selectedChat.name}</span>}
               {verification === "verified" && (
                 <button type="button" onClick={onVerify} title="Safety number verified" aria-label="Safety number verified. Show encryption details"
                   className="shrink-0 rounded-full text-emerald-600 focus-visible:outline focus-visible:outline-2 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" /></button>
@@ -136,7 +142,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
-          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack}/> : <>
+          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>

@@ -68,6 +68,7 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 		item := map[string]any{"id": strconv.FormatInt(mid, 10), "text": body, "timestamp": created, "isOwn": sender == u.ID, "edited": edited != 0, "pinned": pinned, "bookmarked": bookmarked, "status": status}
 		if strings.HasPrefix(chat, "group-") {
 			item["author"] = author
+			item["authorId"] = sender
 			if authorPhoto != "" && sender != u.ID {
 				item["authorAvatar"] = photoPath(authorPhoto)
 			}

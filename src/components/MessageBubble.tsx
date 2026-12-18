@@ -35,6 +35,7 @@ interface MessageBubbleProps {
   authorSlot?: "avatar" | "space";
   onReact?: (messageId: string, emoji: string) => void;
   onSaveSticker?: (messageId: string) => void;
+  onAuthor?: (userId: string) => void;
 }
 
 export function MessageBubble({ 
@@ -49,7 +50,7 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, onSaveSticker
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, onSaveSticker, onAuthor
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
@@ -82,10 +83,13 @@ export function MessageBubble({
   const authorColumn = authorSlot && (
     <div className="w-7 shrink-0 self-start">
       {authorSlot === "avatar" && (
-        <Avatar className="h-7 w-7">
-          <AvatarImage src={message.authorAvatar} alt="" />
-          <AvatarFallback className="text-[10px]">{(message.author || "?").split(/\s+/).map(w => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
-        </Avatar>
+        <button type="button" disabled={!onAuthor || !message.authorId} onClick={() => message.authorId && onAuthor?.(message.authorId)}
+          aria-label={`${message.author || "Sender"}: contact info`} className="rounded-full focus-visible:outline focus-visible:outline-2 disabled:cursor-default">
+          <Avatar className="h-7 w-7">
+            <AvatarImage src={message.authorAvatar} alt="" />
+            <AvatarFallback className="text-[10px]">{(message.author || "?").split(/\s+/).map(w => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
+          </Avatar>
+        </button>
       )}
     </div>
   );
@@ -128,7 +132,9 @@ export function MessageBubble({
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
           }`}
         >
-          {!message.isOwn && message.author && authorSlot !== "space" && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>}
+          {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId
+            ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
+            : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
           {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
