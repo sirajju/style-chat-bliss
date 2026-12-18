@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Ban, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { ExportChatDialog } from "./ExportChat";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +17,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
   const { toast } = useToast();
   const [timerOpen, setTimerOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const path = "/chats/" + encodeURIComponent(chat.id);
   const current = chat.disappearing || 0;
   const updatePrefs = useChatPrefs(preview);
@@ -55,6 +57,9 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
             <span className="text-xs text-muted-foreground">{timerLabel(current) || "Off"}</span>
           </DropdownMenuItem>
           <ChatPrefsItems chat={chat} update={updatePrefs} />
+          <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to export chats" }) : setExportOpen(true)} className="cursor-pointer gap-3 py-2.5">
+            <FileArchive className="h-4 w-4 text-muted-foreground" />Export chat
+          </DropdownMenuItem>
           {!chat.group && <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void toggleBlock()} disabled={loading}
@@ -65,6 +70,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper }: { chat: Chat; pr
         </DropdownMenuContent>
       </DropdownMenu>
       {!preview && <EncryptionDialog chat={chat} open={lockOpen} onOpenChange={setLockOpen} />}
+      {!preview && <ExportChatDialog chat={chat} open={exportOpen} onOpenChange={setExportOpen} />}
       <Dialog open={timerOpen} onOpenChange={setTimerOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader className="text-left">

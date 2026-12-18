@@ -14,8 +14,10 @@ import {
   HelpCircle, 
   Info,
   ChevronRight,
-  Edit
+  Edit,
+  FileArchive,
 } from 'lucide-react';
+import { ChatBackupSetting } from './ExportChat';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { AppearanceSettings } from './appearance/AppearanceSettings';
@@ -120,6 +122,12 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
         { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, devices, recovery key' },
         { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
+      ]
+    },
+    {
+      title: 'Chats',
+      items: [
+        { icon: FileArchive, label: 'Chat backup', description: 'Export your chats, with or without media' },
       ]
     },
     {
@@ -276,6 +284,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
             </p>
           </div> :
           section === "Theme" ? <AppearanceSettings signedIn={!preview} /> :
+          section === "Chat backup" ? <ChatBackupSetting disabled={preview} /> :
           section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
