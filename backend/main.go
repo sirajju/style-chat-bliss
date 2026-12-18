@@ -20,7 +20,7 @@ import (
  "golang.org/x/crypto/bcrypt"
 )
 
-type server struct { db *sql.DB; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub }
+type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub }
 type user struct { ID string `json:"id"`; Name string `json:"name"`; Email string `json:"email"` }
 func token() string { b:=make([]byte,32); if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b) }
 func digest(s string) string { h:=sha256.Sum256([]byte(s));return hex.EncodeToString(h[:]) }
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS message_attachments(message_id INTEGER PRIMARY KEY RE
 CREATE TRIGGER IF NOT EXISTS reclaim_deleted_attachment AFTER UPDATE OF deleted ON messages WHEN NEW.deleted=1 BEGIN DELETE FROM message_attachments WHERE message_id=NEW.id; END;
 DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE deleted=1);
 CREATE TABLE IF NOT EXISTS message_replies(message_id INTEGER PRIMARY KEY REFERENCES messages(id), reply_id INTEGER NOT NULL REFERENCES messages(id));
-`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};_,err=db.Exec(reportSchema);return err }
+`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema);err!=nil{return err};return migrateMediaSchema(db) }
 func(s *server) session(w http.ResponseWriter,r *http.Request,id string,hash []byte) bool{
  raw:=token(); expires:=time.Now().Add(7*24*time.Hour)
  var issued string
@@ -113,20 +113,19 @@ func(s *server) chats(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) messages(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return}
  before:=int64(9223372036854775807);if q:=r.URL.Query().Get("before");q!=""{var err error;before,err=strconv.ParseInt(q,10,64);if err!=nil||before<1{fail(w,400,"INVALID_CURSOR");return}}
- rows,err:=s.db.QueryContext(r.Context(),"SELECT m.id,m.sender_id,(SELECT name FROM users WHERE id=m.sender_id),m.body,m.created,m.edited,COALESCE(at.name,''),COALESCE(length(at.data),0),COALESCE(q.id,0),COALESCE(q.body,''),COALESCE(u.name,''),COALESCE(q.sender_id,''),EXISTS(SELECT 1 FROM message_pins p WHERE p.message_id=m.id),EXISTS(SELECT 1 FROM message_bookmarks b WHERE b.message_id=m.id AND b.user_id=?),COALESCE((SELECT MIN(COALESCE(cr.read_id,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0),COALESCE((SELECT MIN(COALESCE(cr.delivered,0)) FROM participants pp LEFT JOIN chat_receipts cr ON cr.user_id=pp.user_id AND cr.chat_id=pp.chat_id WHERE pp.chat_id=m.chat_id AND pp.user_id<>m.sender_id),0) FROM messages m LEFT JOIN message_attachments at ON at.message_id=m.id LEFT JOIN message_replies rr ON rr.message_id=m.id LEFT JOIN messages q ON q.id=rr.reply_id AND q.deleted=0 LEFT JOIN users u ON u.id=q.sender_id WHERE m.chat_id=? AND m.deleted=0 AND m.id<? ORDER BY m.id DESC LIMIT 100",u.ID,id,before)
- if err!=nil{fail(w,500,"MESSAGE_FAILED");return};defer rows.Close();out:=[]map[string]any{}
- for rows.Next(){var mid,created,edited,rid,readID,delivered int64;var author,sender,body,quoted,name,quoteSender,attachmentName string;var attachmentSize int64;var pinned,bookmarked bool;if rows.Scan(&mid,&sender,&author,&body,&created,&edited,&attachmentName,&attachmentSize,&rid,&quoted,&name,&quoteSender,&pinned,&bookmarked,&readID,&delivered)!=nil{fail(w,500,"MESSAGE_FAILED");return};status:="sent";if mid<=readID{status="read"}else if mid<=delivered{status="delivered"};item:=map[string]any{"id":strconv.FormatInt(mid,10),"text":body,"timestamp":created,"isOwn":sender==u.ID,"edited":edited!=0,"pinned":pinned,"bookmarked":bookmarked,"status":status};if strings.HasPrefix(id,"group-"){item["author"]=author};if attachmentName!=""{item["attachment"]=map[string]any{"name":attachmentName,"size":attachmentSize}};if rid!=0{if quoteSender==u.ID{name="You"};item["replyTo"]=map[string]string{"id":strconv.FormatInt(rid,10),"text":quoted,"sender":name}};out=append(out,item)};if rows.Err()!=nil{fail(w,500,"MESSAGE_FAILED");return};for i,j:=0,len(out)-1;i<j;i,j=i+1,j-1{out[i],out[j]=out[j],out[i]};send(w,200,out)
+ out,err:=s.loadMessages(r.Context(),u.ID,id,before,0,100);if err!=nil{fail(w,500,"MESSAGE_FAILED");return}
+ for i,j:=0,len(out)-1;i<j;i,j=i+1,j-1{out[i],out[j]=out[j],out[i]};send(w,200,out)
 }
 func(s *server) writeMessage(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};var x struct{Text string;ReplyID string};if !decode(w,r,&x){return};x.Text=strings.TrimSpace(x.Text);if len(x.Text)==0||len(x.Text)>16000{fail(w,400,"INVALID_MESSAGE");return}
  tx,err:=s.db.BeginTx(r.Context(),nil);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};defer tx.Rollback();var rid int64;if x.ReplyID!=""{rid,err=strconv.ParseInt(x.ReplyID,10,64);var found int;if err!=nil||tx.QueryRowContext(r.Context(),"SELECT 1 FROM messages WHERE id=? AND chat_id=? AND deleted=0",rid,id).Scan(&found)!=nil{fail(w,400,"INVALID_REPLY");return}}
- now:=time.Now().Unix();res,err:=tx.ExecContext(r.Context(),"INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)",id,u.ID,x.Text,now);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};mid,err:=res.LastInsertId();if err!=nil{fail(w,500,"MESSAGE_FAILED");return};if rid!=0{if _,err=tx.ExecContext(r.Context(),"INSERT INTO message_replies VALUES(?,?)",mid,rid);err!=nil{fail(w,500,"MESSAGE_FAILED");return}};if tx.Commit()!=nil{fail(w,500,"MESSAGE_FAILED");return};s.notifyChat(r.Context(),id);s.queuePush(id,u.ID);send(w,201,map[string]any{"id":strconv.FormatInt(mid,10),"text":x.Text,"timestamp":now,"isOwn":true,"status":"sent"})
+ now:=time.Now().Unix();res,err:=tx.ExecContext(r.Context(),"INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)",id,u.ID,x.Text,now);if err!=nil{fail(w,500,"MESSAGE_FAILED");return};mid,err:=res.LastInsertId();if err!=nil{fail(w,500,"MESSAGE_FAILED");return};if rid!=0{if _,err=tx.ExecContext(r.Context(),"INSERT INTO message_replies VALUES(?,?)",mid,rid);err!=nil{fail(w,500,"MESSAGE_FAILED");return}};if tx.Commit()!=nil{fail(w,500,"MESSAGE_FAILED");return};s.publishMessage(r.Context(),id,mid,"new");s.queuePush(id,u.ID);send(w,201,map[string]any{"id":strconv.FormatInt(mid,10),"text":x.Text,"timestamp":now,"isOwn":true,"status":"sent"})
 }
 func(s *server) mutateMessage(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return};mid,err:=strconv.ParseInt(r.PathValue("message"),10,64);if err!=nil{fail(w,400,"INVALID_MESSAGE");return}
  var res sql.Result
  if r.Method=="DELETE"{res,err=s.db.ExecContext(r.Context(),"UPDATE messages SET deleted=1 WHERE id=? AND chat_id=? AND sender_id=? AND deleted=0",mid,id,u.ID)}else{var x struct{Text string};if !decode(w,r,&x){return};x.Text=strings.TrimSpace(x.Text);if len(x.Text)==0||len(x.Text)>16000{fail(w,400,"INVALID_MESSAGE");return};res,err=s.db.ExecContext(r.Context(),"UPDATE messages SET body=?,edited=1 WHERE id=? AND chat_id=? AND sender_id=? AND deleted=0",x.Text,mid,id,u.ID)}
- if err!=nil{fail(w,500,"MESSAGE_FAILED");return};n,_:=res.RowsAffected();if n==0{fail(w,404,"MESSAGE_NOT_FOUND");return};s.notifyChat(r.Context(),id);send(w,200,map[string]bool{"ok":true})
+ if err!=nil{fail(w,500,"MESSAGE_FAILED");return};n,_:=res.RowsAffected();if n==0{fail(w,404,"MESSAGE_NOT_FOUND");return};op:="edit";if r.Method=="DELETE"{op="delete";go s.sweepMedia(context.Background())};s.publishMessage(r.Context(),id,mid,op);send(w,200,map[string]bool{"ok":true})
 }
 func(s *server) routes() http.Handler{
  m:=http.NewServeMux();m.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if s.db.PingContext(r.Context())!=nil{fail(w,503,"DATABASE_UNAVAILABLE");return};send(w,200,map[string]bool{"ok":true})})
@@ -149,7 +148,9 @@ func(s *server) routes() http.Handler{
 }
 func serve(start func(*http.Server,*server) error){
  path:=os.Getenv("BLISS_DB");if path==""{path="bliss.db"};db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on");if err!=nil{log.Fatal(err)};defer db.Close();db.SetMaxOpenConns(1);if err=schema(db);err!=nil{log.Fatal(err)}
- s:=&server{db:db,secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},2)}
+ s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},2)}
+ if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
+ go s.mediaJanitor()
  go s.pushWorker()
  go func(){t:=time.NewTicker(time.Hour);defer t.Stop();for range t.C{_,_=db.Exec("DELETE FROM challenges WHERE expires<=unixepoch();DELETE FROM auth_limits WHERE expires<=unixepoch()");_,_=db.Exec("DELETE FROM sessions WHERE expires<=?",time.Now().Unix())}}()
  addr:=os.Getenv("BLISS_ADDR");if addr==""{addr="127.0.0.1:8090"};log.Printf("bliss listening on %s",addr);if err:=start(&http.Server{Addr:addr,Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10},s);err!=nil{log.Fatal(err)}
