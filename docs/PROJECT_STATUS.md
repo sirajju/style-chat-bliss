@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7d).
+Last updated: 2026-12-18 (after Phase 7e).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -27,6 +27,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 7b | Archive, mute, pin, mark unread | #17 | Merged, live |
 | 7c | Starred messages, message info | #18 | Merged, live |
 | 7d | Share a location or contact card | #19 | Merged, live |
+| 7e | Chat export and backup | #20 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -59,6 +60,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-115927-pre-phase7b` | Phase 7b |
 | `20261218-121015-pre-phase7c` | Phase 7c |
 | `20261218-122613-pre-phase7d` | Phase 7d |
+| `20261218-124004-pre-phase7e` | Phase 7e |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -294,6 +296,18 @@ Database migrations only ever add things, but an older binary won't know about t
   - The database held only an envelope; the place name appeared nowhere in it.
   - A blocked contact's details couldn't be shared.
 
+### Phase 7e: chat export and backup (PR #20)
+- **Where:** chat menu > **Export chat** (one chat), and Settings > Chats > **Chat backup** (every chat in one ZIP, a folder per chat).
+- **Contents:** `chat.txt` (readable, `[date time] Name: text`), `chat.json` (structured: ids, senders, edits, cards, replies, reactions) and, optionally, `media/` with photos, videos, voice notes and documents, up to 500 MB per export.
+- **Encryption:** everything is built in the browser. Encrypted messages and files are decrypted on the device, so the server never sees plaintext. The ZIP itself is not encrypted, and the dialog says so.
+- **Rules:** view once media is never exported; deleted messages appear as "This message was deleted"; files over the limit or that fail to download are listed as omitted in `chat.txt`.
+- **Code:** `src/lib/zip.ts` (stored ZIP writer, no dependency), `src/lib/chat-export.ts`, `src/components/ExportChat.tsx`. Unit test `tests/zip.test.mjs` checks CRC-32 and that Python's `zipfile` reads the archive with UTF-8 names.
+- **Verified:**
+  - In a real browser in an encrypted chat: the exported text matched what was sent, and the database held only the envelope ("blue door" appeared nowhere in it).
+  - An encrypted photo came out byte-identical to the original.
+  - Full backup produced folders for a direct chat, a blocked contact and a group.
+- **Limits:** the export is held in memory (hence the 500 MB media cap); there is no restore/import yet.
+
 ## Building, testing and deploying
 
 Everything builds on the server, because Go and Node are only installed there.
@@ -384,7 +398,7 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - [ ] Status / stories (24 h).
 - [ ] Calls: group calls, a TURN server for calls across networks, call history.
 - [ ] Installable PWA, better offline behaviour, push notification polish.
-- [ ] Chat export and backup for users.
+- [x] Chat export and backup for users (7e). Import / restore is not built yet.
 
 ### Operations and housekeeping
 - [ ] Add a GIF API key (`~/bliss/bliss-gif.json`). GIFs have only been tested against a fake provider.
