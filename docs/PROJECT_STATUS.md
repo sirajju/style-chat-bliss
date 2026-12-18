@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 6b).
+Last updated: 2026-12-18 (after Phase 6c).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -22,6 +22,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 5 polish | Phase 5 UI matched to the app after a browser review | #12 | Merged, live |
 | 6 | End-to-end encrypted message text | #13 | Merged, live |
 | 6b | End-to-end encrypted media | #14 | Merged, live |
+| 6c | Recovery key for older messages, verified badge | #15 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -49,6 +50,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-101222-pre-phase5-polish` | Phase 5 polish |
 | `20261218-103052-pre-phase6` | Phase 6 |
 | `20261218-110131-pre-phase6b` | Phase 6b |
+| `20261218-112312-pre-phase6c` | Phase 6c |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -203,6 +205,23 @@ Database migrations only ever add things, but an older binary won't know about t
   - Every stored file starts with random bytes; the document text and the file names appear nowhere in the database or on disk.
   - The view-once file was deleted after Ben opened it.
 
+### Phase 6c: recovery key and verified badge (PR #15)
+- **Settings → Privacy → Recovery key** lets a newly linked browser read messages and files sent before it was linked.
+  - Creating a key makes an extra recipient "device" in the browser. Its private key is sealed with a 24-character recovery code (Crockford base32, 120 bits; PBKDF2-SHA256 with 300,000 rounds; AES-GCM bound to the user) and stored on the server.
+  - The code is shown once, with Copy and "I've saved my recovery key"; it never leaves the browser.
+  - Every message and file is then also encrypted to the recovery key, with no change to the envelope format.
+  - On a new browser, "Enter key on this browser" unlocks everything sent since the key was made, and the open chat re-decrypts. Case, spaces, dashes, O/0 and I/L/1 are forgiven. Locked messages point to this setting.
+  - The recovery key can't send: its signing key is discarded and the server refuses it as a sender.
+  - Replace and Turn off retire it, and unlinking it removes the sealed key. Creating, replacing or removing it posts "security code changed", because the safety number includes it, so a server-added key can't hide.
+  - API: `GET`/`PUT`/`DELETE /e2ee/recovery`; column `user_devices.backup`; table `key_backups`. Device lists flag it as `recovery`; Linked devices hides it.
+- **Verified badge:** the chat header shows a green shield when every safety number in the chat was marked verified on this browser, and an amber "Changed" badge when one no longer matches. Both open the Encryption screen.
+- **Verified with four browser profiles:**
+  - Ben created a key on his first browser; Asha sent a text and a photo, then verified Ben (shield shown).
+  - A brand-new Ben browser showed both messages locked; after Ben entered the code there, both the text and the photo decrypted.
+  - Another fresh browser without the key still showed them locked.
+  - Asha's header switched to "Changed" once Ben linked new browsers.
+  - The server held only the sealed key; the code appeared nowhere in the database, WAL or log.
+
 ---
 
 ## Building, testing and deploying
@@ -266,7 +285,7 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - **Metadata is visible to the server:** who talks to whom and when, reactions (emoji), read receipts, typing, group names and membership, disappearing-timer settings.
 - **No forward secrecy:** there's no double ratchet. If a device's keys are compromised, past messages sent to it can be read.
 - **Key distribution:** the server hands out public keys. Comparing safety numbers is what defeats a malicious key swap.
-- **Device scope:** a newly linked browser can't read older messages, and clearing a browser's site data loses its keys. There is no key backup or history transfer.
+- **Device scope:** a newly linked browser can read older messages only with the recovery key, and only those sent after the key was made. Replacing the key makes earlier messages unrecoverable on new browsers. Clearing a browser's site data loses its keys. Anyone with the recovery code and access to the account can read the history, so the code must be kept safe.
 - **Screenshots:** can't be prevented on the web, which matters for view once and disappearing messages. The UI says so.
 - **A blocked person gets an explicit error** when sending, rather than WhatsApp's silent single tick.
 
@@ -277,10 +296,10 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 ### Phase 6 follow-ups
 - [ ] Chunked media encryption so large encrypted videos can stream and seek.
 - [ ] Pad encrypted files to size buckets to hide exact sizes.
-- [ ] Key backup / recovery (passphrase-encrypted), or history transfer to a newly linked device.
+- [ ] History transfer from an old browser to a new one (covers messages from before a recovery key existed).
 - [ ] Forward secrecy: double ratchet, or periodically rotated keys.
 - [ ] Sender keys for large groups (today every message wraps a key per device).
-- [ ] QR code for comparing safety numbers; a "verified" badge in the chat header.
+- [ ] QR code for comparing safety numbers.
 - [ ] Optional sender-side link previews embedded in the encrypted message.
 - [ ] Encrypt reactions and other small metadata where practical.
 - [ ] Prompt the user when a contact's devices change before sending (today there's only a notice).
