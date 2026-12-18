@@ -1,6 +1,11 @@
 
 import { DeleteScope, Message } from "@/pages/Index";
-import { Ban, Bookmark, Pin, FileText, Download } from "lucide-react";
+import { Ban, Bookmark, Pin } from "lucide-react";
+import { canDeleteMessageForEveryone, hasLink, linkify, mediaKind } from "@/lib/media";
+import { MediaTile } from "./media/MediaTile";
+import { AudioPlayer } from "./media/AudioPlayer";
+import { DocumentCard } from "./media/DocumentCard";
+import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
 
 interface MessageBubbleProps {
@@ -20,6 +25,8 @@ interface MessageBubbleProps {
   onInfo: (messageId: string) => void;
   onDownload: (messageId: string) => void;
   onPreview?: (messageId: string) => void;
+  /** Set when media can be loaded from the server (not in the preview demo). */
+  chatId?: string;
 }
 
 export function MessageBubble({ 
@@ -34,10 +41,12 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName
+  onDownload, onPreview, onRestore, contactName, chatId
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
-  const canDeleteForEveryone = message.isOwn && !message.deleted && (message.sentAt === undefined || now - message.sentAt < 60 * 3600);
+  const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
+  const kind = message.attachment && chatId ? mediaKind(message.attachment) : "document";
+  const visual = !!message.attachment && (kind === "image" || kind === "video");
   const menu = (
     <MessageMenu
       messageId={message.id}
@@ -89,7 +98,7 @@ export function MessageBubble({
         {message.isOwn && menu}
         
         <div
-          className={`px-3.5 py-2.5 rounded-2xl shadow-sm min-w-0 break-words ${
+          className={`${visual ? 'p-1' : 'px-3.5 py-2.5'} rounded-2xl shadow-sm min-w-0 break-words ${
             message.isOwn
               ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
@@ -97,10 +106,19 @@ export function MessageBubble({
         >
           {!message.isOwn && message.author && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>}
           {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
-          {message.attachment ? <div className="space-y-2"><button type="button" onClick={()=>onDownload(message.id)} className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-current/20 p-2 text-left focus-visible:outline focus-visible:outline-2"><FileText className="h-6 w-6 shrink-0"/><span className="min-w-0 flex-1"><span className="block break-all text-sm font-medium">{message.attachment.name}</span><span className="block text-xs opacity-80">{message.attachment.size>=1048576?(message.attachment.size/1048576).toFixed(1)+" MiB":Math.ceil(message.attachment.size/1024)+" KiB"}</span></span><Download className="h-4 w-4 shrink-0" aria-label="Download"/></button>{onPreview && message.attachment.size <= 2 * 1024 * 1024 && /\.(png|jpe?g|ogg|opus|m4a|webm|mp4)$/i.test(message.attachment.name) && <button type="button" onClick={()=>onPreview(message.id)} className="text-xs font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2">{/\.(png|jpe?g)$/i.test(message.attachment.name) ? "Preview image" : "Play media"}</button>}</div> : <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-            {message.text}
-          </p>}
-          <div className={`flex items-center gap-1 mt-1 ${
+          {message.attachment ? (
+            visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} />
+            : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} />
+            : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} onDownload={() => onDownload(message.id)} />
+          ) : <>
+            {chatId && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
+            <p className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+              {linkify(message.text).map((part, i) => part.href
+                ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline underline-offset-2 break-all">{part.text}</a>
+                : <span key={i}>{part.text}</span>)}
+            </p>
+          </>}
+          <div className={`flex items-center gap-1 mt-1 ${visual ? 'px-1.5 pb-0.5' : ''} ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
             <span className={`text-xs flex-shrink-0 ${
@@ -109,7 +127,20 @@ export function MessageBubble({
               {message.restored && "restored · "}{message.edited && "edited · "}{message.timestamp}
             </span>
             {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Bookmark className="h-3 w-3" aria-label="Bookmarked"/>}
-            {message.isOwn && (
+            <MessageStatus message={message} />
+          </div>
+        </div>
+        
+        {!message.isOwn && menu}
+      </div>
+    </div>
+  );
+}
+
+/** Sent / delivered / read ticks for the sender's own messages. */
+export function MessageStatus({ message }: { message: Message }) {
+  if (!message.isOwn) return null;
+  return (
               <div className="flex flex-shrink-0">
                 {message.status === 'sent' && (
                   <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
@@ -127,12 +158,5 @@ export function MessageBubble({
                   </svg>
                 )}
               </div>
-            )}
-          </div>
-        </div>
-        
-        {!message.isOwn && menu}
-      </div>
-    </div>
   );
 }

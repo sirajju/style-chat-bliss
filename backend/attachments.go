@@ -68,6 +68,11 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 			os.Remove(s.mediaPath(m.id))
 		}
 	}()
+	meta, err := parseMediaMeta(r.URL.Query(), m.mime)
+	if err != nil {
+		fail(w, 400, "INVALID_MEDIA_META")
+		return
+	}
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")
@@ -87,6 +92,10 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 500, "ATTACHMENT_FAILED")
 		return
 	}
+	if meta.thumb != "" && claimThumbnail(r.Context(), tx, meta.thumb, u.ID) != nil {
+		fail(w, 400, "INVALID_MEDIA_META")
+		return
+	}
 	now := time.Now().Unix()
 	res, err := tx.ExecContext(r.Context(), "INSERT INTO messages(chat_id,sender_id,body,created) VALUES(?,?,?,?)", chat, u.ID, "Attachment: "+name, now)
 	if err != nil {
@@ -98,7 +107,7 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 500, "ATTACHMENT_FAILED")
 		return
 	}
-	if _, err = tx.ExecContext(r.Context(), "INSERT INTO message_attachments(message_id,name,data,media_id) VALUES(?,?,X'',?)", id, name, m.id); err != nil {
+	if _, err = tx.ExecContext(r.Context(), "INSERT INTO message_attachments(message_id,name,data,media_id,width,height,duration_ms,thumb_id,placeholder,waveform) VALUES(?,?,X'',?,?,?,?,?,?,?)", id, name, m.id, nullInt(meta.width), nullInt(meta.height), nullInt(meta.durationMs), nullStr(meta.thumb), nullStr(meta.placeholder), nullStr(meta.waveform)); err != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")
 		return
 	}
@@ -110,6 +119,20 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 	s.publishMessage(r.Context(), chat, id, "new")
 	s.queuePush(chat, u.ID)
 	send(w, 201, map[string]any{"id": strconv.FormatInt(id, 10), "attachment": map[string]any{"name": name, "size": m.size, "mime": m.mime}})
+}
+
+func nullInt(n int64) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}
+
+func nullStr(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
 }
 
 func (s *server) downloadAttachment(w http.ResponseWriter, r *http.Request, u user) {

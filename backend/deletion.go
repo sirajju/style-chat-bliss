@@ -170,6 +170,7 @@ func (s *server) janitor() {
 		}
 		if i%10 == 0 {
 			s.sweepMedia(ctx)
+			s.expireLinkPreviews(ctx)
 		}
 	}
 	tick(0)
