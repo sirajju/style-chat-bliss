@@ -1,7 +1,25 @@
-
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 type Theme = 'dark' | 'light' | 'system';
+export type Accent = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber' | 'slate';
+export type FontSize = 'small' | 'medium' | 'large';
+export interface Wallpaper {
+  kind: 'doodle' | 'color' | 'gradient' | 'image' | 'none';
+  value?: string;
+  /** 0–80: how much to darken the wallpaper in dark mode. */
+  dim: number;
+}
+export interface Appearance {
+  theme: Theme;
+  accent: Accent;
+  fontSize: FontSize;
+  wallpaper: Wallpaper;
+  chatWallpapers?: Record<string, Wallpaper>;
+}
+
+const DEFAULTS: Appearance = { theme: 'system', accent: 'emerald', fontSize: 'medium', wallpaper: { kind: 'doodle', dim: 30 } };
+const STORAGE_KEY = 'bliss.appearance';
+const API_BASE: string = import.meta.env.VITE_API_BASE_URL || '/api';
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -12,48 +30,84 @@ type ThemeProviderProps = {
 type ThemeProviderState = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
+  appearance: Appearance;
+  /** Change settings; saved on this device at once and to the account shortly after. */
+  updateAppearance: (patch: Partial<Appearance>) => void;
+  /** Load the account's settings (call once signed in). */
+  refreshAppearance: () => Promise<void>;
+  /** The resolved dark mode. */
+  dark: boolean;
 };
 
-const initialState: ThemeProviderState = {
-  theme: 'system',
-  setTheme: () => null,
-};
+const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined);
 
-const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
+function readLocal(legacyKey: string): Appearance {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Partial<Appearance> | null;
+    if (saved) return { ...DEFAULTS, ...saved, wallpaper: { ...DEFAULTS.wallpaper, ...saved.wallpaper } };
+  } catch { /* corrupt value: use defaults */ }
+  const legacy = localStorage.getItem(legacyKey) as Theme | null;
+  return { ...DEFAULTS, theme: legacy === 'dark' || legacy === 'light' ? legacy : 'system' };
+}
 
-export function ThemeProvider({
-  children,
-  defaultTheme = 'system',
-  storageKey = 'vite-ui-theme',
-  ...props
-}: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
-  );
+export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props }: ThemeProviderProps) {
+  const [appearance, setAppearance] = useState<Appearance>(() => readLocal(storageKey));
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const synced = useRef(false); // the account's settings have been loaded
+  const saveTimer = useRef<number>();
 
   useEffect(() => {
-    const root = window.document.documentElement;
-    
     const preference = window.matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => {
-      const dark = theme === 'system' ? preference.matches : theme === 'dark';
-      root.classList.toggle('dark', dark);
-      root.classList.toggle('light', !dark);
-    };
-    apply();
-    if (theme === 'system') {
-      preference.addEventListener('change', apply);
-      return () => preference.removeEventListener('change', apply);
-    }
-  }, [theme]);
+    const change = () => setSystemDark(preference.matches);
+    preference.addEventListener('change', change);
+    return () => preference.removeEventListener('change', change);
+  }, []);
 
-  const value = {
-    theme,
-    setTheme: (theme: Theme) => {
-      localStorage.setItem(storageKey, theme);
-      setTheme(theme);
-    },
-  };
+  const dark = appearance.theme === 'system' ? systemDark : appearance.theme === 'dark';
+  useEffect(() => {
+    const root = window.document.documentElement;
+    root.classList.toggle('dark', dark);
+    root.classList.toggle('light', !dark);
+    root.dataset.accent = appearance.accent;
+    root.dataset.chatText = appearance.fontSize;
+  }, [dark, appearance.accent, appearance.fontSize]);
+
+  const persist = useCallback((next: Appearance) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(storageKey, next.theme);
+    if (!synced.current) return;
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      void window.fetch(API_BASE + '/appearance', {
+        method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
+      }).catch(() => { /* kept on this device; retried on the next change */ });
+    }, 400);
+  }, [storageKey]);
+
+  const updateAppearance = useCallback((patch: Partial<Appearance>) => {
+    setAppearance(prev => {
+      const next = { ...prev, ...patch };
+      persist(next);
+      return next;
+    });
+  }, [persist]);
+
+  const refreshAppearance = useCallback(async () => {
+    try {
+      const response = await window.fetch(API_BASE + '/appearance', { credentials: 'include' });
+      if (!response.ok) return;
+      const remote = { ...DEFAULTS, ...(await response.json()) } as Appearance;
+      synced.current = true;
+      setAppearance(remote);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(remote));
+    } catch { /* offline: keep this device's settings */ }
+  }, []);
+
+  const value = useMemo<ThemeProviderState>(() => ({
+    theme: appearance.theme,
+    setTheme: (theme: Theme) => updateAppearance({ theme }),
+    appearance, updateAppearance, refreshAppearance, dark,
+  }), [appearance, updateAppearance, refreshAppearance, dark]);
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>
@@ -64,9 +118,6 @@ export function ThemeProvider({
 
 export const useTheme = () => {
   const context = useContext(ThemeProviderContext);
-
-  if (context === undefined)
-    throw new Error('useTheme must be used within a ThemeProvider');
-
+  if (context === undefined) throw new Error('useTheme must be used within a ThemeProvider');
   return context;
 };

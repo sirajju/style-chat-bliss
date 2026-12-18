@@ -27,7 +27,7 @@ const AvatarImage = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Image>
 >(({ className, src, ...props }, ref) => (
   <AvatarPrimitive.Image
-    src={src?.startsWith("/profile/photos/") ? api + src : src === "/placeholder.svg" ? undefined : src || undefined}
+    src={src?.startsWith("/profile/photos/") || src?.startsWith("/group-photos/") ? api + src : src === "/placeholder.svg" ? undefined : src || undefined}
     ref={ref}
     className={cn("aspect-square h-full w-full object-cover", className)}
     {...props}

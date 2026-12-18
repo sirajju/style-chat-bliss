@@ -135,12 +135,18 @@ func TestAppearanceAndWallpapers(t *testing.T) {
 		strings.Replace(valid, "#1a2b3c", "red;background:url(x)", 1),
 		strings.Replace(valid, `"dim":40`, `"dim":95`, 1),
 		strings.Replace(valid, `"g3"`, `"g9"`, 1),
-		strings.Replace(valid, `"ab"`, `"bc"`, 1), // not a member
 		strings.Replace(valid, `"kind":"color","value":"#1a2b3c"`, `"kind":"image","value":"00000000000000000000000000000000"`, 1),
 		strings.Replace(valid, `"theme":"dark"`, `"theme":"dark","extra":1`, 1),
 	} {
 		request(t, s, "PUT", "/appearance", "a", bad, 400)
 	}
+
+	// An override for a chat the caller is not in is dropped, not stored.
+	request(t, s, "PUT", "/appearance", "a", strings.Replace(valid, `"ab"`, `"bc"`, 1), 200)
+	if body := request(t, s, "GET", "/appearance", "a", "", 200).Body.String(); strings.Contains(body, `"bc"`) || strings.Contains(body, `"g3"`) {
+		t.Fatalf("foreign chat override kept: %s", body)
+	}
+	request(t, s, "PUT", "/appearance", "a", valid, 200)
 
 	var img bytes.Buffer
 	jpeg.Encode(&img, image.NewRGBA(image.Rect(0, 0, 400, 300)), nil)

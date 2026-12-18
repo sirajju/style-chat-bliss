@@ -137,3 +137,161 @@
 .animate-fade-in-up {
   animation: fade-in-up 0.5s ease-out;
 }
+
+/* Accent colours: every emerald-* and teal-* class follows the chosen accent
+   (tailwind.config.ts maps them to these variables). */
+@layer base {
+  :root {
+    --emerald-50: 236 253 245;
+    --emerald-100: 209 250 229;
+    --emerald-200: 167 243 208;
+    --emerald-300: 110 231 183;
+    --emerald-400: 52 211 153;
+    --emerald-500: 16 185 129;
+    --emerald-600: 5 150 105;
+    --emerald-700: 4 120 87;
+    --emerald-800: 6 95 70;
+    --emerald-900: 6 78 59;
+    --emerald-950: 2 44 34;
+    --teal-50: 240 253 250;
+    --teal-100: 204 251 241;
+    --teal-200: 153 246 228;
+    --teal-300: 94 234 212;
+    --teal-400: 45 212 191;
+    --teal-500: 20 184 166;
+    --teal-600: 13 148 136;
+    --teal-700: 15 118 110;
+    --teal-800: 17 94 89;
+    --teal-900: 19 78 74;
+    --teal-950: 4 47 46;
+  }
+  :root[data-accent="blue"] {
+    --emerald-50: 239 246 255;
+    --emerald-100: 219 234 254;
+    --emerald-200: 191 219 254;
+    --emerald-300: 147 197 253;
+    --emerald-400: 96 165 250;
+    --emerald-500: 59 130 246;
+    --emerald-600: 37 99 235;
+    --emerald-700: 29 78 216;
+    --emerald-800: 30 64 175;
+    --emerald-900: 30 58 138;
+    --emerald-950: 23 37 84;
+    --teal-50: 240 249 255;
+    --teal-100: 224 242 254;
+    --teal-200: 186 230 253;
+    --teal-300: 125 211 252;
+    --teal-400: 56 189 248;
+    --teal-500: 14 165 233;
+    --teal-600: 2 132 199;
+    --teal-700: 3 105 161;
+    --teal-800: 7 89 133;
+    --teal-900: 12 74 110;
+    --teal-950: 8 47 73;
+  }
+  :root[data-accent="violet"] {
+    --emerald-50: 245 243 255;
+    --emerald-100: 237 233 254;
+    --emerald-200: 221 214 254;
+    --emerald-300: 196 181 253;
+    --emerald-400: 167 139 250;
+    --emerald-500: 139 92 246;
+    --emerald-600: 124 58 237;
+    --emerald-700: 109 40 217;
+    --emerald-800: 91 33 182;
+    --emerald-900: 76 29 149;
+    --emerald-950: 46 16 101;
+    --teal-50: 250 245 255;
+    --teal-100: 243 232 255;
+    --teal-200: 233 213 255;
+    --teal-300: 216 180 254;
+    --teal-400: 192 132 252;
+    --teal-500: 168 85 247;
+    --teal-600: 147 51 234;
+    --teal-700: 126 34 206;
+    --teal-800: 107 33 168;
+    --teal-900: 88 28 135;
+    --teal-950: 59 7 100;
+  }
+  :root[data-accent="rose"] {
+    --emerald-50: 255 241 242;
+    --emerald-100: 255 228 230;
+    --emerald-200: 254 205 211;
+    --emerald-300: 253 164 175;
+    --emerald-400: 251 113 133;
+    --emerald-500: 244 63 94;
+    --emerald-600: 225 29 72;
+    --emerald-700: 190 18 60;
+    --emerald-800: 159 18 57;
+    --emerald-900: 136 19 55;
+    --emerald-950: 76 5 25;
+    --teal-50: 253 242 248;
+    --teal-100: 252 231 243;
+    --teal-200: 251 207 232;
+    --teal-300: 249 168 212;
+    --teal-400: 244 114 182;
+    --teal-500: 236 72 153;
+    --teal-600: 219 39 119;
+    --teal-700: 190 24 93;
+    --teal-800: 157 23 77;
+    --teal-900: 131 24 67;
+    --teal-950: 80 7 36;
+  }
+  :root[data-accent="amber"] {
+    --emerald-50: 255 251 235;
+    --emerald-100: 254 243 199;
+    --emerald-200: 253 230 138;
+    --emerald-300: 252 211 77;
+    --emerald-400: 251 191 36;
+    --emerald-500: 245 158 11;
+    --emerald-600: 217 119 6;
+    --emerald-700: 180 83 9;
+    --emerald-800: 146 64 14;
+    --emerald-900: 120 53 15;
+    --emerald-950: 69 26 3;
+    --teal-50: 255 247 237;
+    --teal-100: 255 237 213;
+    --teal-200: 254 215 170;
+    --teal-300: 253 186 116;
+    --teal-400: 251 146 60;
+    --teal-500: 249 115 22;
+    --teal-600: 234 88 12;
+    --teal-700: 194 65 12;
+    --teal-800: 154 52 18;
+    --teal-900: 124 45 18;
+    --teal-950: 67 20 7;
+  }
+  :root[data-accent="slate"] {
+    --emerald-50: 248 250 252;
+    --emerald-100: 241 245 249;
+    --emerald-200: 226 232 240;
+    --emerald-300: 203 213 225;
+    --emerald-400: 148 163 184;
+    --emerald-500: 100 116 139;
+    --emerald-600: 71 85 105;
+    --emerald-700: 51 65 85;
+    --emerald-800: 30 41 59;
+    --emerald-900: 15 23 42;
+    --emerald-950: 2 6 23;
+    --teal-50: 249 250 251;
+    --teal-100: 243 244 246;
+    --teal-200: 229 231 235;
+    --teal-300: 209 213 219;
+    --teal-400: 156 163 175;
+    --teal-500: 107 114 128;
+    --teal-600: 75 85 99;
+    --teal-700: 55 65 81;
+    --teal-800: 31 41 55;
+    --teal-900: 17 24 39;
+    --teal-950: 3 7 18;
+  }
+
+  :root { --chat-text: 0.875rem; }
+  :root[data-chat-text="small"] { --chat-text: 0.8125rem; }
+  :root[data-chat-text="large"] { --chat-text: 1.0625rem; }
+}
+
+.chat-text {
+  font-size: var(--chat-text);
+  line-height: 1.45;
+}

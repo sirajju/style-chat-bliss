@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { DeleteScope, Message } from "@/pages/Index";
 import { isVisual } from "@/lib/media";
 import { AlbumBubble } from "./media/AlbumBubble";
+import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
 
 interface MessagesAreaProps {
@@ -100,8 +101,9 @@ export function MessagesArea({
 
   return (
     <div className="relative flex-1 min-h-0 min-w-0">
+      <ChatWallpaper chatId={chatId} />
       <div ref={viewport} onScroll={updatePosition}
-        className="h-full [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5 bg-gradient-to-br from-background via-muted/5 to-accent/5">
+        className="relative h-full [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5">
         <div className="max-w-4xl mx-auto">
       {onLoadEarlier && (
         <div className="flex justify-center">
@@ -113,12 +115,15 @@ export function MessagesArea({
       {!messages.length && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
       {rows.map((row, index) => {
         const message = row[0];
-        const grouped = index > 0 && rows[index-1].at(-1)!.isOwn === message.isOwn;
+        const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
+        const grouped = !!previous && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
+        const authorSlot = message.author !== undefined && !message.isOwn ? (grouped ? "space" : "avatar") : undefined;
         if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
         return (
         <div data-message={message.id} key={message.id} className={grouped ? "mt-1.5" : "mt-4"}>
         <MessageBubble
           grouped={grouped}
+          authorSlot={authorSlot}
           chatId={chatId}
           message={message}
           onEdit={onEditMessage}

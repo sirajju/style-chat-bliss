@@ -1,7 +1,9 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ArrowLeft, Phone, Video } from "lucide-react";
+import { ArrowLeft, Phone, Video, Wallpaper as WallpaperIcon } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { WallpaperPicker } from "./appearance/WallpaperPicker";
 import { useAxios } from "@/hooks/use-axios";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -26,6 +28,8 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
   const { fetch: fetchPresence } = useAxios();
   const preview = location.pathname === "/preview";
   const [presence, setPresence] = useState<{chatId: string; connected: boolean | null} | null>(null);
+  const [showPhoto, setShowPhoto] = useState(false);
+  const [showWallpaper, setShowWallpaper] = useState(false);
   useEffect(() => {
     if (preview || selectedChat.group) return;
     const chatId = selectedChat.id;
@@ -79,7 +83,7 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
           </Button>
           <button type="button" aria-label="Contact information"
             className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
+            onClick={() => selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
             <Avatar className="h-10 w-10">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
@@ -99,6 +103,9 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
+          <Button aria-label="Chat wallpaper" title="Chat wallpaper" onClick={() => setShowWallpaper(true)} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+            <WallpaperIcon className="h-4 w-4" />
+          </Button>
           {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack}/> : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
             <Phone className="h-4 w-4" />
@@ -109,6 +116,21 @@ export function ChatHeader({ previewMessages, onBack, selectedChat, typing = fal
 
         </div>
       </div>
+      <Dialog open={showPhoto} onOpenChange={setShowPhoto}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle className="break-all">{selectedChat.name}</DialogTitle><DialogDescription>{statusText}</DialogDescription></DialogHeader>
+          <Avatar className="mx-auto h-64 w-64 rounded-2xl">
+            <AvatarImage src={selectedChat.avatar} alt={`Photo of ${selectedChat.name}`} className="object-cover" />
+            <AvatarFallback className="rounded-2xl text-4xl">{selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+          </Avatar>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={showWallpaper} onOpenChange={setShowWallpaper}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Wallpaper for this chat</DialogTitle><DialogDescription>Only you see it. Other chats keep your default wallpaper.</DialogDescription></DialogHeader>
+          <WallpaperPicker chatId={selectedChat.id} signedIn={!preview} />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

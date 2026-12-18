@@ -123,7 +123,13 @@ func (s *server) appearance(w http.ResponseWriter, r *http.Request, u user) {
 			if !ok {
 				break
 			}
-			ok = s.member(r.Context(), chat, u.ID) && s.validWallpaper(r, u.ID, spec)
+			if !s.member(r.Context(), chat, u.ID) {
+				// Left (or never in) this chat: drop the override rather than
+				// rejecting the save, so a stale entry cannot block every change.
+				delete(a.ChatWallpapers, chat)
+				continue
+			}
+			ok = s.validWallpaper(r, u.ID, spec)
 		}
 		if !ok {
 			fail(w, 400, "INVALID_APPEARANCE")
