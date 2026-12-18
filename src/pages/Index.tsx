@@ -36,7 +36,21 @@ export interface Message {
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
   replyTo?: { id: string; text: string; sender: string };
-  attachment?: { name: string; size: number };
+  attachment?: {
+    name: string;
+    size: number;
+    mime?: string;
+    /** The server will serve it for inline display. */
+    inline?: boolean;
+    width?: number;
+    height?: number;
+    /** Milliseconds. */
+    duration?: number;
+    thumb?: boolean;
+    /** data: URL of a tiny blurred preview. */
+    placeholder?: string;
+    waveform?: string;
+  };
   edited?: boolean;
   pinned?: boolean;
   bookmarked?: boolean;

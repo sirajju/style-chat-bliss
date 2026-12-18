@@ -1,8 +1,10 @@
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useMemo } from "react";
 import { ArrowDown, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteScope, Message } from "@/pages/Index";
+import { isVisual } from "@/lib/media";
+import { AlbumBubble } from "./media/AlbumBubble";
 import { MessageBubble } from "./MessageBubble";
 
 interface MessagesAreaProps {
@@ -12,6 +14,7 @@ interface MessagesAreaProps {
   onDeleteMessage: (messageId: string, scope: DeleteScope) => void;
   onRestoreMessage: (messageId: string) => void;
   contactName?: string;
+  chatId?: string;
   onCopyMessage: (text: string) => void;
   onReplyMessage: (messageId: string) => void;
   onForwardMessage: (messageId: string) => void;
@@ -28,7 +31,7 @@ export function MessagesArea({
   messages,
   onLoadEarlier,
   onEditMessage, 
-  onDeleteMessage, onRestoreMessage, contactName,
+  onDeleteMessage, onRestoreMessage, contactName, chatId,
   onCopyMessage, 
   onReplyMessage, 
   onForwardMessage, 
@@ -68,6 +71,18 @@ export function MessagesArea({
     }
   };
 
+  // Photos and videos one sender sends within a minute form an album.
+  const rows = useMemo(() => {
+    const out: Message[][] = [];
+    for (const m of messages) {
+      const row = out.at(-1), prev = row?.at(-1);
+      if (row && prev && chatId && isVisual(m) && isVisual(prev) && !m.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
+        && Math.abs((m.sentAt ?? 0) - (prev.sentAt ?? 0)) <= 60) row.push(m);
+      else out.push([m]);
+    }
+    return out;
+  }, [messages, chatId]);
+
   const lastId = messages.at(-1)?.id;
   useLayoutEffect(() => {
     if (nearBottom.current || messages.at(-1)?.isOwn) jump();
@@ -96,10 +111,15 @@ export function MessagesArea({
         </div>
       )}
       {!messages.length && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
-      {messages.map((message, index) => (
-        <div data-message={message.id} key={message.id} className={index > 0 && messages[index-1].isOwn === message.isOwn ? "mt-1.5" : "mt-4"}>
+      {rows.map((row, index) => {
+        const message = row[0];
+        const grouped = index > 0 && rows[index-1].at(-1)!.isOwn === message.isOwn;
+        if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
+        return (
+        <div data-message={message.id} key={message.id} className={grouped ? "mt-1.5" : "mt-4"}>
         <MessageBubble
-          grouped={index > 0 && messages[index-1].isOwn === message.isOwn}
+          grouped={grouped}
+          chatId={chatId}
           message={message}
           onEdit={onEditMessage}
           onDelete={onDeleteMessage}
@@ -115,8 +135,8 @@ export function MessagesArea({
           onInfo={onMessageInfo}
           onDownload={onDownloadMessage}
           onPreview={onPreviewMessage}
-        /></div>
-      ))}
+        /></div>);
+      })}
       </div></div>{showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}
     </div>
   );

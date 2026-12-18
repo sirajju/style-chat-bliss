@@ -6,7 +6,10 @@ import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import { OnboardingScreen } from "./OnboardingScreen";
 import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
-import { AttachmentPreview } from "./AttachmentPreview";
+import { MediaViewer } from "./media/MediaViewer";
+import MessageMenu from "./MessageMenu";
+import { canDeleteMessageForEveryone, isVisual } from "@/lib/media";
+import { describeMedia, metaParams } from "@/lib/media-meta";
 import { EmptyChat } from "./EmptyChat";
 import { Pin, X, Search, Forward } from "lucide-react";
 import { useState, useRef } from "react";
@@ -42,7 +45,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFocus = useRef<HTMLElement | null>(null);
-  const previewMessage = previewId ? messages.find(m => m.id === previewId && m.attachment) : undefined;
+  const visualMessages = messages.filter(isVisual);
   const reply = messages.find(message => message.id === draft?.replyId);
   const [edit, setEdit] = useState<{id: string; text: string} | null>(null);
   const [forward, setForward] = useState<Message | null>(null);
@@ -139,6 +142,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         onDeleteMessage={handleDeleteMessage}
         onRestoreMessage={id => void onRestoreMessage(id)}
         contactName={selectedChat?.group ? undefined : selectedChat?.name}
+        chatId={preview ? undefined : selectedChat?.id}
         onCopyMessage={handleCopyMessage}
         onReplyMessage={handleReplyMessage}
         onForwardMessage={handleForwardMessage}
@@ -170,7 +174,17 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         message={draft?.text ?? ""}
         setMessage={text => onDraftChange({ text })}
         onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} onAttachment={preview ? undefined : async (file, signal, progress) => {
-        const result=await fetch('/chats/'+encodeURIComponent(selectedChat.id)+'/attachments?'+new URLSearchParams({name:file.name}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
+        const chat = encodeURIComponent(selectedChat.id);
+        const meta = await describeMedia(file);
+        if (signal.aborted) return false;
+        let params: Record<string, string> = {name: file.name, ...metaParams(meta)};
+        if (meta.thumb) {
+          const thumb = await fetch('/chats/'+chat+'/thumbnails', {method:'POST', data: meta.thumb, headers:{'Content-Type':'image/jpeg'}, signal});
+          if (thumb.status === 201 && thumb.data?.id) params.thumb = thumb.data.id;
+        }
+        const send = () => fetch('/chats/'+chat+'/attachments?'+new URLSearchParams(params),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
+        let result = await send();
+        if (result.status === 400 && result.data?.code === 'INVALID_MEDIA_META' && !signal.aborted) { params = {name: file.name}; result = await send(); }
         if(result.status!==201 && !signal.aborted) toast({title:'Upload failed',description:result.data?.code==='ATTACHMENT_QUOTA'?'512 MiB storage limit reached. Delete older files.':'Choose a file up to 25 MiB or retry later.',variant:'destructive'});
         return result.status===201;
       }} onSendMessage={text => onSendMessage(text, reply ? {
@@ -178,7 +192,15 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         text: reply.text,
         sender: reply.isOwn ? "You" : reply.author || selectedChat.name,
       } : undefined)} />
-      {!preview && previewMessage?.attachment && <AttachmentPreview key={previewMessage.id} chatId={selectedChat.id} messageId={previewMessage.id} attachment={previewMessage.attachment} returnFocus={previewFocus.current} onClose={()=>setPreviewId(null)} onDownload={()=>void handleDownloadMessage(previewMessage.id)}/>}
+      {!preview && previewId && <MediaViewer chatId={selectedChat.id} items={visualMessages} startId={previewId}
+        onClose={() => { setPreviewId(null); if (previewFocus.current?.isConnected) previewFocus.current.focus(); }}
+        onDownload={id => void handleDownloadMessage(id)}
+        senderName={m => m.isOwn ? "You" : m.author || selectedChat.name}
+        renderActions={m => <MessageMenu messageId={m.id} messageText={m.text} isOwn={m.isOwn} canDeleteForEveryone={canDeleteMessageForEveryone(m)}
+          onDelete={(id, scope) => handleDeleteMessage(id, scope)} onReply={id => { setPreviewId(null); handleReplyMessage(id); }}
+          onForward={id => { setPreviewId(null); handleForwardMessage(id); }} onPin={handlePinMessage} onBookmark={handleBookmarkMessage}
+          onReport={id => { setPreviewId(null); handleReportMessage(id); }} onInfo={handleMessageInfo} onDownload={id => void handleDownloadMessage(id)}
+          onCopy={handleCopyMessage} onShare={handleShareMessage} />} />}
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
       <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.text}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => c.id !== selectedChat.id && c.name.toLowerCase().includes(forwardSearch.toLowerCase())).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex-1 truncate text-sm font-medium">{c.name}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
