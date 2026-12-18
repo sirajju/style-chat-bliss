@@ -1,6 +1,6 @@
 
 import { useLayoutEffect, useRef, useState, useMemo } from "react";
-import { ArrowDown, MessageCircle, Timer } from "lucide-react";
+import { ArrowDown, Lock, MessageCircle, ShieldAlert, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteScope, Message } from "@/pages/Index";
 import { isVisual } from "@/lib/media";
@@ -28,9 +28,14 @@ interface MessagesAreaProps {
   onReactMessage?: (messageId: string, emoji: string) => void;
   onSaveSticker?: (messageId: string) => void;
   onPreviewMessage?: (messageId: string) => void;
+  /** Show the end-to-end encryption banner. */
+  encrypted?: boolean;
+  onSecurityNotice?: () => void;
 }
 
-export function MessagesArea({ 
+export function MessagesArea({
+  encrypted = false,
+  onSecurityNotice, 
   messages,
   onLoadEarlier,
   onEditMessage, 
@@ -114,13 +119,21 @@ export function MessagesArea({
           </Button>
         </div>
       )}
+      {encrypted && (
+        <div className="mb-3 flex justify-center">
+          <p className="max-w-md rounded-lg border border-amber-200/70 bg-amber-50/95 px-3 py-1.5 text-center text-xs leading-relaxed text-amber-900 shadow-sm dark:border-border/60 dark:bg-card/90 dark:text-muted-foreground">
+            <Lock className="mr-1 inline h-3 w-3 -translate-y-px align-middle" aria-hidden="true" />
+            Messages are end-to-end encrypted. No one outside this chat, not even Bliss, can read them.
+          </p>
+        </div>
+      )}
       {!messages.length && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
       {rows.map((row, index) => {
         const message = row[0];
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
         const grouped = !!previous && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
         const authorSlot = message.author !== undefined && !message.isOwn ? (grouped ? "space" : "avatar") : undefined;
-        if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.text}</p></div>;
+        if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>;
         if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
         return (
         <div data-message={message.id} key={message.id} className={grouped ? "mt-1.5" : "mt-4"}>

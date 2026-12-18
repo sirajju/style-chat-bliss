@@ -1,4 +1,5 @@
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
+import { e2ee } from "@/lib/e2ee-client";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -32,6 +33,9 @@ export interface Chat {
   disappearing?: number;
   /** You blocked the other person. */
   blocked?: boolean;
+  /** Messages in this chat are end-to-end encrypted. */
+  encrypted?: boolean;
+  lastE2ee?: unknown;
 }
 
 export interface Message {
@@ -44,7 +48,12 @@ export interface Message {
   timestamp: string;
   isOwn: boolean;
   status: 'sent' | 'delivered' | 'read';
-  replyTo?: { id: string; text: string; sender: string };
+  replyTo?: { id: string; text: string; sender: string; e2ee?: unknown };
+  /** Encrypted envelope as sent by the server (text holds the decrypted copy). */
+  e2ee?: unknown;
+  encrypted?: boolean;
+  /** Couldn't be decrypted on this browser; text explains why. */
+  e2eeError?: boolean;
   attachment?: {
     name: string;
     size: number;
@@ -124,6 +133,10 @@ const Index = () => {
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
     void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
   },[preview,fetch,navigate]);
+  useEffect(() => {
+    if (preview) return;
+    void fetch("/auth/get-session").then(r => { if (r.status === 200 && r.data?.id) void e2ee.start(String(r.data.id)); });
+  }, [preview, fetch]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
@@ -161,7 +174,7 @@ const Index = () => {
   const refreshChats = useCallback(async () => {
     const {status,data} = await fetch("/chats");
     if(status !== 200 || !Array.isArray(data)) return null;
-    const next: Chat[] = data.map(c => ({...c,timestamp:fmt(c.timestamp)}));
+    const next: Chat[] = await e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)})));
     setChats(next);
     // Acknowledge receipt of conversation metadata, not reading message bodies.
     const pending = next.filter(c=>c.pendingDelivery);
@@ -181,7 +194,7 @@ const Index = () => {
       toast({title:"You no longer have access to this conversation"});
     }
     if (status !== 200 || !Array.isArray(data)) return null;
-    return data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) }));
+    return e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) })) as Message[]);
   }, [fetch]);
 
   const loadEarlier = async () => {
@@ -251,10 +264,21 @@ const Index = () => {
     };
     // Typed message events patch the open conversation in place; anything the
     // patch cannot apply safely falls back to a full refresh.
+    type MessageEvent2={chat:string;op:"new"|"edit"|"delete"|"restore"|"hide"|"react";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
+    let chain=Promise.resolve();
     const onMessage=(e:MessageEvent)=>{
       if(stopped)return;
-      let d:{chat:string;op:"new"|"edit"|"delete"|"restore"|"hide"|"react";id:string;message?:Omit<Message,"timestamp">&{timestamp:number}};
-      try{d=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
+      let parsed:MessageEvent2;
+      try{parsed=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
+      chain=chain.then(async()=>{
+        let d=parsed;
+        if(d.message?.system?.startsWith("security:"))e2ee.invalidate(d.chat);
+        if(d.message&&(d.message.e2ee||d.message.replyTo?.e2ee))d={...d,message:(await e2ee.decryptMessages(d.chat,[d.message]))[0]};
+        applyMessage(d);
+      }).catch(()=>{refreshPending.current=true;});
+    };
+    const applyMessage=(d:MessageEvent2)=>{
+      if(stopped)return;
       if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
       const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
       if(open){
@@ -279,6 +303,8 @@ const Index = () => {
     };
     const stream = eventStream.current;
     if (!stream) return;
+    const keysChanged=()=>e2ee.invalidate();
+    stream.addEventListener("change",keysChanged);
     stream.addEventListener("change",tick);
     stream.addEventListener("open",tick);
     stream.addEventListener("message",onMessage as EventListener);
@@ -286,7 +312,7 @@ const Index = () => {
     document.addEventListener("visibilitychange",visible);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
     void tick();
-    return()=>{stopped=true;stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+    return()=>{stopped=true;stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
   }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
@@ -316,7 +342,12 @@ const Index = () => {
         if(status!==200)return requestFailed();await refreshMessages(id);return true;
       }
       const target=removed||edited!;
-      const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id),removed?{method:"DELETE"}:{method:"PATCH",data:{text:target.text}});
+      const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
+      const patch=async(force:boolean)=>{const env=await e2ee.encrypt(id,{t:target.text},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
+      let res;
+      try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
+      catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}
+      const {status}=res;
       if(status!==200)return requestFailed();await refreshMessages(id);await refreshChats();return true;
     });
     setHistories(prev => ({...prev, [id]: next}));
@@ -377,7 +408,14 @@ const Index = () => {
   };
 
   const sendTo = (id:string,text:string,replyTo?:Message["replyTo"]) => run(async()=>{
-    const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{text,...(replyTo?{replyId:replyTo.id}:{})}});
+    const post=async(force:boolean)=>{
+      const env=await e2ee.encrypt(id,{t:text},force);
+      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text}),...(replyTo?{replyId:replyTo.id}:{})}});
+    };
+    let res;
+    try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
+    catch{toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
+    const {status}=res;
     if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
   });
   const selectConversation = (contact: Chat | null) => {

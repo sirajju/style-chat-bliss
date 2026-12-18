@@ -138,7 +138,7 @@ func (s *server) purgeDeleted(ctx context.Context) (int, error) {
 	defer tx.Rollback()
 	for _, id := range ids {
 		for _, q := range []string{
-			"UPDATE messages SET body='',edited=0,purged=1 WHERE id=?",
+			"UPDATE messages SET body='',e2ee=NULL,edited=0,purged=1 WHERE id=?",
 			"DELETE FROM message_attachments WHERE message_id=?",
 			"DELETE FROM message_pins WHERE message_id=?",
 			"DELETE FROM message_bookmarks WHERE message_id=?",

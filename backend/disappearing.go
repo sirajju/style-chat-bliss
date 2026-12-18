@@ -116,7 +116,7 @@ func (s *server) expireMessages(ctx context.Context) (int, error) {
 	defer tx.Rollback()
 	now := time.Now().Unix()
 	for _, g := range list {
-		if _, err := tx.ExecContext(ctx, "UPDATE messages SET body='',edited=0,deleted=1,deleted_at=?,purged=1 WHERE id=?", now, g.id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE messages SET body='',e2ee=NULL,edited=0,deleted=1,deleted_at=?,purged=1 WHERE id=?", now, g.id); err != nil {
 			return 0, err
 		}
 		for _, q := range []string{

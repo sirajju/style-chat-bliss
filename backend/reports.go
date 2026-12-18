@@ -66,7 +66,7 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 	defer tx.Rollback()
 	res, err := tx.ExecContext(r.Context(), `INSERT INTO reports(id,message_id,reporter,reason)
  SELECT ?,m.id,?,? FROM messages m JOIN participants p ON p.chat_id=m.chat_id
- WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.body=? AND m.sender_id<>? AND p.user_id=?
+ WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.body=? OR m.e2ee IS NOT NULL) AND m.sender_id<>? AND p.user_id=?
  AND (EXISTS(SELECT 1 FROM reports WHERE message_id=m.id AND reporter=?2)
  OR ((SELECT count(*) FROM (SELECT 1 FROM reports WHERE reporter=?2 LIMIT 100))<100
  AND (SELECT count(*) FROM (SELECT 1 FROM reports LIMIT 10000))<10000
@@ -85,7 +85,7 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 		// Only disclose capacity to callers eligible to report this exact message.
 		var eligible int
 		err = tx.QueryRowContext(r.Context(), `SELECT 1 FROM messages m JOIN participants p ON p.chat_id=m.chat_id
- WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND m.body=? AND m.sender_id<>? AND p.user_id=?`, id, chat, x.Text, u.ID, u.ID).Scan(&eligible)
+ WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.body=? OR m.e2ee IS NOT NULL) AND m.sender_id<>? AND p.user_id=?`, id, chat, x.Text, u.ID, u.ID).Scan(&eligible)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "MESSAGE_NOT_FOUND")
 		} else if err != nil {
@@ -93,6 +93,13 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 		} else {
 			fail(w, 429, "REPORT_QUEUE_FULL")
 		}
+		return
+	}
+	if len(x.Text) > 16000 {
+		x.Text = x.Text[:16000]
+	}
+	if _, err = tx.ExecContext(r.Context(), "UPDATE reports SET reported_text=? WHERE message_id=? AND reporter=? AND EXISTS(SELECT 1 FROM messages WHERE id=? AND e2ee IS NOT NULL)", x.Text, id, u.ID, id); err != nil {
+		fail(w, 500, "REPORT_FAILED")
 		return
 	}
 	if err = tx.Commit(); err != nil {
@@ -104,14 +111,14 @@ func (s *server) reportMessage(w http.ResponseWriter, r *http.Request, u user) {
 
 // Empty reviewer is reserved for the owner's private Unix socket.
 func (s *server) pendingReports(ctx context.Context, chat, reviewer string) ([]reportItem, error) {
-	query := `SELECT r.id,u.name,m.body,r.reason,r.created
+	query := `SELECT r.id,u.name,CASE WHEN m.e2ee IS NOT NULL THEN '[as reported, encrypted] '||COALESCE(r.reported_text,'') ELSE m.body END,r.reason,r.created
  FROM reports r JOIN messages m ON m.id=r.message_id JOIN users u ON u.id=m.sender_id
  WHERE m.deleted=0`
 	var args []any
 	if reviewer != "" {
 		// Bound group review work by the pending report queue, not chat history.
 		// The ordered report scan also avoids sorting matching message rows.
-		query = `SELECT r.id,u.name,m.body,r.reason,r.created
+		query = `SELECT r.id,u.name,CASE WHEN m.e2ee IS NOT NULL THEN '[as reported, encrypted] '||COALESCE(r.reported_text,'') ELSE m.body END,r.reason,r.created
  FROM reports r CROSS JOIN messages m ON m.id=r.message_id JOIN users u ON u.id=m.sender_id
  WHERE m.deleted=0`
 		query += ` AND m.chat_id=?2 AND m.sender_id<>?1 AND EXISTS(

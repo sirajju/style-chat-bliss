@@ -1,0 +1,284 @@
+# Bliss: project status
+
+Last updated: 2026-12-18 (after Phase 6).
+
+Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
+
+For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT.md). For server configuration, see [backend/README.md](../backend/README.md).
+
+---
+
+## At a glance
+
+| Phase | Theme | PR | Status |
+|---|---|---|---|
+| Hosting | Serve behind Tailscale HTTPS, start on boot | #5 | Merged, live |
+| 0 | Foundation: typed live events, attachments on disk | #6 | Merged, live |
+| 1 | Delete for everyone / for me, 24 h restore, purge | #7 | Merged, live |
+| 2 | Inline photos, videos, voice notes, albums, viewer, link previews | #8 | Merged, live |
+| 3 | Themes, accent colours, wallpapers, photo privacy, group photos | #9 | Merged, live |
+| 4 | Reactions, stickers, GIFs | #10 | Merged, live (GIFs need a key) |
+| 5 | Blocking, disappearing messages, view once | #11 | Merged, live |
+| 5 polish | Phase 5 UI matched to the app after a browser review | #12 | Merged, live |
+| 6 | End-to-end encrypted message text | #13 | **Open**, live on the server |
+| 6b | End-to-end encrypted media | — | Next |
+| 7 | WhatsApp feature parity | — | Planned |
+
+All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
+
+---
+
+## Where it runs
+
+- **Server:** Ubuntu machine on the LAN (`192.168.1.230`), running as a systemd **user** service `bliss` that restarts automatically and starts on boot.
+  - Binary: `~/bliss/bliss`
+  - Database: `~/bliss/bliss.db` (SQLite, WAL mode)
+  - Media files: `~/bliss/media/`
+- **Access:** HTTPS on port 8090, on the LAN address and through `tailscale serve`. Extra allowed origins come from `BLISS_EXTRA_ORIGINS` (PR #5).
+- **Source build tree on the server:** `~/bliss-src`. Go (`/usr/local/go/bin`) and Node 22 (`~/.local/opt/node/bin`) are installed only there.
+- **Backups:** `~/bliss-backups/<timestamp>-pre-<phase>/` contains the old binary and `bliss.db*`. One is taken before every deploy with the service stopped:
+
+| Backup | Taken before |
+|---|---|
+| `20261218-062513-pre-phase0` | Phase 0 |
+| `20261218-072702-pre-phase1` | Phase 1 |
+| `20261218-080619-pre-phase2` | Phase 2 |
+| `20261218-090812-pre-phase3` | Phase 3 (copied while running; integrity check passed) |
+| `20261218-092649-pre-phase4` | Phase 4 |
+| `20261218-095537-pre-phase5` | Phase 5 |
+| `20261218-101222-pre-phase5-polish` | Phase 5 polish |
+| `20261218-103052-pre-phase6` | Phase 6 |
+
+**Rolling back:**
+1. `systemctl --user stop bliss`
+2. Copy `bliss` and `bliss.db*` back from the backup folder into `~/bliss/`.
+3. `systemctl --user start bliss`
+
+Database migrations only ever add things, but an older binary won't know about the new columns.
+
+---
+
+## What each phase delivered
+
+### Hosting (PR #5)
+- `BLISS_EXTRA_ORIGINS`: a comma-separated list of extra exact origins, so the app works behind a TLS reverse proxy such as `tailscale serve`.
+- Invalid entries stop startup (fail closed).
+- The systemd user unit and Tailscale setup are documented in `backend/README.md`.
+
+### Phase 0: foundation (PR #6)
+- **Typed live events:** `/events?v=2` streams `message` events (`new`, `edit`, `delete`, later `restore`, `hide`, `react`). Each carries the message as that viewer sees it, so the open chat updates in place instead of refetching.
+  - Every stream is capped at 32 queued events plus one coalesced "change" flag, so writers never block.
+- **Single message query:** `loadMessages` serves both history and events.
+- **Attachments on disk:**
+  - Files are stored in a `media` table (owner, sniffed MIME type, size, SHA-256), with random file names under mode 0600.
+  - Uploads are written to a temp file, fsynced, and renamed before the database commit.
+  - Downloads support range requests.
+  - Existing database BLOBs were migrated to files; the live database shrank from 3.1 MB to 241 KB.
+  - A janitor removes orphaned files.
+
+### Phase 1: deletion (PR #7)
+- **Delete for everyone:** the sender has 60 h after sending. Everyone then sees a tombstone ("You deleted this message").
+- **Delete for me:** anyone, any time; the message is hidden only for that person.
+- **Restore:** within 24 h of deleting. The message comes back labelled "restored".
+- **Purge:** after the restore window the janitor permanently erases the text, attachment file, pins, bookmarks and reply link. SQLite runs with `secure_delete`, and the WAL is checkpointed.
+- **Moderation removals** are labelled "removed by an admin" and can't be restored.
+
+### Phase 2: media (PR #8)
+- **Photos:** inline at their true shape, with a blurred placeholder until they load.
+- **Albums:** photos and videos sent within a minute are grouped.
+- **Videos:** play inline, with a poster and duration.
+- **Full-screen viewer:** swipe, zoom, pan and a thumbnail strip.
+- **Voice notes and audio:** waveform, playback speed.
+- **Documents:** shown as cards.
+- **Composer:** multi-select and paste.
+- **Previews are made in the sender's browser** (thumbnail, placeholder, waveform). The server checks them but never decodes or transcodes media.
+- **Media is served inline only for safe types**, with `nosniff`, a sandboxing CSP, and revalidation so deleted media stops loading from cache.
+- **Link previews** are fetched by the server with SSRF hardening:
+  - addresses are checked at connection time;
+  - private, loopback, metadata and CGNAT addresses are blocked;
+  - ports 80/443 only;
+  - size and time limits apply;
+  - images are re-encoded.
+- Deferred: PDF first-page thumbnails.
+
+### Phase 3: themes and photos (PR #9)
+- **Settings → Theme:**
+  - light, dark or system;
+  - six accent colours;
+  - three text sizes;
+  - wallpapers: an original doodle pattern, colours, gradients, up to 6 of your own pictures, or none, with a dim slider for dark mode.
+- **Per-chat wallpaper.** (Since Phase 5 polish this is under the chat's ⋮ menu.)
+- **Sync:** settings follow the account across devices.
+- **Profile-photo privacy:** "People I chat with" or "Nobody".
+- **Group photos:** set by admins.
+- **Server checks:** strict allowlists (CSS injection is rejected). Uploaded pictures are re-encoded, which strips EXIF and location.
+
+### Phase 4: reactions, stickers, GIFs (PR #10)
+- **Reactions:** one per person per message, as in WhatsApp. Chips show the counts and who reacted, and update live. Pill order is the order reactions were added (fixed in #12 by using millisecond timestamps).
+- **Stickers:**
+  - a built-in "Blip" pack of 12 original drawings;
+  - make your own from any picture;
+  - save stickers that others send you.
+  - They're PNG, re-encoded on the server, with a maximum of 120 per user.
+- **GIFs:** GIPHY or Tenor search through the server.
+  - The API key never reaches browsers.
+  - Previews go through HMAC-signed URLs restricted to the provider's hosts.
+  - A sent GIF is downloaded by the server and stored like any video, so people in the chat never contact GIPHY or Tenor.
+- **GIFs are off until a key is set:** put `~/bliss/bliss-gif.json` on the server containing `{"provider":"giphy","key":"..."}` (or `"tenor"`). No restart is needed.
+
+### Phase 5: privacy controls (PR #11, polished in #12)
+- **Block / unblock (direct chats):**
+  - Neither side can message, call, react or send media to the other.
+  - The blocked person can't see the blocker's photo or online status.
+  - The composer is replaced by an Unblock banner.
+  - Settings → Privacy lists blocked contacts.
+  - It's enforced on the server for every sending route.
+- **Disappearing messages:** 24 h, 7 days, 90 days or off, per chat (admins only in groups).
+  - A database trigger stamps the expiry time on every new message.
+  - Expired messages vanish from screens on time and are erased by the janitor within a minute.
+  - A chat notice announces each change.
+- **View once:** for one photo or video.
+  - No thumbnail, size or original file name is stored.
+  - The normal media and download routes refuse it.
+  - It opens once, full screen, and is then marked "Opened".
+  - The file is deleted once everyone has opened it, or after 14 days.
+- **Phase 5 polish (#12), after a headless-browser review in dark mode, light mode and at 390 px:**
+  - ⋮ is now the last header icon and holds Wallpaper, Disappearing messages and Block.
+  - Notices became neutral cards.
+  - The timer dialog uses the same radio rows as Privacy.
+  - View-once messages look like document cards.
+  - The blocked banner and Unblock link use the app's colours.
+  - Photos no longer overflow on phones.
+  - The browser's default focus rings were replaced with the app's colours.
+
+### Phase 6: end-to-end encrypted message text (PR #13, open)
+- **Devices:**
+  - Every browser creates two P-256 key pairs: ECDH to receive, ECDSA to sign.
+  - The private keys are non-extractable and live only in that browser's IndexedDB.
+  - The browser registers its public keys with `POST /devices`, up to 10 active devices per user.
+- **Sending:**
+  1. A random AES-256-GCM key encrypts `{t: text}`, bound to the chat and the sender device.
+  2. That key is wrapped for every active device of every participant (ephemeral ECDH → HKDF-SHA256 → AES-GCM).
+  3. The whole envelope, including the key list, is signed.
+  - This uses only WebCrypto, with no new dependencies.
+- **What the server checks:**
+  - the envelope's shape;
+  - that the sender device is the caller's and is active;
+  - that every recipient device belongs to a current participant;
+  - that the sender's own device is included.
+  - It stores `body = ''` plus the envelope.
+- **When a chat switches on:** automatically once every member has a device. From then on, plain text is refused (`E2EE_REQUIRED`), so the server can't downgrade the chat.
+- **Covered:** sends, edits, replies (the quote is decrypted too), forwards (re-encrypted for the target chat), chat-list previews, and live events.
+- **What changes in encrypted chats:**
+  - search runs locally over the loaded messages;
+  - link previews are off;
+  - reports store the text the reporter saw, labelled as such.
+- **Safety numbers:** ⋮ → Encryption shows a 60-digit number per person, with "Mark as verified". A warning appears if the number changes. Linking or unlinking a device posts "X's security code changed".
+- **Settings → Privacy → Linked devices** lists the account's browsers, with Unlink.
+- **Verified with two separate browser profiles:**
+  - each read the other's messages;
+  - the database held only ciphertext;
+  - both computed the same safety number.
+
+---
+
+## Building, testing and deploying
+
+Everything builds on the server, because Go and Node are only installed there.
+
+```sh
+# On 192.168.1.230
+cd ~/bliss-src
+export PATH=$HOME/.local/opt/node/bin:/usr/local/go/bin:$PATH
+npm run build:ubuntu            # vite build -> Go tests -> backend/bliss binary
+npx tsc -p tsconfig.app.json --noEmit
+npx eslint <files>
+node --test tests/e2ee.test.mjs  # crypto unit tests
+cd backend && go vet -tags standalone . && go test -race -tags standalone .
+```
+
+**End-to-end scripts** live in the developer's `build/` folder (gitignored). Each one starts a throwaway server with its own database on `127.0.0.1:8090` and runs curl checks:
+
+| Script | Phase | Checks |
+|---|---|---|
+| `e2e3.sh` | 3 | 36 |
+| `e2e4.sh` | 4 | 30 |
+| `e2e5.sh` | 5 | 30 |
+
+Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check, because curl can't do the crypto. Make sure nothing else is using `127.0.0.1:8090` while they run.
+
+**Deploy:**
+1. `git archive` HEAD, then extract it into `~/bliss-src` on the server.
+2. `npm run build:ubuntu`.
+3. `systemctl --user stop bliss`.
+4. Back up `~/bliss/bliss` and `bliss.db*` to `~/bliss-backups/<ts>-pre-<phase>`.
+5. Copy in `backend/bliss`.
+6. `systemctl --user start bliss`.
+7. Check:
+   - the LAN and Tailscale addresses return 200;
+   - `pragma integrity_check` passes (use python3's `sqlite3`, since the CLI isn't installed);
+   - the service has 0 restarts.
+
+**Browser review:** headless Edge driven over the DevTools protocol (`build/cdp.py`), with an SSH tunnel to a seeded review instance (`build/uiseed.sh`). Claude in Chrome / Playwright were not available in these sessions.
+
+**Resources:** the service uses about 5–7 MB of memory.
+
+---
+
+## Security model and known limits
+
+**What it protects:**
+- Message text (from Phase 6) can't be read, changed, moved between chats or forged by the server.
+- Media is stored with random names and mode 0600.
+- Deleted data is purged with secure delete.
+- Link previews and GIF fetches are SSRF-hardened.
+- The GIF key stays on the server.
+- Blocking is enforced on the server.
+
+**Limits:**
+- **Media is not end-to-end encrypted yet:** photos, video, voice, files, stickers, GIFs and view-once media. The server can read them, and the attachment file name appears in the chat-list preview. The Encryption screen says so. This is Phase 6b.
+- **Metadata is visible to the server:** who talks to whom and when, reactions (emoji), read receipts, typing, group names and membership, disappearing-timer settings.
+- **No forward secrecy:** there's no double ratchet. If a device's keys are compromised, past messages sent to it can be read.
+- **Key distribution:** the server hands out public keys. Comparing safety numbers is what defeats a malicious key swap.
+- **Device scope:** a newly linked browser can't read older messages, and clearing a browser's site data loses its keys. There is no key backup or history transfer.
+- **Screenshots:** can't be prevented on the web, which matters for view once and disappearing messages. The UI says so.
+- **A blocked person gets an explicit error** when sending, rather than WhatsApp's silent single tick.
+
+---
+
+## Pending work
+
+### Phase 6b: end-to-end encrypted media (next)
+- [ ] Encrypt files in the browser with a per-file AES-GCM key. The key, real file name, MIME type, size, dimensions, waveform and duration go inside the message envelope; the server stores only the ciphertext blob.
+- [ ] Encrypted thumbnails and placeholders, decrypted in the browser; the media viewer and audio player read from decrypted blobs.
+- [ ] Encrypted stickers. Decide whether GIFs (fetched by the server) stay server-visible or are re-encrypted by the sender after download.
+- [ ] View once over E2EE: the server can still enforce one download per recipient.
+- [ ] Remove the server-generated preview text ("Attachment: name", "Sticker", "GIF") from encrypted chats.
+- [ ] Albums, forwarding (re-encrypt for the target chat) and range requests for large videos (chunked encryption).
+
+### Phase 6 follow-ups
+- [ ] Key backup / recovery (passphrase-encrypted), or history transfer to a newly linked device.
+- [ ] Forward secrecy: double ratchet, or periodically rotated keys.
+- [ ] Sender keys for large groups (today every message wraps a key per device).
+- [ ] QR code for comparing safety numbers; a "verified" badge in the chat header.
+- [ ] Optional sender-side link previews embedded in the encrypted message.
+- [ ] Encrypt reactions and other small metadata where practical.
+- [ ] Prompt the user when a contact's devices change before sending (today there's only a notice).
+
+### Phase 7: WhatsApp parity (planned)
+- [ ] Chat management: archive, mute, pin chats, mark unread.
+- [ ] Starred / bookmarked messages view; message info screen (delivered / read per person).
+- [ ] Mentions in groups, polls, location, contact cards.
+- [ ] Group invite links, admin-only messaging, member approval.
+- [ ] Status / stories (24 h).
+- [ ] Calls: group calls, a TURN server for calls across networks, call history.
+- [ ] Installable PWA, better offline behaviour, push notification polish.
+- [ ] Chat export and backup for users.
+
+### Operations and housekeeping
+- [ ] Add a GIF API key (`~/bliss/bliss-gif.json`). GIFs have only been tested against a fake provider.
+- [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish and Phase 6.
+- [ ] Fix or remove the three broken frontend tests (`tests/attachment-preview`, `audio-preview`, `media-tracks`); they import `src/lib/attachment-preview.mjs`, which no longer exists.
+- [ ] Automated off-machine backups of `~/bliss` (today backups happen only before deploys).
+- [ ] CI that runs `npm run build:ubuntu` and the Go race tests on each PR.
+- [ ] Merge PR #13 into `development`; decide when `development` is promoted.
