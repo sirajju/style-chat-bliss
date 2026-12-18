@@ -20,7 +20,7 @@ export function mediaKind(a: Attachment): MediaKind {
   return mime.startsWith("video/") ? "video" : "document";
 }
 
-export const isVisual = (m: Message) => !!m.attachment && !m.deleted && !m.attachment.kind && ["image", "video"].includes(mediaKind(m.attachment));
+export const isVisual = (m: Message) => !!m.attachment && !m.deleted && !m.attachment.kind && !m.attachment.viewOnce && ["image", "video"].includes(mediaKind(m.attachment));
 
 export function formatSize(bytes: number) {
   if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";

@@ -1,10 +1,25 @@
 # Bliss: project status
 
-Last updated: 2026-12-18 (after Phase 7e).
+Last updated: 2026-12-18 (after Phase 7e and the view once album fix).
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
 For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT.md). For server configuration, see [backend/README.md](../backend/README.md).
+
+---
+
+## Where we are now
+
+- **Live:** everything through Phase 7e runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #21) is merged into `development`; there are no open PRs.
+- **Done so far:** hosting; deletion; media and albums; themes; reactions, stickers and GIFs; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
+- **Latest fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
+- **Next up (in order):**
+  1. Install as an app (PWA), better offline behaviour, notification polish.
+  2. Calls: call history and a TURN relay so calls connect across networks.
+  3. Status / stories that disappear after 24 h.
+  4. Security follow-ups, starting with a QR code for safety numbers and a warning before sending when a contact's devices change.
+- **On hold (by request):** group features: mentions, polls, invite links, admin-only messaging, member approval, group calls, sender keys.
+- **Needs you:** a GIF API key, testing on real phones, and deciding if and when `development` should be promoted (`main` is left untouched).
 
 ---
 
@@ -28,6 +43,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 7c | Starred messages, message info | #18 | Merged, live |
 | 7d | Share a location or contact card | #19 | Merged, live |
 | 7e | Chat export and backup | #20 | Merged, live |
+| Fix | View once media no longer joins albums | #21 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -61,6 +77,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-121015-pre-phase7c` | Phase 7c |
 | `20261218-122613-pre-phase7d` | Phase 7d |
 | `20261218-124004-pre-phase7e` | Phase 7e |
+| `20261218-124852-pre-fix-viewonce-album` | View once album fix |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -308,6 +325,11 @@ Database migrations only ever add things, but an older binary won't know about t
   - Full backup produced folders for a direct chat, a blocked contact and a group.
 - **Limits:** the export is held in memory (hence the 500 MB media cap); there is no restore/import yet.
 
+### Fix: view once media in albums (PR #21)
+- **Bug:** sending a photo and then a view once photo within a minute grouped them into an album. The album drew the view once photo as a normal tile, which can't load view once media, so it showed as broken and the "Tap to view" bubble was lost.
+- **Fix:** `isVisual()` in `src/lib/media.ts` now excludes view once media. That keeps it out of albums, the swipe-through media viewer and the Contact info media grid.
+- **Verified:** reproduced in two browsers before the fix (a two-tile album with a broken tile). After the fix the photo and the view once bubble are separate, and tapping opens the image (1280×860). E2E regressions 30/30/36.
+
 ## Building, testing and deploying
 
 Everything builds on the server, because Go and Node are only installed there.
@@ -393,12 +415,16 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - [x] Chat management: archive, mute, pin chats, mark unread (7b).
 - [x] Starred / bookmarked messages view; message info screen (delivered / read per person) (7c).
 - [x] Location and contact cards (7d).
-- [ ] Mentions in groups, polls (skipped for now: group features are on hold).
-- [ ] Group invite links, admin-only messaging, member approval.
-- [ ] Status / stories (24 h).
-- [ ] Calls: group calls, a TURN server for calls across networks, call history.
-- [ ] Installable PWA, better offline behaviour, push notification polish.
 - [x] Chat export and backup for users (7e). Import / restore is not built yet.
+- [ ] **Next:** installable PWA, better offline behaviour, push notification polish.
+- [ ] Calls: a TURN server for calls across networks, call history.
+- [ ] Status / stories (24 h).
+- [ ] Restore / import a chat export.
+
+On hold (group features, by request):
+- [ ] Mentions in groups, polls.
+- [ ] Group invite links, admin-only messaging, member approval.
+- [ ] Group calls.
 
 ### Operations and housekeeping
 - [ ] Add a GIF API key (`~/bliss/bliss-gif.json`). GIFs have only been tested against a fake provider.
