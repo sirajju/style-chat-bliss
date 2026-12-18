@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { Loader2, X } from "lucide-react";
+import { useAxios } from "@/hooks/use-axios";
+import { useToast } from "@/hooks/use-toast";
+import type { Message } from "@/pages/Index";
+
+/** The "1" badge used for view-once media. */
+export function OnceIcon({ className = "" }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 border-current text-[10px] font-bold leading-none [border-style:dashed] ${className}`}>1</span>
+  );
+}
+
+/** A view-once photo or video: opens one time, full screen, then it's gone. */
+export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?: string }) {
+  const a = message.attachment!;
+  const video = (a.mime || "").startsWith("video/");
+  const what = video ? "Video" : "Photo";
+  const { fetch } = useAxios();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
+  const [openedHere, setOpenedHere] = useState(false);
+  const opened = a.opened || openedHere;
+
+  useEffect(() => () => { if (shown) URL.revokeObjectURL(shown); }, [shown]);
+  useEffect(() => {
+    if (!shown) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
+  const open = async () => {
+    if (!chatId || busy) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/view`, { method: "POST", responseType: "blob", timeout: 180000 });
+      setOpenedHere(true);
+      if (r.status === 200 && r.data instanceof Blob) setShown(URL.createObjectURL(r.data));
+      else toast({ title: r.status === 410 ? "Already opened" : `${what} unavailable`, description: r.status === 410 ? "View once media can only be opened one time." : undefined });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = () => { if (shown) URL.revokeObjectURL(shown); setShown(null); };
+
+  const label = message.isOwn
+    ? (a.openedCount ? (a.openedCount > 1 ? `Opened by ${a.openedCount}` : "Opened") : what)
+    : opened ? "Opened" : what;
+  return (
+    <>
+      <button type="button" onClick={() => void open()} disabled={message.isOwn || opened || busy || !chatId}
+        aria-label={message.isOwn ? `View once ${what.toLowerCase()} you sent${a.openedCount ? ", opened" : ""}` : opened ? `View once ${what.toLowerCase()}, opened` : `Open view once ${what.toLowerCase()}`}
+        className={`flex min-w-[9rem] items-center gap-2 py-0.5 text-sm font-medium disabled:cursor-default ${opened && !message.isOwn ? "opacity-70" : ""}`}>
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <OnceIcon className={opened || message.isOwn ? "opacity-60" : ""} />}
+        <span className={opened && !message.isOwn ? "italic" : ""}>{label}</span>
+      </button>
+      {shown && (
+        <div role="dialog" aria-modal="true" aria-label={`View once ${what.toLowerCase()}`} className="fixed inset-0 z-50 flex flex-col bg-black/95"
+          onContextMenu={e => e.preventDefault()}>
+          <div className="flex items-center justify-between p-3 text-white">
+            <span className="flex items-center gap-2 text-sm"><OnceIcon />{message.isOwn ? "You" : message.author || "View once"}</span>
+            <button type="button" autoFocus onClick={close} aria-label="Close" className="rounded-full p-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-2"><X className="h-5 w-5" /></button>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+            {video
+              ? <video src={shown} autoPlay controls controlsList="nodownload noplaybackrate" disablePictureInPicture playsInline className="max-h-full max-w-full" />
+              : <img src={shown} alt="View once" draggable={false} className="max-h-full max-w-full select-none object-contain" />}
+          </div>
+          <p className="pb-4 text-center text-xs text-white/60">This {what.toLowerCase()} disappears when you close it.</p>
+        </div>
+      )}
+    </>
+  );
+}

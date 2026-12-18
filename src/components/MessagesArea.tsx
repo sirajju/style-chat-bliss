@@ -120,6 +120,7 @@ export function MessagesArea({
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
         const grouped = !!previous && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
         const authorSlot = message.author !== undefined && !message.isOwn ? (grouped ? "space" : "avatar") : undefined;
+        if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg bg-amber-50/95 px-3 py-1.5 text-center text-xs text-amber-900 shadow-sm dark:bg-amber-950/80 dark:text-amber-100">{message.text}</p></div>;
         if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
         return (
         <div data-message={message.id} key={message.id} className={grouped ? "mt-1.5" : "mt-4"}>

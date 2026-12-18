@@ -28,6 +28,10 @@ export interface Chat {
   lastIncomingId?: string;
   pendingDelivery?: string;
   draftPreview?: string;
+  /** Disappearing-messages timer in seconds (0 or absent: off). */
+  disappearing?: number;
+  /** You blocked the other person. */
+  blocked?: boolean;
 }
 
 export interface Message {
@@ -57,7 +61,16 @@ export interface Message {
     waveform?: string;
     /** Shown as a sticker (no bubble) or a looping GIF. */
     kind?: "sticker" | "gif";
+    viewOnce?: boolean;
+    /** View once: the viewer has opened it. */
+    opened?: boolean;
+    /** View once, sender only: how many recipients opened it. */
+    openedCount?: number;
   };
+  /** Unix seconds when a disappearing message goes away. */
+  expiresAt?: number;
+  /** A chat notice (e.g. "disappearing:604800"), not a normal message. */
+  system?: string;
   edited?: boolean;
   pinned?: boolean;
   bookmarked?: boolean;
@@ -134,7 +147,17 @@ const Index = () => {
     });
   };
 
-  const messages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const expiring = rawMessages.some(m => m.expiresAt);
+  const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    if (!expiring) return;
+    setClock(Math.floor(Date.now() / 1000));
+    const timer = window.setInterval(() => setClock(Math.floor(Date.now() / 1000)), 15000);
+    return () => window.clearInterval(timer);
+  }, [expiring]);
+  // Disappearing messages leave the screen on time, before the server's sweep.
+  const messages = expiring ? rawMessages.filter(m => !m.expiresAt || m.expiresAt > clock) : rawMessages;
   const refreshChats = useCallback(async () => {
     const {status,data} = await fetch("/chats");
     if(status !== 200 || !Array.isArray(data)) return null;

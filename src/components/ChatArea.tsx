@@ -64,7 +64,12 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }
   };
   const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
-  const handleForwardMessage = (id: string) => { setForwardSearch(""); setForward(find(id) || null); };
+  const handleForwardMessage = (id: string) => { if (find(id)?.attachment?.viewOnce) { toast({title: "View once media can't be forwarded"}); return; } setForwardSearch(""); setForward(find(id) || null); };
+  const unblock = async () => {
+    if (!selectedChat) return;
+    const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/block", { method: "DELETE" });
+    if (r.status !== 200) toast({ title: "Could not unblock", variant: "destructive" });
+  };
   const handlePinMessage = (id: string) => onMessagesChange(messages.map(m => m.id === id ? {...m, pinned: !m.pinned} : m));
   const handleBookmarkMessage = (id: string) => {
     onMessagesChange(messages.map(m => m.id === id ? {...m, bookmarked: !m.bookmarked} : m));
@@ -102,6 +107,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const handleMessageInfo = (id: string) => { const m = find(id); if (m) toast({title: "Message info", description: m.timestamp + " · " + m.status}); };
   const handleDownloadMessage = async (id: string) => {
     const m = find(id); if (!m) return;
+    if (m.attachment?.viewOnce) { toast({title: "View once media can't be saved"}); return; }
     if (m.attachment && selectedChat && !preview) {
       const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {timeout:180000,responseType:"blob"});
       if(result.status!==200 || !(result.data instanceof Blob)){toast({title:"Download failed",variant:"destructive"});return;}
@@ -196,11 +202,21 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
           </Button>
         </div>
       )}
-      <EnhancedMessageInput
+      {selectedChat.blocked ? (
+        <div className="shrink-0 border-t border-border bg-muted/60 px-4 py-4 text-center text-sm pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <p className="text-muted-foreground">You blocked {selectedChat.name}.</p>
+          <Button variant="link" className="h-auto p-0 font-semibold" onClick={() => void unblock()}>Unblock to send messages</Button>
+        </div>
+      ) : <EnhancedMessageInput
         message={draft?.text ?? ""}
         setMessage={text => onDraftChange({ text })}
-        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} />} onAttachment={preview ? undefined : async (file, signal, progress) => {
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
         const chat = encodeURIComponent(selectedChat.id);
+        if (options?.viewOnce) { // no thumbnail or preview metadata
+          const once = await fetch('/chats/'+chat+'/attachments?'+new URLSearchParams({name: file.name, viewOnce: '1'}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))});
+          if (once.status !== 201 && !signal.aborted) toast({title:'Upload failed',description:once.data?.code==='VIEW_ONCE_MEDIA'?'View once works with photos and videos.':once.data?.code==='BLOCKED'?"You can't send messages in this chat.":'Please try again.',variant:'destructive'});
+          return once.status === 201;
+        }
         const meta = await describeMedia(file);
         if (signal.aborted) return false;
         let params: Record<string, string> = {name: file.name, ...metaParams(meta)};
@@ -217,7 +233,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         id: reply.id,
         text: reply.text,
         sender: reply.isOwn ? "You" : reply.author || selectedChat.name,
-      } : undefined)} />
+      } : undefined)} />}
       {!preview && previewId && <MediaViewer chatId={selectedChat.id} items={visualMessages} startId={previewId}
         onClose={() => { setPreviewId(null); if (previewFocus.current?.isConnected) previewFocus.current.focus(); }}
         onDownload={id => void handleDownloadMessage(id)}

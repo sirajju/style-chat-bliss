@@ -9,6 +9,7 @@ import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { GifTile, StickerImage } from "./media/GifTile";
+import { ViewOnceBubble } from "./media/ViewOnce";
 import { ReactionPicker, ReactionPills } from "./reactions/Reactions";
 
 interface MessageBubbleProps {
@@ -130,7 +131,8 @@ export function MessageBubble({
           {!message.isOwn && message.author && authorSlot !== "space" && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>}
           {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90">{message.replyTo.text}</p></div>}
           {message.attachment ? (
-            sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} />
+            message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
+            : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} />
             : gif && chatId ? <GifTile chatId={chatId} messageId={message.id} attachment={message.attachment} />
             : visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} />
             : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} />
