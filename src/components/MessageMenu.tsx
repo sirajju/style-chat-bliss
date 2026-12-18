@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Bookmark, Download } from 'lucide-react';
+import { MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Bookmark, Download, Sticker } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +36,8 @@ interface MessageMenuProps {
   onReport?: (messageId: string) => void;
   onInfo?: (messageId: string) => void;
   onDownload?: (messageId: string) => void;
+  /** Offered on stickers from others. */
+  onSaveSticker?: (messageId: string) => void;
 }
 
 const MessageMenu: React.FC<MessageMenuProps> = ({
@@ -54,7 +56,8 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   onBookmark,
   onReport,
   onInfo,
-  onDownload
+  onDownload,
+  onSaveSticker
 }) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
 
@@ -112,6 +115,12 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
           <Download className="w-4 h-4 mr-2" />
           Save Message
         </DropdownMenuItem>
+        {onSaveSticker && (
+          <DropdownMenuItem onClick={() => onSaveSticker(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
+            <Sticker className="w-4 h-4 mr-2" />
+            Save sticker
+          </DropdownMenuItem>
+        )}
         
         <DropdownMenuSeparator className="bg-border dark:bg-border" />
         

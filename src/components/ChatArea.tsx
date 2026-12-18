@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { useChatTyping } from "@/hooks/use-chat-typing";
+import { applyReaction } from "@/lib/reactions";
+import { StickerPanel } from "./stickers/StickerPanel";
 
 interface ChatAreaProps {
   onLoadEarlier?: () => Promise<void>;
@@ -36,9 +38,11 @@ interface ChatAreaProps {
   preview?: boolean;
   onBack: () => void;
   onPanelChange: (panel: ActivePanel) => void;
+  /** Update one message locally (optimistic changes). */
+  onPatchMessage?: (messageId: string, patch: Partial<Message>) => void;
 }
 
-export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage }: ChatAreaProps) {
   const { toast } = useToast();
   const { fetch } = useAxios();
   const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
@@ -69,6 +73,26 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     const m = find(id); if (!m) return;
     if (navigator.share) { try { await navigator.share({text: m.text}); } catch { /* cancelled or unavailable */ } }
     else await handleCopyMessage(m.text);
+  };
+  const reacting = useRef<Record<string, number>>({});
+  const handleReact = async (id: string, emoji: string) => {
+    const m = find(id); if (!m || m.deleted) return;
+    const before = m.reactions;
+    onPatchMessage?.(id, { reactions: applyReaction(before, emoji) });
+    if (preview || !selectedChat) return;
+    const attempt = (reacting.current[id] || 0) + 1;
+    reacting.current[id] = attempt;
+    const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/reaction", { method: "PUT", data: { emoji } });
+    if (r.status !== 200 && reacting.current[id] === attempt) {
+      onPatchMessage?.(id, { reactions: before });
+      toast({ title: "Reaction not sent", variant: "destructive" });
+    }
+  };
+  const handleSaveSticker = async (id: string) => {
+    if (preview || !selectedChat) return;
+    const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/sticker", { method: "POST" });
+    toast(r.status === 201 ? { title: "Saved to your stickers" } : r.status === 200 ? { title: "Already in your stickers" }
+      : { title: "Sticker not saved", description: r.status === 409 ? "You can keep up to 120 stickers." : undefined, variant: "destructive" });
   };
   const [reported, setReported] = useState<Message | null>(null);
   const handleReportMessage = (id: string) => {
@@ -152,6 +176,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         onReportMessage={handleReportMessage}
         onMessageInfo={handleMessageInfo}
         onDownloadMessage={handleDownloadMessage}
+        onReactMessage={(id, emoji) => void handleReact(id, emoji)}
+        onSaveSticker={preview ? undefined : id => void handleSaveSticker(id)}
         onPreviewMessage={preview ? undefined : id => {previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;setPreviewId(id);}}
       />
 
@@ -173,7 +199,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       <EnhancedMessageInput
         message={draft?.text ?? ""}
         setMessage={text => onDraftChange({ text })}
-        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} onAttachment={preview ? undefined : async (file, signal, progress) => {
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} />} onAttachment={preview ? undefined : async (file, signal, progress) => {
         const chat = encodeURIComponent(selectedChat.id);
         const meta = await describeMedia(file);
         if (signal.aborted) return false;
