@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { Send, Paperclip, Mic, Image, FileText, Eye, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,11 +48,34 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     setBatch(null);
   };
   const inputRef = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  const caret = useRef<{ text: string; position: number } | null>(null);
+  useLayoutEffect(() => {
+    const pending = caret.current, input = inputRef.current;
+    if (pending && input && pending.text === message) {
+      caret.current = null;
+      if (document.activeElement === input) input.setSelectionRange(pending.position, pending.position);
+    }
+  }, [message]);
+  useEffect(() => {
+    if (!showAttachments) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"]')) return;
+      e.preventDefault();
+      setShowAttachments(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [showAttachments]);
+  const focusComposer = () => inputRef.current?.focus({ preventScroll: true });
 
   const handleSend = async () => {
-    if (!disabled && !voiceBusy && !transfer.current && message.trim()) {
+    if (!disabled && !voiceBusy && !transfer.current && !sending.current && message.trim()) {
+      sending.current = true;
+      focusComposer();
       onTyping?.(false);
-      await onSendMessage(message);
+      try { await onSendMessage(message); }
+      finally { sending.current = false; }
     }
   };
 
@@ -64,19 +87,20 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   };
 
   const handleEmojiSelect = (emoji: string) => {
+    if (disabled || voiceBusy || sending.current) return;
     const input = inputRef.current;
     if (input) {
       const start = input.selectionStart || 0;
       const end = input.selectionEnd || 0;
       const newMessage = message.slice(0, start) + emoji + message.slice(end);
+      caret.current = { text: newMessage, position: start + emoji.length };
       setMessage(newMessage);
       onTyping?.(!!newMessage.trim());
       
       // Focus back to input and set cursor position
-      setTimeout(() => {
-        input.focus();
-        input.setSelectionRange(start + emoji.length, start + emoji.length);
-      }, 0);
+      // The layout effect restores the caret after React commits the new value.
+      focusComposer();
+      if (newMessage === message) { input.setSelectionRange(start + emoji.length, start + emoji.length); caret.current = null; }
     } else {
       setMessage(message + emoji);
       onTyping?.(true);
@@ -91,12 +115,12 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   ];
 
   return (
-    <div className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div onKeyDown={e => { if (e.key === "Escape" && showAttachments) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';const once=onceNext.current;onceNext.current=false;if(list.length)void uploadAll(once?list.slice(0,1):list,once);}} />
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Attachment Menu */}
       {showAttachments && (
-        <div role="group" aria-label="Attach" className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-border/70 bg-card p-2 shadow-lg animate-in fade-in slide-in-from-bottom-2 sm:grid-cols-6">
+        <div role="group" aria-label="Attach" data-bliss-escape-layer="true" className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-border/70 bg-card p-2 shadow-lg animate-in fade-in slide-in-from-bottom-2 sm:grid-cols-6">
           {attachmentOptions.map((option, index) => (
             <button
               key={index}
@@ -146,13 +170,15 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             onKeyDown={handleKeyPress}
             onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && progress === null && !disabled) { e.preventDefault(); void uploadAll(pasted); } }}
             placeholder="Type a message..."
-            disabled={disabled || voiceBusy}
+            data-emoji-keep-open
+            readOnly={!!disabled}
+            disabled={voiceBusy}
             className="pr-12 rounded-xl bg-background border-[var(--bliss-control-border)] text-base transition-colors"
           />
           
           {/* Emoji Picker */}
           <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
-            <EmojiPicker onEmojiSelect={handleEmojiSelect} disabled={disabled || voiceBusy} />
+            <EmojiPicker onEmojiSelect={handleEmojiSelect} disabled={voiceBusy} insertionDisabled={!!disabled} onFocusComposer={focusComposer} />
           </div>
         </div>
 
@@ -161,7 +187,9 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
           <Button type="button" size="icon" variant="ghost" aria-label="Cancel voice recording" disabled={progress!==null} onClick={voice.cancel} className="h-9 w-9 shrink-0"><Mic className="h-4 w-4 text-red-500"/></Button>
         ) : message.trim() ? (
           <Button
+            onMouseDown={event => event.preventDefault()}
             onClick={handleSend}
+            data-emoji-keep-open
             aria-label="Send message"
             disabled={disabled || progress!==null || !message.trim()}
             className="bg-teal-700 text-white hover:bg-teal-800 h-10 w-10 rounded-xl p-0 flex-shrink-0"

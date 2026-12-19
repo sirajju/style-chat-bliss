@@ -71,11 +71,18 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
 
   return (
     <div className="space-y-4">
-      <div className="relative h-36 overflow-hidden rounded-xl border border-border">
-        <ChatWallpaper spec={current} />
-        <div className="relative flex h-full flex-col justify-end gap-2 p-3">
-          <span className="max-w-[70%] self-start rounded-2xl rounded-bl-md border border-border bg-card px-3 py-2 chat-text shadow-sm">Looks good?</span>
-          <span className="max-w-[70%] self-end rounded-2xl rounded-br-md bliss-own-bubble px-3 py-2 chat-text shadow-sm"><PackedEmojiText text="Love this wallpaper ✨" /></span>
+      <div className="overflow-hidden rounded-xl border border-border">
+        <div className="flex items-center gap-2.5 border-b border-border bg-card px-3 py-2.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--bliss-selected)] text-xs font-semibold text-[var(--bliss-selected-text)]">B</span>
+          <span className="min-w-0 flex-1 text-sm font-semibold">Live preview</span>
+          <span className="text-xs text-muted-foreground">Chat</span>
+        </div>
+        <div className="relative h-32 overflow-hidden">
+          <ChatWallpaper spec={current} />
+          <div className="relative flex h-full flex-col justify-center gap-2 p-3">
+            <span className="max-w-[85%] self-start rounded-2xl rounded-bl-md border border-border bg-card px-3 py-2 chat-text shadow-sm">How does this look?</span>
+            <span className="max-w-[85%] self-end rounded-2xl rounded-br-md bliss-own-bubble px-3 py-2 chat-text shadow-sm"><PackedEmojiText text="Love it! ✨" /></span>
+          </div>
         </div>
       </div>
       {chatId && (
@@ -83,7 +90,7 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
           {override ? "Use my default wallpaper" : "Using your default wallpaper"}
         </Button>
       )}
-      <div className="grid grid-cols-5 gap-2 md:grid-cols-6">
+      <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-6">
         {tile(current.kind === "doodle", "Doodle", () => pick("doodle"),
           <span className="absolute inset-0 bg-teal-50 text-teal-900/[0.15] dark:bg-[hsl(194_24%_7%)] dark:text-teal-200/[0.12]"><DoodlePattern /></span>)}
         {tile(current.kind === "none", "No wallpaper", () => pick("none"),

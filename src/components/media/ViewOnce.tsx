@@ -28,7 +28,7 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   useEffect(() => () => { if (shown) URL.revokeObjectURL(shown); }, [shown]);
   useEffect(() => {
     if (!shown) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
@@ -79,7 +79,7 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
         </span>
       </div>
       {shown && (
-        <div role="dialog" aria-modal="true" aria-label={`View once ${what.toLowerCase()}`} className="fixed inset-0 z-50 flex flex-col bg-black/95"
+        <div role="dialog" aria-modal="true" data-bliss-escape-layer="true" aria-label={`View once ${what.toLowerCase()}`} className="fixed inset-0 z-50 flex flex-col bg-black/95"
           onContextMenu={e => e.preventDefault()}>
           <div className="flex items-center justify-between p-3 text-white">
             <span className="flex items-center gap-2 text-sm"><OnceIcon />{message.isOwn ? "You" : message.author || "View once"}</span>

@@ -17,7 +17,7 @@ export function SelectableRow({ message, selecting, selected, toggle, grouped, c
   useEffect(() => cancel, []);
   return (
     <div data-message={message.id}
-      className={`relative -mx-3 px-3 py-1 transition-colors sm:-mx-6 sm:px-6 ${grouped ? "" : "mt-2"} ${selected ? "bg-emerald-500/20 dark:bg-emerald-400/25" : ""}`}
+      className={`bliss-message-row relative -mx-3 px-3 py-1 transition-colors sm:-mx-6 sm:px-6 ${grouped ? "" : "mt-2"} ${selected ? "bg-emerald-500/20 dark:bg-emerald-400/25" : ""}`}
       onPointerDown={e => {
         suppress.current = false;
         if (selecting || e.pointerType === "mouse" || !e.isPrimary || (e.target as Element).closest("a,input,audio,video")) return;

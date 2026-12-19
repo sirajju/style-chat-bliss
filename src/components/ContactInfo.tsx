@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { isVisual, LINK_PATTERN } from "@/lib/media";
+import { LoadingMediaImage } from "./media/LoadingMediaImage";
 import { useMediaSrc } from "@/lib/e2ee-files";
 import { timerLabel } from "@/lib/disappearing";
 import type { Chat, Message } from "@/pages/Index";
@@ -20,12 +21,12 @@ const initials = (name: string) => name.split(/\s+/).map(w => Array.from(w)[0]).
 
 function Thumb({ chatId, m, onOpen }: { chatId: string; m: Message; onOpen: () => void }) {
   const a = m.attachment!;
-  const src = useMediaSrc(chatId, m.id, a, !!a.thumb, true);
+  const hasDisplay = !!a.thumb || !(a.mime || "").startsWith("video/");
+  const src = useMediaSrc(chatId, m.id, a, !!a.thumb, hasDisplay);
   return (
     <button type="button" onClick={onOpen} aria-label={`Open ${a.name}`}
       className="relative aspect-square overflow-hidden rounded-lg bg-muted bliss-row-focus">
-      {a.placeholder && <img src={a.placeholder} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-md" />}
-      {src && (a.thumb || !(a.mime || "").startsWith("video/")) && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+      <LoadingMediaImage src={src} preview={a.placeholder} alt="" thumbnailOnly />
     </button>
   );
 }

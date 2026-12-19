@@ -137,7 +137,8 @@ function remember(key: string, big: boolean, url: Promise<string>) {
 }
 
 export function decryptedUrl(chatId: string, messageId: string, att: E2EEAttachment, thumb = false): Promise<string> {
-  const key = chatId + ":" + messageId + ":" + (thumb ? "t" : "f");
+  const fileKey = thumb ? att.e2ee?.thumb : att.e2ee?.file;
+  const key = JSON.stringify([chatId, messageId, thumb, fileKey?.k, fileKey?.iv]);
   const hit = urls.get(key);
   if (hit) { urls.delete(key); urls.set(key, hit); return hit.url; }
   const url = decryptedMedia(chatId, messageId, att, thumb).then(b => URL.createObjectURL(b));
@@ -153,17 +154,20 @@ export function decryptedUrl(chatId: string, messageId: string, att: E2EEAttachm
  */
 export function useMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true): string | null {
   const encrypted = !!att.encrypted;
-  const [src, setSrc] = useState<string | null>("");
-  const fk = thumb ? att.e2ee?.thumb?.k : att.e2ee?.file?.k;
+  const [resolved, setResolved] = useState<{ request: string; value: string | null } | null>(null);
+  const fileKey = thumb ? att.e2ee?.thumb : att.e2ee?.file;
+  const fk = fileKey?.k;
+  const request = JSON.stringify([chatId, messageId, thumb, fk, fileKey?.iv]);
   useEffect(() => {
     if (!encrypted || !enabled) return;
     let live = true;
-    setSrc("");
-    if (!fk) { setSrc(null); return; }
-    decryptedUrl(chatId, messageId, att, thumb).then(u => { if (live) setSrc(u); }, () => { if (live) setSrc(null); });
+    setResolved(null);
+    if (!fk) { setResolved({ request, value: null }); return; }
+    decryptedUrl(chatId, messageId, att, thumb).then(u => { if (live) setResolved({ request, value: u }); }, () => { if (live) setResolved({ request, value: null }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [encrypted, enabled, chatId, messageId, thumb, fk]);
+  }, [encrypted, enabled, chatId, messageId, thumb, fk, request]);
+  if (!enabled) return "";
   if (!encrypted) return rawUrl(chatId, messageId, thumb);
-  return enabled ? src : "";
+  return resolved?.request === request ? resolved.value : "";
 }

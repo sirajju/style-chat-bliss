@@ -86,11 +86,23 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     });
   };
   useEffect(() => {
-    if (!selection || confirm || forward) return;
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setSelection(null); };
+    if (!selectedChat) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.repeat || e.isComposing) return;
+      // Radix handles the topmost overlay; never also dismiss its chat.
+      if (document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"],[role="alertdialog"][data-state="open"],[data-bliss-escape-layer]')) return;
+      if (e.target instanceof HTMLSelectElement || confirm || forward) return;
+      e.preventDefault();
+      if (selection) setSelection(null);
+      else {
+        const active = document.querySelector<HTMLElement>('[aria-current="true"][data-sidebar="menu-button"]');
+        onBack();
+        requestAnimationFrame(() => active?.isConnected && active.focus({ preventScroll: true }));
+      }
+    };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [selection, confirm, forward]);
+  }, [selectedChat, selection, confirm, forward, onBack]);
   const remove = async (scope: DeleteScope | "clear") => {
     const ids = scope === "clear" ? [clearThrough.current] : selected.map(m => m.id);
     if (await onDeleteSelection(scope, ids)) {
@@ -250,7 +262,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       {onSendCard && <ShareContactDialog open={share === "contact"} onOpenChange={o => { if (!o) setShare(null); }} chats={chats} onSend={onSendCard} />}
       {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
       {!preview && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
-        messages={messages} onOpenMedia={id => setPreviewId(id)} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
+        messages={messages} onOpenMedia={id => { previewFocus.current = root.current?.querySelector<HTMLElement>('[title="Contact info"]') ?? null; setPreviewId(id); }} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
       {selection ? (
         <div className="flex shrink-0 items-center gap-2 border-b bg-card px-3 py-3">
           <Button variant="ghost" size="icon" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={20}/></Button>
@@ -365,7 +377,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         sender: reply.isOwn ? "You" : reply.author || selectedChat.name,
       } : undefined)} />}
       {!preview && previewId && <MediaViewer chatId={selectedChat.id} items={visualMessages} startId={previewId}
-        onClose={() => { setPreviewId(null); if (previewFocus.current?.isConnected) previewFocus.current.focus(); }}
+        onClose={() => { setPreviewId(null); requestAnimationFrame(() => { if (previewFocus.current?.isConnected) previewFocus.current.focus({ preventScroll: true }); }); }}
         onDownload={id => void handleDownloadMessage(id)}
         senderName={m => m.isOwn ? "You" : m.author || selectedChat.name}
         renderActions={m => <MessageMenu messageId={m.id} messageText={m.text} isOwn={m.isOwn} canDeleteForEveryone={canDeleteMessageForEveryone(m)}

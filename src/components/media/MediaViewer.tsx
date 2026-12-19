@@ -3,13 +3,14 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import type { Message } from "@/pages/Index";
 import { mediaKind } from "@/lib/media";
+import { LoadingMediaImage } from "./LoadingMediaImage";
 import { useMediaSrc } from "@/lib/e2ee-files";
 
 const NONE = { name: "", size: 0 };
 
 function StripThumb({ chatId, m }: { chatId: string; m: Message }) {
   const src = useMediaSrc(chatId, m.id, m.attachment ?? NONE, true, !!m.attachment?.thumb);
-  return src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="block h-full w-full bg-white/20" />;
+  return <span className="relative block h-full w-full bg-white/10"><LoadingMediaImage src={src} preview={m.attachment?.placeholder} alt="" thumbnailOnly /></span>;
 }
 
 interface Props {
@@ -104,10 +105,8 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
               <video key={current.id} src={fullSrc || undefined} poster={posterSrc || undefined}
                 controls autoPlay playsInline className="max-h-full max-w-full" aria-label={current.attachment.name} />
             ) : (
-              <img key={current.id} src={fullSrc || undefined} alt={current.attachment.name} draggable={false}
-                style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`, transition: gesture.current ? "none" : "transform 150ms ease-out",
-                  backgroundImage: current.attachment.placeholder ? `url(${current.attachment.placeholder})` : undefined, backgroundSize: "cover" }}
-                className="max-h-full max-w-full object-contain" />
+              <LoadingMediaImage key={current.id} src={fullSrc} preview={posterSrc || current.attachment.placeholder} alt={current.attachment.name}
+                style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`, transition: gesture.current ? "none" : "transform 150ms ease-out" }} />
             )}
             {index > 0 && (
               <button type="button" aria-label="Previous" onClick={() => go(-1)} onPointerDown={e => e.stopPropagation()}

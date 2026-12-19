@@ -435,6 +435,7 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - [x] Call history and TURN client support. Deployment of a relay is separate.
 - [x] Encrypted text updates (24 h). Photo and video stories remain future work.
 - [x] Restore a ZIP as a private browser archive.
+- [ ] Scheduled messages (see the priority queue; durable, E2EE-aware scheduling, edit/cancel and delivery-state UI).
 
 On hold (group features, by request):
 - [ ] Mentions in groups, polls.
@@ -463,6 +464,7 @@ Latest compact message metadata landed in development at `9a1765a`.
 7. **Encrypted reactions and metadata:** define leakage and migration boundaries; avoid breaking existing receipts, privacy or message operations.
 8. **Measured performance/memory:** baseline and improve Go RSS, media memory, SQLite and long-chat rendering.
 9. **Local GIF pack:** licensed bundled or user-owned assets, no external tracking or automatic remote search.
+10. **Scheduled messages:** compose and choose a local date/time or preset, view/edit/cancel pending items, send using durable scheduling and idempotent retries across server restarts. Preserve E2EE: scheduled content must be encrypted before server storage; plan for device/key changes at delivery, revoked/blocked recipients, privacy, time zones and failed/cancelled messages. Do not silently send plaintext or claim reliable offline scheduling until the protocol and workers are verified.
 
 Groups remain on hold. Do not deploy automatically, touch real data, or merge to main. Verify branch and build provenance for every change.
 
@@ -482,3 +484,22 @@ Verification: TypeScript check, production Vite build, all 19 unit tests, edited
 - Verified focused Chromium tests at 1024×576 light, 390×640 dark and 320×568 light: no extra timestamp footer for three large emoji; supported and native styles resize, text stays unchanged, both outgoing text and timestamps meet 4.5:1, selection contrast passes. TypeScript, production build, 19 unit tests and edited-file error-level lint pass.
 
 Full isolated Chromium regression also passed across existing preview, mock-authenticated, media, dashboard and emoji checks. No changes to chat data, encryption, or backend; no deployment.
+
+
+### Interaction-quality follow-up
+
+- Composer remains focusable while a send is pending; duplicate submits are guarded and failed drafts are preserved. Emoji picks keep the popover open and return the caret to the input; close button, Escape and clicking elsewhere dismiss it.
+- Escape dismisses the current popup/dialog or selected-message mode first; otherwise closes the chat while preserving its draft.
+- Shared-media thumbnails and the full viewer use decoded-image loading states, thumbnail/placeholder previews, and an explicit image error rather than a broken icon. Media source resolution is keyed to the requested message and decryption key. No view-once policy or file encryption changes.
+- The message owning an open reaction picker or individual menu receives a distinct transient row highlight; reaction glyphs, chips and targets are larger. Multi-select remains a separate mode.
+- Appearance uses compact segmented controls, an accent swatch row, selectable emoji samples and a live preview. Existing preferences and wallpaper permissions remain intact.
+
+Verification: production Vite build, TypeScript, 19 unit tests, changed-file ESLint and isolated Chromium regressions (desktop 1024×576 light/dark, mobile 390×640 and 320×568, mock authenticated API). Includes pending and failed send focus/draft retention, duplicate submit guard, successive emoji insertion, layered Escape, message highlighting, larger reaction glyphs, delayed and failed gallery images, and unchanged clear/mute/archive/block behavior. Physical devices and live encrypted media remain manual acceptance checks. No deployment or live account changes.
+
+### Candidate enhancements (for prioritization, not commitments)
+
+- Recent/favourite emoji, quick reaction customization, swipe to reply and double-tap reaction (with keyboard equivalents).
+- Keyboard quick switcher for chats; private on-device full-history search with an encrypted index.
+- Durable offline send queue with explicit pending/failed/retry states; private per-message reminders and a self-chat.
+- Shared-media gallery filters by type/date, file names and safe local downloads; optional on-device voice-note transcription.
+- Optional privacy lock and notification redaction. Preserve existing authentication and encryption boundaries.

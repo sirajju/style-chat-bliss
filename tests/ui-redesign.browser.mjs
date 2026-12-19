@@ -162,12 +162,20 @@ async function authenticated() {
   const direct = {id:"1",name:contact.name,avatar:"",lastMessage:"Fixture message",timestamp:1700000000,unreadCount:0,encrypted:false,mutedUntil:0,archived:false,blocked:false};
   const group = {id:"2",name:"Fixture Group",avatar:"",lastMessage:"Group message",timestamp:1700000000,unreadCount:0,group:true,encrypted:false};
   let msgs = [{id:"10",text:"First fixture message",timestamp:1700000000,isOwn:true,status:"read"},{id:"11",text:"Fixture message",timestamp:1700000100,isOwn:false,status:"read"}];
-  const changes=[]; let clearPending=false; let releaseClear;
+  const changes=[]; let clearPending=false; let releaseClear; let releaseSend; let failSend=false;
   const p = await page({width:1024,height:576},async (r,path)=>{
     const method=r.request().method(); const data=r.request().postDataJSON();
     const send=(body,status=200)=>r.fulfill({status,json:body});
     if(path==="/auth/get-session")return send(user);
     if(path==="/chats")return send([direct,group]);
+    if(path==="/chats/1/devices")return send({encrypted:false,members:[{userId:user.id,name:user.name,me:true},{userId:contact.id,name:contact.name,me:false}],devices:[]});
+    if(path==="/chats/1/messages" && method==="POST") {
+      changes.push([path,method,data]);
+      await new Promise(resolve=>releaseSend=resolve);
+      if(failSend) return send({},500);
+      msgs.push({id:"12",text:data.text,timestamp:1700000200,isOwn:true,status:"sent"});
+      return send({},201);
+    }
     if(path==="/chats/1/messages")return send(msgs);
     if(path==="/chats/2/messages")return send([{id:"12",text:"Group message",timestamp:1700000000,isOwn:true,status:"read"}]);
     if(path==="/chats/1/profile")return send(contact);
@@ -220,6 +228,29 @@ async function authenticated() {
   releaseClear(); await clear(p).waitFor({state:"hidden"}); await p.getByText("Start a conversation",{exact:true}).waitFor();
   await menu(p).click(); await item(p,"Clear chat").click(); await p.getByText("Chat already empty",{exact:true}).waitFor();
   assert.equal(changes.filter(c=>c[0].endsWith("/delete-messages")).length,1);
+  // Network-backed send stays focused throughout the pending state, then clears
+  // only on acknowledgement. The picker stays open and failures preserve text.
+  const composer = p.getByPlaceholder("Type a message...");
+  const pickerButton=p.getByRole("button",{name:"Choose emoji"});
+  await pickerButton.click();
+  const picker=p.getByRole("dialog",{name:"Emoji picker"}); await picker.waitFor();
+  await composer.fill("Delayed send");
+  await p.getByRole("button",{name:"Send message"}).click();
+  for(let i=0;i<100&&!releaseSend;i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(releaseSend); await focusIs(composer);
+  assert.equal(await composer.evaluate(e=>e.readOnly),true);
+  assert.ok(await picker.isVisible());
+  await composer.press("Enter"); assert.equal(changes.filter(c=>c[0]==="/chats/1/messages").length,1);
+  releaseSend(); releaseSend=null;
+  await visibleMessageText(p,"Delayed send");
+  await wait(p,()=>document.querySelector('[placeholder="Type a message..."]').value==="");
+  await focusIs(composer); assert.ok(await picker.isVisible());
+  await composer.fill("Keep failed draft"); failSend=true; await composer.press("Enter");
+  for(let i=0;i<100&&!releaseSend;i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(releaseSend); releaseSend(); releaseSend=null;
+  await p.getByText("Unable to save changes",{exact:true}).waitFor();
+  assert.equal(await composer.inputValue(),"Keep failed draft"); await focusIs(composer); assert.ok(await picker.isVisible());
+  await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"});
   await p.getByText(group.name,{exact:true}).click(); await menu(p).click(); assert.equal(await item(p,/^Block |^Unblock /).count(),0); await p.keyboard.press("Escape");
   await p.getByRole("button",{name:"Profile",exact:true}).click(); await p.getByRole("heading",{name:user.name,exact:true}).waitFor();
   await shot(p,"profile-view-dark"); await p.getByRole("button",{name:"Edit profile"}).click();
@@ -269,7 +300,7 @@ async function mediaChecks(viewport, mode) {
     photo(26,1700000620,"album-3.png",true),
     video(27,1700000630,"album-4.webm",true),
     photo(28,1700000640,"album-5.png",true),
-    photo(29,1700000800,"dark.png",true,{edited:true,restored:true,bookmarked:true}),
+    {...photo(29,1700000800,"dark.png",true,{edited:true,restored:true,bookmarked:true}), attachment:{name:"dark.png",mime:"image/png",size:darkPng.length,inline:true,width:640,height:360,thumb:true}},
     {id:"30",timestamp:1700001000,isOwn:false,status:"read",text:"",attachment:{name:"once.png",mime:"image/png",size:100,inline:true,viewOnce:true}},
     {id:"31",timestamp:1700001200,isOwn:true,status:"sent",text:"Hello!"},
     {id:"32",timestamp:1700001400,isOwn:false,status:"read",text:"Good morning"},
@@ -285,7 +316,8 @@ async function mediaChecks(viewport, mode) {
     {id:"42",timestamp:1700003400,isOwn:false,status:"read",text:"",deleted:true},
     {id:"43",timestamp:1700003600,isOwn:true,status:"read",text:"A long message with an extremelylongunbreakableword".repeat(4)},
     {id:"44",timestamp:1700003800,isOwn:true,status:"delivered",text:"",attachment:{name:"once.mp4",mime:"video/mp4",size:100,inline:true,viewOnce:true}},
-    {id:"45",timestamp:1700004000,isOwn:false,status:"read",text:"مرحبا بالعالم"} ,
+    {id:"45",timestamp:1700004000,isOwn:false,status:"read",text:"مرحبا بالعالم"},
+    {...photo(46,1700004200,"unavailable.png",false),attachment:{name:"unavailable.png",mime:"image/png",size:brightPng.length,inline:true,width:640,height:360,thumb:true}},
   ];
   const p = await page(viewport, async (r,path)=>{
     const send=(body,status=200)=>r.fulfill({status,json:body});
@@ -296,10 +328,13 @@ async function mediaChecks(viewport, mode) {
     if(media) {
       const id=Number(media[1]);
       const thumbnail = new URL(r.request().url()).searchParams.has("thumb");
+      if(id===29 && !thumbnail) await new Promise(resolve=>setTimeout(resolve,1000));
+      if(id===46 && !thumbnail) return r.fulfill({status:404,body:""});
       if(id===37) return r.fulfill({status:200,contentType:"audio/wav",body:fixtureAudio});
       if([22,23,27].includes(id) && !thumbnail) return r.fulfill({status:200,contentType:"video/webm",body:fixtureVideo});
       return r.fulfill({status:200,contentType:"image/png",body:id===29||id===22?darkPng:brightPng});
     }
+    if(path.endsWith("/profile")) return send({id:"2",name:contact.name,blocked:false,commonGroups:[]});
     if(path.endsWith("/link-preview")) return send({url:"https://example.invalid/",title:"Mock link preview",site:"Example"});
     if(path==="/appearance") return send({theme:mode,accent:"emerald",fontSize:viewport.width===320?"large":"medium",wallpaper:{kind:"doodle",dim:30}});
     if(path.endsWith("/presence")) return send({connected:true});
@@ -348,7 +383,28 @@ async function mediaChecks(viewport, mode) {
   const pos=await timestamp(21).boundingBox();
   await p.mouse.click(pos.x+pos.width/2,pos.y+pos.height/2);
   await p.getByRole("dialog").waitFor(); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({state:"hidden"});
+  // Open from shared profile media, while the full-resolution response is delayed.
+  await p.getByTitle("Contact info",{exact:true}).click();
+  const sheet = p.getByRole("dialog",{name:"Contact info"});
+  await sheet.waitFor();
+  await sheet.getByRole("button",{name:"Open dark.png"}).click();
+  const viewer = p.getByRole("dialog",{name:"You",exact:true});
+  await viewer.waitFor();
+  await viewer.locator('[data-media-load-state="loading"]').waitFor();
+  assert.equal(await viewer.locator('img[alt="dark.png"]').evaluate(e=>getComputedStyle(e).opacity),"0");
+  await viewer.locator('[data-media-load-state]').waitFor({state:"hidden"});
+  assert.equal(await viewer.locator('img[alt="dark.png"]').evaluate(e=>getComputedStyle(e).opacity),"1");
+  await p.keyboard.press("Escape"); await viewer.waitFor({state:"hidden"});
+  assert.ok(await p.getByPlaceholder("Type a message...").isVisible());
+  await p.getByTitle("Contact info",{exact:true}).click();
+  await sheet.waitFor();
+  await sheet.getByRole("button",{name:"Open unavailable.png"}).click();
+  const missing = p.getByRole("dialog",{name:contact.name,exact:true});
+  await missing.locator('[data-media-load-state="error"]').waitFor();
+  assert.equal(await missing.locator('img[alt="unavailable.png"]').count(),0);
+  await p.keyboard.press("Escape"); await missing.waitFor({state:"hidden"});
   await checkOverlay(22); await compact(22);
+  await timestamp(22).getByRole("img",{name:"delivered",exact:true}).waitFor();
   assert.equal(await timestamp(22).getByRole("img",{name:"delivered",exact:true}).count(),1);
   const duration=frame(22).locator("[data-media-duration]");
   assert.ok(await duration.isVisible());
@@ -489,14 +545,24 @@ async function emojiChecks(viewport, mode) {
   assert.match(noto,/noto-0/); assert.notEqual(noto,tw);
   await search.fill("zzzz"); await picker.getByRole("status").waitFor();
   await search.fill("grinning"); await grin.focus(); await p.keyboard.press("Enter");
-  await picker.waitFor({state:"hidden"});
+  await picker.waitFor({state:"visible"});
   const composer = p.getByPlaceholder("Type a message...");
   assert.equal(await composer.inputValue(),"😀"); await focusIs(composer);
+  // Pick repeatedly without closing the panel or losing the insertion point.
+  await grin.click();
+  assert.equal(await composer.inputValue(),"😀😀"); await focusIs(composer);
+  assert.ok(await picker.isVisible());
+  await composer.press("Home");
+  await grin.click();
+  assert.equal(await composer.inputValue(),"😀😀😀"); await focusIs(composer);
+  await picker.getByRole("button",{name:"Close emoji picker"}).click();
+  await picker.waitFor({state:"hidden"}); await focusIs(composer);
   // Supplementary, combining and joined sequences must stay intact.
   const message = "😀 ❤️ 👍🏼 👨‍👩‍👧‍👦 🏳️‍🌈 text";
   await composer.fill(message);
   await p.getByRole("button",{name:"Send message"}).click();
   await visibleMessageText(p,message);
+  await focusIs(composer);
   const body = p.locator("[data-message-body]").filter({hasText:"👍🏼"}).last();
   assert.equal(await body.locator("[data-emoji-glyph]").count(),2);
   assert.equal(await body.locator("[data-emoji-pack=noto]").count(),2);
@@ -516,6 +582,7 @@ async function emojiChecks(viewport, mode) {
     await composer.fill(text);
     await p.getByRole("button",{name:"Send message"}).click();
     await visibleMessageText(p,text);
+    await focusIs(composer);
   };
   await send("😀 ❤️ 🔥");
   const large = p.locator("[data-message-body][data-emoji-only]").last();
@@ -543,6 +610,48 @@ async function emojiChecks(viewport, mode) {
   await search.fill("heart");
   await p.waitForTimeout(300); await fits(picker,p); await shot(p,`emoji-${viewport.width}-${mode}`);
   await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"}); await focusIs(trigger);
+  assert.ok(await composer.isVisible());
+  // Keep the panel open through an actual send via Enter and pointer.
+  await trigger.click(); await picker.waitFor();
+  await search.fill("grinning"); await grin.click(); await focusIs(composer);
+  await composer.press("Enter");
+  await visibleMessageText(p,"😀");
+  await focusIs(composer); assert.ok(await picker.isVisible());
+  await grin.click(); await p.getByRole("button",{name:"Send message"}).click();
+  await focusIs(composer); assert.ok(await picker.isVisible());
+  await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"}); await focusIs(composer);
+  assert.ok(await composer.isVisible());
+  // An open reaction picker and individual message menu anchor the correct row.
+  const focusRow = p.locator("[data-message]").filter({hasText:"👍🏼"}).last();
+  const actions = focusRow.getByRole("button",{name:"Message actions"});
+  await actions.focus(); await actions.press("Enter");
+  await p.getByRole("menu").waitFor();
+  const active = () => focusRow.evaluate(e => getComputedStyle(e).boxShadow !== "none");
+  assert.equal(await active(),true);
+  await p.keyboard.press("Escape"); await p.getByRole("menu").waitFor({state:"hidden"});
+  assert.equal(await active(),false); assert.ok(await composer.isVisible());
+  const reaction = focusRow.getByRole("button",{name:"React",exact:true});
+  await reaction.focus(); await reaction.press("Enter");
+  const reactions = p.getByRole("dialog",{name:"Choose reaction"});
+  await reactions.waitFor(); await p.waitForTimeout(200); await fits(reactions,p);
+  assert.equal(await active(),true);
+  const thumb = reactions.getByRole("button",{name:"React with 👍"});
+  assert.ok((await thumb.locator("[data-emoji-glyph]").boundingBox()).width >= 27);
+  await p.keyboard.press("Escape"); await reactions.waitFor({state:"hidden"});
+  assert.equal(await active(),false); assert.ok(await composer.isVisible());
+  await reaction.press("Enter"); await reactions.waitFor(); await thumb.click(); await reactions.waitFor({state:"hidden"});
+  const chip=focusRow.getByRole("button",{name:/👍 1/});
+  await chip.waitFor(); assert.ok((await chip.locator("[data-emoji-glyph]").boundingBox()).width>=20);
+  await actions.focus(); await actions.press("Enter"); await p.getByRole("menuitem",{name:"Select message"}).click();
+  await p.getByRole("button",{name:"Cancel selection"}).waitFor();
+  await p.keyboard.press("Escape"); await p.getByRole("button",{name:"Cancel selection"}).waitFor({state:"hidden"});
+  assert.ok(await composer.isVisible());
+  // Escape closes only the conversation once all transient layers are dismissed.
+  await composer.focus(); await composer.fill("Keep this draft");
+  await p.keyboard.press("Escape"); await composer.waitFor({state:"hidden"});
+  await p.getByText("Sarah Johnson",{exact:true}).first().click();
+  assert.equal(await composer.inputValue(),"Keep this draft");
+  await composer.fill("");
   // Persist across reload without any account write.
   await p.reload();
   await p.getByText("Sarah Johnson",{exact:true}).first().click();
@@ -559,8 +668,9 @@ async function emojiChecks(viewport, mode) {
   await twRadio.focus(); await p.keyboard.press("ArrowDown");
   assert.equal(await choices.getByRole("radio",{name:/Noto/}).isChecked(),true);
   assert.equal(await p.evaluate(()=>localStorage.getItem("bliss.emoji-pack")),"noto");
+  await p.waitForTimeout(250); await shot(p,`theme-new-${viewport.width}-${mode}`);
   await p.context().close();
-  console.log(`Emoji packs: ${viewport.width}×${viewport.height} ${mode} — search, keyboard, selection, Unicode fallback, enlarged mixed/emoji-only, compact time, contrast, appearance and reload passed`);
+  console.log(`Interactions: ${viewport.width}×${viewport.height} ${mode} — persistent picker, composer focus, layered Escape, reaction highlight, Unicode, sizing, contrast and appearance passed`);
 }
 
 try {

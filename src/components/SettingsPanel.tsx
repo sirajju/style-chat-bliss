@@ -33,7 +33,7 @@ import { RecoveryKeySetting } from './RecoveryKey';
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { ActivePanel } from "@/pages/Index";
 
@@ -291,7 +291,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         <DialogContent onCloseAutoFocus={event => {
           if (sectionTrigger.current?.isConnected) { event.preventDefault(); sectionTrigger.current.focus(); }
           sectionTrigger.current = null;
-        }} className={`max-h-[90dvh] w-[calc(100%-1.5rem)] rounded-2xl p-4 sm:p-6 ${section === "Theme" ? "flex max-w-3xl flex-col overflow-hidden" : "overflow-y-auto"}`}><DialogHeader className="shrink-0 pr-8 text-left"><DialogTitle>{section}</DialogTitle></DialogHeader>
+        }} closeClassName={section === "Theme" ? "right-3 top-3 grid h-10 w-10 place-items-center rounded-lg opacity-100 hover:bg-muted" : undefined}
+        className={`w-[calc(100%-1.5rem)] rounded-2xl ${section === "Theme" ? "max-h-[94dvh] flex max-w-[56rem] flex-col gap-0 overflow-hidden p-0" : "max-h-[90dvh] overflow-y-auto p-4 sm:p-6"}`}>
+          <DialogHeader className={`shrink-0 pr-12 text-left ${section === "Theme" ? "border-b border-border px-5 py-4 sm:px-6" : ""}`}><DialogTitle>{section}</DialogTitle>{section === "Theme" && <DialogDescription>Personalize your chat. Changes appear instantly.</DialogDescription>}</DialogHeader>
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 py-3">
               <span>Message alerts</span>
@@ -311,7 +313,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
             </p>
           </div> :
           section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
-          section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain p-1"><AppearanceSettings signedIn={!preview} /></div> :
+          section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"><AppearanceSettings signedIn={!preview} /></div> :
           section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
           section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :

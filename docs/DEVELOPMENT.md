@@ -6,7 +6,7 @@ Work exclusively on development; main is the original design reference. Preserve
 
 ## Current priority queue
 
-Follow the [December 19 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one item at a time. Emoji packs take priority, followed by independently verified encrypted video streaming, status media, link-preview privacy, history transfer, forward secrecy, encrypted reactions/metadata, measured performance, and local GIFs. Groups remain on hold.
+Follow the [December 19 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one item at a time. Emoji packs take priority, followed by independently verified encrypted video streaming, status media, link-preview privacy, history transfer, forward secrecy, encrypted reactions/metadata, measured performance, local GIFs, and durable E2EE-aware scheduled messages. Groups remain on hold.
 
 ## Current pass
 - Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.
@@ -226,3 +226,7 @@ Reviewed development head f529924, roadmap, reactions.go and receipts.go. Receip
 
 ## Hidden receipt HTTP regression — 2026-12-19
 Reviewed development head 7bea76a, roadmap, receipts.go, main.go routes/schema and reports_test.go fixture usage. Added TestHiddenMessageReceipt (889e533) with independent delivery/read cases, HTTP 400 INVALID_RECEIPT, unchanged public/private/delivery cursors, and successful visible-target retry. Remote source reread confirmed test presence. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Tests authored but not executed; no build or browser verification. Separate roadmap commit because fetched head metadata lacks tree SHA. Next: audit batchDelivery for equivalent visibility enforcement and run full Go suite when checkout is available.
+
+## Interaction-quality pass — 2026-12-19
+
+Reviewed development 1ff3d21 and main, and kept the changes frontend-only: robust composer focus/persistent emoji picker, layered Escape, decoded shared-media viewer with loading/error states, active-message highlighting and larger reaction glyphs, and responsive appearance controls with live preview. Scheduled messages are now on the roadmap, not implemented. See the current interaction-quality entry in PROJECT_STATUS.md for acceptance coverage. Vite production build and all 19 frontend unit tests passed; no live-account tests, deployment or backend edits.
