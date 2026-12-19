@@ -5,7 +5,7 @@ import { SEND_EFFECTS, TEXT_STYLES, type MessageFx } from "@/lib/message-fx";
 import { playEffect } from "@/lib/send-effects";
 
 /** Chooses a decorative text style and/or a send effect for the next message. */
-export function MessageFxPicker({ value, onChange, disabled }: { value?: MessageFx; onChange: (fx?: MessageFx) => void; disabled?: boolean }) {
+export function MessageFxPicker({ value, onChange, onClosed, disabled }: { value?: MessageFx; onChange: (fx?: MessageFx) => void; onClosed?: () => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const set = (next: MessageFx) => onChange(next.s || next.e ? next : undefined);
   const tile = (on: boolean) => `flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-[11px] font-medium transition focus-visible:outline focus-visible:outline-2 ${on ? "border-emerald-500 bg-emerald-50 dark:border-emerald-400 dark:bg-emerald-400/10" : "border-transparent hover:bg-muted"}`;
@@ -20,7 +20,7 @@ export function MessageFxPicker({ value, onChange, disabled }: { value?: Message
       </PopoverTrigger>
       <PopoverContent side="top" align="end" collisionPadding={8} aria-label="Text style and effects"
         className="w-[min(22rem,calc(100vw-1rem))] max-h-[min(30rem,var(--radix-popover-content-available-height))] overflow-y-auto rounded-2xl p-3"
-        onCloseAutoFocus={e => e.preventDefault()}>
+        onCloseAutoFocus={e => { e.preventDefault(); onClosed?.(); }}>
         <div className="mb-1.5 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Text style</h3>
           {active && <button type="button" className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300" onClick={() => { onChange(undefined); }}>Clear</button>}

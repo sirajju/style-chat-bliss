@@ -264,7 +264,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
 
           {/* Style/effect and emoji pickers */}
           <div className="absolute bottom-1.5 right-2 flex items-center gap-0.5">
-            <MessageFxPicker value={fx} onChange={v => { setFx(v); focusComposer(); }} disabled={voiceBusy || !!disabled} />
+            <MessageFxPicker value={fx} onChange={setFx} onClosed={focusComposer} disabled={voiceBusy || !!disabled} />
             <EmojiPicker onEmojiSelect={handleEmojiSelect} disabled={voiceBusy} insertionDisabled={!!disabled} onFocusComposer={focusComposer} />
           </div>
         </div>

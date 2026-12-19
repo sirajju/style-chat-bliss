@@ -62,11 +62,10 @@ function MessageText({ message }: { message: Message }) {
     if (fx?.e && !message.deleted) playOnce(message.id, fx.e, message.sentAt, firstEmoji(message.text));
   }, [fx?.e, message.id, message.sentAt, message.text, message.deleted]);
   return (
-    <div data-message-body data-emoji-only={isShortEmojiMessage(message.text) || undefined} data-text-style={fx?.s} className={`chat-text relative break-words [overflow-wrap:anywhere] ${fx?.s ? `fx-text fx-${fx.s}` : ""}`}>
-      <FormattedText text={message.text} className={textStyle} tail={<>
+    <div data-message-body data-emoji-only={isShortEmojiMessage(message.text) || undefined} data-text-style={fx?.s} className="chat-text relative break-words [overflow-wrap:anywhere]">
+      <FormattedText text={message.text} className={[textStyle, fx?.s && `fx-text fx-${fx.s}`].filter(Boolean).join(" ") || undefined} tail={<>
         {effect && <button type="button" onClick={() => playEffect(effect.id, firstEmoji(message.text))} aria-label={`Replay ${effect.label} effect`} title={`Replay ${effect.label}`}
-          className="relative z-[1] ml-1.5 inline-grid h-5 w-5 translate-y-0.5 place-items-center rounded-full align-baseline text-[11px] opacity-80 transition hover:scale-110 hover:opacity-100 focus-visible:outline focus-visible:outline-2"
-          style={{ WebkitTextStroke: 0, color: "initial" }}><Sparkles className="h-3 w-3 text-amber-500" aria-hidden="true" /></button>}
+          className="relative z-[1] ml-1.5 inline-grid h-5 w-5 translate-y-0.5 place-items-center rounded-full align-baseline text-[11px] opacity-80 transition hover:scale-110 hover:opacity-100 focus-visible:outline focus-visible:outline-2"><Sparkles className="h-3 w-3 text-amber-500" aria-hidden="true" /></button>}
         <MessageMetadata message={message} spacer className="ml-2" />
       </>} />
       <MessageMetadata message={message} className="absolute bottom-0 right-0 whitespace-nowrap" />

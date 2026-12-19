@@ -20,7 +20,7 @@ function StickerReactions({ onPick }: { onPick: (value: string) => void }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    void fetch("/stickers").then(r => { if (live) setMine(r.status === 200 && Array.isArray(r.data) ? (r.data as { id: string }[]).map(s => s.id) : []); });
+    void fetch("/stickers").then(r => { if (live) setMine(r.status === 200 && Array.isArray(r.data) ? (r.data as unknown[]).filter((s): s is string => typeof s === "string") : []); });
     return () => { live = false; };
   }, [fetch]);
   // A built-in sticker joins your library first, so it has an id to react with.
