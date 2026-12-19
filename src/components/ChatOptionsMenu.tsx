@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarClock, CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { ScheduledMessages } from "./ScheduledMessages";
 import { ExportChatDialog } from "./ExportChat";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,16 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
   const [timerOpen, setTimerOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [scheduledEnabled, setScheduledEnabled] = useState(false);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  useEffect(() => {
+    if (preview || chat.group) return;
+    let live = true;
+    void fetch("/scheduled/capability").then(r => {
+      if (live) setScheduledEnabled(r.status === 200 && r.data?.enabled === true);
+    });
+    return () => { live = false; };
+  }, [preview, chat.group, fetch]);
   const path = "/chats/" + encodeURIComponent(chat.id);
   const current = chat.disappearing || 0;
   const updatePrefs = useChatPrefs(preview);
@@ -48,6 +59,9 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
             <DropdownMenuItem onSelect={onSelectMessages} className="bliss-menu-row">
               <CheckSquare size={16} aria-hidden="true"/>Select messages
             </DropdownMenuItem>
+            {!chat.group && scheduledEnabled && <DropdownMenuItem onSelect={() => setScheduledOpen(true)} className="bliss-menu-row">
+              <CalendarClock className="h-4 w-4" aria-hidden="true" />Scheduled messages
+            </DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to export chats" }) : setExportOpen(true)} className="bliss-menu-row">
               <FileArchive className="h-4 w-4" aria-hidden="true" />Export chat
             </DropdownMenuItem>
@@ -85,6 +99,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {!preview && !chat.group && scheduledEnabled && <ScheduledMessages key={chat.id} chat={chat} open={scheduledOpen} onOpenChange={setScheduledOpen} />}
       {!preview && <EncryptionDialog chat={chat} open={lockOpen} onOpenChange={setLockOpen} />}
       {!preview && <ExportChatDialog chat={chat} open={exportOpen} onOpenChange={setExportOpen} />}
       <Dialog open={timerOpen} onOpenChange={setTimerOpen}>

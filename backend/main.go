@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS message_pins(message_id INTEGER PRIMARY KEY REFERENCE
 CREATE TABLE IF NOT EXISTS message_bookmarks(user_id TEXT NOT NULL REFERENCES users(id),message_id INTEGER NOT NULL REFERENCES messages(id),PRIMARY KEY(user_id,message_id));
 CREATE TABLE IF NOT EXISTS message_attachments(message_id INTEGER PRIMARY KEY REFERENCES messages(id),name TEXT NOT NULL,data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS message_replies(message_id INTEGER PRIMARY KEY REFERENCES messages(id), reply_id INTEGER NOT NULL REFERENCES messages(id));
-`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema+callSchema+updateSchema);err!=nil{return err};if err=migrateMediaSchema(db);err!=nil{return err};if err=migrateMediaMetaSchema(db);err!=nil{return err};if err=migrateLinkPreviewSchema(db);err!=nil{return err};if err=migratePhotoSchema(db);err!=nil{return err};if err=migrateAppearanceSchema(db);err!=nil{return err};if err=migrateReactionSchema(db);err!=nil{return err};if err=migrateStickerSchema(db);err!=nil{return err};if err=migrateBlockSchema(db);err!=nil{return err};if err=migrateViewOnceSchema(db);err!=nil{return err};if err=migrateDisappearSchema(db);err!=nil{return err};if err=migrateDeletionSchema(db);err!=nil{return err};if err=migrateE2EESchema(db);err!=nil{return err};if err=migrateRecoverySchema(db);err!=nil{return err};if err=migrateContactSchema(db);err!=nil{return err};if err=migrateChatPrefsSchema(db);err!=nil{return err};if err=migrateMsgInfoSchema(db);err!=nil{return err};if err=migrateCardsSchema(db);err!=nil{return err};_,err=db.Exec(callTimelineSchema);return err }
+`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema+callSchema+updateSchema);err!=nil{return err};if err=migrateMediaSchema(db);err!=nil{return err};if err=migrateMediaMetaSchema(db);err!=nil{return err};if err=migrateLinkPreviewSchema(db);err!=nil{return err};if err=migratePhotoSchema(db);err!=nil{return err};if err=migrateAppearanceSchema(db);err!=nil{return err};if err=migrateReactionSchema(db);err!=nil{return err};if err=migrateStickerSchema(db);err!=nil{return err};if err=migrateBlockSchema(db);err!=nil{return err};if err=migrateViewOnceSchema(db);err!=nil{return err};if err=migrateDisappearSchema(db);err!=nil{return err};if err=migrateDeletionSchema(db);err!=nil{return err};if err=migrateE2EESchema(db);err!=nil{return err};if err=migrateRecoverySchema(db);err!=nil{return err};if err=migrateContactSchema(db);err!=nil{return err};if err=migrateChatPrefsSchema(db);err!=nil{return err};if err=migrateMsgInfoSchema(db);err!=nil{return err};if err=migrateCardsSchema(db);err!=nil{return err};_,err=db.Exec(callTimelineSchema+scheduledSchema);return err }
 func(s *server) session(w http.ResponseWriter,r *http.Request,id string,hash []byte) bool{
  raw:=token(); expires:=time.Now().Add(7*24*time.Hour)
  var issued string
@@ -132,6 +132,9 @@ func(s *server) routes() http.Handler{
  m.HandleFunc("GET /call-history",s.authenticated(s.callHistory))
  m.HandleFunc("GET /ice-servers",s.authenticated(s.iceServers))
  for _,method:=range []string{"GET","PUT","DELETE"}{m.HandleFunc(method+" /push",s.authenticated(s.pushSettings))}
+ m.HandleFunc("GET /scheduled/capability",s.authenticated(s.scheduledCapability))
+ for _,method:=range []string{"GET","POST"}{m.HandleFunc(method+" /chats/{chat}/scheduled",s.authenticated(s.scheduledMessages))}
+ for _,method:=range []string{"PUT","DELETE"}{m.HandleFunc(method+" /chats/{chat}/scheduled/{scheduled}",s.authenticated(s.scheduledMessages))}
  m.HandleFunc("POST /chats/{chat}/messages/{message}/report",s.authenticated(s.reportMessage))
  m.HandleFunc("POST /chats/{chat}/messages/{message}/restore",s.authenticated(s.restoreMessage))
  m.HandleFunc("GET /groups/{chat}/reports",s.authenticated(s.groupReports))
@@ -154,6 +157,7 @@ func serve(start func(*http.Server,*server) error){
  s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},2)}
  if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
  go s.janitor()
+ if scheduledEnabled(){go s.scheduledWorker()}
  go s.pushWorker()
  go func(){t:=time.NewTicker(time.Hour);defer t.Stop();for range t.C{_,_=db.Exec("DELETE FROM call_history WHERE started<unixepoch()-7776000;DELETE FROM challenges WHERE expires<=unixepoch();DELETE FROM auth_limits WHERE expires<=unixepoch()");_,_=db.Exec("DELETE FROM sessions WHERE expires<=?",time.Now().Unix())}}()
  addr:=os.Getenv("BLISS_ADDR");if addr==""{addr="127.0.0.1:8090"};log.Printf("bliss listening on %s",addr);if err:=start(&http.Server{Addr:addr,Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10},s);err!=nil{log.Fatal(err)}

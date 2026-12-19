@@ -452,19 +452,53 @@ On hold (group features, by request):
 
 ## Priority queue — December 19, 2026
 
-Work through the following in order, with a separate, verified change for each.
-Latest compact message metadata landed in development at `9a1765a`.
+The following three product priorities replace the old product ordering. Work in order, one end-to-end slice at a time, and record a commit, test evidence and remaining acceptance checks. A blocked verification must not be called completed. Preserve the existing design, chat/privacy/destructive semantics, and encrypted content; no automatic deployment. Group feature work stays on hold.
 
-1. **Emoji packs (implemented in source):** default Twemoji, optional Noto and System; 239 common emoji in each bundled artwork set, native fallback for other graphemes. Searchable picker, selected style in Appearance, local preference only; message text, reactions and encrypted payloads remain Unicode. License notices in `public/emoji-licenses`.
-2. **Encrypted video streaming and seeking:** inspect the existing encryption format; design authenticated, independently verified ranges, with compatibility and tamper tests before replacing full-file decryption.
-3. **Photo/video status:** preserve 24-hour access policy and encrypted media; cover upload, playback, expiry and cleanup.
-4. **Encrypted link previews:** client-controlled privacy, explicit disclosure of any external fetch, no plaintext URL sent to the server in encrypted chats.
-5. **Device-to-device history transfer:** authenticated device pairing, encrypted transfer, integrity and conflict handling, no unintended live imports.
-6. **Forward secrecy:** dedicated, reviewed protocol migration and recovery/compatibility design. Do not claim that existing encryption already offers forward secrecy.
-7. **Encrypted reactions and metadata:** define leakage and migration boundaries; avoid breaking existing receipts, privacy or message operations.
-8. **Measured performance/memory:** baseline and improve Go RSS, media memory, SQLite and long-chat rendering.
-9. **Local GIF pack:** licensed bundled or user-owned assets, no external tracking or automatic remote search.
-10. **Scheduled messages:** compose and choose a local date/time or preset, view/edit/cancel pending items, send using durable scheduling and idempotent retries across server restarts. Preserve E2EE: scheduled content must be encrypted before server storage; plan for device/key changes at delivery, revoked/blocked recipients, privacy, time zones and failed/cancelled messages. Do not silently send plaintext or claim reliable offline scheduling until the protocol and workers are verified.
+### P1 — Premium messaging experience
+
+| Order | Feature | Status and acceptance |
+|---:|---|---|
+| P1.1 | Scheduled messages | **Experimental source implementation; Go integration and two-device acceptance pending.** Direct E2EE text first; choose local date/time, list/edit/cancel, durable queue, idempotent delivery, device/blocked-contact checks, explicit review state. No plaintext fallback. |
+| P1.2 | Swipe to reply | Pending; responsive touch gesture with direction/threshold, scroll and media gesture coexistence, accessible reply action. |
+| P1.3 | Double-tap reactions | Pending; configurable favourite, no interference with text selection/media zoom, existing remove/toggle semantics, keyboard equivalent. |
+| P1.4 | Recent and favourite emojis | Pending; local account-scoped recents/favourites, searchable picker, emoji packs and Unicode fallback, clear history. |
+| P1.5 | Quick chat switcher | Pending; Ctrl/Cmd+K, search and navigate by keyboard, safe Escape layering and mobile equivalent. |
+| P1.6 | Offline send queue | Pending; durable encrypted-at-rest outbox, explicit sending/failed/retry/cancel states, idempotent delivery and device review. No silent plaintext or duplicate sends. |
+| P1.7 | Message reminders | Pending; private message reference, time zone, cancel/snooze, notification consent and behavior for deleted/expired/view-once content. |
+| P1.8 | Message yourself | Pending; private self-chat for notes/files/links with the same encryption, sync and deletion rules; do not fake a second participant. |
+
+### P2 — Media and personalization
+
+| Order | Feature | Status and acceptance |
+|---:|---|---|
+| P2.1 | Photo and video stories | Pending; extend encrypted 24-hour text status to media, access/expiry/cleanup and progress. |
+| P2.2 | Encrypted video streaming and seeking | Pending; independently authenticated ranges, format versioning and tamper/compatibility tests before replacing full-file decryption. |
+| P2.3 | Custom sticker packs | Pending; import and organize user-owned/licensed packs, bounded files, attribution, encrypted share/sync and delete. Save-received stickers already exist. |
+| P2.4 | Voice message transcription | Pending; optional local inference, accurate language/availability disclosure, no external transmission by default and consent before any remote service. |
+| P2.5 | Advanced media gallery | Pending; type/date/name filters, pagination, loading/error states, keyboard and touch, exclude private/expired/view-once items. |
+| P2.6 | Per-chat appearance | Pending; per-chat wallpapers and bubble colours, contrast and reset, device/account scope explicit. Preserve existing global/chat wallpaper choices. |
+| P2.7 | Custom notification sounds | Pending; per-conversation choices, consent/autoplay restrictions, muted and OS notification settings respected. |
+
+### P3 — Distinctive Bliss features
+
+| Order | Feature | Status and acceptance |
+|---:|---|---|
+| P3.1 | Bliss Vault | Pending; encrypted private files/notes, key recovery and explicit export/delete, review threat model before implementation. |
+| P3.2 | Local encrypted search | Pending; full-history on-device encrypted index, rebuild/clear and account isolation, no plaintext server search for E2EE. Existing loaded-message search remains. |
+| P3.3 | Device-to-device chat transfer | Pending; authenticated pairing, encrypted transfer, integrity, revocation and conflicts; never import into live data automatically. |
+| P3.4 | App lock | Pending; optional PIN or supported platform authentication, timeout, fallback/recovery, no claim that locking replaces encryption or session auth. |
+| P3.5 | Privacy dashboard | Pending; connected devices, sessions, encryption verification and notification controls, safe revocation and clear explanations. Reuse existing privacy/security capabilities. |
+| P3.6 | Self-hosting dashboard | Pending; authorized server status, storage, backup status and health; no secrets/log content exposure or unaudited destructive operations. |
+
+### Cross-cutting engineering track (retained from earlier queue)
+
+- [x] Bundled Twemoji, Noto and System emoji packs. Preserve underlying Unicode and licenses.
+- [ ] Client-controlled encrypted link previews, explicit external fetch consent.
+- [ ] Forward secrecy: dedicated protocol review, migration and recovery/compatibility design.
+- [ ] Encrypted reactions and metadata: define remaining leakage and migration boundaries.
+- [ ] Measured Go RSS, browser media memory, SQLite performance and long-message-history pagination.
+- [ ] Local licensed GIF/animation pack; external GIF search remains on hold.
+- [ ] Real device verification, backups/restore drill and regression CI. Do not publish unverified binaries.
 
 Groups remain on hold. Do not deploy automatically, touch real data, or merge to main. Verify branch and build provenance for every change.
 
@@ -496,10 +530,11 @@ Full isolated Chromium regression also passed across existing preview, mock-auth
 
 Verification: production Vite build, TypeScript, 19 unit tests, changed-file ESLint and isolated Chromium regressions (desktop 1024×576 light/dark, mobile 390×640 and 320×568, mock authenticated API). Includes pending and failed send focus/draft retention, duplicate submit guard, successive emoji insertion, layered Escape, message highlighting, larger reaction glyphs, delayed and failed gallery images, and unchanged clear/mute/archive/block behavior. Physical devices and live encrypted media remain manual acceptance checks. No deployment or live account changes.
 
-### Candidate enhancements (for prioritization, not commitments)
+### P1.1 scheduled message implementation (gated, not released)
 
-- Recent/favourite emoji, quick reaction customization, swipe to reply and double-tap reaction (with keyboard equivalents).
-- Keyboard quick switcher for chats; private on-device full-history search with an encrypted index.
-- Durable offline send queue with explicit pending/failed/retry states; private per-message reminders and a self-chat.
-- Shared-media gallery filters by type/date, file names and safe local downloads; optional on-device voice-note transcription.
-- Optional privacy lock and notification redaction. Preserve existing authentication and encryption boundaries.
+- Experimental opt-in backend capability `BLISS_EXPERIMENTAL_SCHEDULED=1`; default off. Do **not** enable on a live server before the Go integration suite, build, and isolated two-device acceptance checks pass. The UI exposes the action only when the backend reports the capability and the chat is direct.
+- Initial scope: encrypted text only; no attachments, groups, replies or plain-text schedules. The server stores an ordinary E2EE envelope with an owner-scoped schedule ID and UTC due time. The UI converts local date/time to epoch seconds and retains the exact encrypted request for retry after an uncertain response. Existing chats remain unchanged until delivery.
+- Delivery uses a transaction for access/block/device checks, message insert and transition to sent. An incomplete or changed recipient device set, block, or missed delivery window (>24 h late) moves to review instead of sending. Re-encrypt on edit; normal message timestamps, disappearing timers, receipts and notifications begin at delivery. Client-time DST ambiguity and worker crash/restart must be checked before release.
+- Bounds: 30 seconds to 365 days in advance, max 100 active and 2,000 total recent schedules per account, 50 due jobs per 10-second worker tick, 90-day sent/cancelled idempotency tombstones. Terminal records discard ciphertext. Server downtime may delay sends; this is not a guaranteed exact-time service. Do not turn off the feature with pending items without an operational cancellation/migration plan.
+- Go tests authored for route access, encrypted-only validation, owner-only list/edit/cancel, stale revision, dedupe, injected transaction rollback, restart/resume, actual disappearing timestamp, blocked/revoked/new devices, missed window and default-off capability. **Go compiler/toolchain unavailable here; these tests have not run.**
+- Verification in isolated workspace: 21 frontend Node tests (including schedule date validation), TypeScript, changed-file ESLint, production Vite build, and Chromium scheduling flow at 1024×576 light and 390×640 dark (real browser-created envelopes, mock API, lost-response identical retry, edit, keep/cancel, group exclusion). Three reduced SQLite tests of extracted SQL passed (authorization/device counts, due/review, atomic rollback/terminal ciphertext). These are not Go integration or live-server tests. Clear chat still affects previously sent history only; cancel pending schedules separately.

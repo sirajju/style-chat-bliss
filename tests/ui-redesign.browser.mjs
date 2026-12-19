@@ -673,6 +673,83 @@ async function emojiChecks(viewport, mode) {
   console.log(`Interactions: ${viewport.width}×${viewport.height} ${mode} — persistent picker, composer focus, layered Escape, reaction highlight, Unicode, sizing, contrast and appearance passed`);
 }
 
+
+async function scheduledChecks(viewport, mode) {
+  const user={id:"schedule-a",name:"Scheduler",email:"a@example.invalid"};
+  const peer={id:"schedule-b",name:"Schedule contact"};
+  const gen=async(name,us,id)=>{
+    const pair=await crypto.subtle.generateKey({name,namedCurve:"P-256"},true,name==="ECDH"?["deriveBits"]:["sign","verify"]);
+    return Buffer.from(await crypto.subtle.exportKey("raw",pair.publicKey)).toString("base64url");
+  };
+  const peerDevice={id:"peer-device",userId:peer.id,enc:await gen("ECDH"),sig:await gen("ECDSA")};
+  let own,items=[],posts=[],failResponse=true,enabled=true;
+  const chat={id:"s",name:peer.name,avatar:"",lastMessage:"Fixture schedule",timestamp:1700000000,unreadCount:0,encrypted:true};
+  const p=await page(viewport,async(route,path)=>{
+    const method=route.request().method(),data=route.request().postDataJSON();
+    const send=(json,status=200)=>route.fulfill({status,json});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat,{...chat,id:"g",name:"Group fixture",group:true}]);
+    if(path==="/devices"&&method==="POST"){own={...data,id:"my-device",userId:user.id};return send({id:own.id},201);}
+    if(path==="/chats/s/devices")return send({encrypted:true,members:[{userId:user.id,name:user.name,me:true},{userId:peer.id,name:peer.name,me:false}],devices:own?[own,peerDevice]:[peerDevice]});
+    if(path==="/scheduled/capability")return send({enabled});
+    if(path==="/chats/s/scheduled"&&method==="POST"){
+      posts.push(data);
+      assert.ok(data.e2ee?.ct && data.e2ee?.k.length===2);
+      assert.equal("text" in data,false);
+      assert.ok(!JSON.stringify(data).includes("Private schedule text"));
+      const previous=items.find(m=>m.id===data.id);
+      if(previous)return send(previous,200);
+      const m={id:data.id,due:data.due,revision:1,state:"pending",e2ee:data.e2ee};items.push(m);
+      if(failResponse){failResponse=false;return route.abort();}
+      return send(m,201);
+    }
+    if(path==="/chats/s/scheduled")return send(items);
+    if(path.startsWith("/chats/s/scheduled/")){
+      const m=items.find(m=>m.id===path.split("/").pop());assert.ok(m);
+      assert.equal(data.revision,m.revision);
+      m.revision++;
+      if(method==="PUT"){assert.ok(data.e2ee?.ct);assert.equal("text" in data,false);m.e2ee=data.e2ee;m.due=data.due;}
+      if(method==="DELETE"){m.state="cancelled";delete m.e2ee;}
+      return send(m);
+    }
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path.endsWith("/messages")||path==="/calls"||path==="/appearance/wallpapers")return send([]);
+    if(path==="/privacy")return send({showPresence:true});
+    if(path.endsWith("/presence"))return send({connected:true});
+    return send({},path.startsWith("/e2ee/")?503:200);
+  });
+  await p.goto(new URL("/chat",base).href);
+  await p.getByText(peer.name,{exact:true}).click();
+  for(let i=0;i<120&&!own;i++)await new Promise(resolve=>setTimeout(resolve,25));
+  assert.ok(own,"Browser did not register its encryption device");
+  await menu(p).click();await item(p,"Scheduled messages").click();
+  const dialog=p.getByRole("dialog",{name:"Scheduled messages"});await dialog.waitFor();
+  await dialog.getByRole("textbox",{name:"Message",exact:true}).fill("Private schedule text");
+  await dialog.getByRole("button",{name:"Schedule message",exact:true}).click();
+  await dialog.getByRole("alert").waitFor();
+  assert.match(await dialog.getByRole("alert").innerText(),/did not confirm/);
+  await dialog.getByRole("button",{name:"Retry same request"}).click();
+  await dialog.getByText("Private schedule text",{exact:true}).waitFor();
+  assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.equal(items.length,1);
+  await dialog.getByRole("button",{name:"Edit",exact:true}).click();
+  await dialog.getByRole("textbox",{name:"Message",exact:true}).fill("Edited schedule text");
+  await dialog.getByRole("button",{name:"Save changes"}).click();
+  await dialog.getByText("Edited schedule text",{exact:true}).waitFor();
+  await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await dialog.getByRole("button",{name:"Keep",exact:true}).click();
+  assert.equal(items[0].state,"pending");
+  await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await dialog.getByRole("button",{name:"Cancel schedule"}).click();
+  await dialog.getByText("Cancelled",{exact:true}).waitFor();assert.equal(items[0].e2ee,undefined);
+  await p.waitForTimeout(250);await fits(dialog,p);await shot(p,`scheduled-${viewport.width}-${mode}`);
+  await p.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});
+  if(viewport.width<768)await p.getByRole("button",{name:"Back to conversations"}).click();
+  await p.getByText("Group fixture",{exact:true}).click();await menu(p).click();assert.equal(await item(p,"Scheduled messages").count(),0);
+  await p.context().close();
+  console.log(`Scheduled UI: ${viewport.width}×${viewport.height} ${mode} — encrypted create, idempotent retry, edit, cancel/keep, group exclusion passed`);
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -689,6 +766,10 @@ try {
     await emojiChecks({width:1024,height:576},"light");
     await emojiChecks({width:390,height:640},"dark");
     await emojiChecks({width:320,height:568},"light");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "scheduled") {
+    await scheduledChecks({width:1024,height:576},"light");
+    await scheduledChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

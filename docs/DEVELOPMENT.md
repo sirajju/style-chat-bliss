@@ -6,7 +6,7 @@ Work exclusively on development; main is the original design reference. Preserve
 
 ## Current priority queue
 
-Follow the [December 19 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one item at a time. Emoji packs take priority, followed by independently verified encrypted video streaming, status media, link-preview privacy, history transfer, forward secrecy, encrypted reactions/metadata, measured performance, local GIFs, and durable E2EE-aware scheduled messages. Groups remain on hold.
+Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time. The first feature is scheduled messages, currently gated pending Go and two-device verification; next is swipe to reply. Keep the cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
 
 ## Current pass
 - Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.
@@ -230,3 +230,7 @@ Reviewed development head 7bea76a, roadmap, receipts.go, main.go routes/schema a
 ## Interaction-quality pass — 2026-12-19
 
 Reviewed development 1ff3d21 and main, and kept the changes frontend-only: robust composer focus/persistent emoji picker, layered Escape, decoded shared-media viewer with loading/error states, active-message highlighting and larger reaction glyphs, and responsive appearance controls with live preview. Scheduled messages are now on the roadmap, not implemented. See the current interaction-quality entry in PROJECT_STATUS.md for acceptance coverage. Vite production build and all 19 frontend unit tests passed; no live-account tests, deployment or backend edits.
+
+## P1.1 — scheduled messages (experimental source) — 2026-12-19
+
+Replaced the product list with all P1–P3 features in PROJECT_STATUS.md and retained the cross-cutting security backlog. Added gated encrypted direct-text scheduling API, persistent owner-only queue, revision-checked edit/cancel, exact device-set validation, atomic delivery and explicit review states. The responsive UI opens from the chat menu only when the server advertises support. Default-off flag `BLISS_EXPERIMENTAL_SCHEDULED`; not enabled, deployed, nor tested against live data. Frontend tests and reduced SQLite checks passed; actual Go tests cannot run in this workspace (Go toolchain unavailable), so enabling the experiment or creating an update package is blocked until compilation, integration and isolated two-device checks. Next: get a Go-capable test environment, verify P1.1, then continue P1.2 swipe-to-reply and the remaining priority queue.
