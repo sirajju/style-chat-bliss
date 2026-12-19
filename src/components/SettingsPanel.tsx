@@ -39,7 +39,8 @@ import type { ActivePanel } from "@/pages/Index";
 
 import { Switch } from "@/components/ui/switch";
 
-type ProfileSummary = { avatar: string; name: string; about: string };
+import { useOwnProfile } from '@/hooks/use-own-profile';
+import { ProfileLoadFeedback } from './ProfileLoadFeedback';
 
 interface SettingsPanelProps {
   alerts: ReturnType<typeof useMessageAlerts>;
@@ -50,7 +51,7 @@ interface SettingsPanelProps {
 export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelProps) => {
   const {theme, setTheme} = useTheme();
   const {toast} = useToast();
-  const {fetch, loading} = useAxios<ProfileSummary>();
+  const {fetch: logout, loading: loggingOut} = useAxios();
   const navigate = useNavigate();
   // The welcome checklist can ask for a section (Privacy, Notifications) to open straight away.
   // "Privacy#recovery-key" opens Privacy and scrolls to that part of it.
@@ -68,21 +69,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
     return () => clearTimeout(timer);
   }, [wanted]);
   const preview = useLocation().pathname === '/preview';
-  const [profile, setProfile] = useState<ProfileSummary | null>(null);
-  const [profileError, setProfileError] = useState(false);
-  const [profileRetry, setProfileRetry] = useState(0);
-
-  useEffect(() => {
-    if (preview) return;
-    const controller = new AbortController();
-    setProfileError(false);
-    void fetch('/profile', { signal: controller.signal }).then(result => {
-      if (controller.signal.aborted) return;
-      if (result.status === 200) setProfile(result.data as ProfileSummary);
-      else setProfileError(true);
-    });
-    return () => controller.abort();
-  }, [fetch, preview, profileRetry]);
+  const { state: profileState, profile, signedIn: profileSignedIn, retry: retryProfile, readyFocus } = useOwnProfile<HTMLHeadingElement>(preview);
 
   const {fetch: fetchPrivacy, loading: privacyLoading} = useAxios<{showPresence: boolean}>();
   const [showPresence, setShowPresence] = useState<boolean | null>(null);
@@ -180,31 +167,29 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
 
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain"><div className="mx-auto w-full max-w-3xl px-2 sm:px-5">
         {/* Profile Section */}
-        <div className="p-6 border-b border-border">
-          <div className="flex items-center space-x-4">
-            <Avatar className="w-16 h-16 shrink-0">
-              <AvatarImage src={profile?.avatar} alt="Your profile photo" />
-              <AvatarFallback>{preview ? <User size={24} /> : initials || <User size={24} />}</AvatarFallback>
-            </Avatar>
-            <div className="flex-1 min-w-0">
-              {preview ? <p className="text-muted-foreground">Sign in to view your profile.</p> : profile ? (
-                <>
-                  <div className="flex items-center space-x-2">
-                    <h2 className="text-xl font-semibold break-words min-w-0 text-foreground">{profile.name}</h2>
-                    <button type="button" aria-label="Edit profile" onClick={() => onPanelChange?.("profile")} className="shrink-0 p-1 hover:bg-gray-100 dark:hover:bg-accent rounded">
-                      <Edit className="text-gray-400 dark:text-muted-foreground" size={16} />
-                    </button>
-                  </div>
-                  {profile.about && <p className="text-muted-foreground break-words">{profile.about}</p>}
-                </>
-              ) : (
-                <div role="status">
-                  <p className="text-muted-foreground">{profileError ? 'Unable to load your profile.' : 'Loading profile…'}</p>
-                  {profileError && <Button variant="outline" size="sm" onClick={() => setProfileRetry(n => n + 1)}>Retry</Button>}
-                </div>
-              )}
+        <div className="p-4 sm:p-6 border-b border-border">
+          {profileSignedIn && !profile ? <ProfileLoadFeedback state={profileState} onRetry={retryProfile} compact /> : (
+            <div className="flex items-center gap-4">
+              <Avatar className="w-16 h-16 shrink-0">
+                <AvatarImage src={profile?.avatar} alt="Your profile photo" />
+                <AvatarFallback>{initials || <User size={24} />}</AvatarFallback>
+              </Avatar>
+              <div className="flex-1 min-w-0">
+                {!profile ? <p className="text-muted-foreground">Sign in to view your profile.</p> : (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <h2 ref={readyFocus} tabIndex={-1} className="text-xl font-semibold [overflow-wrap:anywhere] min-w-0 text-foreground">{profile.name}</h2>
+                      <Button type="button" variant="ghost" size="icon" aria-label="Edit profile"
+                        onClick={() => onPanelChange?.("profile")} className="h-11 w-11 shrink-0 text-muted-foreground">
+                        <Edit size={18} />
+                      </Button>
+                    </div>
+                    {profile.about && <p className="text-muted-foreground [overflow-wrap:anywhere]">{profile.about}</p>}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <InstallBliss/>
@@ -281,7 +266,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
           <Button 
             variant="destructive" 
             className="bliss-danger-button w-full py-3"
-            disabled={loading} onClick={async () => {const {status} = await fetch("/auth/logout", {method:"POST"}); if(status===200) { clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
+            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>

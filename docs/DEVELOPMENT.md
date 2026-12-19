@@ -6,12 +6,16 @@ Work exclusively on development; main is the original design reference. Preserve
 
 ## Current priority queue
 
-Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-04 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification); next QA-05 profile loading, then QA-06–QA-08 and remaining P1 work. The requested media-download progress and scroll-date follow-up is implemented below; [P3.7 shared-source Android plan](ANDROID.md) is pending. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
+Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-05 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification); next QA-06 contact/media placeholders and target sizing, then QA-07–QA-08 and remaining P1 work. The requested media-download progress and scroll-date follow-up is implemented below; [P3.7 shared-source Android plan](ANDROID.md) is pending. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
 
 ## Phase 8 follow-up — live QA
 - Based on user-authored PR #24 at development `d0e0d7d`; see [implementation and remaining acceptance](PROJECT_STATUS.md#phase-8-follow-up--live-messaging-qa).
 - Keep local optimistic sends and server-confirmed history separate. No fabricated delivery/read receipts, no automatic retry of ambiguous writes, no change to existing encryption, privacy, view-once, scheduled-send or destructive-action contracts.
 - Before release: run the updated browser fixtures and physical-device/two-account acceptance with a verified server build, including a buffered/slow event-stream connection.
+
+## QA-05 profile preparation
+- Own Profile and Settings summary share account/panel-scoped loading, retry and validated GET response handling. The theme-aware skeletons mirror the existing identity/fields; no stored private profile data or fake empty state is rendered.
+- See [QA-05 implementation and verification](PROJECT_STATUS.md#qa-05-profile-preparation-and-recovery--december-19-2026). Browser fixture `BLISS_UI_PART=profile-loading` and physical acceptance remain open. Next QA-06.
 
 ## Current pass
 - Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.

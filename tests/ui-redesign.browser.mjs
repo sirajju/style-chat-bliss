@@ -1559,6 +1559,90 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function profileLoadingChecks(viewport, mode, reducedMotion) {
+  const user={id:"qa-profile-user",name:"Profile fixture",email:"profile@example.invalid",avatar:"",about:"Private fixture about",phone:"12345",location:"Fixture city"};
+  const reads=[], writes=[];
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    const method=route.request().method();
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats"||path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/profile"&&method==="GET"){
+      const result=await new Promise(resolve=>reads.push(resolve));
+      return send(result.body,result.status).catch(()=>{}); // cancelled requests may no longer have a route
+    }
+    if(path==="/profile"&&method==="PUT"){
+      writes.push(route.request().postDataJSON());
+      return send({},503);
+    }
+    if(path==="/privacy")return send({showPresence:true});
+    if(path==="/privacy/read-receipts")return send({enabled:true});
+    if(path==="/events")return route.abort();
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,reducedMotion});
+  await p.addInitScript(mode=>localStorage.setItem("bliss.appearance",JSON.stringify({theme:mode})),mode);
+  const release=async (body,status=200)=>{
+    for(let i=0;i<200&&!reads.length;i++)await p.waitForTimeout(20);
+    assert.ok(reads.length,"expected a profile request");reads.shift()({body,status});
+  };
+  const load=p.locator('[data-profile-load="loading"]');
+  const err=p.locator('[data-profile-load="error"]');
+  const retry=()=>p.getByRole("button",{name:"Retry loading profile"});
+  try {
+    await p.goto(new URL("/profile",base).href);
+    await load.waitFor();
+    assert.equal(await load.getAttribute("data-profile-layout"),"full");
+    assert.equal(await p.getByText(user.email,{exact:true}).count(),0);
+    assert.equal(await p.getByRole("button",{name:"Edit profile"}).count(),0);
+    await fits(load,p);
+    if(reducedMotion==="reduce") assert.equal(await load.locator('[class~="motion-safe:animate-pulse"]').evaluate(el=>getComputedStyle(el).animationName),"none");
+    await release({},503);
+    await err.waitFor(); await retry().focus(); await retry().press("Enter");
+    await p.locator('[data-profile-load="retrying"]').waitFor();
+    assert.equal(await retry().getAttribute("aria-disabled"),"true");
+    await release({name:"Partial response"});
+    await err.waitFor();await focusIs(retry());
+    await retry().press("Enter");await release(user);
+    await p.getByRole("heading",{name:user.name,exact:true}).waitFor();
+    await focusIs(p.getByRole("form",{name:"Your profile"}));
+    assert.ok(await p.getByText(user.email,{exact:true}).isVisible());
+    await p.getByRole("button",{name:"Edit profile"}).click();
+    await p.getByLabel("Display name",{exact:true}).fill("Retained draft");
+    await p.getByRole("button",{name:"Save changes"}).click();
+    await p.getByRole("alert").filter({hasText:"Could not confirm the save"}).waitFor();
+    assert.equal(await p.getByLabel("Display name",{exact:true}).inputValue(),"Retained draft");
+    await p.getByRole("button",{name:"Cancel",exact:true}).click();
+    await p.getByRole("heading",{name:user.name,exact:true}).waitFor();
+    assert.equal(writes.length,1);
+
+    // Settings retains its other controls while the compact profile loads.
+    await p.goto(new URL("/settings",base).href);
+    await load.waitFor();assert.equal(await load.getAttribute("data-profile-layout"),"summary");
+    await p.getByRole("switch",{name:"Read receipts"}).waitFor();
+    // Enter edit mode while summary GET is pending. The late response from
+    // the previous panel must not overwrite the new panel's private snapshot.
+    await p.getByRole("button",{name:/Profile Name, about, phone number/}).click();
+    await p.locator('[data-profile-layout="full"][data-profile-load="loading"]').waitFor();
+    await release({...user,name:"Stale settings response"});
+    await release(user);
+    await p.getByLabel("Display name",{exact:true}).waitFor();
+    assert.equal(await p.getByLabel("Display name",{exact:true}).inputValue(),user.name);
+    assert.equal(await p.getByText("Stale settings response",{exact:true}).count(),0);
+    await p.getByRole("button",{name:"Back",exact:true}).click();
+    await p.locator('[data-profile-layout="summary"][data-profile-load="loading"]').waitFor();
+    await release({},503);await err.waitFor();
+    await retry().focus(); await retry().press("Enter");await release(user);
+    const heading=p.getByRole("heading",{name:user.name,exact:true});
+    await heading.waitFor();await focusIs(heading);
+    assert.equal(writes.length,1,"loading, retry, cancel and navigation must not write data");
+    console.log(`Profile QA: ${viewport.width}×${viewport.height} ${mode} — full/compact skeleton, retry, reduced motion, late response, draft retention, focus`);
+  } finally {
+    for(const done of reads)done({body:{},status:503});
+    await p.context().close();
+  }
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -1607,6 +1691,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "outgoing") {
     await outgoingChecks({width:390,height:640},"dark");
     await outgoingChecks({width:320,height:568},"light");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "profile-loading") {
+    await profileLoadingChecks({width:1024,height:576},"light","no-preference");
+    await profileLoadingChecks({width:390,height:640},"dark","reduce");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

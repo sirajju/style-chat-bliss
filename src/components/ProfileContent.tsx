@@ -7,46 +7,52 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useAxios } from '@/hooks/use-axios';
 import { useLocation } from 'react-router-dom';
+import { useOwnProfile } from '@/hooks/use-own-profile';
+import { parseOwnProfile, type OwnProfile as Profile } from '@/lib/own-profile';
+import { ProfileLoadFeedback } from './ProfileLoadFeedback';
 
-type Profile = { avatar: string; name: string; email: string; about: string; phone: string; location: string };
 export const ProfileContent = ({ startEditing = false }: { startEditing?: boolean }) => {
-  const { fetch } = useAxios<Profile>();
+  const { fetch } = useAxios<unknown>();
   const preview = useLocation().pathname === '/preview';
-  const [saved, setSaved] = useState<Profile | null>(null);
-  const [draft, setDraft] = useState<Profile | null>(null);
+  const { state, profile: saved, signedIn, retry, readyFocus, acceptSaved } = useOwnProfile<HTMLFormElement>(preview);
+  const [editing, setEditing] = useState(startEditing);
+  const [changes, setDraft] = useState<Profile | null>(null);
+  const draft = editing ? changes ?? saved : null;
   const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
   const [photo, setPhoto] = useState<string>();
   const [cropping, setCropping] = useState(false);
-  const pending = useRef(false);
-  useEffect(() => {
-    if (preview) return;
-    const controller = new AbortController();
-    setError('');
-    void fetch('/profile', { signal: controller.signal }).then(result => {
-      if (controller.signal.aborted) return;
-      if (result.status === 200) {
-        setSaved(result.data as Profile);
-        if (startEditing) setDraft(result.data as Profile);
-      }
-      else setError('Unable to load your profile.');
-    });
-    return () => controller.abort();
-  }, [fetch, preview, retry, startEditing]);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
   const save = async () => {
     if (!draft || cropping || pending.current) return;
-    pending.current = true; setSaving(true); setError('');
+    const controller = new AbortController();
+    pending.current = controller;
+    setSaving(true); setError('');
     try {
       const { name, about, phone, location } = draft;
-      const result = await fetch('/profile', { method: 'PUT', data: { name, about, phone, location, photo: photo?.split(",").pop() } });
-      if (result.status === 200) { setSaved(result.data as Profile); setDraft(null); setPhoto(undefined); toast({title: "Profile saved"}); }
-      else setError(result.status === 400 ? 'Check the field lengths and enter a name.' : 'Could not save. Your edits are retained.');
-    } finally { pending.current = false; setSaving(false); }
+      const result = await fetch('/profile', { method: 'PUT', signal: controller.signal, data: { name, about, phone, location, photo: photo?.split(",").pop() } });
+      if (controller.signal.aborted) return;
+      const confirmed = result.status === 200 ? parseOwnProfile(result.data) : null;
+      if (confirmed) {
+        acceptSaved(confirmed); setEditing(false); setDraft(null); setPhoto(undefined); toast({title: "Profile saved"});
+      } else {
+        setError(result.status === 400 ? 'Check the field lengths and enter a valid name or photo.' :
+          'Could not confirm the save. Your edits are retained. Check your profile before trying again.');
+      }
+    } catch {
+      if (!controller.signal.aborted) setError('Could not confirm the save. Your edits are retained.');
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setSaving(false);
+      }
+    }
   };
-  if (preview) return <p className="text-muted-foreground">Sign in to view and edit your profile.</p>;
-  if (!saved) return <div role="status" className="space-y-3"><p>{error || 'Loading profile…'}</p>{error && <Button onClick={() => setRetry(n => n + 1)}>Retry</Button>}</div>;
+  if (!signedIn) return <p className="text-muted-foreground">Sign in to view and edit your profile.</p>;
+  if (!saved) return <ProfileLoadFeedback state={state} onRetry={retry} editing={editing} />;
   const profile = draft || saved;
   const fields = [
     { key: 'name', label: 'Display name', max: 120, icon: User },
@@ -57,12 +63,13 @@ export const ProfileContent = ({ startEditing = false }: { startEditing?: boolea
   ] as const;
   const invalid = fields.some(field => new TextEncoder().encode(profile[field.key]).length > field.max);
   const cancel = () => {
+    setEditing(false);
     setDraft(null);
     setPhoto(undefined);
     setError('');
   };
   return (
-    <form className="bliss-profile-form mx-auto w-full max-w-3xl space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]" data-editing={!!draft}
+    <form ref={readyFocus} tabIndex={-1} aria-label="Your profile" className="bliss-profile-form mx-auto w-full max-w-3xl space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]" data-editing={!!draft}
       onSubmit={event => { event.preventDefault(); if (!invalid) void save(); }}>
       <div className={`bliss-profile-identity flex flex-wrap items-center gap-5 border-b border-border pb-4 ${draft ? "justify-center" : ""}`}>
         <div className={draft ? "w-full max-w-sm" : "shrink-0"}><ProfilePhoto key={draft ? 'edit' : 'view'} src={photo ?? saved.avatar}
@@ -70,7 +77,7 @@ export const ProfileContent = ({ startEditing = false }: { startEditing?: boolea
         {!draft && (
           <div className="min-w-[10rem] flex-1 space-y-3">
             <h2 className="break-words text-2xl font-semibold tracking-tight">{saved.name}</h2>
-            <Button type="button" variant="outline" className="rounded-lg" onClick={() => setDraft({ ...saved })}>
+            <Button type="button" variant="outline" className="rounded-lg" onClick={() => { setEditing(true); setError(''); }}>
               <Edit />Edit profile
             </Button>
           </div>
