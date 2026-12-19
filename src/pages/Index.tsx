@@ -14,7 +14,8 @@ import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
-import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
+import { OUTBOX_EVENT } from "@/lib/outbox";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
 import type { MessageFx } from "@/lib/message-fx";
@@ -62,7 +63,12 @@ export interface Message {
   text: string;
   timestamp: string;
   isOwn: boolean;
-  status: 'sent' | 'delivered' | 'read';
+  /** pending: on its way; failed: not confirmed, can be retried safely. */
+  status: 'pending' | 'failed' | 'sent' | 'delivered' | 'read';
+  /** The sender's idempotency key, shared by a pending bubble and its confirmed copy. */
+  clientId?: string;
+  /** A failed send got no answer, so it may have arrived; a retry is still safe. */
+  sendUncertain?: boolean;
   replyTo?: { id: string; text: string; sender: string; e2ee?: unknown };
   /** Group messages: the sender's user id. */
   authorId?: string;
@@ -193,7 +199,16 @@ const Index = () => {
     });
   };
 
-  const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const [outbox, setOutbox] = useState<Record<string, Message[]>>({});
+  const confirmedHistory = selectedChat ? histories[selectedChat.id] : undefined;
+  const pendingOutbox = selectedChat ? outbox[selectedChat.id] : undefined;
+  const rawMessages = useMemo(() => {
+    const confirmed = confirmedHistory || [];
+    if (!pendingOutbox?.length) return confirmed;
+    const seen = new Set(confirmed.map(m => m.clientId).filter(Boolean));
+    const waiting = pendingOutbox.filter(m => !seen.has(m.clientId));
+    return waiting.length ? [...confirmed, ...waiting] : confirmed;
+  }, [confirmedHistory, pendingOutbox]);
   const historyLoad = preview ? readyLoad : selectedChat ? historyLoads[selectedChat.id] ?? initialLoad : initialLoad;
   const expiring = rawMessages.some(m => m.expiresAt);
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
@@ -524,17 +539,77 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => run(async()=>{
-    const post=async(force:boolean)=>{
-      const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
-      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+  // Sending is optimistic: the message shows at once as a pending bubble (clock),
+  // the composer is free for the next one, and the server confirms it, or it
+  // shows "Not sent" with a retry. Each message carries a clientId, so a retry
+  // after an uncertain send can never post it twice.
+  const patchOutbox = useCallback((chat: string, clientId: string, change: Partial<Message> | null) => setOutbox(prev => {
+    const list = prev[chat] || [];
+    const next = change ? list.map(m => m.clientId === clientId ? { ...m, ...change } : m) : list.filter(m => m.clientId !== clientId);
+    return { ...prev, [chat]: next };
+  }), []);
+  const deliver = async (chat: string, m: Message) => {
+    if (!m.clientId) return;
+    patchOutbox(chat, m.clientId, { status: 'pending', sendUncertain: undefined });
+    const post = async (force: boolean) => {
+      const env = await e2ee.encrypt(chat, { t: m.text, ...(m.card ? { c: m.card } : {}), ...(m.fx ? { x: m.fx } : {}) }, force);
+      return fetch("/chats/" + encodeURIComponent(chat) + "/messages", { method: "POST", timeout: 30000, data: {
+        ...(env ? { e2ee: env } : { text: m.text, ...(m.card ? { card: m.card } : {}), ...(m.fx ? { fx: m.fx } : {}) }),
+        ...(m.replyTo ? { replyId: m.replyTo.id } : {}), clientId: m.clientId } });
     };
     let res;
-    try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
-    catch{toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
-    const {status}=res;
-    if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
+    try { res = await post(false); if (res.status === 400 && ["E2EE_REQUIRED", "INVALID_ENVELOPE"].includes(res.data?.code)) res = await post(true); }
+    catch {
+      patchOutbox(chat, m.clientId, { status: 'failed' });
+      toast({ title: "Message not sent", description: "Couldn't encrypt it on this browser. Reload and try again.", variant: "destructive" });
+      return;
+    }
+    if (res.status !== 201 && res.status !== 200) {
+      // Status 0: no answer, so it may have arrived. Retrying is still safe.
+      patchOutbox(chat, m.clientId, { status: 'failed', sendUncertain: res.status === 0 || undefined });
+      return;
+    }
+    patchOutbox(chat, m.clientId, { status: 'sent' });
+    refreshPending.current = true;
+    void refreshMessages(chat);
+    void refreshChats();
+  };
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => {
+    const clientId = crypto.randomUUID().replace(/-/g, "");
+    const now = new Date();
+    const local: Message = { id: "local-" + clientId, clientId, text, card, fx, replyTo, isOwn: true, status: 'pending',
+      timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), sentAt: Math.floor(now.getTime() / 1000) };
+    setOutbox(prev => ({ ...prev, [id]: [...(prev[id] || []), local] }));
+    void deliver(id, local);
+    return Promise.resolve(true);
+  };
+  const outboxRef = useRef(outbox);
+  outboxRef.current = outbox;
+  useEffect(() => {
+    const act = (e: Event) => {
+      const { chat, clientId, action } = (e as CustomEvent<{ chat?: string; clientId: string; action: "retry" | "discard" }>).detail;
+      const owner = chat || Object.keys(outboxRef.current).find(c => outboxRef.current[c]?.some(m => m.clientId === clientId));
+      const m = owner ? outboxRef.current[owner]?.find(x => x.clientId === clientId) : undefined;
+      if (!owner || !m || m.status !== 'failed') return;
+      if (action === "discard") patchOutbox(owner, clientId, null);
+      else void deliver(owner, m);
+    };
+    window.addEventListener(OUTBOX_EVENT, act);
+    return () => window.removeEventListener(OUTBOX_EVENT, act);
   });
+  // Once the history holds the confirmed copy, the pending bubble is no longer needed.
+  useEffect(() => {
+    setOutbox(prev => {
+      let changed = false;
+      const next: Record<string, Message[]> = {};
+      for (const [chat, list] of Object.entries(prev)) {
+        const confirmed = new Set((histories[chat] || []).map(m => m.clientId).filter(Boolean));
+        next[chat] = list.filter(m => !(m.clientId && confirmed.has(m.clientId)));
+        if (next[chat].length !== list.length) changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [histories]);
   // Opens a chat by id (from Contact info); a just-created chat appears after a refresh.
   const pendingOpen = useRef<string | null>(null);
   // A completed call carries only a server-confirmed chat ID in local router

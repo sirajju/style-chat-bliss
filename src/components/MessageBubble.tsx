@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObje
 import { Gift, Sparkles } from "lucide-react";
 import { effectInfo, parseFx, type SendEffect } from "@/lib/message-fx";
 import { autoPlay, effectPlayed, giftOpened, markEffectPlayed, markGiftOpened, playEffect } from "@/lib/send-effects";
+import { isLocalMessage, outboxAction } from "@/lib/outbox";
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban } from "lucide-react";
 import { CardBubble } from "./CardBubble";
@@ -139,7 +140,8 @@ export function MessageBubble({
   const gif = !!chatId && message.attachment?.kind === "gif";
   const mediaOverlay = !!chatId && !message.attachment?.viewOnce && !sticker && (visual || gif);
   const compactAttachment = !!message.attachment && !sticker;
-  const react = onReact && !message.deleted ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
+  const local = isLocalMessage(message.id);
+  const react = onReact && !message.deleted && !local ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   // Right-click (or the context-menu key) opens this message's actions at the
   // pointer. Touch long-press keeps selecting the message instead, and a text
   // selection keeps the browser menu so it can still be copied.
@@ -155,7 +157,7 @@ export function MessageBubble({
     if (e.clientX || e.clientY) setMenuAt({ x: e.clientX, y: e.clientY });
     else { const r = e.currentTarget.querySelector("[data-reply-bubble]")?.getBoundingClientRect(); if (r) setMenuAt({ x: r.left + 16, y: r.top + 16 }); }
   };
-  const menu = (
+  const menu = local ? null : (
     <MessageMenu onSelectMessage={onSelectMessage}
       messageId={message.id}
       messageText={message.text}
@@ -262,6 +264,11 @@ export function MessageBubble({
               : <PackedEmojiText key={i} text={part.text} />)}
           </p>}
         </div>
+        {local && message.status === "failed" && message.clientId && <div role="alert" className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 text-xs">
+          <span className="font-medium text-red-600 dark:text-red-400">{message.sendUncertain ? "Couldn't confirm it was sent" : "Not sent"}</span>
+          <button type="button" className="rounded-full bg-red-600 px-2.5 py-1 font-semibold text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2" onClick={() => outboxAction({ clientId: message.clientId!, action: "retry" })}>Retry</button>
+          <button type="button" className="rounded-full px-2 py-1 font-medium text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2" onClick={() => outboxAction({ clientId: message.clientId!, action: "discard" })}>Delete</button>
+        </div>}
         <ReactionPills reactions={message.reactions} isOwn={message.isOwn} onReact={onReact ? emoji => onReact(message.id, emoji) : undefined} />
         </div>
         {!message.isOwn && <>{react}{menu}</>}
