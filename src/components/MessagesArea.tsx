@@ -13,6 +13,7 @@ import { MessageBubble } from "./MessageBubble";
 import { ChatLoadFeedback } from "./ChatLoadFeedback";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 import { chatDateLabel, intersectingDay, localDay, messageDay } from "@/lib/chat-date";
+import { chatScrollPosition } from "@/lib/chat-scroll";
 
 interface MessagesAreaProps {
   selection: Set<string> | null;
@@ -69,6 +70,8 @@ export function MessagesArea({
 }: MessagesAreaProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  const atEnd = useRef(true);
+  const latestLane = useRef<HTMLDivElement>(null);
   const [showLatest, setShowLatest] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [calendarDay, setCalendarDay] = useState(() => localDay(new Date()));
@@ -113,19 +116,32 @@ export function MessagesArea({
     if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
   }, []);
   const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null);
-  const jump = () => {
+  const returnJumpFocus = useCallback(() => {
+    // The temporary action disappears at the end. Return keyboard focus to
+    // scrollable history, not the composer (which would summon a mobile IME).
+    if (latestLane.current?.contains(document.activeElement)) viewport.current?.focus({ preventScroll: true });
+  }, []);
+  const jump = useCallback(() => {
+    returnJumpFocus();
     const view = viewport.current;
     if (view) view.scrollTop = view.scrollHeight;
     nearBottom.current = true;
+    atEnd.current = true;
     setShowLatest(false);
-  };
-  const updatePosition = useCallback(() => {
+  }, [returnJumpFocus]);
+  const syncPosition = useCallback(() => {
     const view = viewport.current;
     if (!view) return;
-    nearBottom.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96;
-    setShowLatest(!nearBottom.current);
+    const position = chatScrollPosition(view.scrollHeight, view.scrollTop, view.clientHeight, latestLane.current?.getBoundingClientRect().height);
+    nearBottom.current = position.nearBottom;
+    atEnd.current = position.atEnd;
+    if (!position.showLatest) returnJumpFocus();
+    setShowLatest(position.showLatest);
+  }, [returnJumpFocus]);
+  const updatePosition = useCallback(() => {
+    syncPosition();
     scrollDate();
-  }, [scrollDate]);
+  }, [syncPosition, scrollDate]);
   const loadEarlier = async () => {
     if (!onLoadEarlier || loadingEarlier) return;
     const element = viewport.current?.querySelector<HTMLElement>("[data-message]");
@@ -157,23 +173,31 @@ export function MessagesArea({
     dayRows.current = Array.from(view.querySelectorAll<HTMLElement>("[data-message-day]"));
     if (scrolling.current) readIntersectingDay();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+      // Composer/viewport resizing and decoded media can change the available
+      // room without a scroll event. Follow only a reader already at the end;
+      // otherwise keep their offset and refresh the control's visibility.
+      if (atEnd.current) jump();
+      else syncPosition();
       if (scrolling.current) readIntersectingDay();
     }) : null;
     observer?.observe(view);
     const content = view.querySelector("[data-message-list]");
     if (content) observer?.observe(content);
     return () => observer?.disconnect();
-  }, [rows, readIntersectingDay]);
+  }, [rows, readIntersectingDay, jump, syncPosition]);
   const lastId = outgoing.at(-1)?.id ?? messages.at(-1)?.id;
   const showStale = loadState.hasSnapshot && loadState.failed;
   useLayoutEffect(() => {
     if (nearBottom.current || outgoing.length || messages.at(-1)?.isOwn) jump();
-  }, [lastId]);
+    // Only a changed last row triggers new-message follow. A receipt/reaction
+    // refresh must not jump a reader away from older history.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastId, jump]);
   // The retry notice occupies its own lane, so it stays reachable without
   // covering messages or moving a reader who has scrolled into older history.
   useLayoutEffect(() => {
     if (nearBottom.current) jump();
-  }, [showStale]);
+  }, [showStale, jump]);
 
   useLayoutEffect(() => {
     if (loadingEarlier || !anchor.current) return;
@@ -190,8 +214,9 @@ export function MessagesArea({
       <ChatWallpaper chatId={chatId} />
       {showStale && <div className="relative shrink-0 px-3 sm:px-6"><ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry} compact /></div>}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={viewport} onScroll={updatePosition}
-        className="relative min-h-0 flex-1 [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={viewport} onScroll={updatePosition} data-chat-history-viewport tabIndex={0} role="region" aria-label="Message history"
+        className="relative min-h-0 flex-1 [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
         <div data-message-list className="max-w-4xl mx-auto">
       {!showStale && <ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry}/>}
       {onLoadEarlier && (
@@ -269,7 +294,13 @@ export function MessagesArea({
       {dateVisible && floatingDay && <div data-floating-chat-date={floatingDay} key={calendarDay} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center" aria-hidden="true">
         <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-md">{chatDateLabel(floatingDay)}</span>
       </div>}
-      {showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}
+      </div>
+      {showLatest && <div ref={latestLane} data-chat-latest-lane className="relative flex shrink-0 justify-end border-t border-border bg-background px-3 py-0.5 sm:px-6">
+        <Button type="button" variant="outline" aria-label="Jump to latest message" onClick={jump}
+          className="h-11 rounded-full px-3 border-border bg-card text-[var(--bliss-selected-text)] hover:bg-[var(--bliss-selected)] hover:text-[var(--bliss-selected-text)]">
+          <ArrowDown className="h-5 w-5" aria-hidden="true"/>Latest messages
+        </Button>
+      </div>}
       </div>
     </div>
   );

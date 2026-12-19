@@ -79,6 +79,8 @@ test("real chat-list and message components distinguish pending, failed, and con
     assert.match(list(readyLoad, {query:"missing"}), /No chats match/);
     assert.match(list(readyLoad, {hasArchived:true}), /All your chats are archived/);
     assert.match(messages(readyLoad), /Start a conversation/);
+    assert.match(messages(readyLoad), /data-chat-history-viewport="true"[^>]*|data-chat-history-viewport=""/);
+    assert.doesNotMatch(messages(readyLoad), /data-chat-latest-lane/);
     assert.match(pane(readyLoad), /Welcome to Bliss/);
     const oldRow = {id:"10",system:"disappearing:0",text:"Previously loaded event",timestamp:"12:00",isOwn:false,status:"read"};
     const stale = messages(failLoad(readyLoad), [oldRow]);

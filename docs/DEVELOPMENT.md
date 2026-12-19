@@ -6,7 +6,7 @@ Work exclusively on development; main is the original design reference. Preserve
 
 ## Current priority queue
 
-Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-06 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification); next QA-07 group/contact entry, then QA-08 and remaining P1 work. The requested media-download progress and scroll-date follow-up is implemented below; [P3.7 shared-source Android plan](ANDROID.md) is pending. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
+Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-06 and QA-08 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification). Per user direction, defer QA-07 group/contact creation work and all group-related feature work until explicitly resumed; keep its findings in the backlog. Next independent feature: P1.3 double-tap reactions; P1.1 remains gated. The requested media-download progress and scroll-date follow-up is implemented below; [P3.7 shared-source Android plan](ANDROID.md) is pending. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
 
 ## Phase 8 follow-up — live QA
 - Based on user-authored PR #24 at development `d0e0d7d`; see [implementation and remaining acceptance](PROJECT_STATUS.md#phase-8-follow-up--live-messaging-qa).
@@ -19,7 +19,11 @@ Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#prior
 
 ## QA-06 contact and media continuity
 - Decoded photo/poster continuity, first-frame video/GIF preparation, themed thumbnail loading/error/no-preview states and full-width contact email; see [implementation and verification](PROJECT_STATUS.md#qa-06-contact-and-media-continuity--december-19-2026).
-- Frontend tests and production build passed; isolated browser fixture `BLISS_UI_PART=media-loading` could not start (missing Chromium binary). Actual paint, keyboard, contrast, touch targets and physical media acceptance remain open. Next QA-07.
+- Frontend tests and production build passed; isolated browser fixture `BLISS_UI_PART=media-loading` could not start (missing Chromium binary). Actual paint, keyboard, contrast, touch targets and physical media acceptance remain open. QA-07 is deferred by user request.
+
+## QA-08 jump-to-latest layout
+- Place the control in a compact normal-flow row outside history and above the composer; it consumes space only when reading older messages, never overlays bubbles or timestamps. Account for the measured row height and fractional zoom thresholds, preserve bottom following and history offsets, and transfer disappearing button focus to the scrollable history rather than opening the mobile keyboard. See [QA-08 verification](PROJECT_STATUS.md#qa-08-jump-to-latest-layout--december-19-2026).
+- Browser fixture `BLISS_UI_PART=jump-lane` is blocked by missing Chromium binary; real Brave split-window 175% zoom and keyboard/touch acceptance remain pending. Next P1.3; group QA stays deferred.
 
 ## Current pass
 - Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.

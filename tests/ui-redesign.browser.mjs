@@ -1559,6 +1559,94 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function jumpLaneChecks(viewport, mode) {
+  const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
+  const chat={id:"2",name:"Scroll fixture",lastMessage:"Latest fixture",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const rows=Array.from({length:36},(_,i)=>({id:String(100+i),text:"Message "+i+" — "+("long wrapped text ".repeat(i%4+2)),
+    timestamp:1700000000+i*140,isOwn:i%2===0,status:"read"}));
+  rows[18]={...rows[18],text:"",attachment:{name:"scroll.png",mime:"image/png",inline:true,size:brightPng.length,width:640,height:360,thumb:true}};
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/2/messages")return send(rows);
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:viewport.width<=320?"large":"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(path==="/events")return route.abort();
+    if(path.endsWith("/media"))return route.fulfill({status:200,contentType:"image/png",body:brightPng});
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode});
+  const history=p.getByRole("region",{name:"Message history"});
+  const jump=p.getByRole("button",{name:"Jump to latest message"});
+  const lane=p.locator("[data-chat-latest-lane]");
+  const composer=p.locator("[data-bliss-composer]");
+  const end=()=>p.waitForFunction(()=>{
+    const e=document.querySelector("[data-chat-history-viewport]");
+    return e&&e.scrollHeight-e.scrollTop-e.clientHeight<=1&&!document.querySelector("[data-chat-latest-lane]");
+  });
+  const check=async()=>{
+    await jump.waitFor();
+    await fits(jump,p);
+    const layout=await lane.evaluate(e=>{
+      const history=document.querySelector("[data-chat-history-viewport]"),button=e.querySelector("button");
+      const h=history.getBoundingClientRect(),l=e.getBoundingClientRect(),b=button.getBoundingClientRect();
+      const c=document.querySelector("[data-bliss-composer]").getBoundingClientRect();
+      return {outside:h.bottom<=l.top+1&&h.bottom<=b.top+1,laneBeforeComposer:l.bottom<=c.top+1,
+        width:b.width,height:b.height,viewportHeight:h.height,
+        pointerTarget:button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))};
+    });
+    assert.ok(layout.outside&&layout.laneBeforeComposer&&layout.pointerTarget&&layout.width>=44&&layout.height>=44&&layout.viewportHeight>0,JSON.stringify(layout));
+    await measure(jump);
+  };
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(chat.name,{exact:true}).click();
+    if(mode==="dark")await wait(p,()=>document.documentElement.classList.contains("dark"));
+    await p.locator('[data-message="135"]').waitFor();
+    await end();
+    await composer.fill("A draft that should survive the jump");
+    // Move the photo/timestamp toward the bottom edge while reading history.
+    await history.evaluate(e=>{
+      const media=e.querySelector('[data-message="118"]');
+      const h=e.getBoundingClientRect(),m=media.getBoundingClientRect();
+      e.scrollTop+=m.bottom-h.bottom+20;
+    });
+    await check();
+    // Ensure opening the lane doesn't rewrap the message list horizontally.
+    const before=await history.evaluate(e=>({top:e.scrollTop,width:e.clientWidth}));
+    if(viewport.height>=400){
+      await p.setViewportSize({width:viewport.width,height:viewport.height-100});
+      await check();
+      const after=await history.evaluate(e=>({top:e.scrollTop,width:e.clientWidth}));
+      assert.ok(Math.abs(before.top-after.top)<=1&&before.width===after.width,JSON.stringify({before,after}));
+    }
+    // Scroll inside the near-bottom hysteresis band and back; hide only
+    // when close enough that removing the row won't immediately recreate it.
+    await history.evaluate(e=>{
+      const l=document.querySelector("[data-chat-latest-lane]");
+      e.scrollTop=e.scrollHeight-e.clientHeight-l.getBoundingClientRect().height-75;
+    });
+    await lane.waitFor({state:"hidden"});
+    await p.waitForTimeout(150);
+    assert.equal(await lane.count(),0);
+    await history.evaluate(e=>{e.scrollTop=e.scrollHeight/3;});
+    await check();
+    await jump.focus();await p.keyboard.press("Enter");
+    await end();await focusIs(history);
+    assert.equal(await composer.inputValue(),"A draft that should survive the jump");
+    // Changing viewport height at the end must keep the actual last row visible.
+    if(viewport.height>=400){await p.setViewportSize(viewport);await end();}
+    assert.ok(await p.locator('[data-message="135"]').evaluate(e=>{
+      const h=e.closest("[data-chat-history-viewport]").getBoundingClientRect(),r=e.getBoundingClientRect();
+      return r.bottom<=h.bottom+1&&r.bottom>h.top;
+    }));
+    // No overlay remains when scrolling with standard keyboard controls.
+    await history.focus();await p.keyboard.press("Home");await check();
+    await jump.click();await end();
+    if(screenshotDir)await shot(p,`jump-lane-${viewport.width}-${mode}`);
+  }finally{await p.context().close();}
+}
+
 async function mediaLoadingChecks(viewport, mode) {
   const contact={id:"2",name:"Loading fixture",lastMessage:"Fixture",timestamp:1700000000,avatar:"",unreadCount:0,encrypted:false};
   const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
@@ -1784,6 +1872,11 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "media-loading") {
     await mediaLoadingChecks({width:1024,height:576},"light");
     await mediaLoadingChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "jump-lane") {
+    await jumpLaneChecks({width:1024,height:576},"light");
+    await jumpLaneChecks({width:390,height:640},"dark");
+    await jumpLaneChecks({width:320,height:350},"light");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");
