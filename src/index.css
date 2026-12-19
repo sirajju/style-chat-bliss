@@ -47,43 +47,45 @@
     --sidebar-ring: 217.2 91.2% 59.8%;
   }
 
+  /* Deep, neutral night palette: each surface a clear step above the last
+     (app 7% -> panels 10% -> cards 14% -> menus 17%) with quiet borders. */
   .dark {
-    --background: 194 24% 8%;
-    --foreground: 168 17% 93%;
+    --background: 204 33% 7%;
+    --foreground: 200 15% 92%;
 
-    --card: 190 20% 12%;
-    --card-foreground: 210 40% 98%;
+    --card: 203 24% 13%;
+    --card-foreground: 200 15% 93%;
 
-    --popover: 190 17% 16%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 203 22% 16%;
+    --popover-foreground: 200 15% 93%;
 
-    --primary: 164 57% 65%;
-    --primary-foreground: 184 45% 9%;
+    --primary: 165 66% 52%;
+    --primary-foreground: 200 40% 7%;
 
-    --secondary: 190 16% 17%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 203 20% 16%;
+    --secondary-foreground: 200 15% 93%;
 
-    --muted: 190 16% 17%;
-    --muted-foreground: 181 11% 71%;
+    --muted: 203 20% 16%;
+    --muted-foreground: 203 11% 66%;
 
-    --accent: 176 27% 21%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 203 19% 21%;
+    --accent-foreground: 200 15% 95%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 63% 42%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 189 14% 25%;
-    --input: 189 13% 32%;
-    --ring: 164 57% 65%;
-    
-    --sidebar-background: 192 21% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 164 57% 65%;
-    --sidebar-primary-foreground: 184 45% 9%;
-    --sidebar-accent: 176 27% 21%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 189 14% 25%;
-    --sidebar-ring: 164 57% 65%;
+    --border: 203 18% 19%;
+    --input: 203 16% 26%;
+    --ring: 165 66% 52%;
+
+    --sidebar-background: 204 28% 9.5%;
+    --sidebar-foreground: 200 15% 93%;
+    --sidebar-primary: 165 66% 52%;
+    --sidebar-primary-foreground: 200 40% 7%;
+    --sidebar-accent: 203 21% 15%;
+    --sidebar-accent-foreground: 200 15% 95%;
+    --sidebar-border: 203 18% 17%;
+    --sidebar-ring: 165 66% 52%;
   }
 }
 
@@ -322,10 +324,10 @@
   :root:not(.dark)[data-accent="amber"] { --bliss-own-bg: #fbead9; --bliss-own-border: #edcfaf; --bliss-chat-selected: #fcf1e6; }
   :root:not(.dark)[data-accent="slate"] { --bliss-own-bg: #e8edf3; --bliss-own-border: #ccd5e0; --bliss-chat-selected: #edf0f4; }
   .dark {
-    --bliss-own-bg: rgb(var(--teal-800));
-    --bliss-own-fg: #fff;
+    --bliss-own-bg: #0b5446;
+    --bliss-own-fg: #f1fbf8;
     --bliss-own-muted: rgb(var(--emerald-50));
-    --bliss-own-border: rgb(var(--teal-700));
+    --bliss-own-border: #10614f;
     --bliss-own-inset: rgb(255 255 255 / .12);
     --bliss-own-hover: rgb(255 255 255 / .20);
     --bliss-own-control: rgb(255 255 255 / .22);
@@ -333,7 +335,7 @@
     --bliss-own-wave-muted: rgb(255 255 255 / .45);
     --bliss-own-receipt: rgb(var(--emerald-200));
     --bliss-own-read: #bfdbfe;
-    --bliss-chat-selected: rgb(var(--teal-900));
+    --bliss-chat-selected: #13302b;
     --bliss-chat-selected-fg: #fff;
     --bliss-chat-selected-muted: rgb(var(--emerald-100));
     --bliss-chat-selected-marker: rgb(var(--teal-300));
@@ -584,3 +586,43 @@
   animation: none !important;
   pointer-events: none !important;
 }
+
+/* Decorative text styles (message "fx.s"). Kept outside @layer so the
+   dynamically named classes are never purged. Animated ones stop for reduced motion. */
+  .fx-neon { color: #fff; font-weight: 600; text-shadow: 0 0 2px #fff, 0 0 6px #22d3ee, 0 0 12px #06b6d4, 0 0 22px #0891b2; }
+  :root:not(.dark) .fx-neon { color: #0e7490; text-shadow: 0 0 6px rgb(34 211 238 / .55), 0 0 14px rgb(6 182 212 / .35); }
+  .fx-typewriter { font-family: "Courier New", ui-monospace, monospace; letter-spacing: .02em; }
+  .fx-typewriter[data-message-content]:last-of-type::after, .fx-typewriter [data-message-content]::after { content: "▍"; margin-left: 1px; animation: fx-caret 1s steps(1) infinite; opacity: .7; }
+  .fx-serif { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 1.08em; letter-spacing: .01em; }
+  .fx-script { font-family: "Segoe Script", "Brush Script MT", "Snell Roundhand", "Dancing Script", cursive; font-size: 1.18em; line-height: 1.35; }
+  .fx-strong { font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
+  .fx-big { font-size: 1.6em; font-weight: 700; line-height: 1.2; }
+  .fx-whisper { font-size: .86em; font-style: italic; opacity: .72; letter-spacing: .03em; }
+  .fx-outline { color: transparent; -webkit-text-stroke: 1px currentColor; font-weight: 800; font-size: 1.15em; letter-spacing: .03em; }
+  .fx-outline, .fx-outline * { -webkit-text-stroke-color: var(--fx-ink, #0f766e); }
+  .dark .fx-outline, .dark .fx-outline * { --fx-ink: #5eead4; }
+  .fx-retro { font-family: "Lucida Console", "Courier New", monospace; font-weight: 700; color: #f472b6; text-shadow: 2px 2px 0 #22d3ee; letter-spacing: .05em; }
+  :root:not(.dark) .fx-retro { color: #be185d; text-shadow: 2px 2px 0 #67e8f9; }
+  .fx-love { font-family: "Segoe Script", "Brush Script MT", cursive; color: #e11d48; font-size: 1.12em; text-shadow: 0 0 10px rgb(244 63 94 / .35); }
+  .dark .fx-love { color: #fda4af; }
+  .fx-rainbow, .fx-fire, .fx-ice, .fx-gold { -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 700; background-size: 200% auto; animation: fx-shift 4s linear infinite; }
+  .fx-rainbow { background-image: linear-gradient(90deg, #ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444); }
+  .fx-fire { background-image: linear-gradient(90deg, #dc2626, #f97316, #facc15, #f97316, #dc2626); }
+  .fx-ice { background-image: linear-gradient(90deg, #0284c7, #38bdf8, #a5f3fc, #38bdf8, #0284c7); }
+  .fx-gold { background-image: linear-gradient(90deg, #a16207, #eab308, #fef08a, #eab308, #a16207); }
+  .dark .fx-ice { background-image: linear-gradient(90deg, #7dd3fc, #e0f2fe, #a5f3fc, #e0f2fe, #7dd3fc); }
+  .fx-rainbow a, .fx-fire a, .fx-ice a, .fx-gold a, .fx-outline a { color: inherit; }
+  .fx-glitch[data-message-content], .fx-glitch [data-message-content] { animation: fx-glitch 2.4s infinite; font-weight: 600; }
+  .fx-wobble[data-message-content], .fx-wobble [data-message-content] { display: inline-block; animation: fx-wobble 2.2s ease-in-out infinite; transform-origin: 50% 70%; }
+  @keyframes fx-shift { to { background-position: 200% center; } }
+  @keyframes fx-caret { 50% { opacity: 0; } }
+  @keyframes fx-glitch {
+    0%, 86%, 100% { text-shadow: none; transform: none; }
+    88% { text-shadow: -2px 0 #f43f5e, 2px 0 #22d3ee; transform: translateX(1px); }
+    92% { text-shadow: 2px 0 #f43f5e, -2px 0 #22d3ee; transform: translateX(-1px) skewX(-6deg); }
+    96% { text-shadow: -1px 0 #f43f5e, 1px 0 #22d3ee; transform: none; }
+  }
+  @keyframes fx-wobble { 0%, 100% { transform: rotate(-1.5deg) scale(1); } 50% { transform: rotate(1.5deg) scale(1.03); } }
+  @media (prefers-reduced-motion: reduce) {
+    .fx-rainbow, .fx-fire, .fx-ice, .fx-gold, .fx-glitch[data-message-content], .fx-glitch [data-message-content], .fx-wobble[data-message-content], .fx-wobble [data-message-content], .fx-typewriter[data-message-content]::after, .fx-typewriter [data-message-content]::after { animation: none; }
+  }

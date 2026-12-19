@@ -275,7 +275,7 @@ const Login = () => {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Enter your email"
-            className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
+            className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
             required
           />
         </div>
@@ -294,7 +294,7 @@ const Login = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter your password"
-              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400 pr-10"
+              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400 pr-10"
               required
             />
             <button

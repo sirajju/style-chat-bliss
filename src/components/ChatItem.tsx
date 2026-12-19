@@ -1,4 +1,5 @@
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
+import { plainText } from "@/lib/format";
 import { useState } from "react";
 import { BellOff, ChevronDown, Pin } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -73,7 +74,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
               }`}>
                 {chat.draftPreview ? (
                   <><span className="font-semibold">Draft · </span><PackedEmojiText text={chat.draftPreview} /></>
-                ) : <PackedEmojiText text={chat.lastMessage || ""} />}
+                ) : <PackedEmojiText text={plainText(chat.lastMessage || "")} />}
               </p>
               {muted && <BellOff className={`h-3.5 w-3.5 shrink-0 ${subtle}`} aria-label="Muted" />}
               {chat.pinned && <Pin className={`h-3.5 w-3.5 shrink-0 rotate-45 ${subtle}`} aria-label="Pinned" />}
