@@ -43,7 +43,8 @@ export const SEND_EFFECTS = [
 
 export type TextStyle = typeof TEXT_STYLES[number]["id"];
 export type SendEffect = typeof SEND_EFFECTS[number]["id"];
-export type MessageFx = { s?: TextStyle; e?: SendEffect };
+/** g: sent as a gift, which the recipient taps to unwrap. */
+export type MessageFx = { s?: TextStyle; e?: SendEffect; g?: boolean };
 
 const styleIds = new Set<string>(TEXT_STYLES.map(s => s.id));
 const effectIds = new Set<string>(SEND_EFFECTS.map(e => e.id));
@@ -51,11 +52,12 @@ const effectIds = new Set<string>(SEND_EFFECTS.map(e => e.id));
 /** Accepts only known names; anything else is ignored. */
 export function parseFx(raw: unknown): MessageFx | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const { s, e } = raw as Record<string, unknown>;
+  const { s, e, g } = raw as Record<string, unknown>;
   const out: MessageFx = {};
   if (typeof s === "string" && styleIds.has(s)) out.s = s as TextStyle;
   if (typeof e === "string" && effectIds.has(e)) out.e = e as SendEffect;
-  return out.s || out.e ? out : undefined;
+  if (g === true) out.g = true;
+  return out.s || out.e || out.g ? out : undefined;
 }
 
 export const styleLabel = (s?: string) => TEXT_STYLES.find(x => x.id === s)?.label;
