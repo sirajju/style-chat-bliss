@@ -18,6 +18,7 @@ import { Chat, Message } from "@/pages/Index";
 import { GroupSettings } from "./GroupSettings";
 interface ChatHeaderProps {
   onSelectMessages: () => void;
+  onQuickSwitch?: (origin: HTMLElement) => void;
   historyAvailable?: boolean;
   onClear: () => void;
   selectedChat: Chat;
@@ -47,7 +48,7 @@ function useVerification(chatId: string, encrypted: boolean) {
   return state;
 }
 
-export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember }: ChatHeaderProps) {
+export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember, onQuickSwitch }: ChatHeaderProps) {
   const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -121,7 +122,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
     finally{pending.current=false;}
   };
   return (
-    <div className="shrink-0 border-b border-border bg-background px-2 py-2 sm:px-4 sm:py-3">
+    <div tabIndex={-1} data-bliss-chat-focus role="group" aria-label={`Conversation with ${selectedChat.name}`} className="shrink-0 border-b border-border bg-background px-2 py-2 sm:px-4 sm:py-3">
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
@@ -169,7 +170,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
           <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button></>}
-          <ChatOptionsMenu historyAvailable={historyAvailable} onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
+          <ChatOptionsMenu onQuickSwitch={onQuickSwitch} historyAvailable={historyAvailable} onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
 
         </div>
       </div>

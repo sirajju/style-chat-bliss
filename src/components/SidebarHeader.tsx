@@ -1,6 +1,6 @@
 
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { Search, Plus, X } from "lucide-react";
+import { Search, Plus, X, ArrowLeftRight } from "lucide-react";
 import { BlissMark } from "./BlissLogo";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ interface SidebarHeaderProps {
   onPanelChange: (panel: ActivePanel) => void;
   /** Extra header buttons (starred messages). */
   actions?: ReactNode;
+  onQuickSwitch?: (origin: HTMLElement) => void;
 }
 
 export const SidebarHeader = ({ 
@@ -29,7 +30,8 @@ export const SidebarHeader = ({
   searching,
   activePanel, 
   onPanelChange,
-  actions
+  actions,
+  onQuickSwitch
 }: SidebarHeaderProps) => {
   return (
     <div className="p-3 sm:p-4 border-b border-border bg-sidebar">
@@ -60,7 +62,7 @@ export const SidebarHeader = ({
       </div>
       
       {/* Search Bar */}
-      <div className="relative">
+      <div className="flex items-center gap-2"><div className="relative min-w-0 flex-1">
         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
         <Input
           aria-label="Search conversations"
@@ -79,6 +81,10 @@ export const SidebarHeader = ({
             <X className="h-4 w-4" />
           </Button>
         )}
+      </div>
+        {onQuickSwitch && <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-xl"
+          data-quick-chat-trigger aria-label="Switch conversation" aria-keyshortcuts="Control+K Meta+K" title="Switch conversation (Ctrl/⌘+K)"
+          onClick={event => onQuickSwitch(event.currentTarget)}><ArrowLeftRight className="h-5 w-5" aria-hidden="true" /></Button>}
       </div>
     </div>
   );

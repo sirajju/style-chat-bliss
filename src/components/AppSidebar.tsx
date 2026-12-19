@@ -23,6 +23,7 @@ interface AppSidebarProps {
   chatLoad?: LoadState;
   onRetryChats?: () => void;
   onChatSelect: (chat: Chat) => void;
+  onQuickSwitch?: (origin: HTMLElement) => void;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
   onChatPrefs?: (chat: Chat, change: PrefsChange) => unknown;
@@ -104,7 +105,7 @@ export const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred, onQuickSwitch }: AppSidebarProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
@@ -131,6 +132,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <CustomSidebarHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          onQuickSwitch={activePanel === "chat" ? onQuickSwitch : undefined}
           chatCount={canShowEmpty(chatLoad) || (chatLoad.hasSnapshot && (query ? filteredChats.length : chats.length) > 0) ? (query ? filteredChats.length : chats.length) : null}
           searching={!!query}
           chatLoad={chatLoad}

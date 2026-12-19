@@ -1559,6 +1559,73 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function quickSwitcherChecks(viewport, mode, touch=false) {
+  const chats=[
+    {id:"2",name:"Alex Miller",lastMessage:"Private preview phrase",timestamp:1700000000,unreadCount:0,avatar:"",encrypted:false},
+    {id:"3",name:"Joana Silva",lastMessage:"Hello",timestamp:1700000000,unreadCount:0,avatar:"",encrypted:false,pinned:true},
+    {id:"4",name:"José Pereira",lastMessage:"Archived history",timestamp:1700000000,unreadCount:0,avatar:"",encrypted:false,archived:true},
+  ];
+  const writes=[];
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(path==="/auth/get-session")return send({id:"quick-switcher-fixture",name:"Fixture User",email:"fixture@example.invalid",avatar:""});
+    if(path==="/chats")return send(chats);
+    if(/^\/chats\/[234]\/messages$/.test(path)&&route.request().method()==="GET")return send([{id:"10",text:"History for "+path,timestamp:1700000000,isOwn:true,status:"read"}]);
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(!["GET","HEAD"].includes(route.request().method()) && !path.startsWith("/e2ee/") && !path.endsWith("/typing") && !path.endsWith("/read") && !path.endsWith("/delivered")) writes.push([route.request().method(),path]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,hasTouch:touch,isMobile:touch});
+  const dialog=p.getByRole("dialog",{name:"Switch conversation"});
+  const search=dialog.getByRole("combobox",{name:"Find a conversation"});
+  const option=name=>dialog.getByRole("option",{name});
+  const composer=p.locator("[data-bliss-composer]");
+  const sidebarTrigger=p.getByRole("button",{name:"Switch conversation",exact:true});
+  const openMenu=async()=>{await menu(p).click();await item(p,"Switch conversation").click();await dialog.waitFor();};
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await sidebarTrigger.waitFor();
+    if(mode==="dark")await wait(p,()=>document.documentElement.classList.contains("dark"));
+    await sidebarTrigger.click();await dialog.waitFor();await search.fill("private preview phrase");
+    await dialog.getByText("No matching conversations",{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole("option").count(),0);
+    await search.fill("jose");
+    await option(/José Pereira.*Archived/).waitFor();
+    await fits(dialog,p);await measure(dialog.getByText("José Pereira",{exact:true}));
+    await p.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});await focusIs(sidebarTrigger);
+    await p.getByText("Alex Miller",{exact:true}).click();
+    await composer.fill("Draft for Alex");await composer.focus();
+    if(touch)await openMenu();else{await p.keyboard.press("Control+k");await dialog.waitFor();}
+    await search.fill("jo");await option(/Joana Silva/).waitFor();await option(/José Pereira/).waitFor();
+    assert.equal(await option(/Joana Silva/).getAttribute("aria-selected"),"true");
+    await p.keyboard.press("ArrowDown");
+    assert.equal(await option(/José Pereira/).getAttribute("aria-selected"),"true");
+    await p.keyboard.press("ArrowUp");await p.keyboard.press("Enter");
+    await dialog.waitFor({state:"hidden"});await composer.waitFor();
+    assert.equal(await composer.inputValue(),"");
+    await composer.fill("Draft for Joana");
+    await openMenu();await search.fill("Alex");await option(/Alex Miller/).click();
+    await dialog.waitFor({state:"hidden"});await composer.waitFor();assert.equal(await composer.inputValue(),"Draft for Alex");
+    if(!touch){
+      await composer.focus();await p.keyboard.press("Meta+k");await dialog.waitFor();
+      await p.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});await focusIs(composer);
+    }
+    await menu(p).click();await item(p,"Clear chat").click();await clear(p).waitFor();
+    await p.keyboard.press("Control+k");assert.equal(await dialog.count(),0);
+    await clear(p).getByRole("button",{name:"Cancel",exact:true}).click();
+    await clear(p).waitFor({state:"hidden"});assert.equal(await composer.inputValue(),"Draft for Alex");
+    await openMenu();await search.fill("Jose");await option(/José Pereira/).click();
+    await dialog.waitFor({state:"hidden"});await composer.waitFor();
+    await openMenu();await search.fill("Jose");await option(/José Pereira.*Archived/).waitFor();
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();await dialog.waitFor({state:"hidden"});
+    await openMenu();await search.fill("Joana");await option(/Joana Silva/).click();await dialog.waitFor({state:"hidden"});await composer.waitFor();
+    assert.equal(await composer.inputValue(),"Draft for Joana");
+    assert.deepEqual(writes,[],"switching does not send, change archive preferences or confirm a destructive action");
+    console.log(`Quick chat switcher: ${viewport.width}×${viewport.height} ${mode} — identity-only search, archived result, keyboard/menu, cancel, confirmation guard, draft isolation`);
+  } finally {await p.context().close();}
+}
+
 async function emojiHistoryChecks(viewport, mode, touch=false) {
   let account="emoji-history-a";
   let sends=0;
@@ -2087,6 +2154,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "emoji-history") {
     await emojiHistoryChecks({width:320,height:568},"dark",true);
     await emojiHistoryChecks({width:1024,height:576},"light");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "quick-switcher") {
+    await quickSwitcherChecks({width:1024,height:576},"light");
+    await quickSwitcherChecks({width:320,height:568},"dark",true);
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

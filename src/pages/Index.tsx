@@ -9,6 +9,8 @@ import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparatio
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
+import { QuickChatSwitcher } from "@/components/QuickChatSwitcher";
+import { isQuickChatShortcut } from "@/lib/quick-chat-switcher";
 import GlobalLoader from "@/components/GlobalLoader";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
@@ -167,6 +169,14 @@ const Index = () => {
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
   const [editProfile, setEditProfile] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const quickOpenRef = useRef(false);
+  const quickOrigin = useRef<HTMLElement | null>(null);
+  const quickDestination = useRef(false);
+  const setQuickSwitcherOpen = (open: boolean) => {
+    quickOpenRef.current = open;
+    setQuickOpen(open);
+  };
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   useEffect(()=>{
     if(preview)return;
@@ -683,6 +693,58 @@ const Index = () => {
       : [{...contact, unreadCount: 0}, ...prev]);
   };
 
+  // Do not replace a modal, selection, recording, upload, download or pending
+  // destructive operation. The normal chat selection path still owns read receipts.
+  const openQuickSwitcher = (origin: HTMLElement | null) => {
+    if (activePanel !== "chat" || quickOpenRef.current || needsPreparation(chatLoad)) return false;
+    if (mutation.current || document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"],[role="alertdialog"][data-state="open"],[data-bliss-escape-layer],[data-bliss-switch-blocked]')) {
+      return false;
+    }
+    quickOrigin.current = origin;
+    quickDestination.current = false;
+    setQuickSwitcherOpen(true);
+    return true;
+  };
+  const openQuickFromButton = (origin: HTMLElement) => {
+    if (!openQuickSwitcher(origin)) {
+      origin.focus({ preventScroll: true });
+      toast({ title: "Finish or close the current action first" });
+    }
+  };
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!isQuickChatShortcut(event)) return;
+      if (openQuickSwitcher(document.activeElement instanceof HTMLElement ? document.activeElement : null)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+  const selectQuickChat = (id: string) => {
+    const chat = chats.find(item => item.id === id);
+    if (!chat || !quickOpenRef.current || mutation.current) return;
+    quickDestination.current = selectedChat?.id !== id;
+    handleContactSelect(chat);
+    setQuickSwitcherOpen(false);
+  };
+  const restoreQuickFocus = () => {
+    if (quickOpenRef.current || !alive.current) return;
+    const origin = quickOrigin.current;
+    const destination = quickDestination.current;
+    quickOrigin.current = null;
+    quickDestination.current = false;
+    // Do not focus a hidden sidebar (mobile) or an unmounted old composer.
+    // Focusing the new header does not bring up the phone keyboard.
+    if (!destination && origin?.isConnected && origin.getClientRects().length) {
+      origin.focus({ preventScroll: true });
+      return;
+    }
+    const header = document.querySelector<HTMLElement>("[data-bliss-chat-focus]");
+    const trigger = document.querySelector<HTMLElement>("[data-quick-chat-trigger]");
+    (header ?? trigger)?.focus({ preventScroll: true });
+  };
+
   const alerts = useMessageAlerts(accountId, chats, visibleChat.current, handleContactSelect);
   const renderMainContent = () => {
     switch (activePanel) {
@@ -697,7 +759,7 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
+          <ChatArea onQuickSwitch={openQuickFromButton} quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
@@ -761,6 +823,7 @@ const Index = () => {
             chatLoad={chatLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onChatSelect={handleContactSelect}
+            onQuickSwitch={openQuickFromButton}
             onChatPrefs={preview ? undefined : updatePrefs}
             onOpenStarred={preview ? undefined : (chatId, messageId) => {
               setEditProfile(false); setActivePanel('chat'); openChatById(chatId);
@@ -779,6 +842,8 @@ const Index = () => {
           </main>
         </div>
       </SidebarProvider>
+      <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
+        load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
     </div>
     </EmojiHistoryProvider>
   );

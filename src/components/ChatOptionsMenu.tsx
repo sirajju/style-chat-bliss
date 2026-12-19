@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { CalendarClock, CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, CalendarClock, CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
 import { ScheduledMessages } from "./ScheduledMessages";
 import { ExportChatDialog } from "./ExportChat";
 import { EncryptionDialog } from "./EncryptionDialog";
@@ -13,8 +13,10 @@ import { TIMER_OPTIONS, timerLabel } from "@/lib/disappearing";
 import { ChatPrefsItems, useChatPrefs } from "./ChatPrefsMenu";
 
 /** Chat header menu: wallpaper, disappearing messages and (direct chats) blocking. */
-export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear, historyAvailable = true }: { historyAvailable?: boolean; onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
+export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear, onQuickSwitch, historyAvailable = true }: { onQuickSwitch?: (origin: HTMLElement) => void; historyAvailable?: boolean; onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
   const { fetch, loading } = useAxios();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const switchAfterClose = useRef(false);
   const { toast } = useToast();
   const [timerOpen, setTimerOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
@@ -52,11 +54,18 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
       {/* This menu opens modal dialogs; let the dialog alone own the outside-pointer lock. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent" aria-label="Chat options" data-chat-options-trigger><MoreVertical className="h-4 w-4" /></Button>
+          <Button ref={trigger} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent" aria-label="Chat options" data-chat-options-trigger><MoreVertical className="h-4 w-4" /></Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" collisionPadding={8} className="bliss-menu bliss-chat-menu w-80 rounded-xl p-1.5 shadow-lg">
+        <DropdownMenuContent onCloseAutoFocus={event => {
+          if (!switchAfterClose.current) return;
+          switchAfterClose.current = false;
+          if (trigger.current && onQuickSwitch) { event.preventDefault(); onQuickSwitch(trigger.current); }
+        }} align="end" collisionPadding={8} className="bliss-menu bliss-chat-menu w-80 rounded-xl p-1.5 shadow-lg">
           <DropdownMenuGroup aria-label="Conversation">
             <DropdownMenuLabel className="text-xs text-muted-foreground">Conversation</DropdownMenuLabel>
+            {onQuickSwitch && <DropdownMenuItem onSelect={() => { switchAfterClose.current = true; }} className="bliss-menu-row">
+              <ArrowLeftRight size={16} aria-hidden="true" />Switch conversation
+            </DropdownMenuItem>}
             <DropdownMenuItem disabled={!historyAvailable} onSelect={onSelectMessages} className="bliss-menu-row">
               <CheckSquare size={16} aria-hidden="true"/>Select messages
             </DropdownMenuItem>

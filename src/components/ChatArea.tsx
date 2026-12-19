@@ -68,10 +68,11 @@ interface ChatAreaProps {
   /** Update one message locally (optimistic changes). */
   onPatchMessage?: (messageId: string, patch: Partial<Message>) => void;
   onOpenChat?: (chatId: string) => void;
+  onQuickSwitch?: (origin: HTMLElement) => void;
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
+export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -357,7 +358,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   }
 
   return (
-    <div ref={root} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+    <div ref={root} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
@@ -372,7 +373,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           <Button variant="ghost" size="icon" aria-label="Forward selected" title="Forward" disabled={busy || !selected.length} onClick={() => beginForward(selected)}><Forward size={20}/></Button>
           <Button variant="ghost" size="icon" aria-label="Delete selected" title="Delete" disabled={busy || !selected.length} onClick={event => { confirmTrigger.current = event.currentTarget; setConfirm("delete"); }}><Trash2 size={20}/></Button>
         </div>
-      ) : <ChatHeader historyAvailable={historyLoad.hasSnapshot && (messages.length > 0 || canShowEmpty(historyLoad))} onSelectMessages={() => setSelection(new Set())} onClear={() => {
+      ) : <ChatHeader onQuickSwitch={!download && !edit ? onQuickSwitch : undefined} historyAvailable={historyLoad.hasSnapshot && (messages.length > 0 || canShowEmpty(historyLoad))} onSelectMessages={() => setSelection(new Set())} onClear={() => {
         if (!historyLoad.hasSnapshot || (!messages.length && !canShowEmpty(historyLoad))) return;
         if (!messages.length) return toast({ title: "Chat already empty" });
         clearThrough.current = messages.at(-1)!.id;
