@@ -13,6 +13,11 @@ const screenshotDir = process.env.BLISS_UI_SCREENSHOTS;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 const shot = (p, name) => screenshotDir ? p.screenshot({ path: screenshotDir + "/" + name + ".png" }) : Promise.resolve();
 const wait = async (p, condition) => p.waitForFunction(condition);
+// The final word and its time are deliberately separate inline boxes.
+const visibleMessageText = (p, expected) => p.waitForFunction(text => [...document.querySelectorAll("[data-message-body]")].some(body => {
+  const content=[...body.querySelectorAll("[data-message-content]")].map(e=>e.textContent).join("");
+  return content===text && body.getBoundingClientRect().width>0 && body.getBoundingClientRect().height>0;
+}), expected);
 const rgb = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
 const luminance = ([r, g, b]) => [r, g, b].map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
   .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
@@ -116,7 +121,7 @@ async function preview(viewport) {
     await clear(p).waitFor({state:"hidden"}); await p.waitForTimeout(200); await focusIs(menu(p));
     await menu(p).click(); await item(p,"Clear chat").click(); await clear(p).waitFor();
     await p.keyboard.press("Escape"); await clear(p).waitFor({state:"hidden"});
-    assert.ok(await p.getByText("That's awesome! What kind of workout did you do?", {exact:true}).last().isVisible());
+    await visibleMessageText(p,"That's awesome! What kind of workout did you do?");
     if(viewport.width<768) await p.getByRole("button",{name:"Back to conversations"}).click();
   }
   await theme(p, "System");
@@ -178,7 +183,7 @@ async function authenticated() {
     if(path==="/events")return r.abort();
     return send({}, path.startsWith("/e2ee/") ? 503 : 200);
   });
-  await p.goto(new URL("/chat",base).href); await p.getByText(contact.name,{exact:true}).click(); await p.getByText("First fixture message",{exact:true}).waitFor();
+  await p.goto(new URL("/chat",base).href); await p.getByText(contact.name,{exact:true}).click(); await visibleMessageText(p,"First fixture message");
   await p.getByRole("button",{name:"Contact information"}).click();
   const sheet=p.getByRole("dialog",{name:"Contact info"});
   await sheet.waitFor(); await sheet.getByText("A fixture contact",{exact:true}).waitFor();
@@ -235,6 +240,15 @@ const brightPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAAC
 const darkPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAHUlEQVR4nO3BAQEAAACCIP+vbkhAAQAAAAAAwJcBGyQAAc2p4KgAAAAASUVORK5CYII=", "base64");
 const fixtureVideo = Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIzEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggId7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAj0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIcsRkMRlh2NacgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QO5rKA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIcsRkMRlh2NZnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjAwMDAwMDAwMAAfQ7Z19eeBAKOogQAAgLACAJ0BKkAAJAAARwiFhYiFhIgCAgAGjk/Mx5vxWAD+/6PeAKOWgQD6ANEBAAUQrAAYABhYL/QACIwAAKOWgQH0ANEBAAUQrAAYABhYL/QACIwAAKOWgQLuANEBAAUQrAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=", "base64");
 
+// A short mono PCM WAV, no external assets or audio service.
+const fixtureAudio = Buffer.alloc(44 + 8000 * 2 * 4);
+fixtureAudio.write("RIFF",0); fixtureAudio.writeUInt32LE(fixtureAudio.length-8,4);
+fixtureAudio.write("WAVEfmt ",8); fixtureAudio.writeUInt32LE(16,16);
+fixtureAudio.writeUInt16LE(1,20); fixtureAudio.writeUInt16LE(1,22);
+fixtureAudio.writeUInt32LE(8000,24); fixtureAudio.writeUInt32LE(16000,28);
+fixtureAudio.writeUInt16LE(2,32); fixtureAudio.writeUInt16LE(16,34);
+fixtureAudio.write("data",36); fixtureAudio.writeUInt32LE(fixtureAudio.length-44,40);
+
 async function mediaChecks(viewport, mode) {
   const contact = {id:"2",name:"Media fixture",avatar:"",lastMessage:"Fixture media",timestamp:1700000600,unreadCount:0,encrypted:false};
   const user = {id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
@@ -257,7 +271,21 @@ async function mediaChecks(viewport, mode) {
     photo(28,1700000640,"album-5.png",true),
     photo(29,1700000800,"dark.png",true,{edited:true,restored:true,bookmarked:true}),
     {id:"30",timestamp:1700001000,isOwn:false,status:"read",text:"",attachment:{name:"once.png",mime:"image/png",size:100,inline:true,viewOnce:true}},
-    {id:"31",timestamp:1700001200,isOwn:true,status:"sent",text:"Plain text still has a timestamp"},
+    {id:"31",timestamp:1700001200,isOwn:true,status:"sent",text:"Hello!"},
+    {id:"32",timestamp:1700001400,isOwn:false,status:"read",text:"Good morning"},
+    {id:"33",timestamp:1700001600,isOwn:true,status:"read",text:"First line of a message.\nSecond line, short end.",edited:true,restored:true,bookmarked:true,pinned:true},
+    {id:"34",timestamp:1700001800,isOwn:false,status:"read",text:"See https://example.invalid/"+"a".repeat(90)},
+    {id:"35",timestamp:1700002000,isOwn:true,status:"delivered",text:"Thanks!",replyTo:{id:"32",sender:"Media fixture",text:"Good morning"}},
+    {id:"36",timestamp:1700002200,isOwn:true,status:"read",text:"",attachment:{name:"Long document filename for a compact responsive message.pdf",mime:"application/pdf",size:20480}},
+    {id:"37",timestamp:1700002400,isOwn:false,status:"read",text:"",attachment:{name:"voice-example.wav",mime:"audio/wav",inline:true,size:fixtureAudio.length,duration:4000,waveform:"AgQIECEQAgQIEA"}},
+    {id:"38",timestamp:1700002600,isOwn:true,status:"read",text:"",card:{type:"contact",name:"Contact Name",phone:"123456",email:"contact@example.invalid"}},
+    {id:"39",timestamp:1700002800,isOwn:false,status:"read",text:"",card:{type:"location",lat:11.25,lng:75.78,label:"Shared location"}},
+    {id:"40",timestamp:1700003000,isOwn:true,status:"read",text:"",attachment:{name:"sticker.png",mime:"image/png",size:brightPng.length,kind:"sticker",width:640,height:360}},
+    {id:"41",timestamp:1700003200,isOwn:true,status:"read",text:"",deleted:true,restorableUntil:Math.floor(Date.now()/1000)+3600},
+    {id:"42",timestamp:1700003400,isOwn:false,status:"read",text:"",deleted:true},
+    {id:"43",timestamp:1700003600,isOwn:true,status:"read",text:"A long message with an extremelylongunbreakableword".repeat(4)},
+    {id:"44",timestamp:1700003800,isOwn:true,status:"delivered",text:"",attachment:{name:"once.mp4",mime:"video/mp4",size:100,inline:true,viewOnce:true}},
+    {id:"45",timestamp:1700004000,isOwn:false,status:"read",text:"مرحبا بالعالم"} ,
   ];
   const p = await page(viewport, async (r,path)=>{
     const send=(body,status=200)=>r.fulfill({status,json:body});
@@ -268,10 +296,12 @@ async function mediaChecks(viewport, mode) {
     if(media) {
       const id=Number(media[1]);
       const thumbnail = new URL(r.request().url()).searchParams.has("thumb");
+      if(id===37) return r.fulfill({status:200,contentType:"audio/wav",body:fixtureAudio});
       if([22,23,27].includes(id) && !thumbnail) return r.fulfill({status:200,contentType:"video/webm",body:fixtureVideo});
       return r.fulfill({status:200,contentType:"image/png",body:id===29||id===22?darkPng:brightPng});
     }
-    if(path==="/appearance") return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path.endsWith("/link-preview")) return send({url:"https://example.invalid/",title:"Mock link preview",site:"Example"});
+    if(path==="/appearance") return send({theme:mode,accent:"emerald",fontSize:viewport.width===320?"large":"medium",wallpaper:{kind:"doodle",dim:30}});
     if(path.endsWith("/presence")) return send({connected:true});
     if(path==="/calls"||path==="/appearance/wallpapers") return send([]);
     if(path==="/events") return r.abort();
@@ -354,6 +384,85 @@ async function mediaChecks(viewport, mode) {
   assert.equal(await row(30).locator("[data-media-timestamp]").count(),0);
   assert.equal(await row(31).locator("[data-media-timestamp]").count(),0);
   assert.ok(await row(30).getByRole("button",{name:"Open view once photo"}).count(),"View once stays a private placeholder");
+  const inline = id => row(id).locator("[data-message-time]");
+  const inlineLayout = async (id, sameLine = false, detail = false) => {
+    await row(id).scrollIntoViewIfNeeded();
+    const time = inline(id);
+    assert.equal(await time.count(),1,`One inline timestamp for ${id}`);
+    const info=await time.evaluate((e,detail)=>{
+      const body=e.closest("[data-message-body]"), a=e.getBoundingClientRect(), b=body.getBoundingClientRect();
+      const contents=[...body.querySelectorAll(detail?"[data-message-detail]":"[data-message-content]")];
+      // Measure real text fragments, not the whole wrapping block.
+      const rects=contents.flatMap(content=>{const range=document.createRange();range.selectNodeContents(content);return [...range.getClientRects()].filter(r=>r.width>1&&r.height>1);});
+      const overlap=rects.some(r=>a.x<r.right-1&&a.right>r.x+1&&a.y<r.bottom-1&&a.bottom>r.y+1);
+      const beside=rects.some(r=>a.y<r.bottom&&a.bottom>r.y);
+      let layers=[], parent=e;
+      while(parent) {
+        const v=getComputedStyle(parent).backgroundColor.match(/[\d.]+/g)?.map(Number);
+        if(v){layers.push(v); if(v.length===3||v[3]===1) break;}
+        parent=parent.parentElement;
+      }
+      let bg=[255,255,255];
+      for(const c of layers.reverse()) {let alpha=c[3]??1; bg=bg.map((v,i)=>c[i]*alpha+v*(1-alpha));}
+      return {within:a.x>=b.x-1&&a.right<=b.right+1&&a.y>=b.y-1&&a.bottom<=b.bottom+1&&a.x>=0&&a.right<=innerWidth,
+        overlap,beside,rects:rects.map(r=>({x:r.x,y:r.y,width:r.width,height:r.height})),time:{x:a.x,y:a.y,width:a.width,height:a.height},bodyHeight:b.height,fg:getComputedStyle(e).color,bg:`rgb(${bg.join(",")})`,tick:e.querySelector("[role=img] svg")?getComputedStyle(e.querySelector("[role=img] svg")).color:null,width:b.width};
+    },detail);
+    assert.ok(info.within&&!info.overlap,`Message ${id}: ${JSON.stringify(info)}`);
+    if(sameLine && !info.beside && screenshotDir) await row(id).screenshot({path:screenshotDir+`/failure-${id}-${viewport.width}-${mode}.png`});
+    if(sameLine) assert.ok(info.beside,`Timestamp should share existing line for ${id}: ${JSON.stringify(info)}`);
+    assert.ok(contrast(info.fg,info.bg)>=4.5,`Timestamp contrast for ${id}: ${JSON.stringify(info)}`);
+    if(info.tick) assert.ok(contrast(info.tick,info.bg)>=3,`Receipt contrast for ${id}: ${JSON.stringify(info)}`);
+    return info;
+  };
+  for(const id of [31,32,35,45]) {
+    const info=await inlineLayout(id,true);
+    assert.ok(info.bodyHeight<=27,`Short message should not grow a footer: ${JSON.stringify(info)}`);
+  }
+  for(const id of [33,38]) await inlineLayout(id);
+  await inlineLayout(41,true,true); await inlineLayout(42,true);
+  for(const id of [34,43]) await inlineLayout(id,true);
+  // Verify the same receipt and timestamp against every existing outgoing bubble accent.
+  const originalAccent=await p.evaluate(()=>document.documentElement.dataset.accent);
+  for(const accent of ["emerald","blue","violet","rose","amber","slate"]) {
+    await p.evaluate(value=>document.documentElement.dataset.accent=value,accent);
+    await inlineLayout(33);
+    await inlineLayout(31,true);
+  }
+  await p.evaluate(value=>{if(value) document.documentElement.dataset.accent=value; else delete document.documentElement.dataset.accent;},originalAccent);
+  assert.equal(await inline(33).getByRole("img",{name:"Pinned",exact:true}).count(),1);
+  assert.equal(await inline(33).getByRole("img",{name:"Starred",exact:true}).count(),1);
+  assert.match(await inline(33).innerText(),/restored/);
+  assert.match(await inline(33).innerText(),/edited/);
+  assert.equal(await inline(33).getByRole("img",{name:"read",exact:true}).count(),1);
+  await row(34).getByText("Mock link preview",{exact:true}).waitFor();
+  assert.ok(await row(34).getByRole("link",{name:/https:\/\/example.invalid/}).count());
+  await inlineLayout(36,true,true);
+  assert.ok(await row(36).getByRole("button",{name:/Download Long document/}).isVisible());
+  await row(36).getByRole("button",{name:/Download Long document/}).focus();
+  await focusIs(row(36).getByRole("button",{name:/Download Long document/}));
+  await inlineLayout(37,true);
+  const speed=row(37).getByRole("button",{name:"Playback speed 1×"});
+  await speed.focus(); await p.keyboard.press("Enter");
+  assert.equal(await row(37).getByRole("button",{name:"Playback speed 1.5×"}).count(),1);
+  assert.ok(await row(37).getByRole("slider",{name:"Seek"}).isVisible());
+  await row(37).getByRole("button",{name:"Play",exact:true}).click();
+  await row(37).getByRole("button",{name:"Pause",exact:true}).waitFor({timeout:5000});
+  await row(37).getByRole("slider",{name:"Seek"}).focus();
+  await p.keyboard.press("ArrowRight");
+  await row(37).getByRole("button",{name:"Pause",exact:true}).click();
+  await row(37).getByRole("button",{name:"Play",exact:true}).waitFor();
+  await inlineLayout(37,true);
+  await inlineLayout(30,true); await inlineLayout(44,true);
+  assert.ok(await row(44).getByRole("button",{name:"View once video you sent"}).isDisabled());
+  assert.ok(await row(30).getByRole("button",{name:"Open view once photo"}).isEnabled());
+  assert.ok(await row(38).getByRole("button",{name:"Copy"}).count());
+  assert.ok(await row(39).getByRole("link",{name:"Open in Maps"}).count());
+  assert.equal(await row(39).locator("[data-media-timestamp]").count(),1);
+  await checkOverlay(40);
+  assert.ok(await row(41).getByRole("button",{name:/Restore ·/}).count());
+  if(screenshotDir) for(const id of [30,31,33,34,36,37,38,39,40,41,44])
+    await row(id).screenshot({path:screenshotDir+`/compact-${id}-${viewport.width}-${mode}.png`});
+  console.log(`Compact metadata: ${viewport.width}×${viewport.height} ${mode} — text, replies, links, documents, audio, view-once, contacts, location, stickers, tombstones passed`);
   console.log(`Media: ${viewport.width}×${viewport.height} ${mode} — photo, video playback, GIF, album, flags, viewer and view-once placeholder passed`);
   await p.context().close();
 }
@@ -365,10 +474,10 @@ try {
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "fixture") await authenticated();
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "media") {
-    await mediaChecks({width:1024,height:576},"light");
-    await mediaChecks({width:1024,height:576},"dark");
-    await mediaChecks({width:390,height:640},"dark");
-    await mediaChecks({width:320,height:568},"light");
+    const sizes=[[1024,576,"light"],[1024,576,"dark"],[390,640,"dark"],[320,568,"light"]];
+    for(const [width,height,mode] of sizes) {
+      if(!process.env.BLISS_UI_WIDTH || Number(process.env.BLISS_UI_WIDTH) === width) await mediaChecks({width,height},mode);
+    }
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

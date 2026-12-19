@@ -1,5 +1,7 @@
 import { Download, FileArchive, FileAudio, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, File } from "lucide-react";
 import { Attachment, formatSize } from "@/lib/media";
+import type { Message } from "@/pages/Index";
+import { MessageMetadata } from "../MessageMetadata";
 
 const ICONS: [RegExp, typeof File, string][] = [
   [/\.(pdf)$/i, FileText, "bg-red-500"],
@@ -14,18 +16,20 @@ const ICONS: [RegExp, typeof File, string][] = [
 ];
 
 /** File that is not shown inline: type icon, name, size, download. */
-export function DocumentCard({ attachment, isOwn, onDownload }: { attachment: Attachment; isOwn: boolean; onDownload: () => void }) {
+export function DocumentCard({ attachment, isOwn, message, onDownload }: { attachment: Attachment; isOwn: boolean; message: Message; onDownload: () => void }) {
   const [, Icon, color] = ICONS.find(([re]) => re.test(attachment.name)) ?? [/./, File, "bg-gray-500"];
   const ext = attachment.name.includes(".") ? attachment.name.split(".").pop()!.toUpperCase().slice(0, 6) : "FILE";
   return (
-    <button type="button" onClick={onDownload} aria-label={`Download ${attachment.name}`}
-      className={`flex w-64 max-w-full min-w-0 items-center gap-3 rounded-xl p-2.5 text-left ${isOwn ? "bg-white/15 hover:bg-white/20" : "bg-muted/70 hover:bg-muted"} focus-visible:outline focus-visible:outline-2`}>
-      <span className={`grid h-11 w-10 shrink-0 place-items-center rounded-lg text-white ${color}`}><Icon className="h-5 w-5" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{attachment.name}</span>
-        <span className={`block text-xs ${isOwn ? "text-emerald-100" : "text-muted-foreground"}`}>{ext} · {formatSize(attachment.size)}</span>
+    <div data-message-body className={`relative grid w-72 max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-xl p-2 ${isOwn ? "bg-black/10" : "bg-muted/70"}`}>
+      <button type="button" onClick={onDownload} aria-label={`Download ${attachment.name}`}
+        className={`absolute inset-0 rounded-xl ${isOwn ? "hover:bg-black/10" : "hover:bg-foreground/5"} focus-visible:outline focus-visible:outline-2`} />
+      <span className={`pointer-events-none relative row-span-2 grid h-10 w-8 sm:h-11 sm:w-10 shrink-0 place-items-center self-center rounded-lg text-white ${color}`}><Icon className="h-5 w-5" /></span>
+      <span data-message-content className="pointer-events-none relative min-w-0 truncate text-sm font-medium" title={attachment.name}>{attachment.name}</span>
+      <Download className="pointer-events-none relative h-4 w-4 shrink-0" aria-hidden="true" />
+      <span className={`pointer-events-none relative col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1.5 text-xs ${isOwn ? "text-emerald-50" : "text-muted-foreground"}`}>
+        <span data-message-detail>{ext} · {formatSize(attachment.size)}</span>
+        <MessageMetadata message={message} className="ml-auto" />
       </span>
-      <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-    </button>
+    </div>
   );
 }

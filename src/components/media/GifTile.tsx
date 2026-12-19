@@ -44,11 +44,17 @@ export function GifTile({ chatId, messageId, attachment, metadata }: { chatId: s
 }
 
 /** A sent sticker, shown without a bubble. */
-export function StickerImage({ chatId, messageId, attachment }: { chatId: string; messageId: string; attachment: Attachment }) {
+export function StickerImage({ chatId, messageId, attachment, metadata }: { chatId: string; messageId: string; attachment: Attachment; metadata?: MediaMetadata }) {
   const w = attachment.width || 512, h = attachment.height || 512;
   const k = 150 / Math.max(w, h);
+  const width = Math.round(w * k), height = Math.round(h * k);
   const src = useMediaSrc(chatId, messageId, attachment);
-  if (!src) return <span role="img" aria-label="Sticker" className="block" style={{ width: Math.round(w * k), height: Math.round(h * k) }} />;
-  return <img src={src} alt="Sticker" loading="lazy" draggable={false}
-    width={Math.round(w * k)} height={Math.round(h * k)} className="block select-none drop-shadow-sm" />;
+  return (
+    <div data-media-frame className="relative max-w-full" style={{ width, aspectRatio: `${width} / ${height}` }}>
+      {src ? <img src={src} alt="Sticker" loading="lazy" draggable={false} width={width} height={height}
+        className="absolute inset-0 block h-full w-full object-contain select-none drop-shadow-sm" />
+        : <span role="img" aria-label="Sticker" className="absolute inset-0" />}
+      {metadata && <MediaTimestamp {...metadata} />}
+    </div>
+  );
 }

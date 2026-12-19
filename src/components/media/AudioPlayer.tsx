@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Pause, Play, Music } from "lucide-react";
 import { Attachment, decodeWaveform, formatDuration, markPlayed, wasPlayed } from "@/lib/media";
 import { useMediaSrc } from "@/lib/e2ee-files";
+import type { Message } from "@/pages/Index";
+import { MessageMetadata } from "../MessageMetadata";
 
 const SPEEDS = [1, 1.5, 2];
 const PLAY_EVENT = "bliss:audio-play";
@@ -11,10 +13,11 @@ interface Props {
   messageId: string;
   attachment: Attachment;
   isOwn: boolean;
+  message: Message;
 }
 
 /** Voice note or audio file: play/pause, waveform or bar seek, speed, played state. */
-export function AudioPlayer({ chatId, messageId, attachment, isOwn }: Props) {
+export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
   const src = useMediaSrc(chatId, messageId, attachment);
   const [playing, setPlaying] = useState(false);
@@ -60,7 +63,7 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn }: Props) {
   const muted = isOwn ? "bg-white/40" : "bg-foreground/25";
 
   return (
-    <div className="flex w-64 max-w-full items-center gap-2.5 py-0.5">
+    <div data-message-body className="grid w-72 max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-1">
       <audio ref={audio} src={src || undefined} preload="none"
         onPlay={() => { setPlaying(true); if (!played && !isOwn) { markPlayed(messageId); setPlayed(true); } }}
         onPause={() => setPlaying(false)}
@@ -69,27 +72,28 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn }: Props) {
         onLoadedMetadata={e => { if (Number.isFinite(e.currentTarget.duration)) setLength(e.currentTarget.duration); }}
         onError={() => setError(true)} />
       <button type="button" onClick={() => void toggle()} aria-label={playing ? "Pause" : "Play"}
-        className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${isOwn ? "bg-white/20 hover:bg-white/30" : "bg-emerald-600 text-white hover:bg-emerald-700"} focus-visible:outline focus-visible:outline-2`}>
+        className={`row-span-2 grid h-10 w-10 shrink-0 place-items-center rounded-full ${isOwn ? "bg-white/20 hover:bg-white/30" : "bg-emerald-600 text-white hover:bg-emerald-700"} focus-visible:outline focus-visible:outline-2`}>
         {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
       </button>
-      <div className="min-w-0 flex-1">
-        <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(position)}
+      <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(position)}
           onClick={e => { const r = e.currentTarget.getBoundingClientRect(); seek((e.clientX - r.left) / r.width); }}
           onKeyDown={e => { if (e.key === "ArrowRight") seek(progress + 0.05); if (e.key === "ArrowLeft") seek(progress - 0.05); }}
-          className="flex h-8 cursor-pointer items-center gap-[2px] focus-visible:outline focus-visible:outline-2">
+          className="flex h-8 min-w-0 cursor-pointer items-center gap-px overflow-hidden sm:gap-[2px] focus-visible:outline focus-visible:outline-2">
           {bars.map((h, i) => (
-            <span key={i} className={`w-[3px] flex-1 rounded-full ${i / bars.length < progress ? accent : muted}`} style={{ height: `${Math.max(12, h * 100)}%` }} />
+            <span key={i} className={`min-w-0 flex-1 rounded-full ${i / bars.length < progress ? accent : muted}`} style={{ height: `${Math.max(12, h * 100)}%` }} />
           ))}
         </div>
-        <div className={`flex items-center justify-between text-[11px] ${isOwn ? "text-emerald-100" : "text-muted-foreground"}`}>
-          <span>{error ? "Can’t play this file" : formatDuration((playing || position ? position : length) * 1000)}</span>
-          {voice ? <Mic className={`h-3 w-3 ${played || isOwn ? (isOwn ? "text-sky-200" : "text-sky-500") : ""}`} aria-label={played ? "Played" : "Not played"} /> : <Music className="h-3 w-3" aria-hidden="true" />}
-        </div>
-      </div>
       <button type="button" onClick={cycleSpeed} aria-label={`Playback speed ${speed}×`}
         className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${isOwn ? "bg-white/20" : "bg-muted"} focus-visible:outline focus-visible:outline-2`}>
         {speed}×
       </button>
+      <div className={`col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-xs ${isOwn ? "text-emerald-50" : "text-muted-foreground"}`}>
+        <span data-message-content className="flex items-center gap-1">
+          {error ? "Can’t play this file" : formatDuration((playing || position ? position : length) * 1000)}
+          {voice ? <Mic className={`h-3 w-3 ${played || isOwn ? (isOwn ? "text-sky-200" : "text-sky-500") : ""}`} aria-label={played ? "Played" : "Not played"} /> : <Music className="h-3 w-3" aria-hidden="true" />}
+        </span>
+        <MessageMetadata message={message} className="ml-auto" />
+      </div>
     </div>
   );
 }
