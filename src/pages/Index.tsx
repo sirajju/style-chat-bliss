@@ -1,3 +1,4 @@
+import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
@@ -133,6 +134,23 @@ const Index = () => {
   const mutation = useRef(false);
   const generation = useRef(0);
   const refreshPending = useRef(false);
+  const reconcile = useRef<() => void>(() => {});
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const sendQueues = useRef(new Map<string, Promise<boolean>>());
+  const [outgoing, setOutgoing] = useState<OutgoingMessage[]>([]);
+  const beginOutgoing: BeginOutgoing = useCallback((chatId, text) => {
+    const id = crypto.randomUUID();
+    setOutgoing(prev => [...prev, { id, chatId, text, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), state: "sending" }]);
+    let settled = false;
+    return result => {
+      if (settled || !alive.current) return;
+      settled = true;
+      setOutgoing(prev => prev.map(m => m.id === id ? settleOutgoing(m, result) : m));
+      refreshPending.current = true;
+      reconcile.current();
+    };
+  }, []);
   const receiptSent = useRef<Record<string,string>>({});
   const visibleChat = useRef<string | null>(null);
   const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
@@ -194,6 +212,13 @@ const Index = () => {
   };
 
   const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const pendingRows = selectedChat ? visibleOutgoing(outgoing, selectedChat.id, new Set(rawMessages.map(m => m.id))) : [];
+  useEffect(() => {
+    setOutgoing(prev => {
+      const next = prev.filter(m => !m.serverId || !histories[m.chatId]?.some(row => row.id === m.serverId));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [histories, outgoing]);
   const historyLoad = preview ? readyLoad : selectedChat ? historyLoads[selectedChat.id] ?? initialLoad : initialLoad;
   const expiring = rawMessages.some(m => m.expiresAt);
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
@@ -286,6 +311,46 @@ const Index = () => {
     });
   };
 
+  // Search only the authorized conversation's existing paginated history.
+  // Bound the work per click; never request an arbitrary message by ID.
+  const findOlderReply = async (target: string) => {
+    if (!selectedChat || !messages.length || !/^\d+$/.test(target) || mutation.current) return false;
+    const id = selectedChat.id, version = generation.current;
+    let before = messages[0].id;
+    if (!/^\d+$/.test(before) || BigInt(target) >= BigInt(before) || historyStart[id] === before) return false;
+    const pages: Message[][] = [];
+    let found = false, exhausted = false;
+    for (let i = 0; i < 5; i++) {
+      const result = await fetchPage(id, before);
+      if (version !== generation.current || visibleChat.current !== id) return false;
+      if (result.kind === "denied") { forgetHistory(id); return false; }
+      if (result.kind !== "ok") break;
+      if (!result.messages.length) { exhausted = true; break; }
+      const oldest = result.messages[0].id;
+      if (BigInt(oldest) >= BigInt(before)) break;
+      pages.push(result.messages);
+      before = oldest;
+      found = result.messages.some(m => m.id === target);
+      exhausted = result.messages.length < PAGE_SIZE;
+      if (found || exhausted || BigInt(oldest) <= BigInt(target)) break;
+    }
+    if (pages.length) {
+      const previousOldest = expanded.current?.chatId === id ? expanded.current.oldest : before;
+      const oldest = BigInt(previousOldest) < BigInt(before) ? previousOldest : before;
+      expanded.current = { chatId: id, oldest };
+      if (exhausted) setHistoryStart(prev => ({ ...prev, [id]: before }));
+      setHistories(prev => {
+        const current = prev[id];
+        if (!current) return prev;
+        const byId = new Map(pages.flat().map(m => [m.id, m]));
+        for (const message of current) byId.set(message.id, message);
+        const merged = [...byId.values()].sort((a,b) => BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0);
+        return { ...prev, [id]: merged };
+      });
+    }
+    return found;
+  };
+
   const refreshMessages = useCallback(async (id: string) => {
     const version = generation.current;
     const key = "history:" + id;
@@ -327,10 +392,10 @@ const Index = () => {
     const visible = oldest ? loaded.filter(message => BigInt(message.id) >= BigInt(oldest)) : loaded;
     setHistories(previous => ({ ...previous, [id]: visible }));
     updateLoad(() => readyLoad);
-    const incoming = data.filter(m=>!m.isOwn).at(-1);
-    if(incoming && !document.hidden && visibleChat.current===id && receiptSent.current[id]!==incoming.id){
+    const incoming = data.filter(m=>!m.isOwn && !m.deleted).at(-1);
+    if(incoming && !document.hidden && visibleChat.current===id && BigInt(receiptSent.current[id] || "0") < BigInt(incoming.id)){
       const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
-      if(ack.status===200 && current())receiptSent.current[id]=incoming.id;
+      if(ack.status===200 && current() && BigInt(incoming.id)>BigInt(receiptSent.current[id] || "0"))receiptSent.current[id]=incoming.id;
     }
   }, [fetch, fetchPage, forgetHistory]);
   // A recovery key was entered: older messages can now be decrypted.
@@ -351,7 +416,7 @@ const Index = () => {
         queued=false;
         await Promise.all([
           refreshChats(),
-          !document.hidden && selectedChat && !stopped && !mutation.current ? refreshMessages(selectedChat.id) : undefined,
+          !document.hidden && visibleChat.current && !stopped && !mutation.current ? refreshMessages(visibleChat.current) : undefined,
         ]);
       }while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
@@ -374,7 +439,7 @@ const Index = () => {
     const applyMessage=(d:MessageEvent2)=>{
       if(stopped)return;
       if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
-      const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
+      const open=visibleChat.current===d.chat&&!document.hidden?d.chat:null;
       if(open){
         let applied=true;
         setHistories(prev=>{
@@ -389,8 +454,8 @@ const Index = () => {
           applied=false;return prev;
         });
         if(!applied){void tick();return;}
-        if(d.op==="new"&&d.message&&!d.message.isOwn&&visibleChat.current===open&&receiptSent.current[open]!==d.id){
-          void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200)receiptSent.current[open]=d.id;});
+        if(d.op==="new"&&d.message&&!d.message.isOwn&&!d.message.deleted&&visibleChat.current===open&&BigInt(receiptSent.current[open] || "0")<BigInt(d.id)){
+          void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200&&BigInt(d.id)>BigInt(receiptSent.current[open] || "0"))receiptSent.current[open]=d.id;});
         }
       }
       void refreshChats();
@@ -404,15 +469,18 @@ const Index = () => {
     stream.addEventListener("message",onMessage as EventListener);
     const visible=()=>{if(!document.hidden)void tick();};
     document.addEventListener("visibilitychange",visible);
-    const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
+    // An OPEN SSE stream is not proof that a port-forward/proxy is flushing events.
+    // Keep a bounded foreground reconciliation path for receipts and system notices.
+    reconcile.current = () => { refreshPending.current=false; void tick(); };
+    const timer=window.setInterval(()=>{if(!running && !document.hidden && (visibleChat.current || stream.readyState!==EventSource.OPEN || refreshPending.current)){reconcile.current();}},5000);
     void tick();
-    return()=>{stopped=true;stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+    return()=>{stopped=true;reconcile.current=()=>{};stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
   }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);
     try {return await fn();} catch {toast({title:"Request failed",variant:"destructive"});return false;}
-    finally {mutation.current=false;refreshPending.current=true;setBusy(false);}
+    finally {mutation.current=false;refreshPending.current=true;setBusy(false);reconcile.current();}
   };
   const requestFailed = () => {toast({title:"Unable to save changes",description:"Check your connection and try again.",variant:"destructive"});return false;};
   const createDirect = async (email:string,groupName?:string) => run(async()=>{
@@ -524,17 +592,29 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => run(async()=>{
-    const post=async(force:boolean)=>{
-      const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
-      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => {
+    const finish = beginOutgoing(id, text || (card?.type === "location" ? "Shared location" : "Shared contact"));
+    // Serialize sends per conversation, without making the composer read-only.
+    const send = async () => {
+      if (!alive.current) { finish({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return false; }
+      const post=async(force:boolean)=>{
+        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
+        if (!alive.current) return {status:0,data:{code:"ABORTED_BEFORE_SEND"}};
+        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+      };
+      let res;
+      try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
+      catch{finish({status:400,data:{code:"E2EE_PREPARATION_FAILED"}});toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
+      finish(res);
+      if(res.status!==201){toast({title:res.status===0||res.status>=500?"Delivery not confirmed":"Message not sent", description:res.status===0||res.status>=500?"Check the chat before sending again.":undefined,variant:"destructive"});return false;}
+      return true;
     };
-    let res;
-    try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
-    catch{toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
-    const {status}=res;
-    if(status!==201)return requestFailed();await refreshMessages(id);await refreshChats();return true;
-  });
+    const task = (sendQueues.current.get(id) ?? Promise.resolve(true)).then(send, send);
+    sendQueues.current.set(id, task);
+    const clean = () => { if (sendQueues.current.get(id) === task) sendQueues.current.delete(id); };
+    void task.then(clean, clean);
+    return task;
+  };
   // Opens a chat by id (from Contact info); a just-created chat appears after a refresh.
   const pendingOpen = useRef<string | null>(null);
   // A completed call carries only a server-confirmed chat ID in local router
@@ -616,18 +696,24 @@ const Index = () => {
           <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
+            outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
             chatLoad={chatLoad}
             historyLoad={historyLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onRetryHistory={() => { if (!preview && selectedChat && !mutation.current) void refreshMessages(selectedChat.id); }}
+            onFindOlderReply={preview ? undefined : findOlderReply}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
             onDraftChange={updateDraft}
             onPatchMessage={(messageId, patch) => { const open = selectedChat?.id; if (open) setHistories(prev => ({...prev, [open]: (prev[open] || []).map(m => m.id === messageId ? {...m, ...patch} : m)})); }}
             onSendMessage={async (text, reply, fx) => {
-              const sent = await addMessage(text, reply, fx);
-              if (sent && selectedChat) {
+              if (!selectedChat || mutation.current) return false;
+              // The local row owns the text immediately. Do not wait for an ACK
+              // or history refresh before clearing the exact submitted draft.
+              const result = addMessage(text, reply, fx);
+              const accepted = preview ? await result : true;
+              if (accepted) {
                 setDrafts(previous => {
                   if (previous.get(selectedChat.id) !== draft) return previous;
                   const next = new Map(previous);
@@ -635,7 +721,7 @@ const Index = () => {
                   return next;
                 });
               }
-              return sent;
+              return accepted;
             }}
             onMessagesChange={updateMessages}
             onDeleteSelection={deleteSelection} onDeleteMessage={deleteMessage}

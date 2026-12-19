@@ -7,7 +7,7 @@ import type { SendEffect } from "@/lib/message-fx";
  * ask their system for reduced motion.
  */
 
-import { EFFECT_EVENT as EVENT, type EffectRequest as Request } from "@/lib/send-effects";
+import { CANCEL_EFFECT_PREVIEW, EFFECT_EVENT as EVENT, type EffectRequest as Request } from "@/lib/send-effects";
 
 type P = {
   x: number; y: number; vx: number; vy: number; g: number; drag: number;
@@ -107,10 +107,10 @@ export function EffectLayer() {
     const ctx = el.getContext("2d");
     if (!ctx) return;
     const parts: P[] = [];
-    const runs: { effect: SendEffect; f: number; emoji: string; spawning: boolean }[] = [];
-    let raf = 0, last = 0, W = 0, H = 0;
+    const runs: { effect: SendEffect; f: number; lastFrame: number; emoji: string; spawning: boolean }[] = [];
+    let raf = 0, last = 0, W = 0, H = 0, previewing = false;
     const resize = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(window.innerWidth < 640 ? 1 : 1.5, window.devicePixelRatio || 1);
       W = window.innerWidth; H = window.innerHeight;
       el.width = W * dpr; el.height = H * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -118,7 +118,16 @@ export function EffectLayer() {
     const frame = (now: number) => {
       const dt = Math.min(3, last ? (now - last) / 16.67 : 1);
       last = now;
-      for (const r of runs) if (r.spawning) { r.spawning = spawn(r.effect, Math.floor(r.f), W, H, parts, r.emoji); r.f += dt; }
+      for (const r of runs) if (r.spawning) {
+        const frameNumber = Math.floor(r.f);
+        if (frameNumber !== r.lastFrame) {
+          r.spawning = spawn(r.effect, frameNumber, W, H, parts, r.emoji);
+          r.lastFrame = frameNumber;
+        }
+        r.f += dt;
+      }
+      const budget = W < 640 ? 320 : 560;
+      if (parts.length > budget) parts.splice(0, parts.length - budget);
       for (let i = runs.length - 1; i >= 0; i--) if (!runs[i].spawning) runs.splice(i, 1);
       ctx.clearRect(0, 0, W, H);
       for (let i = parts.length - 1; i >= 0; i--) {
@@ -167,19 +176,31 @@ export function EffectLayer() {
         ctx.restore();
       }
       raf = parts.length || runs.length ? requestAnimationFrame(frame) : 0;
-      if (!raf) { last = 0; ctx.clearRect(0, 0, W, H); el.style.display = "none"; }
+      if (!raf) { last = 0; previewing = false; ctx.clearRect(0, 0, W, H); el.style.display = "none"; }
+    };
+    const stopPreview = () => {
+      if (!previewing) return;
+      cancelAnimationFrame(raf);
+      raf = 0; last = 0; previewing = false;
+      parts.length = 0; runs.length = 0;
+      ctx.clearRect(0, 0, W, H);
+      el.style.display = "none";
     };
     const start = (e: Event) => {
-      const { effect, emoji } = (e as CustomEvent<Request>).detail;
-      if (runs.length > 2) return;
+      const { effect, emoji, preview } = (e as CustomEvent<Request>).detail;
+      if (preview && raf && !previewing) return; // never interrupt an actual message
+      stopPreview();
+      if (runs.length >= 2) return;
+      previewing = !!preview;
       el.style.display = "block";
-      resize();
-      runs.push({ effect, f: 0, emoji: emoji || "😂", spawning: true });
+      if (W !== window.innerWidth || H !== window.innerHeight) resize();
+      runs.push({ effect, f: 0, lastFrame: -1, emoji: emoji || "😂", spawning: true });
       if (!raf) raf = requestAnimationFrame(frame);
     };
     window.addEventListener(EVENT, start);
+    window.addEventListener(CANCEL_EFFECT_PREVIEW, stopPreview);
     window.addEventListener("resize", resize);
-    return () => { window.removeEventListener(EVENT, start); window.removeEventListener("resize", resize); cancelAnimationFrame(raf); };
+    return () => { window.removeEventListener(EVENT, start); window.removeEventListener(CANCEL_EFFECT_PREVIEW, stopPreview); window.removeEventListener("resize", resize); cancelAnimationFrame(raf); };
   }, []);
   return <canvas ref={canvas} aria-hidden="true" data-send-effects className="pointer-events-none fixed inset-0 z-[90] h-full w-full" style={{ display: "none" }} />;
 }

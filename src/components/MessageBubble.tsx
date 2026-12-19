@@ -32,6 +32,7 @@ interface MessageBubbleProps {
   contactName?: string;
   onCopy: (text: string) => void;
   onReply: (messageId: string) => void;
+  onJumpToReply?: (messageId: string) => void;
   onForward: (messageId: string) => void;
   onPin: (messageId: string) => void;
   onShare: (messageId: string) => void;
@@ -78,7 +79,7 @@ export function MessageBubble({
   onEdit, 
   onDelete, 
   onCopy, 
-  onReply, 
+  onReply, onJumpToReply,
   onForward, 
   onPin, 
   onShare, 
@@ -200,7 +201,7 @@ export function MessageBubble({
           {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId
             ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
             : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
-          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></div>}
+          {message.replyTo && <button type="button" data-reply-jump aria-label="Jump to replied message" onClick={e => { e.stopPropagation(); onJumpToReply?.(message.replyTo!.id); }} className={`block w-full text-left focus-visible:outline focus-visible:outline-2 hover:brightness-95 mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></button>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
             : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />

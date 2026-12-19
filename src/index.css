@@ -626,3 +626,24 @@
   @media (prefers-reduced-motion: reduce) {
     .fx-rainbow, .fx-fire, .fx-ice, .fx-gold, .fx-glitch[data-message-content], .fx-glitch [data-message-content], .fx-wobble[data-message-content], .fx-wobble [data-message-content], .fx-typewriter[data-message-content]::after, .fx-typewriter [data-message-content]::after { animation: none; }
   }
+
+/* Theme-aware app mark; light uses saturated accent, dark uses a lighter tile
+   with a dark glyph for contrast. The underlying accent palette is shared. */
+.bliss-brand-mark {
+  --bliss-brand-start: rgb(var(--teal-700));
+  --bliss-brand-end: rgb(var(--teal-800));
+  --bliss-brand-glyph: #fff;
+}
+.dark .bliss-brand-mark {
+  --bliss-brand-start: rgb(var(--teal-300));
+  --bliss-brand-end: rgb(var(--teal-400));
+  --bliss-brand-glyph: rgb(var(--teal-950));
+}
+
+
+/* Keep the grid cheap: only the selected style sample can animate. */
+[data-fx-sample]:not([data-fx-selected]),
+[data-fx-sample]:not([data-fx-selected]) [data-message-content],
+[data-fx-sample]:not([data-fx-selected]) [data-message-content]::after {
+  animation: none !important;
+}

@@ -40,13 +40,15 @@ export function when(seconds: number): string {
 }
 
 /** Scrolls an open chat to a message and flashes it; waits for it to render. */
-export function jumpToMessage(id: string, onMissing?: () => void) {
+export function jumpToMessage(id: string, onMissing?: () => void, root: ParentNode = document) {
   const started = Date.now();
   const look = () => {
-    const el = document.querySelector<HTMLElement>(`[data-message="${CSS.escape(id)}"]`);
+    if (root instanceof HTMLElement && !root.isConnected) return;
+    const el = root.querySelector<HTMLElement>(`[data-message="${CSS.escape(id)}"]`);
     if (el) {
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
-      el.animate([{ backgroundColor: "rgba(16,185,129,0.28)" }, { backgroundColor: "rgba(16,185,129,0)" }], { duration: 2200, easing: "ease-out" });
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "center", behavior: reduce ? "instant" : "smooth" });
+      el.animate([{ outline: "3px solid rgb(var(--teal-600))", backgroundColor: "rgb(var(--teal-600) / .2)" }, { outline: "3px solid transparent", backgroundColor: "transparent" }], { duration: reduce ? 1800 : 2400, easing: reduce ? "steps(1,end)" : "ease-out" });
     } else if (Date.now() - started < 5000) setTimeout(look, 250);
     else onMissing?.();
   };

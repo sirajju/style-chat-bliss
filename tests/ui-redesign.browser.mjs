@@ -174,7 +174,7 @@ async function authenticated() {
       await new Promise(resolve=>releaseSend=resolve);
       if(failSend) return send({},500);
       msgs.push({id:"12",text:data.text,timestamp:1700000200,isOwn:true,status:"sent"});
-      return send({},201);
+      return send({id:"12"},201);
     }
     if(path==="/chats/1/messages")return send(msgs);
     if(path==="/chats/2/messages")return send([{id:"12",text:"Group message",timestamp:1700000000,isOwn:true,status:"read"}]);
@@ -228,8 +228,8 @@ async function authenticated() {
   releaseClear(); await clear(p).waitFor({state:"hidden"}); await p.getByText("Start a conversation",{exact:true}).waitFor();
   await menu(p).click(); await item(p,"Clear chat").click(); await p.getByText("Chat already empty",{exact:true}).waitFor();
   assert.equal(changes.filter(c=>c[0].endsWith("/delete-messages")).length,1);
-  // Network-backed send stays focused throughout the pending state, then clears
-  // only on acknowledgement. The picker stays open and failures preserve text.
+  // Network-backed send immediately reserves a local clock row, keeps focus and
+  // clears only the submitted draft. Failures retain their content in the local row.
   const composer = p.getByPlaceholder("Type a message...");
   const pickerButton=p.getByRole("button",{name:"Choose emoji"});
   await pickerButton.click();
@@ -238,18 +238,23 @@ async function authenticated() {
   await p.getByRole("button",{name:"Send message"}).click();
   for(let i=0;i<100&&!releaseSend;i++) await new Promise(resolve=>setTimeout(resolve,20));
   assert.ok(releaseSend); await focusIs(composer);
-  assert.equal(await composer.evaluate(e=>e.readOnly),true);
+  assert.equal(await composer.evaluate(e=>e.readOnly),false);
+  assert.equal(await composer.inputValue(),"");
+  await p.locator('[data-outgoing="sending"]').getByRole("img",{name:"Sending"}).waitFor();
+  await p.locator('[data-outgoing="sending"]').getByText("Delayed send",{exact:true}).waitFor();
   assert.ok(await picker.isVisible());
   await composer.press("Enter"); assert.equal(changes.filter(c=>c[0]==="/chats/1/messages").length,1);
+  await composer.fill("Next draft while sending");
   releaseSend(); releaseSend=null;
   await visibleMessageText(p,"Delayed send");
-  await wait(p,()=>document.querySelector('[placeholder="Type a message..."]').value==="");
+  await p.locator('[data-outgoing]').waitFor({state:"hidden"});
+  assert.equal(await composer.inputValue(),"Next draft while sending");
   await focusIs(composer); assert.ok(await picker.isVisible());
   await composer.fill("Keep failed draft"); failSend=true; await composer.press("Enter");
   for(let i=0;i<100&&!releaseSend;i++) await new Promise(resolve=>setTimeout(resolve,20));
   assert.ok(releaseSend); releaseSend(); releaseSend=null;
-  await p.getByText("Unable to save changes",{exact:true}).waitFor();
-  assert.equal(await composer.inputValue(),"Keep failed draft"); await focusIs(composer); assert.ok(await picker.isVisible());
+  await p.locator('[data-outgoing="uncertain"]').getByText("Keep failed draft",{exact:true}).waitFor();
+  assert.equal(await composer.inputValue(),""); await focusIs(composer); assert.ok(await picker.isVisible());
   await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"});
   await p.getByText(group.name,{exact:true}).click(); await menu(p).click(); assert.equal(await item(p,/^Block |^Unblock /).count(),0); await p.keyboard.press("Escape");
   await p.getByRole("button",{name:"Profile",exact:true}).click(); await p.getByRole("heading",{name:user.name,exact:true}).waitFor();
@@ -784,8 +789,8 @@ async function swipeChecks(viewport, mode) {
     if(path==="/chats/swipe-chat/messages"&&method==="POST"){
       const data=route.request().postDataJSON(); posts.push(data);
       const original=messages.find(m=>m.id===data.replyId);
-      messages.push({...msg(30,data.text,true),replyTo:original?{id:original.id,sender:original.isOwn?"You":peer.name,text:original.text}:undefined});
-      return send({},201);
+      messages.push({...msg(50,data.text,true),replyTo:original?{id:original.id,sender:original.isOwn?"You":peer.name,text:original.text}:undefined});
+      return send({id:"50"},201);
     }
     if(path==="/chats/swipe-chat/messages")return send(messages);
     if(path==="/chats/swipe-chat/block"&&method==="POST"){peer.blocked=true;return send({blocked:true});}
@@ -1491,6 +1496,69 @@ async function callEndChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function outgoingChecks(viewport, mode) {
+  const user={id:"100",name:"Local fixture",email:"test@example.invalid",avatar:""};
+  const contact={id:"200",name:"Receipt fixture",avatar:""};
+  const chat={id:"1",name:contact.name,avatar:"",lastMessage:"Original",timestamp:1700000000,unreadCount:0,encrypted:false};
+  let rows=[{id:"10",text:"Original",timestamp:1700000000,isOwn:false,status:"read"},
+    {id:"11",text:"Reply",timestamp:1700000100,isOwn:true,status:"sent",replyTo:{id:"10",text:"Original",sender:contact.name}}];
+  const posts=[], releases=[];
+  const p=await page(viewport,async(r,path)=>{
+    const send=(body,status=200)=>r.fulfill({status,json:body}), method=r.request().method();
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/1/devices")return send({encrypted:false,members:[{userId:user.id,me:true},{userId:contact.id,me:false}],devices:[]});
+    if(path==="/chats/1/messages"&&method==="POST"){
+      const body=r.request().postDataJSON();posts.push(body);
+      const id=String(11+posts.length);
+      await new Promise(resolve=>releases.push(resolve));
+      rows.push({id,text:body.text,timestamp:1700000200,isOwn:true,status:"sent"});
+      return send({id},201);
+    }
+    if(path==="/chats/1/messages")return send(rows);
+    if(path==="/appearance")return send({theme:mode,accent:"violet",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,hasTouch:true,isMobile:true});
+  await p.addInitScript(()=>{
+    // Simulate a proxy reporting OPEN but withholding all typed events.
+    window.EventSource=class extends EventTarget {
+      static OPEN=1; readyState=1;
+      constructor(){super();queueMicrotask(()=>this.dispatchEvent(new Event("open")));}
+      close(){this.readyState=2;}
+    };
+  });
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.locator('[data-sidebar="menu-button"]').filter({hasText:contact.name}).click();
+    await visibleMessageText(p,"Original");
+    await p.getByRole("button",{name:"Jump to replied message"}).tap();
+    await p.waitForFunction(()=>document.querySelector('[data-message="10"]').getAnimations().length>0);
+    const composer=p.getByRole("textbox",{name:"Message",exact:true});
+    await composer.fill("First queued");
+    await p.getByRole("button",{name:"Send message"}).tap();
+    await p.locator('[data-outgoing="sending"]').getByText("First queued",{exact:true}).waitFor();
+    await focusIs(composer);assert.equal(await composer.inputValue(),"");
+    await composer.fill("Second queued");
+    await p.getByRole("button",{name:"Send message"}).tap();
+    await p.locator('[data-outgoing="sending"]').getByText("Second queued",{exact:true}).waitFor();
+    await focusIs(composer);
+    for(let i=0;i<100&&!releases.length;i++)await p.waitForTimeout(20);
+    assert.equal(posts.length,1);releases.shift()();
+    await visibleMessageText(p,"First queued");
+    for(let i=0;i<100&&!releases.length;i++)await p.waitForTimeout(20);
+    assert.equal(posts.length,2);releases.shift()();
+    await visibleMessageText(p,"Second queued");
+    await p.locator('[data-outgoing]').waitFor({state:"hidden"});
+    rows=rows.map(m=>m.id==="12"?{...m,status:"read"}:m);
+    rows.push({id:"14",text:"Disappearing timer changed",timestamp:1700000300,isOwn:false,status:"sent",system:"disappearing:86400"});
+    await p.locator('[data-message="12"]').getByRole("img",{name:"read"}).waitFor();
+    await p.getByText("Disappearing timer changed",{exact:true}).waitFor();
+    await focusIs(composer);
+    console.log(`Outgoing QA: ${viewport.width}×${viewport.height} ${mode} — pending rows, queue, focus, ID reconciliation, reply jump and buffered SSE fallback`);
+  } finally {await p.context().close();}
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -1535,6 +1603,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "calls") {
     await callEndChecks({width:1024,height:576},"light");
     await callEndChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "outgoing") {
+    await outgoingChecks({width:390,height:640},"dark");
+    await outgoingChecks({width:320,height:568},"light");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

@@ -1,3 +1,5 @@
+import type { OutgoingMessage } from "@/lib/outgoing";
+import { OutgoingRow } from "./OutgoingRow";
 
 import { useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
 import { SelectableRow } from "./SelectableRow";
@@ -17,6 +19,9 @@ interface MessagesAreaProps {
   toggle: (id: string) => void;
   onLoadEarlier?: () => Promise<void>;
   messages: Message[];
+  outgoing?: OutgoingMessage[];
+  onDismissOutgoing?: (id: string) => void;
+  onJumpToReply?: (id: string) => void;
   loadState?: LoadState;
   onRetry?: () => void;
   onEditMessage: (messageId: string, newText: string) => void;
@@ -47,7 +52,7 @@ interface MessagesAreaProps {
 export function MessagesArea({
   selection, toggle, encrypted = false,
   onSecurityNotice, 
-  messages,
+  messages, outgoing = [], onDismissOutgoing, onJumpToReply,
   loadState = readyLoad, onRetry = () => {},
   onLoadEarlier,
   onEditMessage, 
@@ -159,10 +164,10 @@ export function MessagesArea({
     if (content) observer?.observe(content);
     return () => observer?.disconnect();
   }, [rows, readIntersectingDay]);
-  const lastId = messages.at(-1)?.id;
+  const lastId = outgoing.at(-1)?.id ?? messages.at(-1)?.id;
   const showStale = loadState.hasSnapshot && loadState.failed;
   useLayoutEffect(() => {
-    if (nearBottom.current || messages.at(-1)?.isOwn) jump();
+    if (nearBottom.current || outgoing.length || messages.at(-1)?.isOwn) jump();
   }, [lastId]);
   // The retry notice occupies its own lane, so it stays reachable without
   // covering messages or moving a reader who has scrolled into older history.
@@ -204,7 +209,7 @@ export function MessagesArea({
           </p>
         </div>
       )}
-      {!messages.length && canShowEmpty(loadState) && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
+      {!messages.length && !outgoing.length && canShowEmpty(loadState) && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
       {rows.map((row, index) => {
         const message = row[0];
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
@@ -245,6 +250,7 @@ export function MessagesArea({
           contactName={contactName}
           onCopy={onCopyMessage}
           onReply={onReplyMessage}
+          onJumpToReply={onJumpToReply}
           onForward={onForwardMessage}
           onPin={onPinMessage}
           onShare={onShareMessage}
@@ -258,6 +264,7 @@ export function MessagesArea({
           onAuthor={onAuthor}
         /></SelectableRow>);
       })}
+      {outgoing.map(m => <OutgoingRow key={m.id} message={m} onDismiss={onDismissOutgoing} />)}
       </div></div>
       {dateVisible && floatingDay && <div data-floating-chat-date={floatingDay} key={calendarDay} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center" aria-hidden="true">
         <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-md">{chatDateLabel(floatingDay)}</span>

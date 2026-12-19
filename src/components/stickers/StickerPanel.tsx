@@ -1,3 +1,4 @@
+import type { BeginOutgoing, SendResult } from "@/lib/outgoing";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, ImagePlus, Loader2, Search, Sticker, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -26,7 +27,7 @@ type Gif = { id: string; title: string; preview: string; width: number; height: 
 type GifStatus = { enabled: boolean; provider?: string };
 
 /** Composer button: stickers (built-in and your own) and GIF search. */
-export function StickerPanel({ chatId, disabled }: { chatId?: string; disabled?: boolean }) {
+export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: string; disabled?: boolean; beginOutgoing?: BeginOutgoing }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"stickers" | "gifs">("stickers");
   const [sending, setSending] = useState(false);
@@ -41,15 +42,21 @@ export function StickerPanel({ chatId, disabled }: { chatId?: string; disabled?:
     const meta = kind === "gif" ? { width: Number(h["x-gif-width"]) || undefined, height: Number(h["x-gif-height"]) || undefined } : await imageSize(r.data);
     return { data: r.data, name, mime, kind, meta };
   };
-  const post = async (path: string, data?: unknown, headers?: Record<string, string>, file?: () => Promise<OutgoingFile>) => {
+  const post = async (path: string, data?: unknown, headers?: Record<string, string>, file?: () => Promise<OutgoingFile>, started?: (result: SendResult) => void) => {
     if (!chatId) { toast({ title: "Sign in to send stickers and GIFs" }); return; }
     setSending(true);
+    const finish = started ?? beginOutgoing?.(chatId, path.startsWith("/gifs") ? "GIF" : "Sticker");
     try {
       const plain = () => fetch(`/chats/${encodeURIComponent(chatId)}${path}`, { method: "POST", data, headers, timeout: 60000 });
       const r = file ? await sendFile(fetch, chatId, file, {}, plain) : await plain();
+      finish?.(r);
       if (r.status === 201) { setOpen(false); return; }
       const code = (r.data as { code?: string } | undefined)?.code;
-      toast({ title: "Not sent", description: code === "TOO_MANY_REQUESTS" ? "Slow down a little and try again." : code === "GIF_TOO_LARGE" ? "That GIF is too large." : code === "ATTACHMENT_QUOTA" ? "Your storage is full." : "Please try again.", variant: "destructive" });
+      const uncertain = r.status === 0 || r.status >= 500 || r.status === 408 || r.status === 499;
+      toast({ title: uncertain ? "Delivery not confirmed" : "Not sent", description: uncertain ? "Check the chat before sending again." : code === "TOO_MANY_REQUESTS" ? "Slow down a little and try again." : code === "GIF_TOO_LARGE" ? "That GIF is too large." : code === "ATTACHMENT_QUOTA" ? "Your storage is full." : "Please try again.", variant: "destructive" });
+    } catch {
+      finish?.({ status: 0 });
+      toast({ title: "Delivery not confirmed", description: "Check the chat before sending again.", variant: "destructive" });
     } finally {
       setSending(false);
     }
@@ -73,7 +80,7 @@ export function StickerPanel({ chatId, disabled }: { chatId?: string; disabled?:
         </div>
         <div className="relative h-80">
           {tab === "stickers"
-            ? <StickerTab signedIn={!!chatId} busy={sending} onSendBuiltin={async svg => { try { const png = await builtinStickerPng(svg); await post("/stickers", png, { "Content-Type": "image/png" }, async () => ({ data: png, name: "sticker.png", mime: "image/png", kind: "sticker", meta: await imageSize(png) })); } catch { toast({ title: "Not sent", variant: "destructive" }); } }}
+            ? <StickerTab signedIn={!!chatId} busy={sending} onSendBuiltin={async svg => { if (!chatId) return; const finish = beginOutgoing?.(chatId, "Sticker"); setSending(true); try { const png = await builtinStickerPng(svg); await post("/stickers", png, { "Content-Type": "image/png" }, async () => ({ data: png, name: "sticker.png", mime: "image/png", kind: "sticker", meta: await imageSize(png) }), finish); } catch { finish?.({status:0,data:{code:"FILE_UNAVAILABLE"}}); toast({ title: "Not sent", variant: "destructive" }); } finally { setSending(false); } }}
                 onSendSaved={id => void post("/stickers?" + new URLSearchParams({ id }), undefined, undefined, () => download("/stickers/" + encodeURIComponent(id), "sticker", "sticker.png", "image/png"))} />
             : <GifTab signedIn={!!chatId} busy={sending} onSend={id => void post("/gifs", { id }, undefined, () => download("/gifs/file?" + new URLSearchParams({ id }), "gif", "gif.mp4", "video/mp4"))} />}
           {sending && <div className="absolute inset-0 grid place-items-center bg-background/60" role="status" aria-label="Sending"><Loader2 className="h-6 w-6 animate-spin" /></div>}

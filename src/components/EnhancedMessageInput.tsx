@@ -257,7 +257,6 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             placeholder="Type a message..."
             data-emoji-keep-open
             data-bliss-composer
-            readOnly={!!disabled}
             disabled={voiceBusy}
             className="block max-h-[168px] min-h-10 w-full resize-none overflow-y-auto rounded-xl border border-[var(--bliss-control-border)] bg-background py-2 pl-3 pr-[4.5rem] text-base leading-6 transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
           />
@@ -274,6 +273,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
           <Button type="button" size="icon" variant="ghost" aria-label="Cancel voice recording" disabled={progress!==null} onClick={voice.cancel} className="h-9 w-9 shrink-0"><Mic className="h-4 w-4 text-red-500"/></Button>
         ) : message.trim() ? (
           <Button
+            onPointerDown={event => { if (event.isPrimary && event.button === 0) event.preventDefault(); }}
             onMouseDown={event => event.preventDefault()}
             onClick={handleSend}
             data-emoji-keep-open

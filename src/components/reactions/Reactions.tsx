@@ -61,7 +61,7 @@ const who = (r: Reaction) => {
 export function ReactionPills({ reactions, isOwn, onReact }: { reactions?: Reaction[]; isOwn: boolean; onReact?: (emoji: string) => void }) {
   if (!reactions?.length) return null;
   return (
-    <div className={`-mt-2 flex flex-wrap gap-1 px-2 ${isOwn ? "justify-end" : "justify-start"}`}>
+    <div className={`-mt-2 flex min-w-0 max-w-full flex-wrap gap-1 px-2 ${isOwn ? "justify-end" : "justify-start"}`}>
       {reactions.map(r => (
         <button key={r.emoji} type="button" disabled={!onReact}
           onClick={() => onReact?.(r.mine ? "" : r.emoji)}
@@ -94,15 +94,15 @@ export function ReactionPicker({ reactions, onReact, align }: { reactions?: Reac
           <SmilePlus className="h-4 w-4 text-muted-foreground" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align={align} side="top" collisionPadding={8} aria-label="Choose reaction" className="w-[min(22rem,calc(100vw-1rem))] max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl p-1.5">
-        <div className="grid grid-cols-8 items-center gap-0.5">
+      <PopoverContent align={align} side="top" collisionPadding={8} aria-label="Choose reaction" className="w-[min(22rem,calc(100vw-1rem))] max-w-[var(--radix-popover-content-available-width)] max-h-[min(24rem,var(--radix-popover-content-available-height))] overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl p-1.5">
+        <div className="grid grid-cols-4 min-[400px]:grid-cols-8 items-center gap-0.5">
           {QUICK_REACTIONS.map(button)}
           <button type="button" aria-label="React with a sticker" aria-expanded={more === "stickers"} onClick={() => setMore(m => m === "stickers" ? "" : "stickers")}
             className={`grid h-11 w-full min-w-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:outline focus-visible:outline-2 ${more === "stickers" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300" : "bg-muted"}`}><Sticker className="h-4 w-4" /></button>
           <button type="button" aria-label="More reactions" aria-expanded={more === "emoji"} onClick={() => setMore(m => m === "emoji" ? "" : "emoji")}
             className={`grid h-11 w-full min-w-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:outline focus-visible:outline-2 ${more === "emoji" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300" : "bg-muted"}`}><Plus className="h-4 w-4" /></button>
         </div>
-        {more === "emoji" && <div className="mt-1 grid max-h-48 grid-cols-8 gap-0.5 overflow-y-auto border-t border-border pt-1">{MORE_REACTIONS.map(button)}</div>}
+        {more === "emoji" && <div className="mt-1 grid max-h-48 grid-cols-4 min-[400px]:grid-cols-8 gap-0.5 overflow-y-auto border-t border-border pt-1">{MORE_REACTIONS.map(button)}</div>}
         {more === "stickers" && <StickerReactions onPick={value => { onReact(value); setOpen(false); setMore(""); }} />}
       </PopoverContent>
     </Popover>
