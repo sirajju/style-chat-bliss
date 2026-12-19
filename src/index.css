@@ -551,3 +551,25 @@
   outline: 2px solid var(--bliss-focus);
   outline-offset: 2px;
 }
+
+/* Reply swipes are confined to message surfaces, not the entire scroll pane.
+   Browser vertical scroll and pinch-zoom remain enabled. Native controls,
+   links and grouped albums keep their existing interaction paths. */
+[data-swipe-reply="true"] [data-reply-swipe-area],
+[data-swipe-reply="true"] [data-reply-swipe-tap] {
+  touch-action: pan-y pinch-zoom;
+}
+[data-swipe-active="true"],
+.bliss-message-row:has([data-swipe-settling="true"]) {
+  overflow-x: clip;
+}
+[data-swipe-active="true"] [data-swipe-reply-content] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-swipe-settling="true"] {
+  transition: transform 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-swipe-settling="true"] { transition: none; }
+}

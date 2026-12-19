@@ -123,6 +123,14 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     catch { toast({title: "Clipboard unavailable", variant: "destructive"}); }
   };
   const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
+  const handleSwipeReply = (id: string) => {
+    const target = find(id);
+    if (!target || target.deleted || target.system || target.e2eeError || target.attachment?.viewOnce ||
+      selection || busy || selectedChat?.blocked) return;
+    handleReplyMessage(id);
+    // Synchronous focus on the touch release lets mobile browsers open the keyboard.
+    root.current?.querySelector<HTMLInputElement>("[data-bliss-composer]")?.focus({preventScroll:true});
+  };
   const canForward = (m: Message) => !m.deleted && !m.system && !m.e2eeError && !m.attachment?.viewOnce;
   const beginForward = (items: Message[]) => {
     if (!items.length || !items.every(canForward)) {
@@ -312,6 +320,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         chatId={preview ? undefined : selectedChat?.id}
         onCopyMessage={handleCopyMessage}
         onReplyMessage={handleReplyMessage}
+        onSwipeReply={busy || selectedChat.blocked ? undefined : handleSwipeReply}
         onForwardMessage={handleForwardMessage}
         onPinMessage={handlePinMessage}
         onShareMessage={handleShareMessage}
@@ -325,7 +334,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       />
 
       {draft?.replyId && (
-        <div className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
+        <div data-reply-preview className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
           <div className="min-w-0 flex-1 rounded-sm border-l-4 border-emerald-500 bg-emerald-50 px-3 py-2 dark:bg-emerald-950/40">
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               {reply ? (reply.isOwn ? "You" : reply.author || selectedChat.name) : "Original message unavailable"}

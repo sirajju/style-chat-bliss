@@ -21,6 +21,7 @@ interface MessagesAreaProps {
   chatId?: string;
   onCopyMessage: (text: string) => void;
   onReplyMessage: (messageId: string) => void;
+  onSwipeReply?: (messageId: string) => void;
   onForwardMessage: (messageId: string) => void;
   onPinMessage: (messageId: string) => void;
   onShareMessage: (messageId: string) => void;
@@ -46,7 +47,7 @@ export function MessagesArea({
   onEditMessage, 
   onDeleteMessage, onRestoreMessage, contactName, chatId,
   onCopyMessage, 
-  onReplyMessage, 
+  onReplyMessage, onSwipeReply,
   onForwardMessage, 
   onPinMessage, 
   onShareMessage, 
@@ -155,7 +156,7 @@ export function MessagesArea({
         if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>;
         if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
         return (
-        <SelectableRow key={message.id} {...props}>
+        <SelectableRow key={message.id} {...props} onSwipeReply={onSwipeReply}>
         <MessageBubble onSelectMessage={toggle}
           grouped={grouped}
           authorSlot={authorSlot}

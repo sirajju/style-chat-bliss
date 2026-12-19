@@ -21,7 +21,7 @@ export function DocumentCard({ attachment, isOwn, message, onDownload }: { attac
   const ext = attachment.name.includes(".") ? attachment.name.split(".").pop()!.toUpperCase().slice(0, 6) : "FILE";
   return (
     <div data-message-body className={`relative grid w-72 max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-xl p-2 ${isOwn ? "bliss-own-inset" : "bg-muted/70"}`}>
-      <button type="button" onClick={onDownload} aria-label={`Download ${attachment.name}`}
+      <button type="button" data-reply-swipe-tap onClick={onDownload} aria-label={`Download ${attachment.name}`}
         className={`absolute inset-0 rounded-xl ${isOwn ? "bliss-own-hover" : "hover:bg-foreground/5"} focus-visible:outline focus-visible:outline-2`} />
       <span className={`pointer-events-none relative row-span-2 grid h-10 w-8 sm:h-11 sm:w-10 shrink-0 place-items-center self-center rounded-lg text-white ${color}`}><Icon className="h-5 w-5" /></span>
       <span data-message-content className="pointer-events-none relative min-w-0 truncate text-sm font-medium" title={attachment.name}>{attachment.name}</span>

@@ -459,7 +459,7 @@ The following three product priorities replace the old product ordering. Work in
 | Order | Feature | Status and acceptance |
 |---:|---|---|
 | P1.1 | Scheduled messages | **Experimental source implementation; Go integration and two-device acceptance pending.** Direct E2EE text first; choose local date/time, list/edit/cancel, durable queue, idempotent delivery, device/blocked-contact checks, explicit review state. No plaintext fallback. |
-| P1.2 | Swipe to reply | Pending; responsive touch gesture with direction/threshold, scroll and media gesture coexistence, accessible reply action. |
+| P1.2 | Swipe to reply | **Implemented; physical-device acceptance and final browser rerun pending.** Swipe either way on eligible individual bubbles; visible reply cue, release threshold, preserved scroll, composer focus and draft. Existing menu reply remains available. Albums and native media controls keep their current interaction paths. |
 | P1.3 | Double-tap reactions | Pending; configurable favourite, no interference with text selection/media zoom, existing remove/toggle semantics, keyboard equivalent. |
 | P1.4 | Recent and favourite emojis | Pending; local account-scoped recents/favourites, searchable picker, emoji packs and Unicode fallback, clear history. |
 | P1.5 | Quick chat switcher | Pending; Ctrl/Cmd+K, search and navigate by keyboard, safe Escape layering and mobile equivalent. |

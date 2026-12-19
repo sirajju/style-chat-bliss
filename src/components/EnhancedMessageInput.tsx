@@ -171,6 +171,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && progress === null && !disabled) { e.preventDefault(); void uploadAll(pasted); } }}
             placeholder="Type a message..."
             data-emoji-keep-open
+            data-bliss-composer
             readOnly={!!disabled}
             disabled={voiceBusy}
             className="pr-12 rounded-xl bg-background border-[var(--bliss-control-border)] text-base transition-colors"

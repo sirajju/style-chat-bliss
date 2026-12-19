@@ -87,7 +87,7 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
         className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${isOwn ? "bliss-own-control" : "bg-muted"} focus-visible:outline focus-visible:outline-2`}>
         {speed}×
       </button>
-      <div className={`col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-xs ${isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>
+      <div data-reply-swipe-area className={`col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-xs ${isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>
         <span data-message-content className="flex items-center gap-1">
           {error ? "Can’t play this file" : formatDuration((playing || position ? position : length) * 1000)}
           {voice ? <Mic className={`h-3 w-3 ${played || isOwn ? (isOwn ? "text-[var(--bliss-own-read)]" : "text-sky-500") : ""}`} aria-label={played ? "Played" : "Not played"} /> : <Music className="h-3 w-3" aria-hidden="true" />}

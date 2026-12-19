@@ -166,6 +166,8 @@ export function MessageBubble({
         {message.isOwn && <>{menu}{react}</>}
         <div className="flex min-w-0 flex-col">
         <div
+          data-reply-bubble
+          data-reply-swipe-area={!message.attachment || sticker || undefined}
           className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
             message.isOwn
               ? 'bliss-own-bubble ' + (grouped ? '' : 'rounded-br-md')

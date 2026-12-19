@@ -32,7 +32,7 @@ export function GifTile({ chatId, messageId, attachment, metadata }: { chatId: s
 
   return (
     <div data-media-frame className="relative max-w-full" style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}>
-      <button type="button" onClick={() => setPlaying(p => !p)} aria-label={playing ? "Pause GIF" : "Play GIF"}
+      <button type="button" data-reply-swipe-tap onClick={() => setPlaying(p => !p)} aria-label={playing ? "Pause GIF" : "Play GIF"}
         className="absolute inset-0 block h-full w-full overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2">
         <video ref={video} src={src || undefined} muted loop playsInline preload="auto" className="h-full w-full object-cover" />
         <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">GIF</span>

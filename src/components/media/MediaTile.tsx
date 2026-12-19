@@ -47,7 +47,7 @@ export function MediaTile({ chatId, messageId, attachment, onOpen, box, overlay,
 
   return (
     <div data-media-frame className="relative max-w-full" style={size}>
-      <button type="button" aria-label={label} onClick={() => (video && !overlay ? setPlaying(true) : onOpen(messageId))}
+      <button type="button" data-reply-swipe-tap aria-label={label} onClick={() => (video && !overlay ? setPlaying(true) : onOpen(messageId))}
         className="group/tile absolute inset-0 block h-full w-full overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
         {attachment.placeholder && !loaded && (
           <img src={attachment.placeholder} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-110 object-cover blur-lg" />

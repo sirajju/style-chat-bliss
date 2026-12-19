@@ -56,8 +56,8 @@ const menu = p => p.getByRole("button", { name: "Chat options" });
 const item = (p, name) => p.getByRole("menuitem", { name });
 const clear = p => p.getByRole("dialog", { name: "Clear chat?" });
 const errors = [];
-async function page(viewport, fixture) {
-  const c = await browser.newContext({ viewport, colorScheme: "light", serviceWorkers: "block" });
+async function page(viewport, fixture, options = {}) {
+  const c = await browser.newContext({ viewport, colorScheme: "light", serviceWorkers: "block", ...options });
   const p = await c.newPage();
   p.setDefaultTimeout(12000);
   p.on("pageerror", e => errors.push(e.message));
@@ -730,6 +730,9 @@ async function scheduledChecks(viewport, mode) {
   await dialog.getByRole("alert").waitFor();
   assert.match(await dialog.getByRole("alert").innerText(),/did not confirm/);
   await dialog.getByRole("button",{name:"Retry same request"}).click();
+  // A background refresh can surface the first saved item before the retry
+  // responds. Await the acknowledgement, not only the appearance of the text.
+  await dialog.getByText("Message scheduled.",{exact:true}).waitFor();
   await dialog.getByText("Private schedule text",{exact:true}).waitFor();
   assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.equal(items.length,1);
   await dialog.getByRole("button",{name:"Edit",exact:true}).click();
@@ -748,6 +751,154 @@ async function scheduledChecks(viewport, mode) {
   await p.getByText("Group fixture",{exact:true}).click();await menu(p).click();assert.equal(await item(p,"Scheduled messages").count(),0);
   await p.context().close();
   console.log(`Scheduled UI: ${viewport.width}×${viewport.height} ${mode} — encrypted create, idempotent retry, edit, cancel/keep, group exclusion passed`);
+}
+
+
+async function swipeChecks(viewport, mode) {
+  const user={id:"swipe-user",name:"Swipe user",email:"swipe@example.invalid"};
+  const peer={id:"swipe-chat",name:"Swipe contact",avatar:"",lastMessage:"Swipe fixture",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const baseTime=1700000000;
+  const msg=(id,text,own=false)=>({id:String(id),text,isOwn:own,status:"read",timestamp:baseTime+id*120});
+  const messages=Array.from({length:12},(_,i)=>msg(i+1,`Earlier message ${i+1}`,i%2===0));
+  messages.push(
+    msg(20,"Swipe incoming message"),
+    msg(21,"Swipe outgoing message",true),
+    {...msg(22,"",false),attachment:{name:"swipe.png",mime:"image/png",size:brightPng.length,inline:true,width:640,height:360}},
+    {...msg(23,"",true),attachment:{name:"swipe.wav",mime:"audio/wav",inline:true,size:fixtureAudio.length,duration:4000,waveform:"AgQIECEQAgQIEA"}},
+    {...msg(24,"",false),attachment:{name:"private.png",mime:"image/png",size:100,inline:true,viewOnce:true}},
+    {...msg(25,"",true),deleted:true},
+    {...msg(26,"Unreadable",false),e2eeError:true},
+    {...msg(27,"audio call · missed",false),system:"call:fixture"},
+    msg(28,"See https://example.invalid/gesture"),
+    msg(29,"Last message",true),
+    {...msg(48,"",false),attachment:{name:"album-a.png",mime:"image/png",size:brightPng.length,inline:true,width:640,height:360}},
+    {...msg(49,"",false),timestamp:baseTime+48*120+10,attachment:{name:"album-b.png",mime:"image/png",size:brightPng.length,inline:true,width:640,height:360}}
+  );
+  const posts=[]; let openedOnce=0;
+  const p=await page(viewport,async(route,path)=>{
+    const method=route.request().method();
+    const send=(json,status=200)=>route.fulfill({status,json});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([peer]);
+    if(path==="/chats/swipe-chat/devices")return send({encrypted:false,members:[{userId:user.id,name:user.name,me:true},{userId:"other",name:peer.name,me:false}],devices:[]});
+    if(path==="/chats/swipe-chat/messages"&&method==="POST"){
+      const data=route.request().postDataJSON(); posts.push(data);
+      const original=messages.find(m=>m.id===data.replyId);
+      messages.push({...msg(30,data.text,true),replyTo:original?{id:original.id,sender:original.isOwn?"You":peer.name,text:original.text}:undefined});
+      return send({},201);
+    }
+    if(path==="/chats/swipe-chat/messages")return send(messages);
+    if(path==="/chats/swipe-chat/block"&&method==="POST"){peer.blocked=true;return send({blocked:true});}
+    if(path.endsWith("/22/media")||path.endsWith("/48/media")||path.endsWith("/49/media"))return route.fulfill({status:200,contentType:"image/png",body:brightPng});
+    if(path.endsWith("/23/media"))return route.fulfill({status:200,contentType:"audio/wav",body:fixtureAudio});
+    if(path.endsWith("/24/view")){openedOnce++;return route.fulfill({status:410,body:""});}
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers")return send([]);
+    if(path==="/privacy")return send({showPresence:true});
+    if(path.endsWith("/presence"))return send({connected:true});
+    return send({},path.startsWith("/e2ee/")?503:200);
+  }, {hasTouch:true,isMobile:true});
+  await p.goto(new URL("/chat",base).href);
+  await p.getByText(peer.name,{exact:true}).click();
+  const row=id=>p.locator(`[data-message="${id}"]`);
+  const preview=p.locator("[data-reply-preview]");
+  const composer=p.getByPlaceholder("Type a message...");
+  const cdp=await p.context().newCDPSession(p);
+  const dispatch=(type,x,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"||type==="touchCancel"?[]:[{x,y,id:1,radiusX:3,radiusY:3}]});
+  const locate=async locator=>{
+    await locator.scrollIntoViewIfNeeded(); await p.waitForTimeout(80);
+    const b=await locator.boundingBox();assert.ok(b);
+    const x=Math.min(viewport.width-25,Math.max(25,b.x+b.width/2)),y=b.y+b.height/2;
+    return {x,y};
+  };
+  const drag=async (locator,dx,dy,{end=true,armed=false}={})=>{
+    const {x,y}=await locate(locator);
+    await dispatch("touchStart",x,y);
+    for(let i=1;i<=5;i++){await dispatch("touchMove",x+dx*i/5,y+dy*i/5);await p.waitForTimeout(18);}
+    if(armed){
+      await p.locator('[data-swipe-armed="true"]').waitFor();
+      assert.equal(await preview.count(),0,"reply should activate only on release");
+      assert.ok(await p.locator("[data-swipe-reply-cue]").isVisible());
+      await shot(p,`swipe-armed-${viewport.width}-${mode}`);
+    }
+    if(end){await dispatch("touchEnd",x+dx,y+dy);await p.waitForTimeout(200);}
+    return {x,y};
+  };
+  await row(20).waitFor();
+  const first=row(20).locator("[data-reply-bubble]");
+  const own=row(21).locator("[data-reply-bubble]");
+  await composer.fill("Preserve my draft");
+  await drag(first,32,0);
+  assert.equal(await preview.count(),0,"short drag must not reply");
+  await drag(first,76,1,{armed:true});
+  await preview.getByText("Swipe incoming message",{exact:true}).waitFor();
+  assert.equal(await composer.inputValue(),"Preserve my draft"); await focusIs(composer);
+  await p.getByRole("button",{name:"Send message",exact:true}).click();
+  await visibleMessageText(p,"Preserve my draft"); assert.equal(posts.length,1);
+  assert.equal(posts[0].replyId,"20"); assert.equal(posts[0].text,"Preserve my draft");
+  await preview.waitFor({state:"hidden"});
+  await drag(own,-76,1,{armed:true});
+  await preview.getByText("Swipe outgoing message",{exact:true}).waitFor();
+  await p.getByRole("button",{name:"Cancel reply"}).click();
+  // Reversing across the threshold before release cancels.
+  const reversed=await drag(first,74,0,{end:false});
+  await dispatch("touchMove",reversed.x+8,reversed.y);
+  await dispatch("touchEnd",reversed.x+8,reversed.y);
+  await p.waitForTimeout(200);assert.equal(await preview.count(),0);
+  // Vertical movement scrolls, never replies.
+  await first.scrollIntoViewIfNeeded();
+  const scroll=async()=>row(20).evaluate(e=>{let p=e.parentElement;while(p&&getComputedStyle(p).overflowY!=="auto")p=p.parentElement;return p?.scrollTop??0;});
+  const before=await scroll();
+  await drag(first,3,-75);assert.equal(await preview.count(),0);
+  assert.notEqual(await scroll(),before,"vertical swipe should scroll");
+  // Long press still enters multi-select; no gesture while selecting.
+  const long=await locate(first);
+  await dispatch("touchStart",long.x,long.y);await p.waitForTimeout(580);
+  await dispatch("touchEnd",long.x,long.y);
+  await p.getByRole("button",{name:"Cancel selection"}).waitFor();
+  assert.equal(await row(20).getAttribute("data-swipe-reply"),null);
+  await p.getByRole("button",{name:"Cancel selection"}).click();
+  // A second finger anywhere aborts the armed gesture instead of replying.
+  const multi=await drag(first,70,0,{end:false});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[
+    {x:multi.x+70,y:multi.y,id:1,radiusX:3,radiusY:3},
+    {x:multi.x,y:multi.y+12,id:2,radiusX:3,radiusY:3}]});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await p.waitForTimeout(250);assert.equal(await preview.count(),0);
+  assert.equal(await p.locator('[data-swipe-active="true"]').count(),0);
+  // Mouse drags on a desktop-compatible input do not initiate a touch reply.
+  const mousePoint=await locate(first);
+  await p.mouse.move(mousePoint.x,mousePoint.y);await p.mouse.down();
+  await p.mouse.move(mousePoint.x+76,mousePoint.y,{steps:5});await p.mouse.up();
+  assert.equal(await preview.count(),0);
+  // Ordinary media taps still open, but a drag over a photo replies without opening.
+  const photo=row(22).getByRole("button",{name:"Photo: swipe.png"});
+  await drag(photo,76,0,{armed:true});
+  await preview.getByText("swipe.png",{exact:true}).waitFor();
+  assert.equal(await p.getByRole("dialog").count(),0);
+  await p.getByRole("button",{name:"Cancel reply"}).click();
+  const photoPoint=await locate(photo);await p.touchscreen.tap(photoPoint.x,photoPoint.y);
+  const viewer=p.getByRole("dialog");await viewer.waitFor();
+  await viewer.getByRole("button",{name:"Close",exact:true}).click();await viewer.waitFor({state:"hidden"});
+  // Native/special media and unsafe messages retain their original controls.
+  const seek=row(23).getByRole("slider",{name:"Seek"});await drag(seek,58,0);
+  assert.equal(await preview.count(),0);
+  for(const id of [24,25,26,27,48,49])assert.equal(await row(id).getAttribute("data-swipe-reply"),null);
+  await p.getByRole("group",{name:"Album of 2 items"}).waitFor();
+  assert.equal(openedOnce,0);
+  // Accessible context-menu reply path remains identical.
+  const action=row(20).getByRole("button",{name:"Message actions"});
+  await action.focus();await action.press("Enter");
+  await p.getByRole("menuitem",{name:"Reply",exact:true}).click();
+  await preview.getByText("Swipe incoming message",{exact:true}).waitFor();
+  await p.getByRole("button",{name:"Cancel reply"}).click();
+  // Blocked direct chats keep the composer unavailable and disable swipe reply.
+  await menu(p).click();p.once("dialog",d=>d.accept());await item(p,/Block Swipe contact/).click();
+  await p.getByText("You blocked Swipe contact.",{exact:true}).waitFor({timeout:12000});
+  assert.equal(await row(20).getAttribute("data-swipe-reply"),null);
+  await p.context().close();
+  console.log(`Swipe reply: ${viewport.width}×${viewport.height} ${mode} — real touch drag, release threshold, focus/draft, reply payload, scroll, reverse, long press, media tap, excluded controls and keyboard menu passed`);
 }
 
 try {
@@ -770,6 +921,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "scheduled") {
     await scheduledChecks({width:1024,height:576},"light");
     await scheduledChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "swipe") {
+    await swipeChecks({width:390,height:640},"light");
+    await swipeChecks({width:320,height:568},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");
