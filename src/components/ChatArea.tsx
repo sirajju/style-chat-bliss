@@ -27,6 +27,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { useChatTyping } from "@/hooks/use-chat-typing";
 import { applyReaction } from "@/lib/reactions";
+import type { MessageFx } from "@/lib/message-fx";
 import { StickerPanel } from "./stickers/StickerPanel";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { ContactInfo } from "./ContactInfo";
@@ -45,7 +46,7 @@ interface ChatAreaProps {
   historyLoad?: LoadState;
   onRetryChats?: () => void;
   onRetryHistory?: () => void;
-  onSendMessage: (text: string, replyTo?: Message["replyTo"]) => boolean | Promise<boolean>;
+  onSendMessage: (text: string, replyTo?: Message["replyTo"], fx?: MessageFx) => boolean | Promise<boolean>;
   onMessagesChange: (messages: Message[]) => boolean | Promise<boolean>;
   onDeleteSelection: (scope: DeleteScope | "clear", ids: string[]) => Promise<boolean>;
   onDeleteMessage: (messageId: string, scope: DeleteScope) => boolean | Promise<boolean>;
@@ -443,11 +444,11 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         const outcome = attachmentOutcome(result.status, result.data?.code);
         if(outcome!=='sent' && !signal.aborted) toast({title:outcome==='uncertain'?'Delivery not confirmed':'Upload failed',description:outcome==='uncertain'?'Check the chat before sending this file again.':result.data?.code==='ATTACHMENT_QUOTA'?'512 MiB storage limit reached. Delete older files.':['E2EE_UNAVAILABLE','E2EE_PREPARATION_FAILED'].includes(result.data?.code)?"Couldn't prepare encrypted media on this browser. Reload and try again.":'Choose a file up to 25 MiB or retry later.',variant:'destructive'});
         return outcome;
-      }} onSendMessage={text => onSendMessage(text, reply ? {
+      }} onSendMessage={(text, fx) => onSendMessage(text, reply ? {
         id: reply.id,
         text: reply.text,
         sender: reply.isOwn ? "You" : reply.author || selectedChat.name,
-      } : undefined)} />}
+      } : undefined, fx)} />}
       {!preview && previewId && <MediaViewer chatId={selectedChat.id} items={visualMessages} startId={previewId}
         onClose={() => { setPreviewId(null); requestAnimationFrame(() => { if (previewFocus.current?.isConnected) previewFocus.current.focus({ preventScroll: true }); }); }}
         onDownload={id => void handleDownloadMessage(id)} download={download} onCancelDownload={cancelDownload}

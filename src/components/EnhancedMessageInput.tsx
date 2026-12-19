@@ -1,8 +1,9 @@
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
-import { Send, Paperclip, Mic, Image, FileText, Eye, type LucideIcon } from 'lucide-react';
+import { Send, Paperclip, Mic, Image, FileText, Eye, Bold, Italic, Strikethrough, Code, X, type LucideIcon } from 'lucide-react';
+import { MessageFxPicker } from './MessageFxPicker';
+import { effectInfo, styleLabel, type MessageFx } from '@/lib/message-fx';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
 import { AttachmentPreviewDialog, type AttachmentSender } from './AttachmentPreviewDialog';
@@ -12,7 +13,7 @@ import { useVoiceRecording } from '@/hooks/use-voice-recording';
 interface EnhancedMessageInputProps {
   message: string;
   setMessage: (text: string) => void;
-  onSendMessage: (text: string) => boolean | Promise<boolean> | void;
+  onSendMessage: (text: string, fx?: MessageFx) => boolean | Promise<boolean> | void;
   disabled?: boolean;
   onTyping?: (active: boolean) => void;
   onAttachment?: AttachmentSender;
@@ -26,6 +27,9 @@ interface EnhancedMessageInputProps {
 export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, attachmentRecipient, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
+  const [fx, setFx] = useState<MessageFx | undefined>();
+  const [selected, setSelected] = useState(false);
+  const attachBox = useRef<HTMLDivElement>(null);
   const voice = useVoiceRecording();
   const voiceBusy = voice.phase !== 'idle';
   const fileRef=useRef<HTMLInputElement>(null);
@@ -63,7 +67,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     onTyping?.(false);
     setPreview({ files, viewOnce: mode === 'once' });
   };
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const sending = useRef(false);
   const caret = useRef<{ text: string; position: number } | null>(null);
   useLayoutEffect(() => {
@@ -73,6 +77,20 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
       if (document.activeElement === input) input.setSelectionRange(pending.position, pending.position);
     }
   }, [message]);
+  // Grow with the text up to about six lines, then scroll.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 168) + "px";
+  }, [message]);
+  // The compact attach menu closes on any press outside it.
+  useEffect(() => {
+    if (!showAttachments) return;
+    const away = (e: PointerEvent) => { if (e.target instanceof Node && !attachBox.current?.contains(e.target)) setShowAttachments(false); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [showAttachments]);
   useEffect(() => {
     if (!showAttachments) return;
     const close = (e: KeyboardEvent) => {
@@ -93,13 +111,39 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
       sending.current = true;
       focusComposer();
       onTyping?.(false);
-      try { await onSendMessage(message); }
+      try { const sent = await onSendMessage(message, fx); if (sent !== false) setFx(undefined); }
       finally { sending.current = false; }
     }
   };
 
+  // Wraps the selection (or inserts a pair at the caret) in a formatting marker.
+  const wrap = (open: string, close = open) => {
+    const el = inputRef.current;
+    if (!el || disabled || voiceBusy) return;
+    const start = el.selectionStart ?? message.length, end = el.selectionEnd ?? start;
+    const inner = message.slice(start, end);
+    const block = open === '```' && inner.includes('\n');
+    const before = block ? '```\n' : open, after = block ? '\n```' : close;
+    const next = message.slice(0, start) + before + inner + after + message.slice(end);
+    setMessage(next);
+    onTyping?.(!!next.trim());
+    requestAnimationFrame(() => { el.focus({ preventScroll: true }); el.setSelectionRange(start + before.length, start + before.length + inner.length); });
+  };
+  const formats = [
+    { label: 'Bold', key: 'b', icon: Bold, open: '*' },
+    { label: 'Italic', key: 'i', icon: Italic, open: '_' },
+    { label: 'Strikethrough', key: 'x', icon: Strikethrough, open: '~' },
+    { label: 'Monospace', key: 'm', icon: Code, open: '```' },
+  ];
+  // On touch keyboards Enter adds a line, like WhatsApp; elsewhere Shift+Enter does.
+  const touchKeyboard = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
   const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      const f = k === 'b' || k === 'i' ? formats.find(x => x.key === k && !e.shiftKey) : e.shiftKey ? formats.find(x => x.key === k && (k === 'x' || k === 'm')) : undefined;
+      if (f) { e.preventDefault(); wrap(f.open); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touchKeyboard) {
       e.preventDefault();
       handleSend();
     }
@@ -126,6 +170,17 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     }
   };
 
+  const chooseAttachment = (label: string) => {
+    setShowAttachments(false);
+    if (!onAttachment) { toast({ title: "Attachments unavailable in preview" }); return; }
+    const visual = label === "Photos & Videos" || label === "View once";
+    pickerMode.current = label === "View once" ? 'once' : label === "Photos & Videos" ? 'visual' : label === "Audio" ? 'audio' : 'document';
+    if (fileRef.current) {
+      fileRef.current.accept = visual ? "image/*,video/*" : label === "Audio" ? "audio/*" : "";
+      fileRef.current.multiple = label === "Photos & Videos";
+      fileRef.current.click();
+    }
+  };
   const attachmentOptions = [
     { icon: Image, label: 'Photos & Videos', color: 'bg-purple-500' },
     { icon: FileText, label: 'Document', color: 'bg-blue-500' },
@@ -137,55 +192,66 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     <div onKeyDown={e => { if (e.key === "Escape" && showAttachments) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';prepareAttachments(list,pickerMode.current);}} />
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
-      {/* Attachment Menu */}
-      {showAttachments && (
-        <div role="group" aria-label="Attach" data-bliss-escape-layer="true" className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-border/70 bg-card p-2 shadow-lg animate-in fade-in slide-in-from-bottom-2 sm:grid-cols-6">
-          {attachmentOptions.map((option, index) => (
-            <button
-              key={index}
-              className={`flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2`}
-              onClick={() => {
-                setShowAttachments(false);
-                if(!onAttachment){toast({title:"Attachments unavailable in preview"});return;}
-                pickerMode.current=option.label==="View once" ? 'once' : option.label==="Photos & Videos" ? 'visual' : option.label==="Audio" ? 'audio' : 'document';if(fileRef.current){fileRef.current.accept=option.label==="Photos & Videos"||option.label==="View once"?"image/*,video/*":option.label==="Audio"?"audio/*":"";fileRef.current.multiple=option.label==="Photos & Videos";fileRef.current.click();}
-              }}
-            >
-              <span className={`grid h-11 w-11 place-items-center rounded-full text-white shadow-sm ${option.color}`}><option.icon size={20} aria-hidden="true" /></span>
-              <span className="text-center leading-tight">{option.label}</span>
-            </button>
-          ))}
-          {extraAttachments.map(option => (
-            <button key={option.label} type="button"
-              className={`flex flex-col items-center gap-1.5 rounded-xl p-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2`}
-              onClick={() => { setShowAttachments(false); option.onSelect(); }}>
-              <span className={`grid h-11 w-11 place-items-center rounded-full text-white shadow-sm ${option.color}`}><option.icon size={20} aria-hidden="true" /></span>
-              <span className="text-center leading-tight">{option.label}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Style and effect chosen for the next message */}
+      {fx && (fx.s || fx.e) && <div className="mb-2 flex items-center gap-2 text-xs" role="status">
+        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-1 font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
+          <span aria-hidden="true">✨</span>
+          <span className="truncate">{[styleLabel(fx.s), fx.e && `${effectInfo(fx.e)?.icon} ${effectInfo(fx.e)?.label}`].filter(Boolean).join(' · ')}</span>
+          <button type="button" onClick={() => setFx(undefined)} aria-label="Remove style and effect" className="-mr-1 rounded-full p-0.5 hover:bg-amber-200/60 dark:hover:bg-amber-400/20"><X className="h-3 w-3" /></button>
+        </span>
+      </div>}
+      {/* Formatting for selected text */}
+      {selected && !voiceBusy && <div role="toolbar" aria-label="Format text" className="mb-2 flex w-fit items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-md animate-in fade-in slide-in-from-bottom-1">
+        {formats.map(f => <button key={f.label} type="button" onMouseDown={e => e.preventDefault()} onClick={() => wrap(f.open)}
+          aria-label={f.label} title={`${f.label} (${f.key === 'b' || f.key === 'i' ? 'Ctrl+' : 'Ctrl+Shift+'}${f.key.toUpperCase()})`}
+          className="grid h-8 w-8 place-items-center rounded-lg text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2"><f.icon className="h-4 w-4" /></button>)}
+      </div>}
 
       <div className="flex items-end space-x-2">
-        {/* Attachment Button */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 flex-shrink-0"
-          aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || progress!==null}
-          onClick={() => setShowAttachments(!showAttachments)}
-        >
-          <Paperclip className="h-4 w-4" />
-        </Button>
+        {/* Attachment button and its compact menu */}
+        <div ref={attachBox} className="relative flex-shrink-0">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={`h-9 w-9 transition-transform ${showAttachments ? 'rotate-45 bg-muted' : ''}`}
+            aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || progress!==null}
+            onClick={() => setShowAttachments(!showAttachments)}
+          >
+            <Paperclip className="h-4 w-4" />
+          </Button>
+          {showAttachments && (
+            <div role="group" aria-label="Attach" data-bliss-escape-layer="true"
+              className="absolute bottom-full left-0 z-30 mb-2 w-52 origin-bottom-left rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 slide-in-from-bottom-2">
+              {attachmentOptions.map(option => (
+                <button key={option.label} type="button" onClick={() => chooseAttachment(option.label)}
+                  className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm font-medium transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2">
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${option.color}`}><option.icon size={16} aria-hidden="true" /></span>
+                  {option.label}
+                </button>
+              ))}
+              {extraAttachments.map(option => (
+                <button key={option.label} type="button" onClick={() => { setShowAttachments(false); option.onSelect(); }}
+                  className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm font-medium transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2">
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${option.color}`}><option.icon size={16} aria-hidden="true" /></span>
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         {!voiceBusy && extraAction}
 
         {/* Message Input Container */}
         <div className="flex-1 relative">
-          <Input
+          <textarea
             ref={inputRef}
+            rows={1}
             value={message}
+            aria-label="Message"
             onChange={(e) => { setMessage(e.target.value); onTyping?.(!!e.target.value.trim()); }}
-            onBlur={() => onTyping?.(false)}
+            onSelect={e => { const t = e.currentTarget; setSelected(t.selectionStart !== t.selectionEnd); }}
+            onBlur={() => { onTyping?.(false); setSelected(false); }}
             onKeyDown={handleKeyPress}
             onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && progress === null && !disabled) { e.preventDefault(); prepareAttachments(pasted, 'paste'); } }}
             placeholder="Type a message..."
@@ -193,11 +259,12 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             data-bliss-composer
             readOnly={!!disabled}
             disabled={voiceBusy}
-            className="pr-12 rounded-xl bg-background border-[var(--bliss-control-border)] text-base transition-colors"
+            className="block max-h-[168px] min-h-10 w-full resize-none overflow-y-auto rounded-xl border border-[var(--bliss-control-border)] bg-background py-2 pl-3 pr-[4.5rem] text-base leading-6 transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
           />
-          
-          {/* Emoji Picker */}
-          <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
+
+          {/* Style/effect and emoji pickers */}
+          <div className="absolute bottom-1.5 right-2 flex items-center gap-0.5">
+            <MessageFxPicker value={fx} onChange={v => { setFx(v); focusComposer(); }} disabled={voiceBusy || !!disabled} />
             <EmojiPicker onEmojiSelect={handleEmojiSelect} disabled={voiceBusy} insertionDisabled={!!disabled} onFocusComposer={focusComposer} />
           </div>
         </div>

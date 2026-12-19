@@ -1,5 +1,6 @@
 import { cardLabel, parseCard, type Card } from "./cards";
 import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
+import { parseFx } from "./message-fx";
 import axios from "axios";
 import {
   createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
@@ -239,6 +240,8 @@ class E2EEClient {
         next = { ...next, text: r.text, encrypted: true, e2eeError: !r.ok || undefined };
         const card = r.ok ? parseCard(r.payload?.c) : undefined;
         if (card) next = { ...next, card };
+        const fx = r.ok ? parseFx(r.payload?.x) : undefined;
+        if (fx) next = { ...next, fx };
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
         if (m.attachment?.encrypted) {
           next = f ? { ...next, attachment: mergeFileInfo(m.attachment, f) } : { ...next, attachment: undefined, e2eeError: true, text: r.ok ? "🔒 This file couldn't be read." : r.text };

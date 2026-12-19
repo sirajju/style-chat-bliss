@@ -17,6 +17,8 @@ import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
+import type { MessageFx } from "@/lib/message-fx";
+import { EffectLayer } from "@/components/effects/SendEffects";
 import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -54,6 +56,8 @@ export interface Message {
   /** Profile photo of the author in group chats. */
   authorAvatar?: string;
   reactions?: Reaction[];
+  /** Decorative text style and send effect. */
+  fx?: MessageFx;
   id: string;
   text: string;
   timestamp: string;
@@ -433,7 +437,7 @@ const Index = () => {
       }
       const target=removed||edited!;
       const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
-      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,info?{t:target.text,f:info}:{t:target.text},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
+      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,{t:target.text,...(info?{f:info}:{}),...(target.fx?{x:target.fx}:{})},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
       let res;
       try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
       catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}
@@ -504,12 +508,13 @@ const Index = () => {
     });
   };
 
-  const addMessage = async (text: string, replyTo?: Message["replyTo"]) => {
+  const addMessage = async (text: string, replyTo?: Message["replyTo"], fx?: MessageFx) => {
     if(!selectedChat)return false;
-    if(!preview)return sendTo(selectedChat.id,text,replyTo);
+    if(!preview)return sendTo(selectedChat.id,text,replyTo,undefined,fx);
     const newMessage: Message = {
       id: crypto.randomUUID(),
       text,
+      fx,
       replyTo,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       sentAt: Math.floor(Date.now()/1000),
@@ -519,10 +524,10 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card) => run(async()=>{
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => run(async()=>{
     const post=async(force:boolean)=>{
-      const env=await e2ee.encrypt(id,card?{t:text,c:card}:{t:text},force);
-      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+      const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
+      return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
     };
     let res;
     try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
@@ -620,8 +625,8 @@ const Index = () => {
             draft={draft}
             onDraftChange={updateDraft}
             onPatchMessage={(messageId, patch) => { const open = selectedChat?.id; if (open) setHistories(prev => ({...prev, [open]: (prev[open] || []).map(m => m.id === messageId ? {...m, ...patch} : m)})); }}
-            onSendMessage={async (text, reply) => {
-              const sent = await addMessage(text, reply);
+            onSendMessage={async (text, reply, fx) => {
+              const sent = await addMessage(text, reply, fx);
               if (sent && selectedChat) {
                 setDrafts(previous => {
                   if (previous.get(selectedChat.id) !== draft) return previous;
@@ -657,6 +662,7 @@ const Index = () => {
 
   return (
     <div className="h-[100dvh] overflow-hidden bg-background">
+      <EffectLayer />
       <SidebarProvider className="!min-h-0 h-full overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 

@@ -42,7 +42,12 @@ interface MessageMenuProps {
   onDownload?: (messageId: string) => void;
   /** Offered on stickers from others. */
   onSaveSticker?: (messageId: string) => void;
+  /** Opens the menu at this point (a right-click on the message). */
+  openAt?: { x: number; y: number } | null;
+  onOpenAtHandled?: () => void;
 }
+
+type Anchor = { left: number; top: number; width: number; height: number };
 
 const MessageMenu: React.FC<MessageMenuProps> = ({
   onSelectMessage, messageId,
@@ -63,9 +68,30 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   onReport,
   onInfo,
   onDownload,
-  onSaveSticker
+  onSaveSticker,
+  openAt,
+  onOpenAtHandled,
 }) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false);
+  // The menu hangs off an invisible anchor placed over the button, or at the
+  // pointer for a right-click, so both open the same menu where expected.
+  const [open, setOpen] = React.useState(false);
+  const [anchor, setAnchor] = React.useState<Anchor | null>(null);
+  const [fromPointer, setFromPointer] = React.useState(false);
+  const button = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!openAt) return;
+    setAnchor({ left: openAt.x, top: openAt.y, width: 0, height: 0 });
+    setFromPointer(true);
+    setOpen(true);
+    onOpenAtHandled?.();
+  }, [openAt, onOpenAtHandled]);
+  const openFromButton = () => {
+    const r = button.current?.getBoundingClientRect();
+    if (r) setAnchor({ left: r.left, top: r.top, width: r.width, height: r.height });
+    setFromPointer(false);
+    setOpen(o => !o);
+  };
 
   const handleCopy = () => {
     onCopy?.(messageText);
@@ -77,13 +103,20 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
       <DropdownMenuTrigger asChild>
-        <button type="button" data-message-action-trigger aria-label="Message actions" className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
+        <span aria-hidden="true" tabIndex={-1} className="pointer-events-none fixed" style={anchor ? { left: anchor.left, top: anchor.top, width: anchor.width, height: anchor.height } : { left: 0, top: 0, width: 0, height: 0 }} />
+      </DropdownMenuTrigger>
+        <button ref={button} type="button" data-message-action-trigger aria-label="Message actions" aria-haspopup="menu" aria-expanded={open} data-state={open ? "open" : "closed"}
+          onClick={openFromButton}
+          onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); openFromButton(); } }}
+          className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto transition-opacity duration-200 p-1 rounded hover:bg-accent dark:hover:bg-accent">
           <MoreVertical className="w-4 h-4 text-muted-foreground" />
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
+      <DropdownMenuContent align={fromPointer ? "start" : "center"} sideOffset={fromPointer ? 2 : 4} collisionPadding={8}
+        onCloseAutoFocus={e => { e.preventDefault(); if (!fromPointer) button.current?.focus(); }}
+        onInteractOutside={e => { if (e.target instanceof Node && button.current?.contains(e.target)) e.preventDefault(); }}
+        className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
         {onSelectMessage && <DropdownMenuItem onSelect={() => onSelectMessage(messageId)}>
           <CheckSquare className="w-4 h-4 mr-2"/>Select message
         </DropdownMenuItem>}
