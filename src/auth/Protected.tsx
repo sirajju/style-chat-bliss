@@ -38,12 +38,13 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
     const visible=()=>{if(!document.hidden && !isPublic)void check();};
     window.addEventListener("bliss:session-expired",expired);
     document.addEventListener("visibilitychange",visible);
+    window.addEventListener("online", check);
     void check();
-    return()=>{active=false;window.removeEventListener("bliss:session-expired",expired);document.removeEventListener("visibilitychange",visible);};
+    return()=>{window.removeEventListener("online",check);active=false;window.removeEventListener("bliss:session-expired",expired);document.removeEventListener("visibilitychange",visible);};
   },[location.pathname,fetch,retry,isPublic]);
   if(state==="checking")return <GlobalLoader/>;
   if(state==="banned" && location.pathname!=="/banned")return <Navigate to="/banned" replace/>;
-  if(state==="unavailable" && !isPublic)return <div className="min-h-[100dvh] grid place-items-center bg-background p-6"><div role="alert" className="max-w-sm space-y-4 text-center"><h1 className="text-xl font-semibold">Unable to connect</h1><p className="text-muted-foreground">Your session could not be checked. Check your connection and try again.</p><Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{setResult({path:location.pathname,state:"checking"});setRetry(n=>n+1);}}>Retry</Button></div></div>;
+  if(state==="unavailable" && !isPublic)return <div className="min-h-[100dvh] grid place-items-center bg-background p-6"><div role="alert" className="max-w-sm space-y-4 text-center"><h1 className="text-xl font-semibold">{navigator.onLine?"Unable to connect":"Bliss is offline"}</h1><p className="text-muted-foreground">Reconnect to unlock your chats. Bliss will retry automatically when you come online.</p><Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{setResult({path:location.pathname,state:"checking"});setRetry(n=>n+1);}}>Retry</Button></div></div>;
   if(state==="anonymous" && !isPublic)return <Navigate to="/login" replace/>;
   if(state==="authenticated" && isPublic)return <Navigate to="/chat" replace/>;
   return (

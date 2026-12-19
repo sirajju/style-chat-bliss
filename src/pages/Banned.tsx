@@ -1,86 +1,22 @@
+import { Link } from 'react-router-dom';
+import { ShieldAlert } from 'lucide-react';
+import { AuthLayout } from '@/components/AuthLayout';
+import { Button } from '@/components/ui/button';
 
-import React from 'react';
-import { Shield, AlertTriangle, Mail, ArrowLeft } from 'lucide-react';
-import PageHeader from '@/components/shared/PageHeader';
-import StatusCard from '@/components/shared/StatusCard';
-import ActionButtons from '@/components/shared/ActionButtons';
-import InfoCard from '@/components/shared/InfoCard';
-import BackgroundDecorations from '@/components/shared/BackgroundDecorations';
-import ContactInfo from '@/components/shared/ContactInfo';
-
-const Banned = () => {
-  const actionButtons = [
-    {
-      label: 'Back to Home',
-      href: '/',
-      variant: 'outline' as const,
-      icon: ArrowLeft,
-      className: 'border-2 border-gray-200 text-gray-700 hover:bg-gray-50 px-6 py-3'
-    },
-    {
-      label: 'Appeal Decision',
-      onClick: () => window.open('mailto:appeals@Whatsapp.com'),
-      icon: Mail,
-      className: 'bg-gradient-to-r from-blue-500 to-indigo-500 hover:from-blue-600 hover:to-indigo-600 text-white px-6 py-3'
-    }
-  ];
-
-  const suspensionDetails = (
-    <div className="text-red-700 text-sm mb-4">
-      <p className="mb-4">
-        Multiple reports of inappropriate content and behavior that violates our terms of service.
+const Banned = () => (
+  <AuthLayout title="Account suspended" subtitle="This account can't sign in to this Bliss server right now.">
+    <div className="space-y-5 text-center">
+      <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300">
+        <ShieldAlert className="h-7 w-7" aria-hidden="true" />
+      </span>
+      <p className="text-sm leading-6 text-muted-foreground">
+        Accounts are suspended by the person who runs this server, usually after reports of behaviour that breaks the{' '}
+        <Link to="/terms" className="font-medium text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">terms</Link>.
+        If you think this is a mistake, contact them directly.
       </p>
-      <div className="text-red-600 text-sm">
-        <p className="font-medium mb-1">Suspension details:</p>
-        <ul className="space-y-1 pl-4">
-          <li>• Duration: 7 days</li>
-          <li>• Effective: January 15, 2024</li>
-          <li>• Case ID: #BAN-2024-001</li>
-        </ul>
-      </div>
+      <Link to="/"><Button variant="outline" className="w-full">Back to home</Button></Link>
     </div>
-  );
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-red-50 via-orange-50/30 to-yellow-50/50 flex items-center justify-center p-4">
-      <div className="max-w-2xl w-full text-center">
-        <BackgroundDecorations variant="banned" />
-
-        <PageHeader logoVariant="emerald-teal" />
-
-        <StatusCard
-          icon={Shield}
-          iconColor="from-red-500 to-orange-500"
-          title="Account Suspended"
-          description="Your account has been temporarily suspended due to a violation of our community guidelines."
-        >
-          <InfoCard
-            icon={AlertTriangle}
-            title="Reason for suspension:"
-            content={suspensionDetails}
-            variant="error"
-          />
-        </StatusCard>
-
-        <ActionButtons buttons={actionButtons} />
-
-        <ContactInfo 
-          email="appeals@Whatsapp.com"
-          className="text-gray-500 text-sm"
-        >
-          <div className="space-x-4">
-            <a href="/terms" className="text-blue-600 hover:text-blue-700 font-medium">
-              Community Guidelines
-            </a>
-            <span>•</span>
-            <a href="mailto:appeals@Whatsapp.com" className="text-blue-600 hover:text-blue-700 font-medium">
-              appeals@Whatsapp.com
-            </a>
-          </div>
-        </ContactInfo>
-      </div>
-    </div>
-  );
-};
+  </AuthLayout>
+);
 
 export default Banned;

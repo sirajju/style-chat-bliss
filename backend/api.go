@@ -5,5 +5,5 @@ package main
 import "net/http"
 
 func main() {
-	serve((*http.Server).ListenAndServe)
+	serve(func(h *http.Server, _ *server) error { return h.ListenAndServe() })
 }

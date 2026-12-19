@@ -52,6 +52,9 @@ func command(exe string, args []string) error {
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		action, args = args[0], args[1:]
 	}
+	if action == "reports" {
+		return reportCommand(socket, args)
+	}
 	var lan string
 	foreground := false
 	for _, arg := range args {
@@ -63,7 +66,7 @@ func command(exe string, args []string) error {
 		case strings.HasPrefix(arg, "--lan=") && len(arg) > 6:
 			lan = arg[6:]
 		case arg == "--help" || arg == "-h":
-			fmt.Println("bliss [start|restart] [--lan[=PRIVATE_IPV4]] [--foreground]\nbliss status | stop")
+			fmt.Println("bliss [start|restart] [--lan[=PRIVATE_IPV4]] [--foreground]\nbliss status | stop\n" + reportHelp)
 			return nil
 		default:
 			return fmt.Errorf("unknown option %s (see --help)", arg)
@@ -228,9 +231,13 @@ func runStandalone(state, lan string) error {
 	if lan == "" {
 		os.Setenv("BLISS_DEV_INSECURE_COOKIE", "1")
 	}
+	_, extraHosts, err := extraOrigins()
+	if err != nil {
+		return err
+	}
 	info := instance{os.Getpid(), origin, fingerprint}
-	serve(func(server *http.Server) error {
-		server.Handler = standaloneHandler(server.Handler, addr)
+	serve(func(server *http.Server, app *server) error {
+		server.Handler = standaloneHandler(server.Handler, addr, extraHosts...)
 		listener, err := net.Listen("tcp4", addr)
 		if err != nil {
 			return err
@@ -264,6 +271,9 @@ func runStandalone(state, lan string) error {
 				conn.SetDeadline(time.Now().Add(2 * time.Second))
 				json.NewEncoder(conn).Encode(info)
 				line, _ := bufio.NewReader(conn).ReadString('\n')
+				if strings.HasPrefix(line, "reports") {
+					app.handleReportCommand(conn, line)
+				}
 				if line == "stop\n" {
 					stopClient <- conn
 					cancel()

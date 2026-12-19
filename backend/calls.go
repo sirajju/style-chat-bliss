@@ -49,6 +49,8 @@ func(s *server) startCall(w http.ResponseWriter,r *http.Request,u user){
  if len(h.calls)>=256||h.active[u.ID]!=""||h.active[peer]!=""{h.mu.Unlock();fail(w,409,"CALL_BUSY");return}
  if h.calls==nil{h.calls=make(map[string]*callState);h.active=make(map[string]string)}
  c:=&callState{ID:token(),Chat:chat,Caller:u.ID,CallerName:u.Name,Callee:peer,CalleeName:peerName,Mode:x.Mode,Status:"ringing",Expires:time.Now().Add(time.Minute)}
+ // Unanswered calls remain missed across timeouts and service restarts.
+ if _,err:=s.db.ExecContext(r.Context(),"INSERT INTO call_history VALUES(?,?,?,?,?,unixepoch(),'missed')",c.ID,chat,u.ID,peer,c.Mode);err!=nil{h.mu.Unlock();fail(w,500,"CALL_FAILED");return}
  h.calls[c.ID]=c;h.active[u.ID]=c.ID;h.active[peer]=c.ID;out:=*c;h.mu.Unlock()
  s.events.notify(u.ID,peer);send(w,201,out)
 }
@@ -80,6 +82,10 @@ func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
  if !valid{h.mu.Unlock();fail(w,409,"INVALID_CALL_STATE");return}
  if x.Kind=="offer"||x.Kind=="answer"||x.Kind=="ice"{
  for _,v:=range c.Signals{if v.From==u.ID&&v.Kind==x.Kind&&bytes.Equal(v.Data,x.Data){c.touch(u.ID,time.Now());out:=*c;h.mu.Unlock();send(w,200,out);return}}
+ }
+ if x.Kind=="accept"||x.Kind=="decline" {
+ outcome:="answered";if x.Kind=="decline"{outcome="declined"}
+ if _,err:=s.db.ExecContext(r.Context(),"UPDATE call_history SET outcome=? WHERE id=?",outcome,c.ID);err!=nil{h.mu.Unlock();fail(w,500,"CALL_FAILED");return}
  }
  if x.Kind=="accept"{c.Status="accepted";now:=time.Now();c.Expires=now.Add(2*time.Hour);c.CallerSeen=now;c.CalleeSeen=now}
  if x.Kind=="decline"||x.Kind=="end"{c.Status="ended";c.Expires=time.Now().Add(time.Minute);delete(h.active,c.Caller);delete(h.active,c.Callee);c.Signals=nil

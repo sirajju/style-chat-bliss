@@ -50,6 +50,7 @@ const Login = () => {
       },
       withCredentials: true,
     });
+    if (status === 429) { setLoading(false); return setError("Too many attempts. Try again in 15 minutes."); }
     if ([401, 404].includes(status)) {
       setLoading(false);
       return setError("Invalid email or password");
@@ -259,7 +260,7 @@ const Login = () => {
   }
 
   return (
-    <AuthLayout title="Welcome Back" subtitle="Sign in to your account">
+    <AuthLayout title="Welcome back" subtitle="Sign in to pick up your conversations">
       <form onSubmit={handleCredentialsSubmit} className="space-y-6">
         <div className="space-y-2">
           <Label

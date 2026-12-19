@@ -32,7 +32,7 @@ func (s *server) searchMessages(w http.ResponseWriter, r *http.Request, u user) 
 	const pageSize = 30
 	const fields = `SELECT m.id,m.body,COALESCE(a.name,''),m.created,m.sender_id=?
  FROM messages m LEFT JOIN message_attachments a ON a.message_id=m.id
- WHERE m.chat_id=? AND m.deleted=0 `
+ WHERE m.chat_id=? AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?1) AND (m.expires_at IS NULL OR m.expires_at>unixepoch()) `
 	var statement string
 	var args []any
 	if input.Around != "" {

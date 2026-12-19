@@ -16,7 +16,7 @@ func fixture(t *testing.T) *server {
  db.SetMaxOpenConns(1)
  t.Cleanup(func(){db.Close()})
  if err=schema(db);err!=nil{t.Fatal(err)}
- s:=&server{db:db,authSlots:make(chan struct{},2)}
+ s:=&server{db:db,mediaDir:t.TempDir(),authSlots:make(chan struct{},2)}
  exec:=func(q string,args ...any){t.Helper();if _,err:=db.Exec(q,args...);err!=nil{t.Fatal(err)}}
  for _,id:=range []string{"a","b","c"}{
   exec("INSERT INTO users VALUES(?,?,?,?)",id,id,id+"@example.test",[]byte("unused"))
@@ -138,10 +138,10 @@ func TestChatPresenceAuthorizationAndMultipleStreams(t *testing.T) {
  request(t,s,"GET",path,"","",401)
  request(t,s,"GET",path,"c","",404)
  expect("a",false)
- _,release,ok := s.events.subscribe("b")
+ _,release,ok := s.events.subscribe("b", false)
  if !ok { t.Fatal("subscribe") }
  defer release()
- _,release2,ok := s.events.subscribe("b")
+ _,release2,ok := s.events.subscribe("b", false)
  if !ok { t.Fatal("subscribe second") }
  defer release2()
  expect("a",true)

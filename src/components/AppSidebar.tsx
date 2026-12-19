@@ -7,10 +7,14 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
+import { StatusUpdates } from "./StatusUpdates";
 import { useState } from "react";
 import { QuickActions } from "./QuickActions";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
+import { ArrowLeft, Archive } from "lucide-react";
+import type { PrefsChange } from "./ChatPrefsMenu";
+import { StarredMessages } from "./StarredMessages";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
@@ -18,6 +22,8 @@ interface AppSidebarProps {
   onChatSelect: (chat: Chat) => void;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
+  onChatPrefs?: (chat: Chat, change: PrefsChange) => unknown;
+  onOpenStarred?: (chatId: string, messageId: string) => void;
 }
 
 export const mockChats: Chat[] = [
@@ -95,15 +101,21 @@ export const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, onChatPrefs, onOpenStarred }: AppSidebarProps) {
+  const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
   const select = (chat: Chat) => { onChatSelect(chat); setOpenMobile(false); };
   const change = (panel: ActivePanel) => { onPanelChange(panel); setOpenMobile(false); };
 
   const query = searchQuery.trim().toLowerCase();
+  const archived = chats.filter(chat => chat.archived);
+  const archivedUnread = archived.filter(chat => chat.unreadCount > 0 || chat.markedUnread).length;
+  const archiveView = showArchived && archived.length > 0;
+  // A search covers every chat; otherwise the archive is its own list.
   const filteredChats = chats.filter(chat =>
-    chat.name.toLowerCase().includes(query) || chat.lastMessage?.toLowerCase().includes(query)
+    (query ? true : !!chat.archived === archiveView) &&
+    (chat.name.toLowerCase().includes(query) || chat.lastMessage?.toLowerCase().includes(query))
   );
   const showList = activePanel === 'chat' && !selectedChat;
 
@@ -116,18 +128,46 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <CustomSidebarHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          chatCount={filteredChats.length}
+          chatCount={query ? filteredChats.length : chats.length}
+          searching={!!query}
           activePanel={activePanel}
           onPanelChange={change}
+          actions={onOpenStarred && <StarredMessages onOpen={(chatId, id) => { onOpenStarred(chatId, id); setOpenMobile(false); }} />}
         />
       </SidebarHeader>
       
       <SidebarContent className="p-2 overscroll-contain">
+        {onOpenStarred && !archiveView && !query && <StatusUpdates chats={chats}/>}
+        {archiveView && !query && (
+          <div className="mb-1 flex items-center gap-2 px-1">
+            <button type="button" onClick={() => setShowArchived(false)} aria-label="Back to chats"
+              className="grid h-9 w-9 place-items-center rounded-full hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2">
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold">Archived</h2>
+              <p className="text-xs text-muted-foreground">Archived chats stay here when new messages arrive and don't notify you.</p>
+            </div>
+          </div>
+        )}
+        {!archiveView && !query && archived.length > 0 && (
+          <button type="button" onClick={() => setShowArchived(true)}
+            className="mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2">
+            <span className="grid h-12 w-12 shrink-0 place-items-center text-teal-700 dark:text-teal-400"><Archive className="h-5 w-5" /></span>
+            <span className="flex-1 text-sm font-semibold">Archived</span>
+            <span className={`text-xs font-semibold ${archivedUnread ? 'text-teal-700 dark:text-teal-400' : 'text-muted-foreground'}`}>{archivedUnread || archived.length}</span>
+          </button>
+        )}
         <ChatList
+          onChatPrefs={onChatPrefs}
           chats={filteredChats}
           selectedChat={selectedChat}
           activePanel={activePanel}
           onChatSelect={select}
+          query={searchQuery.trim()}
+          onClearSearch={() => setSearchQuery('')}
+          hasArchived={!archiveView && archived.length > 0}
+          onStartChat={() => change('new-chat')}
         />
       </SidebarContent>
 
