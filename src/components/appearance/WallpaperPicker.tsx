@@ -5,6 +5,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { GRADIENTS, WALLPAPER_COLORS, prepareWallpaper, wallpaperUrl } from "@/lib/appearance";
+import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import { ChatWallpaper, DoodlePattern } from "./ChatWallpaper";
 
 const same = (a?: Wallpaper, b?: Wallpaper) => !!a && !!b && a.kind === b.kind && (a.value || "") === (b.value || "");
@@ -74,7 +75,7 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
         <ChatWallpaper spec={current} />
         <div className="relative flex h-full flex-col justify-end gap-2 p-3">
           <span className="max-w-[70%] self-start rounded-2xl rounded-bl-md border border-border bg-card px-3 py-2 chat-text shadow-sm">Looks good?</span>
-          <span className="max-w-[70%] self-end rounded-2xl rounded-br-md bg-teal-700 px-3 py-2 chat-text text-white shadow-sm dark:bg-teal-800">Love this wallpaper ✨</span>
+          <span className="max-w-[70%] self-end rounded-2xl rounded-br-md bliss-own-bubble px-3 py-2 chat-text shadow-sm"><PackedEmojiText text="Love this wallpaper ✨" /></span>
         </div>
       </div>
       {chatId && (

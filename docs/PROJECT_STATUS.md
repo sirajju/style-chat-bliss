@@ -474,3 +474,11 @@ Groups remain on hold. Do not deploy automatically, touch real data, or merge to
 - Composition uses the usual native text input. Packed styles take effect in supported read-only emoji surfaces (including chat rows, bubbles, replies, reactions, starred messages and text status); uncatalogued graphemes are native, as are URL text and some secondary surfaces. No backend or API changes.
 
 Verification: TypeScript check, production Vite build, all 19 unit tests, edited-file ESLint error check, and full isolated Chromium regression passed (1024×576 light/dark, 390×640 mobile dark/light, 320×568 light, mocked API fixture). Emoji-specific checks cover search, keyboard, selection, grapheme fallback, unchanged Unicode, settings and reload. Physical device and live account tests remain pending. No server deployment or data change.
+
+### Emoji visibility and light-theme chat surfaces (follow-up)
+
+- Mixed message artwork is 1.62× the selected chat text size; short messages containing one to three emoji use 2.6× artwork. Native emoji, including unsupported grapheme sequences, are sized independently without splitting or rewriting them. The editable composer retains native input and compact list/reply previews keep their original size.
+- Outgoing text, attachments and albums use pale accent-specific light surfaces, neutral dark body text, and separate muted/action/receipt tokens. Selected conversations use a soft tint and accent edge rather than a full saturated fill. Dark mode retains the deep accent treatment; the photographic timestamp overlay keeps its own contrast. Unread badges, primary actions and branding remain saturated accents.
+- Verified focused Chromium tests at 1024×576 light, 390×640 dark and 320×568 light: no extra timestamp footer for three large emoji; supported and native styles resize, text stays unchanged, both outgoing text and timestamps meet 4.5:1, selection contrast passes. TypeScript, production build, 19 unit tests and edited-file error-level lint pass.
+
+Full isolated Chromium regression also passed across existing preview, mock-authenticated, media, dashboard and emoji checks. No changes to chat data, encryption, or backend; no deployment.

@@ -500,9 +500,44 @@ async function emojiChecks(viewport, mode) {
   const body = p.locator("[data-message-body]").filter({hasText:"👍🏼"}).last();
   assert.equal(await body.locator("[data-emoji-glyph]").count(),2);
   assert.equal(await body.locator("[data-emoji-pack=noto]").count(),2);
+  const mixed = await body.locator("[data-emoji-glyph]").first().evaluate(e => ({
+    width: e.getBoundingClientRect().width, text: parseFloat(getComputedStyle(e.closest("[data-message-body]")).fontSize)
+  }));
+  assert.ok(mixed.width >= mixed.text * 1.59, JSON.stringify(mixed));
+  assert.equal(await body.locator("[data-emoji-native]").count(),3);
+  await measure(body.locator("[data-message-time]"));
+  await measure(body.locator("[data-message-content]").first());
+  if (viewport.width >= 768) {
+    const selected = p.locator(".bliss-selected-chat");
+    await measure(selected.locator("h3"));
+    await measure(selected.locator("p"));
+  }
+  const send = async text => {
+    await composer.fill(text);
+    await p.getByRole("button",{name:"Send message"}).click();
+    await visibleMessageText(p,text);
+  };
+  await send("😀 ❤️ 🔥");
+  const large = p.locator("[data-message-body][data-emoji-only]").last();
+  assert.equal(await large.locator("[data-emoji-glyph]").count(),3);
+  const size = await large.locator("[data-emoji-glyph]").first().evaluate(e => e.getBoundingClientRect().width);
+  assert.ok(size >= mixed.text * 2.55 && size > mixed.width);
+  const time = await large.locator("[data-message-time]").boundingBox();
+  const lastGlyph = await large.locator("[data-emoji-glyph]").last().boundingBox();
+  assert.ok(time && lastGlyph && time.y < lastGlyph.y + lastGlyph.height && time.x >= lastGlyph.x + lastGlyph.width - 1,
+    `Emoji-only time should remain beside last emoji: ${JSON.stringify({time,lastGlyph})}`);
+  const color = await large.evaluate(e => {
+    const bubble = e.closest(".bliss-own-bubble");
+    return { fg: getComputedStyle(bubble).color, bg: getComputedStyle(bubble).backgroundColor };
+  });
+  assert.ok(contrast(color.fg,color.bg) >= 4.5);
+  if(mode==="light") assert.ok(luminance(rgb(color.bg)) > .7, "Light theme outgoing surface should be pale");
+  await shot(p,`emoji-size-${viewport.width}-${mode}`);
   await trigger.click(); await picker.waitFor();
   await pack.selectOption("system");
   assert.equal(await body.locator("[data-emoji-glyph]").count(),0);
+  assert.equal(await body.locator("[data-emoji-native]").count(),5);
+  assert.equal(await large.locator("[data-emoji-native]").count(),3);
   await pack.selectOption("twemoji");
   assert.equal(await body.locator("[data-emoji-pack=twemoji]").count(),2);
   await search.fill("heart");
@@ -525,7 +560,7 @@ async function emojiChecks(viewport, mode) {
   assert.equal(await choices.getByRole("radio",{name:/Noto/}).isChecked(),true);
   assert.equal(await p.evaluate(()=>localStorage.getItem("bliss.emoji-pack")),"noto");
   await p.context().close();
-  console.log(`Emoji packs: ${viewport.width}×${viewport.height} ${mode} — search, keyboard, selection, Unicode fallback, appearance and reload passed`);
+  console.log(`Emoji packs: ${viewport.width}×${viewport.height} ${mode} — search, keyboard, selection, Unicode fallback, enlarged mixed/emoji-only, compact time, contrast, appearance and reload passed`);
 }
 
 try {
@@ -543,6 +578,7 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "emoji") {
     await emojiChecks({width:1024,height:576},"light");
     await emojiChecks({width:390,height:640},"dark");
+    await emojiChecks({width:320,height:568},"light");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

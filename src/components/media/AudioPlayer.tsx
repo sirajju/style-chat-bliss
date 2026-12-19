@@ -59,8 +59,8 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
     if (audio.current) audio.current.playbackRate = next;
   };
   const progress = length ? position / length : 0;
-  const accent = isOwn ? "bg-white" : "bg-emerald-600 dark:bg-emerald-400";
-  const muted = isOwn ? "bg-white/40" : "bg-foreground/25";
+  const accent = isOwn ? "bg-[var(--bliss-own-wave)]" : "bg-emerald-600 dark:bg-emerald-400";
+  const muted = isOwn ? "bg-[var(--bliss-own-wave-muted)]" : "bg-foreground/25";
 
   return (
     <div data-message-body className="grid w-72 max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-1">
@@ -72,7 +72,7 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
         onLoadedMetadata={e => { if (Number.isFinite(e.currentTarget.duration)) setLength(e.currentTarget.duration); }}
         onError={() => setError(true)} />
       <button type="button" onClick={() => void toggle()} aria-label={playing ? "Pause" : "Play"}
-        className={`row-span-2 grid h-10 w-10 shrink-0 place-items-center rounded-full ${isOwn ? "bg-white/20 hover:bg-white/30" : "bg-emerald-600 text-white hover:bg-emerald-700"} focus-visible:outline focus-visible:outline-2`}>
+        className={`row-span-2 grid h-10 w-10 shrink-0 place-items-center rounded-full ${isOwn ? "bliss-own-control" : "bg-emerald-600 text-white hover:bg-emerald-700"} focus-visible:outline focus-visible:outline-2`}>
         {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
       </button>
       <div role="slider" tabIndex={0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(length)} aria-valuenow={Math.round(position)}
@@ -84,13 +84,13 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
           ))}
         </div>
       <button type="button" onClick={cycleSpeed} aria-label={`Playback speed ${speed}×`}
-        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${isOwn ? "bg-white/20" : "bg-muted"} focus-visible:outline focus-visible:outline-2`}>
+        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${isOwn ? "bliss-own-control" : "bg-muted"} focus-visible:outline focus-visible:outline-2`}>
         {speed}×
       </button>
-      <div className={`col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-xs ${isOwn ? "text-emerald-50" : "text-muted-foreground"}`}>
+      <div className={`col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-xs ${isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>
         <span data-message-content className="flex items-center gap-1">
           {error ? "Can’t play this file" : formatDuration((playing || position ? position : length) * 1000)}
-          {voice ? <Mic className={`h-3 w-3 ${played || isOwn ? (isOwn ? "text-sky-200" : "text-sky-500") : ""}`} aria-label={played ? "Played" : "Not played"} /> : <Music className="h-3 w-3" aria-hidden="true" />}
+          {voice ? <Mic className={`h-3 w-3 ${played || isOwn ? (isOwn ? "text-[var(--bliss-own-read)]" : "text-sky-500") : ""}`} aria-label={played ? "Played" : "Not played"} /> : <Music className="h-3 w-3" aria-hidden="true" />}
         </span>
         <MessageMetadata message={message} className="ml-auto" />
       </div>

@@ -21,7 +21,7 @@ export function MetadataItems({ message, showFlags = true, showStatus = true }: 
 /** Fits beside the existing content; wraps only when there is truly no room. */
 export function MessageMetadata({ message, showFlags = true, showStatus = true, muted = false, className = "" }: MetadataProps & { muted?: boolean; className?: string }) {
   return (
-    <span data-message-time dir="ltr" className={`inline-flex max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-0.5 align-baseline text-xs font-medium leading-4 tabular-nums ${muted || !message.isOwn ? "text-slate-600 dark:text-slate-300" : "text-emerald-50"} ${className}`}>
+    <span data-message-time dir="ltr" className={`inline-flex max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-0.5 align-baseline text-xs font-medium leading-4 tabular-nums ${muted || !message.isOwn ? "text-slate-600 dark:text-slate-300" : "bliss-own-muted"} ${className}`}>
       <MetadataItems message={message} showFlags={showFlags} showStatus={showStatus} />
     </span>
   );

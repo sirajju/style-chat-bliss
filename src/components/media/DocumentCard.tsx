@@ -20,13 +20,13 @@ export function DocumentCard({ attachment, isOwn, message, onDownload }: { attac
   const [, Icon, color] = ICONS.find(([re]) => re.test(attachment.name)) ?? [/./, File, "bg-gray-500"];
   const ext = attachment.name.includes(".") ? attachment.name.split(".").pop()!.toUpperCase().slice(0, 6) : "FILE";
   return (
-    <div data-message-body className={`relative grid w-72 max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-xl p-2 ${isOwn ? "bg-black/10" : "bg-muted/70"}`}>
+    <div data-message-body className={`relative grid w-72 max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-xl p-2 ${isOwn ? "bliss-own-inset" : "bg-muted/70"}`}>
       <button type="button" onClick={onDownload} aria-label={`Download ${attachment.name}`}
-        className={`absolute inset-0 rounded-xl ${isOwn ? "hover:bg-black/10" : "hover:bg-foreground/5"} focus-visible:outline focus-visible:outline-2`} />
+        className={`absolute inset-0 rounded-xl ${isOwn ? "bliss-own-hover" : "hover:bg-foreground/5"} focus-visible:outline focus-visible:outline-2`} />
       <span className={`pointer-events-none relative row-span-2 grid h-10 w-8 sm:h-11 sm:w-10 shrink-0 place-items-center self-center rounded-lg text-white ${color}`}><Icon className="h-5 w-5" /></span>
       <span data-message-content className="pointer-events-none relative min-w-0 truncate text-sm font-medium" title={attachment.name}>{attachment.name}</span>
       <Download className="pointer-events-none relative h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className={`pointer-events-none relative col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1.5 text-xs ${isOwn ? "text-emerald-50" : "text-muted-foreground"}`}>
+      <span className={`pointer-events-none relative col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1.5 text-xs ${isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>
         <span data-message-detail>{ext} · {formatSize(attachment.size)}</span>
         <MessageMetadata message={message} className="ml-auto" />
       </span>

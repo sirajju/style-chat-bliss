@@ -9,7 +9,7 @@ export function AlbumBubble({ chatId, messages, onOpen }: { chatId: string; mess
   const extra = messages.length - shown.length;
   return (
     <div className={`flex w-full ${own ? "justify-end" : "justify-start"}`}>
-      <div className={`w-[292px] max-w-full min-w-0 rounded-2xl p-1 ${own ? "bg-teal-700 text-white dark:bg-teal-800" : "border border-border bg-card"}`}>
+      <div className={`w-[292px] max-w-full min-w-0 rounded-2xl p-1 ${own ? "bliss-own-bubble" : "border border-border bg-card"}`}>
         {!own && last.author && <p className="mb-1 px-1.5 pt-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{last.author}</p>}
         <div className="grid grid-cols-2 gap-1" role="group" aria-label={`Album of ${messages.length} items`}>
           {shown.map((m, i) => (

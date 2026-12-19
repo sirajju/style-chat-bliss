@@ -12,6 +12,7 @@ import MessageMenu from "./MessageMenu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { GifTile, StickerImage } from "./media/GifTile";
 import { ViewOnceBubble } from "./media/ViewOnce";
+import { isShortEmojiMessage } from "@/lib/emoji/packs";
 import { PackedEmojiText } from "./emoji/PackedEmoji";
 import { ReactionPicker, ReactionPills } from "./reactions/Reactions";
 
@@ -54,14 +55,14 @@ function MessageText({ message }: { message: Message }) {
   }
   const textStyle = message.e2eeError ? "italic opacity-75" : undefined;
   return (
-    <p data-message-body className="chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+    <p data-message-body data-emoji-only={isShortEmojiMessage(message.text) || undefined} className="chat-text whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
       <span data-message-content dir="auto" className={textStyle}>
         {parts.map((part, i) => part.href
           ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline underline-offset-2 break-all">{part.text}</a>
-          : <span key={i}><PackedEmojiText text={part.text} /></span>)}
+          : <span key={i}><PackedEmojiText text={part.text} message /></span>)}
       </span>
       {tail ? <span className="inline-flex max-w-full items-end gap-1.5 align-baseline">
-        <span data-message-content dir="auto" className={`min-w-0 [overflow-wrap:anywhere] ${textStyle || ""}`}><PackedEmojiText text={tail} /></span>
+        <span data-message-content dir="auto" className={`min-w-0 [overflow-wrap:anywhere] ${textStyle || ""}`}><PackedEmojiText text={tail} message /></span>
         <MessageMetadata message={message} className="min-w-min shrink whitespace-normal" />
       </span> : <>{'\u00a0'}<MessageMetadata message={message} className="ml-0.5 whitespace-normal" /></>}
     </p>
@@ -167,14 +168,14 @@ export function MessageBubble({
         <div
           className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
             message.isOwn
-              ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
+              ? 'bliss-own-bubble ' + (grouped ? '' : 'rounded-br-md')
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
           }`}
         >
           {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId
             ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
             : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
-          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-white/70 bg-white/15" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "text-white" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={message.replyTo.text} /></p></div>}
+          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={message.replyTo.text} /></p></div>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
             : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />

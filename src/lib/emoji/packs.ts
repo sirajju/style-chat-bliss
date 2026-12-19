@@ -31,16 +31,30 @@ type GraphemeSegmenter = { segment(text: string): Iterable<{ segment: string }> 
 const Segmenter = (Intl as unknown as { Segmenter?: new (locale: string | undefined, options: { granularity: 'grapheme' }) => GraphemeSegmenter }).Segmenter;
 const segmenter = Segmenter ? new Segmenter(undefined, { granularity: 'grapheme' }) : undefined;
 
+/** Identify emoji presentation without treating ordinary text symbols as emoji. */
+function isEmojiGrapheme(value: string): boolean {
+  return !value.includes("\uFE0E") && (/\p{Emoji_Presentation}/u.test(value) ||
+    (/\p{Emoji}/u.test(value) && /[\uFE0F\u20E3]/u.test(value)));
+}
+
+/** A short emoji-only message gets a display-size glyph, never a rewritten payload. */
+export function isShortEmojiMessage(text: string): boolean {
+  if (!segmenter || !text.trim() || /[\r\n]/.test(text)) return false;
+  const graphemes = [...segmenter.segment(text.trim())].map(part => part.segment).filter(value => value.trim());
+  return graphemes.length <= 3 && graphemes.every(isEmojiGrapheme);
+}
+
 /** Never split a ZWJ, variation selector, skin-tone or flag sequence.
  * Keep unsupported graphemes exactly as typed; old engines use native emoji. */
-export function splitPackedText(text: string, pack: EmojiPack): { text: string; packed: boolean }[] {
-  if (pack === 'system' || !segmenter || !/\p{Extended_Pictographic}/u.test(text)) return [{ text, packed: false }];
-  const result: { text: string; packed: boolean }[] = [];
+export function splitPackedText(text: string, pack: EmojiPack, styleNative = false): { text: string; packed: boolean; nativeEmoji?: boolean }[] {
+  if ((!styleNative && pack === 'system') || !segmenter || !/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20e3]/u.test(text)) return [{ text, packed: false }];
+  const result: { text: string; packed: boolean; nativeEmoji?: boolean }[] = [];
   for (const { segment } of segmenter.segment(text)) {
     const packed = !!emojiSprite(segment, pack);
+    const nativeEmoji = !packed && styleNative && isEmojiGrapheme(segment);
     const last = result.at(-1);
-    if (!packed && last && !last.packed) last.text += segment;
-    else result.push({ text: segment, packed });
+    if (!packed && !nativeEmoji && last && !last.packed && !last.nativeEmoji) last.text += segment;
+    else result.push({ text: segment, packed, nativeEmoji });
   }
   return result;
 }

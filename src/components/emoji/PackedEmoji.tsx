@@ -14,9 +14,9 @@ export function EmojiGlyph({ emoji, pack }: { emoji: string; pack?: EmojiPack })
   );
 }
 
-export function PackedEmojiText({ text }: { text: string }) {
+export function PackedEmojiText({ text, message = false }: { text: string; message?: boolean }) {
   const { emojiPack } = useTheme();
-  return <>{splitPackedText(text, emojiPack).map((part, index) => (
-    <Fragment key={index}>{part.packed ? <EmojiGlyph emoji={part.text} pack={emojiPack} /> : part.text}</Fragment>
+  return <>{splitPackedText(text, emojiPack, message).map((part, index) => (
+    <Fragment key={index}>{part.packed ? <EmojiGlyph emoji={part.text} pack={emojiPack} /> : part.nativeEmoji ? <span data-emoji-native>{part.text}</span> : part.text}</Fragment>
   ))}</>;
 }

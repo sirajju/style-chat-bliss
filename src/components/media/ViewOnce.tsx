@@ -63,11 +63,11 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   const hint = message.isOwn ? `View once ${what.toLowerCase()}` : opened ? "View once" : "Tap to view · View once";
   return (
     <>
-      <div data-message-body className={`relative flex w-64 max-w-full min-w-0 items-center gap-2.5 rounded-xl p-2.5 ${message.isOwn ? "bg-black/10" : "bg-muted/70"}`}>
+      <div data-message-body className={`relative flex w-64 max-w-full min-w-0 items-center gap-2.5 rounded-xl p-2.5 ${message.isOwn ? "bliss-own-inset" : "bg-muted/70"}`}>
         <button type="button" onClick={() => void open()} disabled={message.isOwn || opened || busy || !chatId}
           aria-label={message.isOwn ? `View once ${what.toLowerCase()} you sent${a.openedCount ? ", opened" : ""}` : opened ? `View once ${what.toLowerCase()}, opened` : `Open view once ${what.toLowerCase()}`}
           className="absolute inset-0 rounded-xl enabled:hover:bg-foreground/5 disabled:cursor-default focus-visible:outline focus-visible:outline-2" />
-        <span className={`pointer-events-none relative grid h-10 w-10 shrink-0 place-items-center rounded-full ${spent ? (message.isOwn ? "bg-white/15" : "bg-muted text-muted-foreground") : "bg-emerald-600 text-white"}`}>
+        <span className={`pointer-events-none relative grid h-10 w-10 shrink-0 place-items-center rounded-full ${spent ? (message.isOwn ? "bliss-own-inset" : "bg-muted text-muted-foreground") : "bg-emerald-600 text-white"}`}>
           {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <OnceIcon />}
         </span>
         <span className="pointer-events-none relative min-w-0 flex-1">
@@ -75,7 +75,7 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
             <span data-message-content className={`max-w-full break-words text-sm font-medium ${spent && !message.isOwn ? "text-muted-foreground" : ""}`}>{label}</span>
             <MessageMetadata message={message} className="ml-auto" />
           </span>
-          <span className={`block text-xs ${message.isOwn ? "text-emerald-50" : "text-muted-foreground"}`}>{hint}</span>
+          <span className={`block text-xs ${message.isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>{hint}</span>
         </span>
       </div>
       {shown && (
