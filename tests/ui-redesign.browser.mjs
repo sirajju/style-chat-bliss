@@ -1559,6 +1559,91 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function mediaLoadingChecks(viewport, mode) {
+  const contact={id:"2",name:"Loading fixture",lastMessage:"Fixture",timestamp:1700000000,avatar:"",unreadCount:0,encrypted:false};
+  const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
+  const email=viewport.width>=600?"longer.contact.address@example.invalid":"longer.contact.address."+ "a".repeat(42)+"@example.invalid";
+  const item=(id,name,mime,extra={})=>({id:String(id),timestamp:1700000000+id*240,isOwn:false,status:"read",text:"",
+    attachment:{name,mime,inline:true,size:100,width:640,height:360,...extra}});
+  const messages=[item(1,"slow.png","image/png",{thumb:true,placeholder:"data:image/png;base64,"+brightPng.toString("base64")}),
+    item(2,"broken.png","image/png",{thumb:true}),item(3,"legacy.webm","video/webm"),item(4,"private.png","image/png",{viewOnce:true,thumb:true})];
+  const requests=[], held=[];
+  let profileFailed=true;
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([contact]);
+    if(path==="/chats/2/messages")return send(messages);
+    if(path==="/chats/2/profile"){
+      if(profileFailed){profileFailed=false;return send({},503);}
+      return send({id:"2",name:contact.name,email,phone:"123456",blocked:false,commonGroups:[]});
+    }
+    const m=path.match(/^\/chats\/2\/messages\/(\d+)\/media$/);
+    if(m){
+      const id=Number(m[1]),thumb=new URL(route.request().url()).searchParams.has("thumb");
+      requests.push({id,thumb});
+      if(id===2)return route.fulfill({status:404,body:""});
+      // Hold the tracked viewer fetch, not native chat images or contact thumbnails.
+      if((id===1&&!thumb&&route.request().resourceType()==="fetch")||id===3&&!thumb)
+        await new Promise(resolve=>held.push({id,resolve}));
+      return route.fulfill({status:200,contentType:id===3?"video/webm":"image/png",body:id===3?fixtureVideo:brightPng}).catch(()=>{});
+    }
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(path==="/events")return route.abort();
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode});
+  const target=async locator=>{const b=await locator.boundingBox();assert.ok(b&&b.width>=44&&b.height>=44,JSON.stringify(b));};
+  const release=async id=>{
+    for(let i=0;i<200&&!held.some(h=>h.id===id);i++)await p.waitForTimeout(20);
+    assert.ok(held.some(h=>h.id===id),"expected held media "+id);
+    held.splice(held.findIndex(h=>h.id===id),1)[0].resolve();
+  };
+  try{
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(contact.name,{exact:true}).click();
+    if(mode==="dark")await wait(p,()=>document.documentElement.classList.contains("dark"));
+    const info=p.getByRole("button",{name:"Contact information"});
+    await info.click();
+    const sheet=p.getByRole("dialog",{name:"Contact info"});
+    await sheet.getByText("Couldn’t load this profile.").waitFor();
+    const retry=sheet.getByRole("button",{name:"Try again"});await target(retry);await retry.focus();await p.keyboard.press("Enter");
+    const address=sheet.locator("[data-contact-email]");await address.waitFor();assert.equal(await address.textContent(),email);
+    const layout=await address.evaluate(e=>{
+      const box=e.getBoundingClientRect(),parent=e.closest("[data-contact-identity]").getBoundingClientRect();
+      const range=document.createRange();range.selectNodeContents(e);
+      return {width:box.width,parent:parent.width,lines:range.getClientRects().length,overflow:e.scrollWidth>e.clientWidth};
+    });
+    assert.ok(layout.width>=layout.parent-1&&!layout.overflow,JSON.stringify(layout));
+    if(viewport.width>=600)assert.equal(layout.lines,1,"email should use the whole desktop row");
+    await measure(address);
+    await target(sheet.getByRole("button",{name:"Close"}));
+    await target(sheet.getByRole("button",{name:"Copy phone"}));
+    const broken=sheet.getByRole("button",{name:"Open broken.png"});
+    await broken.locator('[data-media-thumbnail-state="error"]').waitFor();
+    const legacy=sheet.getByRole("button",{name:"Open legacy.webm"});
+    await legacy.locator('[data-media-thumbnail-state="no-preview"]').waitFor();await target(legacy);
+    assert.equal(await sheet.getByRole("button",{name:"Open private.png"}).count(),0);
+    await sheet.getByRole("button",{name:"Open slow.png"}).click();
+    const viewer=p.getByRole("dialog",{name:contact.name,exact:true}),stage=viewer.locator("[data-media-stage]");
+    await stage.locator('[data-media-load-state="loading"]').waitFor();
+    await stage.locator('img[src^="data:image/"]').waitFor();
+    await release(1);
+    await stage.locator('[data-media-load-state]').waitFor({state:"hidden"});
+    assert.equal(await stage.locator('img[alt="slow.png"]').evaluate(e=>getComputedStyle(e).opacity),"1");
+    await target(viewer.getByRole("button",{name:"Close"}));
+    await target(viewer.getByRole("button",{name:"Download"}));
+    await viewer.getByRole("button",{name:"Show legacy.webm"}).click();
+    await stage.locator('[data-media-load-state="loading"]').waitFor();
+    assert.equal(await stage.locator("video").evaluate(e=>getComputedStyle(e).opacity),"0");
+    await release(3);
+    await stage.locator('[data-media-load-state]').waitFor({state:"hidden"});
+    assert.equal(await stage.locator("video").evaluate(e=>getComputedStyle(e).opacity),"1");
+    await p.keyboard.press("Escape");await viewer.waitFor({state:"hidden"});
+    assert.ok(!requests.some(r=>r.id===4||r.id===3&&r.thumb),"no view-once or nonexistent thumbnail request");
+  }finally{for(const h of held)h.resolve();await p.context().close();}
+}
+
 async function profileLoadingChecks(viewport, mode, reducedMotion) {
   const user={id:"qa-profile-user",name:"Profile fixture",email:"profile@example.invalid",avatar:"",about:"Private fixture about",phone:"12345",location:"Fixture city"};
   const reads=[], writes=[];
@@ -1695,6 +1780,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "profile-loading") {
     await profileLoadingChecks({width:1024,height:576},"light","no-preference");
     await profileLoadingChecks({width:390,height:640},"dark","reduce");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "media-loading") {
+    await mediaLoadingChecks({width:1024,height:576},"light");
+    await mediaLoadingChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

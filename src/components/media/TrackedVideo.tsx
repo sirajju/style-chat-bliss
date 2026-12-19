@@ -1,24 +1,37 @@
 import { useState } from "react";
-import { AlertCircle } from "lucide-react";
+import { MediaLoadingFeedback, MediaLoadingSurface, MediaPreviewLayers } from "./LoadingMediaImage";
 import { MediaTransferIndicator } from "./MediaTransferIndicator";
+import { mediaLoadPhase, type DecodeState } from "@/lib/media-presentation";
 import type { TransferProgress } from "@/lib/media-transfer";
 
-/** Native plaintext streaming is retained: buffering is not a byte download,
- * so it gets an indeterminate status rather than an invented percentage. */
-export function TrackedVideo({ src, poster, name, progress, onFailed }: {
-  src: string | null; poster?: string; name: string; progress?: TransferProgress | null; onFailed?: () => void;
+/** Native playback/streaming remains unchanged once a frame is available.
+ * A decoded poster (or neutral surface) covers the initial undecoded video. */
+export function TrackedVideo({ src, poster, preview, name, progress, onFailed, surface = "viewer" }: {
+  src: string | null; poster?: string; preview?: string; name: string; progress?: TransferProgress | null;
+  onFailed?: () => void; surface?: "theme" | "viewer";
 }) {
+  const [state, setState] = useState<DecodeState>({ source: src, phase: "loading" });
   const [buffering, setBuffering] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const unavailable = src === null || failed;
+  if (state.source !== src) {
+    setState({ source: src, phase: "loading" });
+    setBuffering(true);
+  }
+  const phase = mediaLoadPhase(src, state);
+  const ready = phase === "ready";
+  const decoded = () => { setState({ source: src, phase: "ready" }); setBuffering(false); };
   return <>
-    {!src && poster && <img src={poster} alt="" aria-hidden="true" className="h-full w-full object-contain" />}
-    {src && !failed && <video src={src} poster={poster} controls autoPlay playsInline preload="metadata"
-      aria-label={name} className="h-full w-full object-contain"
+    {!ready && <>
+      <MediaLoadingSurface surface={surface} />
+      <MediaPreviewLayers preview={preview} poster={poster} />
+    </>}
+    {src && phase !== "error" && <video key={src} src={src} controls autoPlay playsInline preload="auto"
+      aria-label={name} aria-hidden={!ready || undefined} tabIndex={ready ? 0 : -1}
+      className={`absolute inset-0 h-full w-full object-contain ${ready ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      onLoadedData={decoded} onCanPlay={decoded} onPlaying={decoded}
       onWaiting={() => setBuffering(true)} onSeeking={() => setBuffering(true)}
-      onCanPlay={() => setBuffering(false)} onPlaying={() => setBuffering(false)} onSeeked={() => setBuffering(false)}
-      onError={() => { setFailed(true); onFailed?.(); }} />}
-    {unavailable ? <div role="status" className="pointer-events-none absolute inset-0 grid place-items-center"><span className="flex items-center gap-2 rounded-xl bg-black/80 px-3 py-2 text-sm text-white"><AlertCircle className="h-4 w-4" aria-hidden="true"/>Couldn't load video</span></div>
-      : (!src || buffering) && <MediaTransferIndicator progress={progress} fallback="Buffering video…" />}
+      onSeeked={() => setBuffering(false)}
+      onError={() => { setState({ source: src, phase: "error" }); onFailed?.(); }} />}
+    {!ready ? <MediaLoadingFeedback phase={phase} video surface={surface} progress={progress} /> :
+      buffering && <MediaTransferIndicator progress={progress} fallback="Buffering video…" surface={surface} />}
   </>;
 }

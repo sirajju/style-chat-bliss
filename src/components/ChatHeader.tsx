@@ -130,7 +130,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
           <button type="button" aria-label="Contact information"
             className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => !selectedChat.group && onContactInfo ? onContactInfo() : selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
-            <Avatar className="h-10 w-10">
+            <Avatar className="h-11 w-11">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
                 {selectedChat.name.split(' ').map(n => n[0]).join('')}
