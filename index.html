@@ -10,10 +10,22 @@
     <meta name="theme-color" content="#0d9488" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="author" content="sirajju" />
+    <link rel="stylesheet" href="/bliss-startup.css" />
+    <script src="/bliss-startup.js"></script>
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="bliss-startup" data-bliss-startup="true" role="status" aria-live="polite">
+        <div class="bliss-startup-inner">
+          <img class="bliss-startup-mark" src="/favicon.svg" alt="" width="64" height="64" />
+          <p class="bliss-startup-name">Bliss</p>
+          <div class="bliss-startup-track" aria-hidden="true"><span></span></div>
+          <p class="bliss-startup-label">Preparing Bliss…</p>
+          <noscript><p class="bliss-startup-label">Enable JavaScript to open Bliss.</p></noscript>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

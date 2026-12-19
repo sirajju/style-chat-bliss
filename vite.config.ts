@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => ({
       writeBundle(options, bundle) {
         const dir = options.dir!;
         const worker = path.join(dir,"bliss-push.js");
-        const assets = ["/", "/manifest.webmanifest", "/favicon.svg", "/bliss-192.png", "/bliss-512.png", "/bliss-maskable.png",
+        const assets = ["/", "/manifest.webmanifest", "/favicon.svg", "/bliss-startup.css", "/bliss-startup.js", "/bliss-192.png", "/bliss-512.png", "/bliss-maskable.png",
           ...Object.keys(bundle).filter(name => name.startsWith("assets/") && !name.endsWith(".map")).map(name=>"/"+name)];
         const revision = createHash("sha256");
         for (const asset of assets) revision.update(readFileSync(path.join(dir,asset==="/"?"index.html":asset)));

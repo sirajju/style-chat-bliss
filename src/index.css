@@ -573,3 +573,14 @@
 @media (prefers-reduced-motion: reduce) {
   [data-swipe-settling="true"] { transition: none; }
 }
+
+/* Controlled Radix dialogs often clear their mode/selection in onOpenChange.
+   Hide both layers in the closing commit instead of retaining a live portal
+   through an exit animation with reset title/actions. Presence sees display:none
+   / animation:none and unmounts immediately, including the focus scope. Opening
+   animation remains motion-safe; the primitive's dismiss rules stay unchanged. */
+[data-bliss-dialog-layer][data-state="closed"] {
+  display: none !important;
+  animation: none !important;
+  pointer-events: none !important;
+}

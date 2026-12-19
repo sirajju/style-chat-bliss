@@ -906,7 +906,10 @@ async function loadingChecks(viewport, mode) {
   const c=(id,name,archived=false)=>({id,name,avatar:"",lastMessage:"Known preview",timestamp:1700000000,unreadCount:0,archived,encrypted:false});
   const a=c("1","QA history A"), b=c("2","QA history B"), archived=c("3","QA archived",true);
   const fixtureMessage={id:"55",text:"Loaded history A",timestamp:1700000000,isOwn:false,status:"read"};
-  let listMode="delay", aMode="delay", bMode="fail", releaseList, releaseA;
+  let listMode="delay", aMode="delay", bMode="fail", releaseList, releaseA, releaseSession, releaseBundle;
+  let sessionStarted=0;
+  const sessionDelay=new Promise(resolve=>{releaseSession=resolve;});
+  const bundleDelay=new Promise(resolve=>{releaseBundle=resolve;});
   const listDelay=new Promise(resolve=>{releaseList=resolve;});
   const aDelay=new Promise(resolve=>{releaseA=resolve;});
   const receipts=[];
@@ -914,7 +917,7 @@ async function loadingChecks(viewport, mode) {
   const p=await page(viewport,async(r,path)=>{
     const send=(body,status=200)=>r.fulfill({status,json:body});
     const method=r.request().method();
-    if(path==="/auth/get-session")return send(user);
+    if(path==="/auth/get-session"){sessionStarted++;await sessionDelay;return send(user);}
     if(path==="/chats"){
       listStarted++;
       const stage=listMode;
@@ -939,6 +942,25 @@ async function loadingChecks(viewport, mode) {
     if(path.endsWith("/presence"))return send({connected:true});
     return send({},path.startsWith("/e2ee/")?503:200);
   },{colorScheme:mode});
+  await p.addInitScript(mode=>{
+    localStorage.setItem("bliss.appearance",JSON.stringify({theme:mode}));
+    localStorage.setItem("vite-ui-theme",mode==="dark"?"light":"dark");
+    // Samples actual rendered frames until the first successful/error transition.
+    window.__qaLoadFrames=[];
+    const observe=()=>{
+      if(window.__qaLoadFrames.length>=300)return;
+      const root=document.getElementById("root");
+      const loader=root?.querySelector("[data-bliss-startup]");
+      if(root?.firstElementChild)window.__qaLoadFrames.push({
+        loader:!!loader,
+        falseEmpty:/No chats yet|Start your first chat/.test(root.textContent||""),
+        dark:document.documentElement.classList.contains("dark"),
+      });
+      requestAnimationFrame(observe);
+    };requestAnimationFrame(observe);
+  },mode);
+  await p.route(url=>url.origin===base.origin&&(url.pathname==="/src/main.tsx"||/^\/assets\/index-.*\.js$/.test(url.pathname)),async route=>{await bundleDelay;await route.continue();});
+  const startup=p.locator('[data-bliss-startup]');
   const listFeedback=p.locator('[data-load-kind="chats"]').first();
   const historyFeedback=p.locator('[data-load-kind="history"]');
   const intro=p.getByText("No chats yet",{exact:true});
@@ -951,16 +973,32 @@ async function loadingChecks(viewport, mode) {
   };
   const refresh=()=>p.evaluate(()=>window.dispatchEvent(new Event("bliss:e2ee-restored")));
   try {
-    await p.goto(new URL("/chat",base).href);
-    await listFeedback.waitFor();
-    assert.equal(await listFeedback.getAttribute("data-chat-load"),"loading");
+    await p.goto(new URL("/chat",base).href,{waitUntil:"commit"});
+    await startup.waitFor();
+    assert.equal(await startup.getByText("Preparing Bliss…").count(),1);
+    // The pre-bundle HTML shell must match the chosen mode, independently of React.
+    await p.waitForFunction(mode=>document.documentElement.classList.contains(mode),mode);
+    const shellColor=await startup.evaluate(e=>getComputedStyle(e).backgroundColor);
+    assert.notEqual(shellColor,"rgba(0, 0, 0, 0)");
+    releaseBundle();
+    for(let i=0;i<60&&!sessionStarted;i++)await p.waitForTimeout(50);
+    assert.ok(sessionStarted>=1);
+    assert.ok(await startup.isVisible(),"session check must keep the preparation shell");
+    assert.equal(await startup.evaluate(e=>getComputedStyle(e).backgroundColor),shellColor);
+    releaseSession();
+    for(let i=0;i<60&&!listStarted;i++)await p.waitForTimeout(50);
+    assert.ok(listStarted>=1);
+    assert.ok(await startup.isVisible(),"initial chat preparation must keep the shell");
+    assert.equal(await startup.evaluate(e=>getComputedStyle(e).backgroundColor),shellColor);
     assert.equal(await intro.count(),0);
     assert.equal(await p.getByText("Start your first chat",{exact:true}).count(),0);
-    for(let i=0;i<30&&!listStarted;i++)await p.waitForTimeout(50);
-    assert.ok(listStarted>=1);
+    const frames=await p.evaluate(()=>window.__qaLoadFrames);
+    assert.ok(frames.length>0);
+    assert.ok(frames.every(f=>f.loader&&!f.falseEmpty&&f.dark===(mode==="dark")),"startup flashed an intermediate UI");
     // A failed initial list is not a new-account/onboarding screen.
     listMode="fail";releaseList();
     await p.locator('[data-load-kind="chats"][data-chat-load="error"]').first().waitFor();
+    await startup.waitFor({state:"hidden"});
     assert.equal(await intro.count(),0);
     listMode="rows";
     const retryList=listFeedback.getByRole("button",{name:"Retry loading chats"});
@@ -1050,9 +1088,127 @@ async function loadingChecks(viewport, mode) {
     await shot(p,`qa-loading-empty-${viewport.width}-${mode}`);
     console.log(`Loading QA: ${viewport.width}×${viewport.height} ${mode} — delayed, error/retry, true empty, stale cache, search/archive, switching and draft/receipt checks`);
   } finally {
-    releaseList();releaseA();
+    releaseList();releaseA();releaseBundle();releaseSession();
     await p.context().close();
   }
+}
+
+// Collect frames and DOM updates while a controlled dialog closes. A hidden
+// (or already unmounted) portal is safe; a visible closed layer or changed
+// title is the regression the user saw in Brave.
+async function watchDialogExit(p, purpose, title, action) {
+  const selector=`[data-bliss-dialog-purpose="${purpose}"]`;
+  await p.evaluate(({selector,title})=>{
+    const problems=new Set();let samples=0,raf;
+    const visible=el=>{const style=getComputedStyle(el),box=el.getBoundingClientRect();return style.display!=="none"&&style.visibility!=="hidden"&&box.width>0&&box.height>0;};
+    const sample=()=>{
+      samples++;
+      for(const layer of document.querySelectorAll('[data-bliss-dialog-layer][data-state="closed"]')){
+        if(visible(layer))problems.add("visible closed "+layer.getAttribute("data-bliss-dialog-layer"));
+      }
+      for(const dialog of document.querySelectorAll(selector)){
+        if(!visible(dialog))continue;
+        const label=document.getElementById(dialog.getAttribute("aria-labelledby"))?.textContent?.trim()||dialog.querySelector("h2")?.textContent?.trim()||"";
+        if(label!==title)problems.add("changed visible title: "+label);
+        if(title==="Theme"&&dialog.textContent.includes("These preferences are not available yet."))problems.add("settings fallback showing");
+      }
+    };
+    const observer=new MutationObserver(sample);
+    observer.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+    const loop=()=>{sample();raf=requestAnimationFrame(loop);};loop();
+    window.__blissDialogExitFinish=()=>{observer.disconnect();cancelAnimationFrame(raf);sample();return {samples,problems:[...problems]};};
+  },{selector,title});
+  await action();
+  await p.locator(selector).waitFor({state:"hidden"});
+  await p.waitForTimeout(260);
+  const frames=await p.evaluate(()=>window.__blissDialogExitFinish());
+  assert.ok(frames.samples>1);
+  assert.deepEqual(frames.problems,[],`${purpose}: ${title}`);
+}
+
+async function dialogChecks(viewport,mode,reducedMotion) {
+  const user={id:"dialog-user",name:"Dialog fixture",email:"dialog@example.invalid",avatar:"",about:""};
+  const chat={id:"1",name:"Dialog QA contact",avatar:"",lastMessage:"Dialog message",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const mutations=[];
+  const p=await page(viewport,async(r,path)=>{
+    const method=r.request().method(),send=(body,status=200)=>r.fulfill({status,json:body});
+    if(method==="POST"&&(path==="/groups"||path==="/chats"||path.endsWith("/delete-messages")))mutations.push(path);
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/1/messages")return send([{id:"11",text:"Dialog message",timestamp:1700000000,isOwn:true,status:"read"}]);
+    if(path==="/chats/1/devices")return send({encrypted:false,members:[{userId:user.id,name:user.name,me:true}],devices:[]});
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/profile")return send(user);
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(path==="/events")return r.abort();
+    if(path.endsWith("/presence"))return send({connected:true});
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,reducedMotion});
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(chat.name,{exact:true}).first().click();
+    await visibleMessageText(p,"Dialog message");
+    const clearOpen=async()=>{await menu(p).click();await item(p,"Clear chat").click();await clear(p).waitFor();};
+    for(const method of ["cancel","escape","close","outside","cancel"]){
+      await clearOpen();
+      if(reducedMotion==="reduce")assert.equal(await clear(p).evaluate(e=>getComputedStyle(e).animationName),"none");
+      assert.match(await clear(p).innerText(),/Other participants keep their history/);
+      await watchDialogExit(p,"chat-confirm","Clear chat?",async()=>{
+        if(method==="cancel")await clear(p).getByRole("button",{name:"Cancel"}).click();
+        else if(method==="close")await clear(p).getByRole("button",{name:"Close",exact:true}).click();
+        else if(method==="outside")await p.mouse.click(3,3);
+        else await p.keyboard.press("Escape");
+      });
+      await focusIs(menu(p));
+      await visibleMessageText(p,"Dialog message");
+    }
+    await menu(p).click();await item(p,"Select messages").click();
+    await p.getByRole("button",{name:"Select message Dialog message"}).click();
+    const deleteButton=p.getByRole("button",{name:"Delete selected"});
+    await deleteButton.click();
+    const deletion=p.getByRole("dialog",{name:"Delete 1 selected?"});
+    await deletion.waitFor();
+    await watchDialogExit(p,"chat-confirm","Delete 1 selected?",()=>deletion.getByRole("button",{name:"Cancel"}).click());
+    await focusIs(deleteButton);
+    await p.getByRole("button",{name:"Cancel selection"}).click();
+    if(viewport.width<768)await p.getByRole("button",{name:"Back to conversations"}).click();
+
+    await p.getByRole("button",{name:"Settings",exact:true}).click();
+    const appearanceTrigger=p.getByRole("button",{name:/Theme Mode, colour/});
+    await appearanceTrigger.click();
+    const appearance=p.getByRole("dialog",{name:"Theme",exact:true});
+    await appearance.waitFor();
+    await watchDialogExit(p,"settings-section","Theme",()=>p.keyboard.press("Escape"));
+    await focusIs(appearanceTrigger);
+    await appearanceTrigger.click();await appearance.waitFor();
+    await watchDialogExit(p,"settings-section","Theme",()=>appearance.getByRole("button",{name:"Close",exact:true}).click());
+    await focusIs(appearanceTrigger);
+    if(viewport.width<768){
+      await p.getByRole("button",{name:"Back",exact:true}).click();
+      const back=p.getByRole("button",{name:"Back to conversations"});
+      if(await back.isVisible())await back.click();
+    }
+    await p.getByRole("button",{name:"New conversation"}).click();
+    const groupTrigger=p.getByRole("button",{name:"New Group",exact:true});
+    await groupTrigger.click();
+    const group=p.getByRole("dialog",{name:"New Group",exact:true});
+    await group.waitFor();
+    await group.getByPlaceholder("Group name").fill("Cancelled fixture group");
+    await group.getByPlaceholder("Registered emails, comma separated").fill("fixture@example.invalid");
+    await watchDialogExit(p,"new-conversation","New Group",()=>group.getByRole("button",{name:"Close",exact:true}).click());
+    await focusIs(groupTrigger);
+    const contactTrigger=p.getByRole("button",{name:"New Contact",exact:true});
+    await contactTrigger.click();
+    const contact=p.getByRole("dialog",{name:"New Contact",exact:true});
+    await contact.waitFor();
+    await watchDialogExit(p,"new-conversation","New Contact",()=>p.keyboard.press("Escape"));
+    await focusIs(contactTrigger);
+    await groupTrigger.click();await group.waitFor();
+    assert.equal(await group.getByPlaceholder("Group name").inputValue(),"");
+    await watchDialogExit(p,"new-conversation","New Group",()=>p.keyboard.press("Escape"));
+    assert.deepEqual(mutations,[],"cancelled dialog must never create or delete data");
+    console.log(`Dialog QA: ${viewport.width}×${viewport.height} ${mode} reduced-motion=${reducedMotion} — close frames, focus, repeated open/close, no mutations`);
+  } finally {await p.context().close();}
 }
 
 try {
@@ -1083,6 +1239,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "loading") {
     await loadingChecks({width:1024,height:576},"light");
     await loadingChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "dialogs") {
+    await dialogChecks({width:1024,height:576},"light","no-preference");
+    await dialogChecks({width:390,height:640},"dark","reduce");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

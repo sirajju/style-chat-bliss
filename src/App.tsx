@@ -4,7 +4,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { LoaderProvider } from "@/contexts/LoaderContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
-import GlobalLoader from "@/components/GlobalLoader";
 import LoadingBar from "@/components/LoadingBar";
 import GlobalMaintenanceTimer from "@/components/GlobalMaintenanceTimer";
 import { useLoader } from "@/contexts/LoaderContext";

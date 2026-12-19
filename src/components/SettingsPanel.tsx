@@ -288,8 +288,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         </div>
       </div></div>
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
-        <DialogContent onCloseAutoFocus={event => {
-          if (sectionTrigger.current?.isConnected) { event.preventDefault(); sectionTrigger.current.focus(); }
+        <DialogContent data-bliss-dialog-purpose="settings-section" onCloseAutoFocus={event => {
+          if (document.querySelector('[data-bliss-dialog-purpose="settings-section"][data-state="open"]')) { event.preventDefault(); return; }
+          if (sectionTrigger.current?.isConnected) { event.preventDefault(); sectionTrigger.current.focus({ preventScroll: true }); }
           sectionTrigger.current = null;
         }} closeClassName={section === "Theme" ? "right-3 top-3 grid h-10 w-10 place-items-center rounded-lg opacity-100 hover:bg-muted" : undefined}
         className={`w-[calc(100%-1.5rem)] rounded-2xl ${section === "Theme" ? "max-h-[94dvh] flex max-w-[56rem] flex-col gap-0 overflow-hidden p-0" : "max-h-[90dvh] overflow-y-auto p-4 sm:p-6"}`}>

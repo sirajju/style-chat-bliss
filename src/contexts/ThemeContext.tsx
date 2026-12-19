@@ -47,13 +47,23 @@ type ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined);
 
+const isTheme = (value: unknown): value is Theme => value === "light" || value === "dark" || value === "system";
+
 function readLocal(legacyKey: string): Appearance {
+  let saved: Partial<Appearance> | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Partial<Appearance> | null;
-    if (saved) return { ...DEFAULTS, ...saved, wallpaper: { ...DEFAULTS.wallpaper, ...saved.wallpaper } };
-  } catch { /* corrupt value: use defaults */ }
-  const legacy = localStorage.getItem(legacyKey) as Theme | null;
-  return { ...DEFAULTS, theme: legacy === 'dark' || legacy === 'light' ? legacy : 'system' };
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (value && typeof value === "object" && !Array.isArray(value)) saved = value;
+  } catch { /* corrupt or inaccessible storage */ }
+  let mode: Theme = "system";
+  if (isTheme(saved?.theme)) mode = saved.theme;
+  else {
+    try {
+      const legacy = localStorage.getItem(legacyKey);
+      if (isTheme(legacy)) mode = legacy;
+    } catch { /* fall back to system, as the pre-paint shell does */ }
+  }
+  return { ...DEFAULTS, ...saved, theme: mode, wallpaper: { ...DEFAULTS.wallpaper, ...saved?.wallpaper } };
 }
 
 export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props }: ThemeProviderProps) {
@@ -87,8 +97,10 @@ export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props
   }, [dark, appearance.accent, appearance.fontSize]);
 
   const persist = useCallback((next: Appearance) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    localStorage.setItem(storageKey, next.theme);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(storageKey, next.theme);
+    } catch { /* appearance still works for this session */ }
     if (!synced.current) return;
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {

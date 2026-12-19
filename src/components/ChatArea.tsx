@@ -75,7 +75,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const clearThrough = useRef("");
   const root = useRef<HTMLDivElement>(null);
-  const clearOrigin = useRef(false);
+  const confirmTrigger = useRef<HTMLButtonElement | null>(null);
   const [confirm, setConfirm] = useState<"clear" | "delete" | null>(null);
   const [forward, setForward] = useState<string[] | null>(null);
   const selected = messages.filter(m => selection?.has(m.id));
@@ -287,24 +287,25 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
           <Button variant="ghost" size="icon" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={20}/></Button>
           <span className="flex-1 text-sm font-semibold" aria-live="polite">{selected.length} selected</span>
           <Button variant="ghost" size="icon" aria-label="Forward selected" title="Forward" disabled={busy || !selected.length} onClick={() => beginForward(selected)}><Forward size={20}/></Button>
-          <Button variant="ghost" size="icon" aria-label="Delete selected" title="Delete" disabled={busy || !selected.length} onClick={() => setConfirm("delete")}><Trash2 size={20}/></Button>
+          <Button variant="ghost" size="icon" aria-label="Delete selected" title="Delete" disabled={busy || !selected.length} onClick={event => { confirmTrigger.current = event.currentTarget; setConfirm("delete"); }}><Trash2 size={20}/></Button>
         </div>
       ) : <ChatHeader historyAvailable={historyLoad.hasSnapshot && (messages.length > 0 || canShowEmpty(historyLoad))} onSelectMessages={() => setSelection(new Set())} onClear={() => {
         if (!historyLoad.hasSnapshot || (!messages.length && !canShowEmpty(historyLoad))) return;
         if (!messages.length) return toast({ title: "Chat already empty" });
         clearThrough.current = messages.at(-1)!.id;
-        clearOrigin.current = true;
+        confirmTrigger.current = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]") ?? null;
         setConfirm("clear");
       }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
-        <DialogContent className="max-w-sm w-[calc(100%-1.5rem)] rounded-xl" onCloseAutoFocus={event => {
-          if (clearOrigin.current) {
-            clearOrigin.current = false;
-            const trigger = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]");
-            if (trigger) { event.preventDefault(); trigger.focus(); }
-          }
+        <DialogContent data-bliss-dialog-purpose="chat-confirm" className="max-w-sm w-[calc(100%-1.5rem)] rounded-xl" onCloseAutoFocus={event => {
+          // A delayed focus callback from a previous close must not steal focus
+          // from a rapidly reopened confirmation.
+          if (document.querySelector('[data-bliss-dialog-purpose="chat-confirm"][data-state="open"]')) { event.preventDefault(); return; }
+          const trigger = confirmTrigger.current;
+          confirmTrigger.current = null;
+          if (trigger?.isConnected) { event.preventDefault(); trigger.focus({ preventScroll: true }); }
         }}>
           <DialogHeader className="text-left pr-6"><DialogTitle>{confirm === "clear" ? "Clear chat?" : `Delete ${selected.length} selected?`}</DialogTitle></DialogHeader>
           <DialogDescription className="leading-relaxed">

@@ -3,11 +3,12 @@ import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
 import { e2ee } from "@/lib/e2ee-client";
-import { beginLoad, createLatestRequests, failLoad, initialLoad, readyLoad, type LoadState } from "@/lib/chat-load-state";
+import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
+import GlobalLoader from "@/components/GlobalLoader";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
@@ -121,6 +122,7 @@ const Index = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const preview = import.meta.env.DEV && location.pathname === "/preview";
+  const accountId = useContext(AccountIdContext);
   const {fetch} = useAxios();
   const {toast} = useToast();
   const [busy, setBusy] = useState(false);
@@ -151,9 +153,11 @@ const Index = () => {
     void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
   },[preview,fetch,navigate]);
   useEffect(() => {
-    if (preview) return;
-    void fetch("/auth/get-session").then(r => { if (r.status === 200 && r.data?.id) void e2ee.start(String(r.data.id)); });
-  }, [preview, fetch]);
+    // Protected already confirmed this account. Avoid a redundant session
+    // request whose transient failure could leave encrypted preview preparation
+    // waiting forever for e2ee.start().
+    if (!preview && accountId) void e2ee.start(String(accountId));
+  }, [preview, accountId]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
   const [chatLoad, setChatLoad] = useState<LoadState>(() => preview ? readyLoad : initialLoad);
   const [historyLoads, setHistoryLoads] = useState<Record<string, LoadState>>({});
@@ -166,7 +170,6 @@ const Index = () => {
   }, []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
-  const accountId = useContext(AccountIdContext);
   const { refreshAppearance } = useTheme();
   useEffect(() => { if (!preview && accountId) void refreshAppearance(); }, [preview, accountId, refreshAppearance]);
   const [drafts, setDrafts] = useState(() => readDrafts(accountId));
@@ -208,7 +211,7 @@ const Index = () => {
     try {
       const {status,data} = await fetch("/chats");
       if(status !== 200 || !Array.isArray(data)) throw Error("Chats unavailable");
-      next = await e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)})));
+      next = await withPreparationDeadline(e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)}))));
     } catch {
       if (current()) setChatLoad(failLoad);
       return null;
@@ -622,6 +625,10 @@ const Index = () => {
         );
     }
   };
+
+  // Continue the same screen that covered the initial auth/JS preparation,
+  // until the first chat list is decrypted or a failure needs user attention.
+  if (!preview && activePanel === "chat" && needsPreparation(chatLoad)) return <GlobalLoader />;
 
   return (
     <div className="h-[100dvh] overflow-hidden bg-background">
