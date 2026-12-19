@@ -1,3 +1,4 @@
+import { EmojiGlyph } from "@/components/emoji/PackedEmoji";
 import { useState } from "react";
 import { Plus, SmilePlus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -20,7 +21,7 @@ export function ReactionPills({ reactions, isOwn, onReact }: { reactions?: React
           aria-label={`${r.emoji} ${r.count}: ${who(r)}${r.mine ? ". Remove your reaction" : `. React with ${r.emoji}`}`}
           aria-pressed={!!r.mine}
           className={`relative z-[1] flex h-6 items-center gap-1 rounded-full border px-1.5 text-xs shadow-sm transition ${r.mine ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60" : "border-border bg-card"} hover:scale-105 focus-visible:outline focus-visible:outline-2 disabled:hover:scale-100`}>
-          <span className="text-sm leading-none">{r.emoji}</span>
+          <span className="text-sm leading-none"><EmojiGlyph emoji={r.emoji} /></span>
           {r.count > 1 && <span className="tabular-nums text-muted-foreground">{r.count}</span>}
         </button>
       ))}
@@ -36,7 +37,7 @@ export function ReactionPicker({ reactions, onReact, align }: { reactions?: Reac
   const pick = (emoji: string) => { onReact(emoji === mine ? "" : emoji); setOpen(false); };
   const button = (emoji: string) => (
     <button key={emoji} type="button" onClick={() => pick(emoji)} aria-label={emoji === mine ? `Remove ${emoji}` : `React with ${emoji}`} aria-pressed={emoji === mine}
-      className={`grid h-9 w-9 place-items-center rounded-full text-xl transition hover:scale-125 hover:bg-muted focus-visible:outline focus-visible:outline-2 ${emoji === mine ? "bg-emerald-100 dark:bg-emerald-900/60" : ""}`}>{emoji}</button>
+      className={`grid h-9 w-9 place-items-center rounded-full text-xl transition hover:scale-125 hover:bg-muted focus-visible:outline focus-visible:outline-2 ${emoji === mine ? "bg-emerald-100 dark:bg-emerald-900/60" : ""}`}><EmojiGlyph emoji={emoji} /></button>
   );
   return (
     <Popover open={open} onOpenChange={o => { setOpen(o); if (!o) setMore(false); }}>

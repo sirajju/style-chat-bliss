@@ -3,6 +3,8 @@ import { useId, type ReactNode } from "react";
 import { useTheme, type FontSize } from "@/contexts/ThemeContext";
 import { ACCENTS } from "@/lib/appearance";
 import { THEME_MODES } from "@/lib/theme-modes";
+import { EMOJI_PACKS } from '@/lib/emoji/packs';
+import { EmojiGlyph } from '@/components/emoji/PackedEmoji';
 import { WallpaperPicker } from "./WallpaperPicker";
 
 const SIZES: { id: FontSize; label: string; sample: string }[] = [
@@ -28,7 +30,7 @@ const CheckMark = ({ selected }: { selected: boolean }) => (
 
 /** Shared mode preference, accent, text size and wallpaper; synced to the account. */
 export function AppearanceSettings({ signedIn }: { signedIn: boolean }) {
-  const { appearance, updateAppearance, setTheme } = useTheme();
+  const { appearance, updateAppearance, setTheme, emojiPack, setEmojiPack } = useTheme();
   const id = useId();
   return (
     <div className="space-y-6">
@@ -71,13 +73,28 @@ export function AppearanceSettings({ signedIn }: { signedIn: boolean }) {
               ))}
             </div>
           </fieldset>
+          <fieldset className="min-w-0">
+            <legend className="mb-2 text-sm font-semibold">Emoji pack</legend>
+            <div className="space-y-2">
+              {EMOJI_PACKS.map(pack => (
+                <Choice key={pack.id} name={id + "-emoji"} value={pack.id} checked={emojiPack === pack.id} select={() => setEmojiPack(pack.id)}>
+                  <div className="flex w-full items-center gap-2 text-left">
+                    <span aria-hidden="true" className="flex shrink-0 gap-0.5 text-lg"><EmojiGlyph emoji="😀" pack={pack.id} /><EmojiGlyph emoji="❤️" pack={pack.id} /></span>
+                    <span className="min-w-0 flex-1"><span className="block font-medium">{pack.label}</span><span className="block text-xs text-muted-foreground">{pack.description}</span></span>
+                    <CheckMark selected={emojiPack === pack.id} />
+                  </div>
+                </Choice>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Changes this device only. Other people see emoji in their own style. <a className="underline" href="emoji-licenses/twemoji.txt" target="_blank" rel="noreferrer">Twemoji license</a> · <a className="underline" href="emoji-licenses/noto.txt" target="_blank" rel="noreferrer">Noto license</a></p>
+          </fieldset>
         </div>
         <section className="min-w-0 space-y-2 md:border-l md:pl-6">
           <h3 className="text-sm font-semibold">Wallpaper</h3>
           <WallpaperPicker signedIn={signedIn} />
         </section>
       </div>
-      {!signedIn && <p className="text-sm text-muted-foreground">Sign in to keep these settings on all your devices and to upload your own pictures.</p>}
+      {!signedIn && <p className="text-sm text-muted-foreground">Sign in to sync mode, colour, text size and wallpaper across devices and to upload your own pictures.</p>}
     </div>
   );
 }

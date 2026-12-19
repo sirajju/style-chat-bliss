@@ -1,3 +1,4 @@
+import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import { useCallback, useEffect, useState } from "react";
 import { Star, StarOff, Users } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -118,7 +119,7 @@ export function StarredMessages({ onOpen }: { onOpen: (chatId: string, messageId
                       <span className="ml-auto shrink-0">{when(m.timestamp)}</span>
                     </span>
                     <span className={`mt-1.5 block w-fit max-w-full rounded-lg px-3 py-2 text-sm shadow-sm ${m.isOwn ? "ml-auto bg-emerald-100 text-emerald-950 dark:bg-emerald-900/60 dark:text-emerald-50" : "bg-card"}`}>
-                      <span className="line-clamp-4 whitespace-pre-wrap break-words">{messageSummary(m as unknown as Message) || " "}</span>
+                      <span className="line-clamp-4 whitespace-pre-wrap break-words"><PackedEmojiText text={messageSummary(m as unknown as Message) || " "} /></span>
                     </span>
                   </button>
                   <Button size="icon" variant="ghost" className="mt-1 h-8 w-8 shrink-0 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"

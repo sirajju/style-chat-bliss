@@ -467,6 +467,67 @@ async function mediaChecks(viewport, mode) {
   await p.context().close();
 }
 
+async function emojiChecks(viewport, mode) {
+  const p = await page(viewport);
+  await p.goto(new URL("/preview", base).href);
+  await theme(p, mode === "dark" ? "Dark" : "Light");
+  await p.getByText("Sarah Johnson",{exact:true}).first().click();
+  const trigger = p.getByRole("button",{name:"Choose emoji"});
+  await trigger.focus(); await p.keyboard.press("Enter");
+  const picker = p.getByRole("dialog",{name:"Emoji picker"});
+  await picker.waitFor(); await p.waitForTimeout(250); await fits(picker,p);
+  const pack = picker.getByRole("combobox",{name:"Emoji pack"});
+  assert.equal(await pack.inputValue(),"twemoji");
+  const search = picker.getByRole("textbox",{name:"Search emoji"});
+  await search.fill("grinning");
+  const grin = picker.getByRole("button",{name:"Insert grinning 😀"});
+  await grin.waitFor();
+  const tw = await grin.locator("[data-emoji-glyph]").evaluate(e=>getComputedStyle(e).backgroundImage);
+  assert.match(tw,/twemoji-0/);
+  await pack.selectOption("noto");
+  const noto = await grin.locator("[data-emoji-glyph]").evaluate(e=>getComputedStyle(e).backgroundImage);
+  assert.match(noto,/noto-0/); assert.notEqual(noto,tw);
+  await search.fill("zzzz"); await picker.getByRole("status").waitFor();
+  await search.fill("grinning"); await grin.focus(); await p.keyboard.press("Enter");
+  await picker.waitFor({state:"hidden"});
+  const composer = p.getByPlaceholder("Type a message...");
+  assert.equal(await composer.inputValue(),"😀"); await focusIs(composer);
+  // Supplementary, combining and joined sequences must stay intact.
+  const message = "😀 ❤️ 👍🏼 👨‍👩‍👧‍👦 🏳️‍🌈 text";
+  await composer.fill(message);
+  await p.getByRole("button",{name:"Send message"}).click();
+  await visibleMessageText(p,message);
+  const body = p.locator("[data-message-body]").filter({hasText:"👍🏼"}).last();
+  assert.equal(await body.locator("[data-emoji-glyph]").count(),2);
+  assert.equal(await body.locator("[data-emoji-pack=noto]").count(),2);
+  await trigger.click(); await picker.waitFor();
+  await pack.selectOption("system");
+  assert.equal(await body.locator("[data-emoji-glyph]").count(),0);
+  await pack.selectOption("twemoji");
+  assert.equal(await body.locator("[data-emoji-pack=twemoji]").count(),2);
+  await search.fill("heart");
+  await p.waitForTimeout(300); await fits(picker,p); await shot(p,`emoji-${viewport.width}-${mode}`);
+  await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"}); await focusIs(trigger);
+  // Persist across reload without any account write.
+  await p.reload();
+  await p.getByText("Sarah Johnson",{exact:true}).first().click();
+  await trigger.click(); await picker.waitFor();
+  assert.equal(await pack.inputValue(),"twemoji");
+  await p.keyboard.press("Escape");
+  if(viewport.width<768) await p.getByRole("button",{name:"Back to conversations"}).click();
+  await p.getByRole("button",{name:"Settings",exact:true}).click();
+  await p.getByRole("button",{name:/Theme Mode, colour/}).click();
+  const appearance = p.getByRole("dialog",{name:"Theme",exact:true});
+  const choices = appearance.getByRole("group",{name:"Emoji pack"});
+  const twRadio = choices.getByRole("radio",{name:/Twemoji/});
+  assert.equal(await twRadio.isChecked(),true);
+  await twRadio.focus(); await p.keyboard.press("ArrowDown");
+  assert.equal(await choices.getByRole("radio",{name:/Noto/}).isChecked(),true);
+  assert.equal(await p.evaluate(()=>localStorage.getItem("bliss.emoji-pack")),"noto");
+  await p.context().close();
+  console.log(`Emoji packs: ${viewport.width}×${viewport.height} ${mode} — search, keyboard, selection, Unicode fallback, appearance and reload passed`);
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -478,6 +539,10 @@ try {
     for(const [width,height,mode] of sizes) {
       if(!process.env.BLISS_UI_WIDTH || Number(process.env.BLISS_UI_WIDTH) === width) await mediaChecks({width,height},mode);
     }
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "emoji") {
+    await emojiChecks({width:1024,height:576},"light");
+    await emojiChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

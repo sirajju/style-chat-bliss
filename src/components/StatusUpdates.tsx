@@ -1,3 +1,4 @@
+import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import { useEffect, useState } from "react";
 import { CircleDashed } from "lucide-react";
 import { Button } from "./ui/button";
@@ -157,7 +158,7 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
             className="rounded-xl bg-muted p-4 break-words"
           >
             <strong>{item.own ? "My status" : item.name}</strong>
-            <p className="whitespace-pre-wrap my-2">{item.text}</p>
+            <p className="whitespace-pre-wrap my-2"><PackedEmojiText text={item.text} /></p>
             <span className="text-xs text-muted-foreground">
               Expires {new Date((item.created + 86400) * 1000).toLocaleString()}
             </span>

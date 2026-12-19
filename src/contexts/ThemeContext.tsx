@@ -1,5 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { normalizeEmojiPack, type EmojiPack } from '@/lib/emoji/packs';
+
+const EMOJI_PACK_KEY = 'bliss.emoji-pack';
+
 type Theme = 'dark' | 'light' | 'system';
 export type Accent = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber' | 'slate';
 export type FontSize = 'small' | 'medium' | 'large';
@@ -37,6 +41,8 @@ type ThemeProviderState = {
   refreshAppearance: () => Promise<void>;
   /** The resolved dark mode. */
   dark: boolean;
+  emojiPack: EmojiPack;
+  setEmojiPack: (pack: EmojiPack) => void;
 };
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined);
@@ -52,6 +58,14 @@ function readLocal(legacyKey: string): Appearance {
 
 export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props }: ThemeProviderProps) {
   const [appearance, setAppearance] = useState<Appearance>(() => readLocal(storageKey));
+  const [emojiPack, setPack] = useState<EmojiPack>(() => {
+    try { return normalizeEmojiPack(localStorage.getItem(EMOJI_PACK_KEY)); }
+    catch { return normalizeEmojiPack(null); }
+  });
+  const setEmojiPack = useCallback((pack: EmojiPack) => {
+    setPack(pack);
+    try { localStorage.setItem(EMOJI_PACK_KEY, pack); } catch { /* session preference still works */ }
+  }, []);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const synced = useRef(false); // the account's settings have been loaded
   const saveTimer = useRef<number>();
@@ -106,8 +120,8 @@ export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props
   const value = useMemo<ThemeProviderState>(() => ({
     theme: appearance.theme,
     setTheme: (theme: Theme) => updateAppearance({ theme }),
-    appearance, updateAppearance, refreshAppearance, dark,
-  }), [appearance, updateAppearance, refreshAppearance, dark]);
+    appearance, updateAppearance, refreshAppearance, dark, emojiPack, setEmojiPack,
+  }), [appearance, updateAppearance, refreshAppearance, dark, emojiPack, setEmojiPack]);
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>

@@ -4,6 +4,10 @@
 
 Work exclusively on development; main is the original design reference. Preserve emerald/teal/cyan gradients, typography, avatar treatments, existing layout and branding. Improve unfinished components using existing shadcn primitives; no generic redesign or misleading success states.
 
+## Current priority queue
+
+Follow the [December 19 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one item at a time. Emoji packs take priority, followed by independently verified encrypted video streaming, status media, link-preview privacy, history transfer, forward secrecy, encrypted reactions/metadata, measured performance, and local GIFs. Groups remain on hold.
+
 ## Current pass
 - Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.
 - Improve reply and pinned-message presentation; extend existing theme tokens.

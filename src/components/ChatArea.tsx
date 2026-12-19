@@ -1,3 +1,4 @@
+import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import {ReportDialog} from "./MessageReports";
 
 import type { ChatDraft } from "@/lib/chat-drafts";
@@ -263,7 +264,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         clearOrigin.current = true;
         setConfirm("clear");
       }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
-      {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
+      {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
         <DialogContent className="max-w-sm w-[calc(100%-1.5rem)] rounded-xl" onCloseAutoFocus={event => {
@@ -318,7 +319,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
               {reply ? (reply.isOwn ? "You" : reply.author || selectedChat.name) : "Original message unavailable"}
             </p>
             <p className="truncate text-sm text-muted-foreground">
-              {reply ? reply.text || reply.attachment?.name : "Cancel reply to send as a new message."}
+              <PackedEmojiText text={reply ? reply.text || reply.attachment?.name || "" : "Cancel reply to send as a new message."} />
             </p>
           </div>
           <Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => onDraftChange({ replyId: undefined })}>

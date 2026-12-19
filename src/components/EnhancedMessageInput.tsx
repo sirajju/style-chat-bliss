@@ -152,7 +152,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
           
           {/* Emoji Picker */}
           <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
-            <EmojiPicker onEmojiSelect={handleEmojiSelect} />
+            <EmojiPicker onEmojiSelect={handleEmojiSelect} disabled={disabled || voiceBusy} />
           </div>
         </div>
 

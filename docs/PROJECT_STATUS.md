@@ -448,3 +448,29 @@ On hold (group features, by request):
 - [ ] Enable the off-machine backup timer in `ops/` and run a restore drill on the target host.
 - [ ] CI that runs `npm run build:ubuntu` and the Go race tests on each PR.
 - [ ] Decide when `development` is promoted.
+
+## Priority queue — December 19, 2026
+
+Work through the following in order, with a separate, verified change for each.
+Latest compact message metadata landed in development at `9a1765a`.
+
+1. **Emoji packs (implemented in source):** default Twemoji, optional Noto and System; 239 common emoji in each bundled artwork set, native fallback for other graphemes. Searchable picker, selected style in Appearance, local preference only; message text, reactions and encrypted payloads remain Unicode. License notices in `public/emoji-licenses`.
+2. **Encrypted video streaming and seeking:** inspect the existing encryption format; design authenticated, independently verified ranges, with compatibility and tamper tests before replacing full-file decryption.
+3. **Photo/video status:** preserve 24-hour access policy and encrypted media; cover upload, playback, expiry and cleanup.
+4. **Encrypted link previews:** client-controlled privacy, explicit disclosure of any external fetch, no plaintext URL sent to the server in encrypted chats.
+5. **Device-to-device history transfer:** authenticated device pairing, encrypted transfer, integrity and conflict handling, no unintended live imports.
+6. **Forward secrecy:** dedicated, reviewed protocol migration and recovery/compatibility design. Do not claim that existing encryption already offers forward secrecy.
+7. **Encrypted reactions and metadata:** define leakage and migration boundaries; avoid breaking existing receipts, privacy or message operations.
+8. **Measured performance/memory:** baseline and improve Go RSS, media memory, SQLite and long-chat rendering.
+9. **Local GIF pack:** licensed bundled or user-owned assets, no external tracking or automatic remote search.
+
+Groups remain on hold. Do not deploy automatically, touch real data, or merge to main. Verify branch and build provenance for every change.
+
+### Emoji pack artwork provenance
+
+- Twemoji v16.0.1, commit `50c7abfe6813680455781862f7b34305cd1eb9f5`, original SVGs retrieved by exact GitHub blob SHA.
+- Noto Color Emoji v2.051, revision `e92753bfa55fd449e427d4d325f9c8c40408c74e`, font SHA-256 `dac5c27651082d6c53dab5081f50d2022ddf6877d730fa919cf6a4fc2af22de0`.
+- Rasterized artwork (Inkscape/Pillow), 48px square sprite cells with transparent padding, five local WebP atlases per pack. No third-party image request is required. Vite includes these assets in the versioned offline shell. Approximately 744 KiB total sprite data.
+- Composition uses the usual native text input. Packed styles take effect in supported read-only emoji surfaces (including chat rows, bubbles, replies, reactions, starred messages and text status); uncatalogued graphemes are native, as are URL text and some secondary surfaces. No backend or API changes.
+
+Verification: TypeScript check, production Vite build, all 19 unit tests, edited-file ESLint error check, and full isolated Chromium regression passed (1024×576 light/dark, 390×640 mobile dark/light, 320×568 light, mocked API fixture). Emoji-specific checks cover search, keyboard, selection, grapheme fallback, unchanged Unicode, settings and reload. Physical device and live account tests remain pending. No server deployment or data change.
