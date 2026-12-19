@@ -1410,6 +1410,87 @@ async function dateDownloadChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+// Exercise the actual React call screen and return handoff. Media/RTC and HTTP
+// are isolated fixtures: this is lifecycle UI testing, not real audio quality.
+async function callEndChecks(viewport, mode) {
+  const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
+  const chat={id:"2",name:"Call fixture contact",lastMessage:"Previous message",timestamp:1700000000,unreadCount:0,encrypted:false};
+  let status="accepted", kinds=[];
+  const call=()=>({id:"call-fixture",chatId:"2",caller:mode==="light"?"100":"101",callee:mode==="light"?"101":"100",
+    callerName:mode==="light"?user.name:chat.name,calleeName:mode==="light"?chat.name:user.name,mode:"video",status});
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,code=200)=>route.fulfill({status:code,json:body});
+    if(path==="/auth/get-session") return send(user);
+    if(path==="/calls/call-fixture") return send({call:call(),signals:mode==="dark"?[{seq:1,kind:"offer",data:{type:"offer",sdp:"mock"}}]:[]});
+    if(path==="/calls/call-fixture/signals") {
+      const kind=route.request().postDataJSON()?.kind;kinds.push(kind);
+      if(kind==="end"||kind==="decline")status="ended";
+      return send(call());
+    }
+    if(path==="/ice-servers")return send([]);
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers")return send([]);
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/2/messages")return send([{id:"101",text:"Previous message",timestamp:1700000000,isOwn:true,status:"read"}]);
+    return send({});
+  },{colorScheme:mode});
+  await p.addInitScript(({delay})=>{
+    const state=window.__callFixture={mediaRequests:0,stops:0,closed:0,resolvePermission:null};
+    const media=()=>{
+      const canvas=document.createElement("canvas");canvas.width=64;canvas.height=48;
+      const stream=canvas.captureStream(1);
+      for(const track of stream.getTracks()){
+        const stop=track.stop.bind(track);track.stop=()=>{state.stops++;stop();};
+      }
+      return stream;
+    };
+    Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:()=>{
+      state.mediaRequests++;
+      if(delay)return new Promise(resolve=>{state.resolvePermission=()=>resolve(media());});
+      return Promise.resolve(media());
+    }});
+    window.RTCPeerConnection=class{
+      connectionState="new";signalingState="stable";iceGatheringState="new";
+      addTrack(){}
+      async createOffer(){return {type:"offer",sdp:"mock"};}
+      async createAnswer(){return {type:"answer",sdp:"mock"};}
+      async setLocalDescription(){this.connectionState="connected";this.onconnectionstatechange?.();}
+      async setRemoteDescription(data){this.remoteDescription=data;}
+      async addIceCandidate(){}
+      close(){state.closed++;this.connectionState="closed";this.onconnectionstatechange?.();}
+    };
+  },{delay:mode==="dark"});
+  try {
+    await p.goto(new URL("/call?id=call-fixture",base).href);
+    const screen=p.locator('[data-call-phase="running"]');
+    if(mode==="light") await screen.getByRole("status").filter({hasText:"Connected"}).waitFor();
+    else {
+      await screen.getByRole("status").filter({hasText:/Waiting for microphone/}).waitFor();
+      await wait(p,()=>!!window.__callFixture.resolvePermission);
+    }
+    status="ended";
+    const terminal=p.locator('[data-call-phase="terminal"]');
+    await terminal.getByRole("status").filter({hasText:"Call ended"}).waitFor();
+    const back=terminal.getByRole("button",{name:"Return to chat"});
+    await fits(back,p);await wait(p,()=>document.activeElement?.textContent?.includes("Return to chat"));await focusIs(back);
+    if(mode==="dark") {
+      // Permission resolves after remote termination: no peer may be created.
+      await p.evaluate(()=>window.__callFixture.resolvePermission());
+      await wait(p,()=>window.__callFixture.stops===1);
+      await back.press("Enter");
+    }
+    // Desktop tests auto-return, mobile tests immediate accessible return.
+    await p.waitForURL(url=>url.pathname==="/chat");
+    await p.getByRole("button",{name:"Chat options"}).waitFor();
+    await visibleMessageText(p,"Previous message");
+    const counts=await p.evaluate(()=>({media:window.__callFixture.mediaRequests,stops:window.__callFixture.stops,closed:window.__callFixture.closed}));
+    assert.deepEqual(counts,{media:1,stops:1,closed:mode==="light"?1:0});
+    assert.equal(kinds.filter(k=>k==="end"||k==="decline").length,0);
+    console.log(`Calls: ${viewport.width}×${viewport.height} ${mode} — remote end, media release, ${mode==="light"?"auto-return":"late permission, keyboard return"}, same conversation`);
+  } finally {await p.context().close();}
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -1450,6 +1531,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "date-download") {
     await dateDownloadChecks({width:1024,height:576},"light");
     await dateDownloadChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "calls") {
+    await callEndChecks({width:1024,height:576},"light");
+    await callEndChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

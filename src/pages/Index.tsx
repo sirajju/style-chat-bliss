@@ -14,7 +14,7 @@ import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
-import { useContext, useState, useEffect, useRef, useCallback } from "react";
+import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
 import { mockChats } from "@/components/AppSidebar";
@@ -532,6 +532,28 @@ const Index = () => {
   });
   // Opens a chat by id (from Contact info); a just-created chat appears after a refresh.
   const pendingOpen = useRef<string | null>(null);
+  // A completed call carries only a server-confirmed chat ID in local router
+  // state. Resolve it against the authenticated list (never fetch arbitrary
+  // history), and consume the handoff so reload/back cannot reopen it later.
+  const returnState = location.state as { callReturnChatId?: unknown; callReturnAccountId?: unknown } | null;
+  const callReturn = useRef<string | null>(!preview && accountId && returnState?.callReturnAccountId === accountId &&
+    typeof returnState.callReturnChatId === "string" ? returnState.callReturnChatId : null);
+  useEffect(() => {
+    if (returnState?.callReturnChatId !== undefined)
+      navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [returnState, location.pathname, location.search, navigate]);
+  useLayoutEffect(() => {
+    const id = callReturn.current;
+    if (!id) return;
+    if (activePanel !== "chat" || selectedChat) { callReturn.current = null; return; }
+    if (!chatLoad.hasSnapshot || chatLoad.pending || chatLoad.failed) return;
+    callReturn.current = null;
+    const contact = chats.find(c => c.id === id);
+    if (contact) selectConversation(contact);
+    // Only consume an authenticated, settled list; selectConversation works
+    // with the current render and explicitly clears a pending handoff.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePanel, chatLoad, chats, selectedChat]);
   useEffect(() => {
     const id = pendingOpen.current;
     const c = id ? chats.find(x => x.id === id) : undefined;
@@ -544,10 +566,12 @@ const Index = () => {
     return () => window.removeEventListener(OPEN_CHAT, open);
   });
   const openChatById = (id: string) => {
+    callReturn.current = null;
     const c = chats.find(x => x.id === id);
     if (c) selectConversation(c); else { pendingOpen.current = id; void refreshChats(); }
   };
   const selectConversation = (contact: Chat | null) => {
+    callReturn.current = null;
     const previousId = expanded.current?.chatId;
     if (previousId && previousId !== contact?.id) {
       expanded.current = null;
