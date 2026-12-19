@@ -49,7 +49,8 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
 
   return (
     <>
-      <DropdownMenu>
+      {/* This menu opens modal dialogs; let the dialog alone own the outside-pointer lock. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent" aria-label="Chat options" data-chat-options-trigger><MoreVertical className="h-4 w-4" /></Button>
         </DropdownMenuTrigger>
