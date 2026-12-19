@@ -13,7 +13,7 @@ import { TIMER_OPTIONS, timerLabel } from "@/lib/disappearing";
 import { ChatPrefsItems, useChatPrefs } from "./ChatPrefsMenu";
 
 /** Chat header menu: wallpaper, disappearing messages and (direct chats) blocking. */
-export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear }: { onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
+export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear, historyAvailable = true }: { historyAvailable?: boolean; onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
   const { fetch, loading } = useAxios();
   const { toast } = useToast();
   const [timerOpen, setTimerOpen] = useState(false);
@@ -56,7 +56,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
         <DropdownMenuContent align="end" collisionPadding={8} className="bliss-menu bliss-chat-menu w-80 rounded-xl p-1.5 shadow-lg">
           <DropdownMenuGroup aria-label="Conversation">
             <DropdownMenuLabel className="text-xs text-muted-foreground">Conversation</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={onSelectMessages} className="bliss-menu-row">
+            <DropdownMenuItem disabled={!historyAvailable} onSelect={onSelectMessages} className="bliss-menu-row">
               <CheckSquare size={16} aria-hidden="true"/>Select messages
             </DropdownMenuItem>
             {!chat.group && scheduledEnabled && <DropdownMenuItem onSelect={() => setScheduledOpen(true)} className="bliss-menu-row">
@@ -87,7 +87,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
           <DropdownMenuSeparator />
           <DropdownMenuGroup aria-label="Chat management">
             <DropdownMenuLabel className="text-xs text-muted-foreground">Chat management</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={onClear} className="bliss-menu-row bliss-danger-row">
+            <DropdownMenuItem disabled={!historyAvailable} onSelect={onClear} className="bliss-menu-row bliss-danger-row">
               <Trash2 size={16} aria-hidden="true"/>Clear chat
             </DropdownMenuItem>
             {!chat.group && (

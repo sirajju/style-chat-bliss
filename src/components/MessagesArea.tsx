@@ -8,12 +8,16 @@ import { isVisual } from "@/lib/media";
 import { AlbumBubble } from "./media/AlbumBubble";
 import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
+import { ChatLoadFeedback } from "./ChatLoadFeedback";
+import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 
 interface MessagesAreaProps {
   selection: Set<string> | null;
   toggle: (id: string) => void;
   onLoadEarlier?: () => Promise<void>;
   messages: Message[];
+  loadState?: LoadState;
+  onRetry?: () => void;
   onEditMessage: (messageId: string, newText: string) => void;
   onDeleteMessage: (messageId: string, scope: DeleteScope) => void;
   onRestoreMessage: (messageId: string) => void;
@@ -43,6 +47,7 @@ export function MessagesArea({
   selection, toggle, encrypted = false,
   onSecurityNotice, 
   messages,
+  loadState = readyLoad, onRetry = () => {},
   onLoadEarlier,
   onEditMessage, 
   onDeleteMessage, onRestoreMessage, contactName, chatId,
@@ -98,9 +103,15 @@ export function MessagesArea({
   }, [messages, chatId, !!selection]);
 
   const lastId = messages.at(-1)?.id;
+  const showStale = loadState.hasSnapshot && loadState.failed;
   useLayoutEffect(() => {
     if (nearBottom.current || messages.at(-1)?.isOwn) jump();
   }, [lastId]);
+  // The retry notice occupies its own lane, so it stays reachable without
+  // covering messages or moving a reader who has scrolled into older history.
+  useLayoutEffect(() => {
+    if (nearBottom.current) jump();
+  }, [showStale]);
 
   useLayoutEffect(() => {
     if (loadingEarlier || !anchor.current) return;
@@ -113,11 +124,13 @@ export function MessagesArea({
   }, [loadingEarlier, messages]);
 
   return (
-    <div className="relative flex-1 min-h-0 min-w-0">
+    <div className="relative flex flex-1 min-h-0 min-w-0 flex-col">
       <ChatWallpaper chatId={chatId} />
+      {showStale && <div className="relative shrink-0 px-3 sm:px-6"><ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry} compact /></div>}
       <div ref={viewport} onScroll={updatePosition}
-        className="relative h-full [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5">
+        className="relative min-h-0 flex-1 [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5">
         <div className="max-w-4xl mx-auto">
+      {!showStale && <ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry}/>}
       {onLoadEarlier && (
         <div className="flex justify-center">
           <Button variant="outline" size="sm" className="rounded-full" disabled={loadingEarlier} onClick={loadEarlier}>
@@ -133,7 +146,7 @@ export function MessagesArea({
           </p>
         </div>
       )}
-      {!messages.length && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
+      {!messages.length && canShowEmpty(loadState) && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
       {rows.map((row, index) => {
         const message = row[0];
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;

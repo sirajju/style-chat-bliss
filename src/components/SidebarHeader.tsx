@@ -6,11 +6,13 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ActivePanel } from "@/pages/Index";
 import type { ReactNode } from "react";
+import { readyLoad, type LoadState } from "@/lib/chat-load-state";
 
 interface SidebarHeaderProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
-  chatCount: number;
+  chatCount: number | null;
+  chatLoad?: LoadState;
   /** chatCount counts search matches rather than all chats. */
   searching?: boolean;
   activePanel: ActivePanel;
@@ -22,7 +24,8 @@ interface SidebarHeaderProps {
 export const SidebarHeader = ({ 
   searchQuery, 
   onSearchChange, 
-  chatCount, 
+  chatCount,
+  chatLoad = readyLoad,
   searching,
   activePanel, 
   onPanelChange,
@@ -35,7 +38,7 @@ export const SidebarHeader = ({
           <BlissMark className="h-10 w-10 shrink-0" />
           <div>
             <h1 className="font-semibold text-xl text-foreground tracking-tight">Bliss</h1>
-            <p className="text-sm text-muted-foreground font-medium">{searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}</p>
+            <p className="text-sm text-muted-foreground font-medium">{chatCount === null ? (chatLoad.pending && !chatLoad.failed ? 'Loading chats…' : 'Chats unavailable') : searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}{chatLoad.failed && chatCount !== null && <span className="block text-xs">Couldn’t refresh</span>}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">

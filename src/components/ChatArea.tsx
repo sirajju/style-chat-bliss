@@ -5,6 +5,8 @@ import type { ChatDraft } from "@/lib/chat-drafts";
 import { Chat, Message, ActivePanel, DeleteScope } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import { WelcomePane } from "./WelcomePane";
+import { ChatLoadFeedback } from "./ChatLoadFeedback";
+import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
 import { MediaViewer } from "./media/MediaViewer";
@@ -36,6 +38,10 @@ interface ChatAreaProps {
   onDraftChange: (change: Partial<ChatDraft>) => void;
   selectedChat: Chat | null;
   messages: Message[];
+  chatLoad?: LoadState;
+  historyLoad?: LoadState;
+  onRetryChats?: () => void;
+  onRetryHistory?: () => void;
   onSendMessage: (text: string, replyTo?: Message["replyTo"]) => boolean | Promise<boolean>;
   onMessagesChange: (messages: Message[]) => boolean | Promise<boolean>;
   onDeleteSelection: (scope: DeleteScope | "clear", ids: string[]) => Promise<boolean>;
@@ -53,7 +59,7 @@ interface ChatAreaProps {
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
+export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selectedChat, messages, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -259,6 +265,11 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   };
 
   if (!selectedChat) {
+    if (!chatLoad.hasSnapshot || (!chats.length && !canShowEmpty(chatLoad))) return (
+      <section className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-background p-5" aria-label="Conversation loading">
+        <div className="w-full max-w-sm"><ChatLoadFeedback state={chatLoad} kind="chats" onRetry={onRetryChats} announce={false} /></div>
+      </section>
+    );
     return <WelcomePane chatCount={chats.length} onPanelChange={onPanelChange} preview={preview} />;
   }
 
@@ -278,7 +289,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
           <Button variant="ghost" size="icon" aria-label="Forward selected" title="Forward" disabled={busy || !selected.length} onClick={() => beginForward(selected)}><Forward size={20}/></Button>
           <Button variant="ghost" size="icon" aria-label="Delete selected" title="Delete" disabled={busy || !selected.length} onClick={() => setConfirm("delete")}><Trash2 size={20}/></Button>
         </div>
-      ) : <ChatHeader onSelectMessages={() => setSelection(new Set())} onClear={() => {
+      ) : <ChatHeader historyAvailable={historyLoad.hasSnapshot && (messages.length > 0 || canShowEmpty(historyLoad))} onSelectMessages={() => setSelection(new Set())} onClear={() => {
+        if (!historyLoad.hasSnapshot || (!messages.length && !canShowEmpty(historyLoad))) return;
         if (!messages.length) return toast({ title: "Chat already empty" });
         clearThrough.current = messages.at(-1)!.id;
         clearOrigin.current = true;
@@ -313,6 +325,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         onAuthor={preview ? undefined : userId => setContact({ userId })}
         onLoadEarlier={onLoadEarlier}
         messages={messages}
+        loadState={historyLoad}
+        onRetry={onRetryHistory}
         onEditMessage={handleEditMessage}
         onDeleteMessage={handleDeleteMessage}
         onRestoreMessage={id => void onRestoreMessage(id)}
@@ -337,10 +351,10 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
         <div data-reply-preview className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
           <div className="min-w-0 flex-1 rounded-sm border-l-4 border-emerald-500 bg-emerald-50 px-3 py-2 dark:bg-emerald-950/40">
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              {reply ? (reply.isOwn ? "You" : reply.author || selectedChat.name) : "Original message unavailable"}
+              {reply ? (reply.isOwn ? "You" : reply.author || selectedChat.name) : historyLoad.pending && !historyLoad.hasSnapshot ? "Loading original message…" : !historyLoad.hasSnapshot || historyLoad.failed ? "Couldn’t load original message" : "Original message unavailable"}
             </p>
             <p className="truncate text-sm text-muted-foreground">
-              <PackedEmojiText text={reply ? reply.text || reply.attachment?.name || "" : "Cancel reply to send as a new message."} />
+              <PackedEmojiText text={reply ? reply.text || reply.attachment?.name || "" : historyLoad.pending && !historyLoad.hasSnapshot ? "Your reply draft is saved." : "Cancel reply to send as a new message."} />
             </p>
           </div>
           <Button size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => onDraftChange({ replyId: undefined })}>

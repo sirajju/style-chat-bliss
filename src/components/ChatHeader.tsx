@@ -18,6 +18,7 @@ import { Chat, Message } from "@/pages/Index";
 import { GroupSettings } from "./GroupSettings";
 interface ChatHeaderProps {
   onSelectMessages: () => void;
+  historyAvailable?: boolean;
   onClear: () => void;
   selectedChat: Chat;
   typing?: boolean;
@@ -46,7 +47,7 @@ function useVerification(chatId: string, encrypted: boolean) {
   return state;
 }
 
-export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember }: ChatHeaderProps) {
+export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember }: ChatHeaderProps) {
   const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -168,7 +169,7 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
           <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button></>}
-          <ChatOptionsMenu onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
+          <ChatOptionsMenu historyAvailable={historyAvailable} onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
 
         </div>
       </div>

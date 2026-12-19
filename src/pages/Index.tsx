@@ -3,6 +3,7 @@ import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
 import { e2ee } from "@/lib/e2ee-client";
+import { beginLoad, createLatestRequests, failLoad, initialLoad, readyLoad, type LoadState } from "@/lib/chat-load-state";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -154,6 +155,15 @@ const Index = () => {
     void fetch("/auth/get-session").then(r => { if (r.status === 200 && r.data?.id) void e2ee.start(String(r.data.id)); });
   }, [preview, fetch]);
   const [chats, setChats] = useState<Chat[]>(() => preview ? mockChats : []);
+  const [chatLoad, setChatLoad] = useState<LoadState>(() => preview ? readyLoad : initialLoad);
+  const [historyLoads, setHistoryLoads] = useState<Record<string, LoadState>>({});
+  const requests = useRef(createLatestRequests());
+  // Protected keys this component by account. Invalidate outstanding work on unmount
+  // (also handles StrictMode's effect replay), so no late response can commit.
+  useEffect(() => {
+    const gate = requests.current;
+    return () => { gate.invalidate(); generation.current++; };
+  }, []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
   const accountId = useContext(AccountIdContext);
@@ -177,6 +187,7 @@ const Index = () => {
   };
 
   const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
+  const historyLoad = preview ? readyLoad : selectedChat ? historyLoads[selectedChat.id] ?? initialLoad : initialLoad;
   const expiring = rawMessages.some(m => m.expiresAt);
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
@@ -189,10 +200,24 @@ const Index = () => {
   const messages = expiring ? rawMessages.filter(m => !m.expiresAt || m.expiresAt > clock) : rawMessages;
   const updatePrefs = useChatPrefs(preview);
   const refreshChats = useCallback(async () => {
-    const {status,data} = await fetch("/chats");
-    if(status !== 200 || !Array.isArray(data)) return null;
-    const next: Chat[] = await e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)})));
+    const gate = requests.current;
+    const token = gate.begin("chats");
+    const current = () => gate.current("chats", token);
+    setChatLoad(beginLoad);
+    let next: Chat[];
+    try {
+      const {status,data} = await fetch("/chats");
+      if(status !== 200 || !Array.isArray(data)) throw Error("Chats unavailable");
+      next = await e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)})));
+    } catch {
+      if (current()) setChatLoad(failLoad);
+      return null;
+    }
+    // A caller that just created a chat can use its successful response, but
+    // only the latest list request may replace displayed data or send receipts.
+    if (!current()) return next;
     setChats(next);
+    setChatLoad(readyLoad);
     // Acknowledge receipt of conversation metadata, not reading message bodies.
     const pending = next.filter(c=>c.pendingDelivery);
     if(pending.length && !document.hidden){
@@ -207,17 +232,27 @@ const Index = () => {
   }, [refreshChats]);
   const [historyStart, setHistoryStart] = useState<Record<string, string>>({});
   const expanded = useRef<{ chatId: string; oldest: string } | null>(null);
-  const fetchPage = useCallback(async (id: string, before?: string): Promise<Message[] | null> => {
+  type HistoryPage = { kind: "ok"; messages: Message[] } | { kind: "denied" | "error" };
+  const fetchPage = useCallback(async (id: string, before?: string): Promise<HistoryPage> => {
     const path = "/chats/" + encodeURIComponent(id) + "/messages";
-    const { status, data } = await fetch(path, { params: before ? { before } : undefined });
-    if (status===404 && visibleChat.current===id) {
-      setSelectedChat(null);
-      setHistories(prev=>{const next={...prev};delete next[id];return next});
-      toast({title:"You no longer have access to this conversation"});
-    }
-    if (status !== 200 || !Array.isArray(data)) return null;
-    return e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) })) as Message[]);
+    try {
+      const { status, data } = await fetch(path, { params: before ? { before } : undefined });
+      if (status === 403 || status === 404) return { kind: "denied" };
+      if (status !== 200 || !Array.isArray(data)) return { kind: "error" };
+      const messages = await e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) }))) as Message[];
+      return { kind: "ok", messages };
+    } catch { return { kind: "error" }; }
   }, [fetch]);
+
+  const forgetHistory = useCallback((id: string) => {
+    requests.current.cancel("history:" + id);
+    setHistories(prev=>{const next={...prev};delete next[id];return next});
+    setHistoryLoads(prev=>{const next={...prev};delete next[id];return next});
+    setHistoryStart(prev=>{const next={...prev};delete next[id];return next});
+    if (expanded.current?.chatId === id) expanded.current = null;
+    setSelectedChat(prev => prev?.id === id ? null : prev);
+    if (visibleChat.current === id) toast({title:"You no longer have access to this conversation"});
+  }, [toast]);
 
   const loadEarlier = async () => {
     if (!selectedChat || !messages.length) return;
@@ -226,12 +261,14 @@ const Index = () => {
     const version = generation.current;
     // Keep the boundary message while a simultaneous live refresh adds new rows.
     expanded.current = { chatId: id, oldest: before };
-    const page = await fetchPage(id, before);
+    const result = await fetchPage(id, before);
     if (version !== generation.current || visibleChat.current !== id) return;
-    if (!page) {
+    if (result.kind === "denied") { forgetHistory(id); return; }
+    if (result.kind !== "ok") {
       toast({ title: "Couldn’t load earlier messages", description: "Try again.", variant: "destructive" });
       return;
     }
+    const page = result.messages;
     const oldest = page[0]?.id ?? before;
     expanded.current = { chatId: id, oldest };
     if (page.length < PAGE_SIZE) setHistoryStart(previous => ({ ...previous, [id]: oldest }));
@@ -244,21 +281,36 @@ const Index = () => {
 
   const refreshMessages = useCallback(async (id: string) => {
     const version = generation.current;
-    const data = await fetchPage(id);
-    if (!data || version !== generation.current) return;
+    const key = "history:" + id;
+    const gate = requests.current;
+    const token = gate.begin(key);
+    const current = () => version === generation.current && gate.current(key, token);
+    const updateLoad = (change: (previous: LoadState) => LoadState) =>
+      setHistoryLoads(previous => ({ ...previous, [id]: change(previous[id] ?? initialLoad) }));
+    updateLoad(beginLoad);
+    const applyFailure = (result: HistoryPage) => {
+      if (result.kind === "denied") forgetHistory(id);
+      else updateLoad(failLoad);
+    };
+    const result = await fetchPage(id);
+    if (!current()) return;
+    if (result.kind !== "ok") { applyFailure(result); return; }
+    const data = result.messages;
     // Refresh edits, flags and deletions throughout the open history window.
     const pages = [data];
     let page = data;
     while (page.length === PAGE_SIZE && expanded.current?.chatId === id &&
            BigInt(page[0].id) > BigInt(expanded.current.oldest)) {
       const earlier = await fetchPage(id, page[0].id);
-      if (version !== generation.current) return;
-      if (!earlier || (earlier.length && BigInt(earlier[0].id) >= BigInt(page[0].id))) {
+      if (!current()) return;
+      if (earlier.kind !== "ok") { applyFailure(earlier); return; }
+      if (earlier.messages.length && BigInt(earlier.messages[0].id) >= BigInt(page[0].id)) {
+        updateLoad(failLoad);
         refreshPending.current = true;
         return;
       }
-      pages.push(earlier);
-      page = earlier;
+      pages.push(earlier.messages);
+      page = earlier.messages;
     }
     const loaded = pages.reverse().flat();
     if (page.length < PAGE_SIZE && loaded.length) {
@@ -267,12 +319,13 @@ const Index = () => {
     const oldest = expanded.current?.chatId === id ? expanded.current.oldest : undefined;
     const visible = oldest ? loaded.filter(message => BigInt(message.id) >= BigInt(oldest)) : loaded;
     setHistories(previous => ({ ...previous, [id]: visible }));
+    updateLoad(() => readyLoad);
     const incoming = data.filter(m=>!m.isOwn).at(-1);
     if(incoming && !document.hidden && visibleChat.current===id && receiptSent.current[id]!==incoming.id){
       const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
-      if(ack.status===200)receiptSent.current[id]=incoming.id;
+      if(ack.status===200 && current())receiptSent.current[id]=incoming.id;
     }
-  }, [fetch, fetchPage]);
+  }, [fetch, fetchPage, forgetHistory]);
   // A recovery key was entered: older messages can now be decrypted.
   useEffect(() => {
     const again = () => { void refreshChats(); if (visibleChat.current) void refreshMessages(visibleChat.current); };
@@ -287,7 +340,13 @@ const Index = () => {
       if(mutation.current){refreshPending.current=true;return;}
       if(running){queued=true;return;}
       running=true;
-      try{do{queued=false;await refreshChats();if(!document.hidden&&selectedChat&&!stopped&&!mutation.current)await refreshMessages(selectedChat.id);}while(queued&&!stopped&&!mutation.current);}
+      try{do{
+        queued=false;
+        await Promise.all([
+          refreshChats(),
+          !document.hidden && selectedChat && !stopped && !mutation.current ? refreshMessages(selectedChat.id) : undefined,
+        ]);
+      }while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
     };
     // Typed message events patch the open conversation in place; anything the
@@ -346,7 +405,7 @@ const Index = () => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);
     try {return await fn();} catch {toast({title:"Request failed",variant:"destructive"});return false;}
-    finally {mutation.current=false;setBusy(false);}
+    finally {mutation.current=false;refreshPending.current=true;setBusy(false);}
   };
   const requestFailed = () => {toast({title:"Unable to save changes",description:"Check your connection and try again.",variant:"destructive"});return false;};
   const createDirect = async (email:string,groupName?:string) => run(async()=>{
@@ -493,6 +552,7 @@ const Index = () => {
         [previousId]: previous[previousId].slice(-PAGE_SIZE),
       }));
     }
+    if (selectedChat?.id !== contact?.id) generation.current++;
     setSelectedChat(contact);
   };
 
@@ -523,6 +583,10 @@ const Index = () => {
           <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
+            chatLoad={chatLoad}
+            historyLoad={historyLoad}
+            onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
+            onRetryHistory={() => { if (!preview && selectedChat && !mutation.current) void refreshMessages(selectedChat.id); }}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
@@ -564,7 +628,9 @@ const Index = () => {
       <SidebarProvider className="!min-h-0 h-full overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
-            selectedChat={selectedChat} 
+            selectedChat={selectedChat}
+            chatLoad={chatLoad}
+            onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onChatSelect={handleContactSelect}
             onChatPrefs={preview ? undefined : updatePrefs}
             onOpenStarred={preview ? undefined : (chatId, messageId) => {

@@ -901,6 +901,160 @@ async function swipeChecks(viewport, mode) {
   console.log(`Swipe reply: ${viewport.width}×${viewport.height} ${mode} — real touch drag, release threshold, focus/draft, reply payload, scroll, reverse, long press, media tap, excluded controls and keyboard menu passed`);
 }
 
+async function loadingChecks(viewport, mode) {
+  const user={id:"qa-load-user",name:"Loading fixture",email:"qa-loading@example.invalid",avatar:"",about:""};
+  const c=(id,name,archived=false)=>({id,name,avatar:"",lastMessage:"Known preview",timestamp:1700000000,unreadCount:0,archived,encrypted:false});
+  const a=c("1","QA history A"), b=c("2","QA history B"), archived=c("3","QA archived",true);
+  const fixtureMessage={id:"55",text:"Loaded history A",timestamp:1700000000,isOwn:false,status:"read"};
+  let listMode="delay", aMode="delay", bMode="fail", releaseList, releaseA;
+  const listDelay=new Promise(resolve=>{releaseList=resolve;});
+  const aDelay=new Promise(resolve=>{releaseA=resolve;});
+  const receipts=[];
+  let aStarted=0, aFinished=0, listStarted=0;
+  const p=await page(viewport,async(r,path)=>{
+    const send=(body,status=200)=>r.fulfill({status,json:body});
+    const method=r.request().method();
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats"){
+      listStarted++;
+      const stage=listMode;
+      if(stage==="delay"){await listDelay;return send({},503);}
+      if(stage==="fail")return send({},503);
+      return send(stage==="empty"?[]:[a,b,archived]);
+    }
+    if(path==="/chats/1/messages"&&method==="GET"){
+      aStarted++;
+      const stage=aMode;
+      if(stage==="delay"){await aDelay;aFinished++;return send([fixtureMessage]);}
+      return stage==="fail"?send({},503):stage==="denied"?send({},404):send([fixtureMessage]);
+    }
+    if(path==="/chats/2/messages"&&method==="GET")return bMode==="fail"?send({},503):send([]);
+    if(path==="/chats/3/messages")return send([]);
+    if(path.endsWith("/receipt")){receipts.push(path);return send({});}
+    if(path.endsWith("/devices"))return send({encrypted:false,members:[{userId:user.id,name:user.name,me:true}],devices:[]});
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/profile")return send(user);
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(path==="/events")return r.abort();
+    if(path.endsWith("/presence"))return send({connected:true});
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode});
+  const listFeedback=p.locator('[data-load-kind="chats"]').first();
+  const historyFeedback=p.locator('[data-load-kind="history"]');
+  const intro=p.getByText("No chats yet",{exact:true});
+  const firstMessage=p.getByText("Start a conversation",{exact:true});
+  const row=name=>p.locator('[data-sidebar="menu-button"]').filter({hasText:name});
+  const choose=async name=>{
+    const back=p.getByRole("button",{name:"Back to conversations"});
+    if(await back.isVisible())await back.click();
+    await row(name).click();
+  };
+  const refresh=()=>p.evaluate(()=>window.dispatchEvent(new Event("bliss:e2ee-restored")));
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await listFeedback.waitFor();
+    assert.equal(await listFeedback.getAttribute("data-chat-load"),"loading");
+    assert.equal(await intro.count(),0);
+    assert.equal(await p.getByText("Start your first chat",{exact:true}).count(),0);
+    for(let i=0;i<30&&!listStarted;i++)await p.waitForTimeout(50);
+    assert.ok(listStarted>=1);
+    // A failed initial list is not a new-account/onboarding screen.
+    listMode="fail";releaseList();
+    await p.locator('[data-load-kind="chats"][data-chat-load="error"]').first().waitFor();
+    assert.equal(await intro.count(),0);
+    listMode="rows";
+    const retryList=listFeedback.getByRole("button",{name:"Retry loading chats"});
+    await retryList.focus();await p.keyboard.press("Enter");
+    await row(a.name).waitFor();
+    assert.equal(await intro.count(),0);
+    const search=p.getByRole("textbox",{name:"Search conversations"});
+    await search.fill("not a matching name");
+    await p.getByText(/No chats match/).waitFor();
+    await search.fill("");
+    await p.getByRole("button",{name:/^Archived/}).click();
+    await row(archived.name).waitFor();
+    await p.getByRole("button",{name:"Back to chats"}).click();
+
+    // Slow history A must not be rendered as empty or expose Clear chat.
+    await choose(a.name);
+    await historyFeedback.waitFor();
+    assert.equal(await historyFeedback.getAttribute("data-chat-load"),"loading");
+    assert.equal(await firstMessage.count(),0);
+    await menu(p).click();
+    assert.equal(await item(p,"Clear chat").isDisabled(),true);
+    await p.keyboard.press("Escape");
+    for(let i=0;i<30&&!aStarted;i++)await p.waitForTimeout(50);
+    assert.ok(aStarted>=1);
+    await choose(b.name);
+    await p.locator('[data-load-kind="history"][data-chat-load="error"]').waitFor();
+    assert.equal(await firstMessage.count(),0);
+    // Retry B succeeds with a genuinely empty history.
+    bMode="empty";
+    await historyFeedback.getByRole("button",{name:"Retry loading messages"}).click();
+    await firstMessage.waitFor();
+    assert.ok(aStarted>=1);
+    aMode="ready";releaseA();
+    for(let i=0;i<30&&!aFinished;i++)await p.waitForTimeout(50);
+    assert.ok(aFinished>=1);
+    await p.waitForTimeout(250);
+    assert.equal(await p.locator('[data-message="55"]').count(),0);
+    assert.ok(!receipts.includes("/chats/1/receipt"),"late A response marked a closed chat read");
+    await firstMessage.waitFor();
+    await p.locator("[data-bliss-composer]").fill("Draft retained");
+
+    await choose(a.name);
+    await visibleMessageText(p,fixtureMessage.text);
+    // Failed refresh retains known rows and does not render an empty state.
+    listMode="fail";aMode="fail";
+    await refresh();
+    await p.locator('[data-load-kind="history"][data-chat-load="stale"]').waitFor();
+    await visibleMessageText(p,fixtureMessage.text);
+    assert.equal(await firstMessage.count(),0);
+    if(viewport.width>=768){
+      await p.locator('[data-load-kind="chats"][data-chat-load="stale"]').first().waitFor();
+      await row(a.name).waitFor();
+      await search.fill("no matching data");
+      assert.equal(await p.getByText(/No chats match/).count(),0);
+      await search.fill("");
+    }
+    listMode="rows";aMode="ready";
+    await historyFeedback.getByRole("button",{name:"Retry loading messages"}).click();
+    await historyFeedback.waitFor({state:"hidden"});
+    await refresh();
+    await choose(b.name);
+    await firstMessage.waitFor();
+    assert.equal(await p.locator("[data-bliss-composer]").inputValue(),"Draft retained");
+    // A cached empty snapshot must not be described as current after a refresh fails.
+    bMode="fail";await refresh();
+    await p.locator('[data-load-kind="history"][data-chat-load="stale"]').waitFor();
+    assert.equal(await firstMessage.count(),0);
+    bMode="empty";
+    await historyFeedback.getByRole("button",{name:"Retry loading messages"}).click();
+    await firstMessage.waitFor();
+    assert.equal(await p.locator("[data-bliss-composer]").inputValue(),"Draft retained");
+    // Access denial clears the cached message bodies rather than showing them as stale.
+    await choose(a.name);await visibleMessageText(p,fixtureMessage.text);
+    aMode="denied";await refresh();
+    await p.getByText("You no longer have access to this conversation",{exact:true}).waitFor();
+    assert.equal(await p.locator('[data-message="55"]').count(),0);
+    // An actually empty account still receives the original onboarding.
+    listMode="empty";
+    await p.reload();
+    await intro.waitFor();
+    listMode="fail";await refresh();
+    await p.locator('[data-load-kind="chats"][data-chat-load="stale"]').first().waitFor();
+    assert.equal(await intro.count(),0);
+    listMode="empty";
+    await listFeedback.getByRole("button",{name:"Retry loading chats"}).click();
+    await intro.waitFor();
+    await shot(p,`qa-loading-empty-${viewport.width}-${mode}`);
+    console.log(`Loading QA: ${viewport.width}×${viewport.height} ${mode} — delayed, error/retry, true empty, stale cache, search/archive, switching and draft/receipt checks`);
+  } finally {
+    releaseList();releaseA();
+    await p.context().close();
+  }
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -925,6 +1079,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "swipe") {
     await swipeChecks({width:390,height:640},"light");
     await swipeChecks({width:320,height:568},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "loading") {
+    await loadingChecks({width:1024,height:576},"light");
+    await loadingChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

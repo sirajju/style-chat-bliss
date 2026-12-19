@@ -15,10 +15,13 @@ import { ChatList } from "./ChatList";
 import { ArrowLeft, Archive } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
+import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
   chats?: Chat[];
+  chatLoad?: LoadState;
+  onRetryChats?: () => void;
   onChatSelect: (chat: Chat) => void;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
@@ -101,7 +104,7 @@ export const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, onChatPrefs, onOpenStarred }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred }: AppSidebarProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
@@ -128,8 +131,9 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <CustomSidebarHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          chatCount={query ? filteredChats.length : chats.length}
+          chatCount={canShowEmpty(chatLoad) || (chatLoad.hasSnapshot && (query ? filteredChats.length : chats.length) > 0) ? (query ? filteredChats.length : chats.length) : null}
           searching={!!query}
+          chatLoad={chatLoad}
           activePanel={activePanel}
           onPanelChange={change}
           actions={onOpenStarred && <StarredMessages onOpen={(chatId, id) => { onOpenStarred(chatId, id); setOpenMobile(false); }} />}
@@ -137,7 +141,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
       </SidebarHeader>
       
       <SidebarContent className="p-2 overscroll-contain">
-        {onOpenStarred && !archiveView && !query && <StatusUpdates chats={chats}/>}
+        {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
         {archiveView && !query && (
           <div className="mb-1 flex items-center gap-2 px-1">
             <button type="button" onClick={() => setShowArchived(false)} aria-label="Back to chats"
@@ -161,6 +165,8 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <ChatList
           onChatPrefs={onChatPrefs}
           chats={filteredChats}
+          loadState={chatLoad}
+          onRetry={onRetryChats}
           selectedChat={selectedChat}
           activePanel={activePanel}
           onChatSelect={select}
