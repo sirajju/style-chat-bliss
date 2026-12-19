@@ -1,5 +1,5 @@
 /** Transient, account-scoped send UI; never use these IDs in server operations. */
-export type OutgoingState = "sending" | "sent" | "failed" | "uncertain";
+export type OutgoingState = "sending" | "sent" | "failed" | "uncertain" | "queued" | "review" | "cancelling";
 export interface OutgoingMessage {
   id: string;
   chatId: string;
@@ -7,6 +7,9 @@ export interface OutgoingMessage {
   timestamp: string;
   state: OutgoingState;
   serverId?: string;
+  durable?: boolean;
+  notice?: string;
+  canRetry?: boolean;
 }
 export type SendResult = { status: number; data?: { id?: unknown; code?: string } };
 export type BeginOutgoing = (chatId: string, text: string) => (result: SendResult) => void;

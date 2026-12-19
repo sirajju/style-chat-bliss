@@ -10,6 +10,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { QuickChatSwitcher } from "@/components/QuickChatSwitcher";
+import { useOutbox } from "@/hooks/use-outbox";
 import { isQuickChatShortcut } from "@/lib/quick-chat-switcher";
 import GlobalLoader from "@/components/GlobalLoader";
 import { SettingsPanel } from "@/components/SettingsPanel";
@@ -225,8 +226,18 @@ const Index = () => {
     });
   };
 
+  const outbox=useOutbox({
+    owner:preview?null:accountId,
+    api:fetch,
+    paused:()=>mutation.current,
+    notify:(title,description)=>toast({title,description}),
+    sent:message=>{
+      setOutgoing(prev=>[...prev.filter(row=>row.id!==message.id),message]);
+      refreshPending.current=true;reconcile.current();
+    },
+  });
   const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
-  const pendingRows = selectedChat ? visibleOutgoing(outgoing, selectedChat.id, new Set(rawMessages.map(m => m.id))) : [];
+  const pendingRows = selectedChat ? visibleOutgoing([...outgoing,...outbox.rows.filter(row=>!outgoing.some(sent=>sent.id===row.id))], selectedChat.id, new Set(rawMessages.map(m => m.id))) : [];
   useEffect(() => {
     setOutgoing(prev => {
       const next = prev.filter(m => !m.serverId || !histories[m.chatId]?.some(row => row.id === m.serverId));
@@ -763,6 +774,7 @@ const Index = () => {
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
+            onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => void outbox.cancel(id)}
             chatLoad={chatLoad}
             historyLoad={historyLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
@@ -777,8 +789,19 @@ const Index = () => {
               if (!selectedChat || mutation.current) return false;
               // The local row owns the text immediately. Do not wait for an ACK
               // or history refresh before clearing the exact submitted draft.
-              const result = addMessage(text, reply, fx);
-              const accepted = preview ? await result : true;
+              const current = chats.find(chat=>chat.id===selectedChat.id) ?? selectedChat;
+              const durable = !preview && outbox.enabled && current.encrypted && !current.group && !current.blocked;
+              let accepted:boolean;
+              if(durable){
+                accepted=await outbox.submit(current.id,text,reply?.id,fx);
+                if(!accepted)toast({title:"Could not queue message",description:"Secure storage or device keys are unavailable. Your draft has been kept.",variant:"destructive"});
+              }else if(!preview && (!navigator.onLine || outbox.rows.some(row=>row.chatId===current.id))){
+                toast({title:"Offline delivery unavailable",description:"Reconnect or resolve the existing queue. Your draft has been kept."});
+                return false;
+              }else{
+                const result = addMessage(text, reply, fx);
+                accepted = preview ? await result : true;
+              }
               if (accepted) {
                 setDrafts(previous => {
                   if (previous.get(selectedChat.id) !== draft) return previous;

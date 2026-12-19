@@ -24,6 +24,8 @@ interface MessagesAreaProps {
   messages: Message[];
   outgoing?: OutgoingMessage[];
   onDismissOutgoing?: (id: string) => void;
+  onRetryOutgoing?: (id: string) => void;
+  onCancelOutgoing?: (id: string) => void;
   onJumpToReply?: (id: string) => void;
   loadState?: LoadState;
   onRetry?: () => void;
@@ -57,7 +59,7 @@ interface MessagesAreaProps {
 export function MessagesArea({
   selection, toggle, encrypted = false,
   onSecurityNotice, 
-  messages, outgoing = [], onDismissOutgoing, onJumpToReply,
+  messages, outgoing = [], onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, onJumpToReply,
   loadState = readyLoad, onRetry = () => {},
   onLoadEarlier,
   onEditMessage, 
@@ -297,7 +299,7 @@ export function MessagesArea({
           onAuthor={onAuthor}
         /></SelectableRow>);
       })}
-      {outgoing.map(m => <OutgoingRow key={m.id} message={m} onDismiss={onDismissOutgoing} />)}
+      {outgoing.map(m => <OutgoingRow key={m.id} message={m} onDismiss={onDismissOutgoing} onRetry={onRetryOutgoing} onCancel={onCancelOutgoing} />)}
       </div></div>
       {dateVisible && floatingDay && <div data-floating-chat-date={floatingDay} key={calendarDay} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center" aria-hidden="true">
         <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-md">{chatDateLabel(floatingDay)}</span>

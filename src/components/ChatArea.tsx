@@ -50,6 +50,8 @@ interface ChatAreaProps {
   outgoing?: OutgoingMessage[];
   beginOutgoing?: BeginOutgoing;
   onDismissOutgoing?: (id: string) => void;
+  onRetryOutgoing?: (id: string) => void;
+  onCancelOutgoing?: (id: string) => void;
   chatLoad?: LoadState;
   historyLoad?: LoadState;
   onRetryChats?: () => void;
@@ -72,7 +74,7 @@ interface ChatAreaProps {
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch }: ChatAreaProps) {
+export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -410,7 +412,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
         onAuthor={preview ? undefined : userId => setContact({ userId })}
         onLoadEarlier={onLoadEarlier}
-        messages={messages} outgoing={outgoing} onDismissOutgoing={onDismissOutgoing} onJumpToReply={jumpToReply}
+        messages={messages} outgoing={outgoing} onDismissOutgoing={onDismissOutgoing} onRetryOutgoing={onRetryOutgoing} onCancelOutgoing={onCancelOutgoing} onJumpToReply={jumpToReply}
         loadState={historyLoad}
         onRetry={onRetryHistory}
         onEditMessage={handleEditMessage}

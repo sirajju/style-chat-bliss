@@ -679,6 +679,108 @@ async function emojiChecks(viewport, mode) {
 }
 
 
+async function outboxChecks(viewport, mode) {
+  const user={id:"outbox-a",name:"Offline sender",email:"sender@example.invalid"};
+  const peer={id:"outbox-b",name:"Offline contact"};
+  const gen=async name=>{
+    const pair=await crypto.subtle.generateKey({name,namedCurve:"P-256"},true,name==="ECDH"?["deriveBits"]:["sign","verify"]);
+    return Buffer.from(await crypto.subtle.exportKey("raw",pair.publicKey)).toString("base64url");
+  };
+  const peerDevice={id:"peer-device",userId:peer.id,enc:await gen("ECDH"),sig:await gen("ECDSA")};
+  const otherDevice={id:"second-device",userId:peer.id,enc:await gen("ECDH"),sig:await gen("ECDSA")};
+  const chat={id:"ob",name:peer.name,avatar:"",lastMessage:"Offline fixture",timestamp:1700000000,unreadCount:0,encrypted:true};
+  let own,changed=false,hold=false,lose=true;
+  const ledger=new Map(),history=[],requests=[];
+  const p=await page(viewport,async(route,path)=>{
+    const method=route.request().method(),data=route.request().postDataJSON();
+    const send=(json,status=200)=>route.fulfill({status,json});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/devices"&&method==="POST"){own={...data,id:"own-device",userId:user.id};return send({id:own.id},201);}
+    if(path==="/chats/ob/devices")return send({encrypted:true,members:[{userId:user.id,name:user.name,me:true},{userId:peer.id,name:peer.name,me:false}],devices:[...(own?[own]:[]),peerDevice,...(changed?[otherDevice]:[])]});
+    if(path==="/outbox/capability")return send({enabled:true,version:1});
+    if(path.startsWith("/outbox/outbox-a/ob/")){
+      requests.push({method,path,data});
+      if(hold)return route.abort();
+      const id=path.split("/").at(-1),previous=ledger.get(id);
+      if(previous)return send(previous);
+      if(method==="GET")return send({code:"OUTBOX_NOT_FOUND"},404);
+      if(method==="DELETE"){const result={state:"cancelled"};ledger.set(id,result);return send(result);}
+      assert.equal(method,"POST");assert.ok(data.e2ee.ct);assert.equal("text" in data,false);
+      const result={state:"sent",id:String(100+history.length),timestamp:Math.floor(Date.now()/1000)};
+      ledger.set(id,result);
+      history.push({id:result.id,text:"",e2ee:data.e2ee,timestamp:result.timestamp,isOwn:true,status:"sent"});
+      if(lose){lose=false;return route.abort();}
+      return send(result,201);
+    }
+    if(path==="/chats/ob/messages"){assert.equal(method,"GET","no legacy plaintext send");return send(history);}
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode});
+  const composer=p.locator("[data-bliss-composer]");
+  const queued=text=>p.locator("[data-outgoing]").filter({hasText:text});
+  const open=async()=>{
+    await p.getByText(peer.name,{exact:true}).click();await composer.waitFor();
+    await p.waitForFunction(()=>!!localStorage.getItem("bliss-devices:outbox-a:ob"));
+    await p.waitForFunction(async()=>{
+      if(!(await indexedDB.databases()).some(db=>db.name==="bliss-outbox-v1"))return false;
+      return new Promise(resolve=>{
+      const r=indexedDB.open("bliss-outbox-v1",1);
+      r.onerror=()=>resolve(false);
+      r.onsuccess=()=>{const db=r.result;
+        if(!db.objectStoreNames.contains("keys")){db.close();resolve(false);return;}
+        const q=db.transaction("keys").objectStore("keys").get("outbox-a");
+        q.onsuccess=()=>{db.close();resolve(!!q.result&&!q.result.extractable);};q.onerror=()=>{db.close();resolve(false);};
+      };
+    });});
+  };
+  const sendText=async text=>{await composer.fill(text);await p.getByRole("button",{name:"Send message",exact:true}).click();await queued(text).waitFor();assert.equal(await composer.inputValue(),"");};
+  const records=()=>p.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open("bliss-outbox-v1",1);
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{const db=req.result,q=db.transaction("jobs").objectStore("jobs").getAll();
+      q.onsuccess=()=>{db.close();resolve(q.result.map(r=>({owner:r.owner,id:r.id,state:r.state,attempted:r.attempted,cipherBytes:r.cipher.byteLength,plaintext:"text" in r||"replyId" in r||"recipients" in r})));};
+      q.onerror=()=>{db.close();reject(q.error);};
+    };
+  }));
+  try{
+    await p.goto(new URL("/chat",base).href);await open();
+    await p.context().setOffline(true);
+    await sendText("Offline private message");
+    assert.equal(requests.length,0);assert.equal((await records())[0].plaintext,false);
+    assert.ok((await records())[0].cipherBytes>0);
+    await fits(queued("Offline private message"),p);
+    await sendText("Cancel before sending");
+    await queued("Cancel before sending").getByRole("button",{name:"Cancel send"}).click();
+    await queued("Cancel before sending").waitFor({state:"hidden"});
+    assert.equal(requests.length,0);assert.equal((await records()).length,1);
+    // Reopen while the server is unavailable for queue operations; the encrypted
+    // job survives reload with exactly the same ID.
+    hold=true;const operation=(await records())[0].id;
+    await p.context().setOffline(false);await p.reload();await open();
+    await queued("Offline private message").waitFor();
+    assert.equal((await records())[0].id,operation);
+    hold=false;
+    await visibleMessageText(p,"Offline private message");
+    await queued("Offline private message").waitFor({state:"hidden"});
+    assert.equal(history.length,1);assert.equal((await records()).length,0);
+    assert.ok(requests.some(r=>r.method==="GET"&&r.path.endsWith(operation)));
+    // A changed recipient set after local queueing must stop unattended delivery.
+    await p.context().setOffline(true);await sendText("Review recipients");
+    changed=true;await p.context().setOffline(false);
+    await queued("Review recipients").getByRole("button",{name:"Review & retry"}).waitFor();
+    assert.equal(history.length,1);
+    p.on("dialog",dialog=>dialog.accept());
+    await queued("Review recipients").getByRole("button",{name:"Review & retry"}).click();
+    await visibleMessageText(p,"Review recipients");
+    assert.equal(history.length,2);
+    assert.equal(requests.filter(r=>r.method==="POST"&&r.data?.e2ee?.k.length===3).length,1);
+    console.log(`Outbox browser: ${viewport.width}×${viewport.height} ${mode} — storage, offline cancel, reload, lost ACK, recipient review and ciphertext-only delivery`);
+  }finally{await p.context().setOffline(false);await p.context().close();}
+}
+
 async function scheduledChecks(viewport, mode) {
   const user={id:"schedule-a",name:"Scheduler",email:"a@example.invalid"};
   const peer={id:"schedule-b",name:"Schedule contact"};
@@ -2158,6 +2260,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "quick-switcher") {
     await quickSwitcherChecks({width:1024,height:576},"light");
     await quickSwitcherChecks({width:320,height:568},"dark",true);
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "outbox") {
+    await outboxChecks({width:1024,height:576},"light");
+    await outboxChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

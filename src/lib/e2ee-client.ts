@@ -1,6 +1,7 @@
 import { cardLabel, parseCard, type Card } from "./cards";
 import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
 import { parseFx } from "./message-fx";
+import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
 import axios from "axios";
 import {
   createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
@@ -136,7 +137,7 @@ class E2EEClient {
   }
 
   // Check the exact recipients used for this send, including retries and file uploads.
-  private async checkRecipients(chatId:string,keys:ChatKeys) {
+  private async checkRecipients(chatId:string,keys:ChatKeys,interactive=true,reviewQueued=false) {
     const key=this.deviceKey(chatId,keys);
     const previous=localStorage.getItem(key);
     const current=this.deviceList(keys);
@@ -150,12 +151,41 @@ class E2EEClient {
       if(!verified)continue;
       const actual=await safetyNumber({userId:own.userId,keys:signatures(own.userId)},{userId:member.userId,keys:signatures(member.userId)});
       if(verified!==actual){
+        if (!interactive) throw new OutboxReviewRequired("Verified safety number changed");
         window.alert("A verified safety number has changed. Open Encryption and verify the new number before sending.");
         throw Error("Verification required");
       }
     }
-    if(changed && !window.confirm("The devices or members in this chat have changed. Cancel to compare safety numbers, or continue sending to the current devices."))throw Error("Send cancelled");
+    if ((changed || reviewQueued) && !interactive) throw new OutboxReviewRequired("Recipient devices changed");
+    if((changed || reviewQueued) && !window.confirm(reviewQueued ? "The queued message’s device list is missing or changed. Compare safety numbers if needed. Continue sending to the current devices?" : "The devices or members in this chat have changed. Cancel to compare safety numbers, or continue sending to the current devices."))throw Error("Send cancelled");
     localStorage.setItem(key,current);
+  }
+
+  /** Capture only the previously checked recipients, without a network call. */
+  outboxRecipients(owner: string, chatId: string): string | null {
+    if (owner !== this.userId) return null;
+    try { return localStorage.getItem("bliss-devices:"+owner+":"+chatId); }
+    catch { return null; }
+  }
+
+  /** Never fall back to plaintext or change recipients on unattended retry. */
+  async encryptOutbox(owner: string, chatId: string, payload: OutboxPayload, interactive: boolean) {
+    const me = await this.me();
+    if (owner !== this.userId) throw new OutboxReviewRequired("Account changed");
+    const keys = await this.chatKeys(chatId, true);
+    if (!keys) throw new OutboxTemporaryError("Device list unavailable");
+    if (owner !== this.userId || !keys.encrypted || keys.members.length !== 2 ||
+        !keys.members.some(member=>member.me && member.userId===owner) ||
+        !me?.deviceId || me.userId!==owner || !keys.devices.some(d=>d.id===me.deviceId && d.userId===owner && !d.revoked) || this.missing(keys).length)
+      throw new OutboxReviewRequired("Encryption or device availability changed");
+    const recipients = this.deviceList(keys);
+    const changed = payload.recipients !== recipients || payload.device !== me.deviceId;
+    if (changed && !interactive) throw new OutboxReviewRequired("Review current recipient devices");
+    try { await this.checkRecipients(chatId, keys, interactive, changed); }
+    catch { throw new OutboxReviewRequired("Check the conversation encryption details before retrying"); }
+    if(owner !== this.userId) throw new OutboxReviewRequired("Account changed");
+    const envelope=await encryptPayload(chatId, me, keys.devices, {t:payload.text,...(payload.fx?{x:payload.fx}:{})});
+    return { envelope, payload: {...payload, recipients, device:me.deviceId} };
   }
 
   /** Whether a message sent now would be encrypted; throws if it must be but can't. */
