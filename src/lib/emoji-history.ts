@@ -1,0 +1,96 @@
+import catalog from "./emoji/catalog.json" with { type: "json" };
+
+export type EmojiItem = { emoji: string; name: string };
+export type EmojiGroup = { label: string; items: EmojiItem[] };
+export type EmojiHistory = { recent: string[]; favourites: string[] };
+export const MAX_RECENT_EMOJI = 32;
+export const MAX_FAVOURITE_EMOJI = 256;
+export const EMPTY_EMOJI_HISTORY: EmojiHistory = { recent: [], favourites: [] };
+
+const catalogItems = new Map(catalog.flatMap(group => group.items.map(item => [item.emoji, item] as const)));
+type Segmenter = { segment(text: string): Iterable<{segment: string}> };
+const SegmenterConstructor = (Intl as unknown as {Segmenter?: new (locale: string|undefined, options:{granularity:"grapheme"})=>Segmenter}).Segmenter;
+const segmenter = SegmenterConstructor ? new SegmenterConstructor(undefined,{granularity:"grapheme"}) : undefined;
+
+/** Only one actual emoji grapheme can enter the history. This never accepts
+ * arbitrary search text, message text, sticker identifiers or URLs. */
+export function validPickerEmoji(value: unknown): value is string {
+  if (typeof value !== "string" || !value || value.length > 64) return false;
+  if (catalogItems.has(value)) return true;
+  if (!segmenter || [...segmenter.segment(value)].length !== 1 || value.includes("\uFE0E")) return false;
+  if (/^[0-9#*]\uFE0F?\u20E3$/u.test(value)) return true;
+  if (/^[\p{Regional_Indicator}]{2}$/u.test(value)) return true;
+  if (/[\p{Regional_Indicator}]/u.test(value) || /^\p{Emoji_Modifier}$/u.test(value)) return false;
+  const codepoints=Array.from(value);
+  if (codepoints.some(point=>point.codePointAt(0)!<0x80)) return false;
+  // Allow emoji bases, modifiers, presentation selectors, joiners and
+  // subdivision-flag tags; reject lone joiners and unrelated combining text.
+  return codepoints.every(point=>{
+    const code=point.codePointAt(0)!;
+    return /\p{Emoji}/u.test(point) || code===0xFE0F || code===0x200D || (code>=0xE0020&&code<=0xE007F);
+  }) && (/\p{Emoji_Presentation}/u.test(value) || /\p{Emoji}\uFE0F/u.test(value));
+}
+function uniqueEmoji(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [], seen = new Set<string>();
+  // Bound validation work even for corrupt or oversized local storage.
+  for (const item of value.slice(0, 1024)) {
+    if (validPickerEmoji(item) && !seen.has(item)) { result.push(item); seen.add(item); }
+    if (result.length === max) break;
+  }
+  return result;
+}
+export function normalizeEmojiHistory(value: unknown): EmojiHistory {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? value as Partial<EmojiHistory> : {};
+  return { recent: uniqueEmoji(raw.recent, MAX_RECENT_EMOJI), favourites: uniqueEmoji(raw.favourites, MAX_FAVOURITE_EMOJI) };
+}
+export function recordEmoji(history: EmojiHistory, emoji: string): EmojiHistory {
+  if (!validPickerEmoji(emoji) || history.recent[0] === emoji) return history;
+  return {...history, recent:[emoji,...history.recent.filter(e=>e!==emoji)].slice(0,MAX_RECENT_EMOJI)};
+}
+export function toggleFavouriteEmoji(history: EmojiHistory, emoji: string): EmojiHistory {
+  if (!validPickerEmoji(emoji)) return history;
+  if (history.favourites.includes(emoji)) return {...history,favourites:history.favourites.filter(e=>e!==emoji)};
+  if (history.favourites.length >= MAX_FAVOURITE_EMOJI) return history;
+  return {...history,favourites:[emoji,...history.favourites]};
+}
+export function clearRecentEmoji(history: EmojiHistory): EmojiHistory {
+  return history.recent.length ? {...history,recent:[]} : history;
+}
+export const emojiHistoryKey = (account: string|null) => account
+  ? "bliss.emoji-history.v1.account:"+encodeURIComponent(account)
+  : "bliss.emoji-history.v1.preview";
+
+export function parseEmojiHistory(value: string|null): EmojiHistory {
+  try { return normalizeEmojiHistory(JSON.parse(value && value.length<=60000 ? value : "null")); }
+  catch { return {recent:[],favourites:[]}; }
+}
+export function readEmojiHistory(account: string|null, storage?: Pick<Storage,"getItem">): EmojiHistory {
+  try { return parseEmojiHistory((storage??localStorage).getItem(emojiHistoryKey(account))); }
+  catch { return {recent:[],favourites:[]}; }
+}
+export function writeEmojiHistory(account: string|null, history: EmojiHistory, storage?: Pick<Storage,"setItem">): boolean {
+  try { (storage??localStorage).setItem(emojiHistoryKey(account), JSON.stringify(normalizeEmojiHistory(history))); return true; }
+  catch { return false; }
+}
+
+export function emojiItem(emoji: string): EmojiItem {
+  return catalogItems.get(emoji) ?? {emoji,name:"native emoji"};
+}
+const searchText = (text: string) => text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu,"").replace(/[_:-]+/g," ").trim();
+export function searchEmoji(query: string, history: EmojiHistory): EmojiGroup[] {
+  const term = searchText(query);
+  if (!query.trim()) return catalog;
+  const raw = query.trim();
+  const words=term.split(/\s+/).filter(Boolean);
+  const match=(item:EmojiItem,group="")=>item.emoji.includes(raw) ||
+    (words.length>0 && (words.every(word=>searchText(item.name).includes(word)) ||
+      words.every(word=>searchText(group).includes(word))));
+  const groups = catalog.map(group=>({...group,items:group.items.filter(item=>match(item,group.label))})).filter(group=>group.items.length);
+  // Newer emoji can be pasted into search even if a local pack has no sprite.
+  // Persisted native-only choices stay searchable without importing a third party.
+  const native = [...new Set([...(validPickerEmoji(raw)?[raw]:[]),...history.favourites,...history.recent])]
+    .filter(e=>!catalogItems.has(e)&&validPickerEmoji(e)).map(emojiItem).filter(item=>match(item));
+  if(native.length)groups.unshift({label:"System emoji",items:native});
+  return groups;
+}

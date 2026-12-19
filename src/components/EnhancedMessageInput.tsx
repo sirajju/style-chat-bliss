@@ -150,7 +150,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   };
 
   const handleEmojiSelect = (emoji: string) => {
-    if (disabled || voiceBusy || preview || sending.current) return;
+    if (disabled || voiceBusy || preview || sending.current) return false;
     const input = inputRef.current;
     if (input) {
       const start = input.selectionStart || 0;
@@ -168,6 +168,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
       setMessage(message + emoji);
       onTyping?.(true);
     }
+    return true;
   };
 
   const chooseAttachment = (label: string) => {

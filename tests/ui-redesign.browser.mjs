@@ -1559,6 +1559,109 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function emojiHistoryChecks(viewport, mode, touch=false) {
+  let account="emoji-history-a";
+  let sends=0;
+  const chats=[
+    {id:"2",name:"Emoji history fixture",lastMessage:"Hello",timestamp:1700000000,avatar:"",unreadCount:0,encrypted:false},
+    {id:"3",name:"Other emoji fixture",lastMessage:"Hi",timestamp:1700000000,avatar:"",unreadCount:0,encrypted:false},
+  ];
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(path==="/auth/get-session")return send({id:account,name:"Fixture User",email:account+"@example.invalid",avatar:""});
+    if(path==="/chats")return send(chats);
+    if(/^\/chats\/[23]\/messages$/.test(path)){
+      if(route.request().method()==="POST"){sends++;return send({},500);}
+      return send([{id:"1",text:"Hello",timestamp:1700000000,isOwn:false,status:"read"}]);
+    }
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,hasTouch:touch,isMobile:touch});
+  const picker=p.getByRole("dialog",{name:"Emoji picker"});
+  const trigger=p.getByRole("button",{name:"Choose emoji"});
+  const composer=p.getByRole("textbox",{name:"Message",exact:true});
+  const search=picker.getByRole("textbox",{name:"Search emoji"});
+  const recent=picker.getByRole("button",{name:"Recent",exact:true});
+  const favourites=picker.getByRole("button",{name:"Favourites",exact:true});
+  const edit=picker.getByRole("button",{name:"Edit emoji favourites",exact:true});
+  const done=picker.getByRole("button",{name:"Done editing emoji favourites",exact:true});
+  const open=async(name=chats[0].name)=>{
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(name,{exact:true}).click();
+    if(mode==="dark")await wait(p,()=>document.documentElement.classList.contains("dark"));
+    await composer.waitFor();
+    await trigger.click();await picker.waitFor();await fits(picker,p);
+  };
+  const labels=async()=>picker.locator('button[aria-label^="Insert "]').evaluateAll(els=>els.map(e=>e.getAttribute("aria-label")));
+  try{
+    await open();
+    assert.equal(await picker.getByRole("button",{name:"All",exact:true}).getAttribute("aria-pressed"),"true");
+    await composer.fill("ab");await composer.evaluate(e=>e.setSelectionRange(1,1));
+    await search.fill("heart red");
+    const heart=picker.getByRole("button",{name:"Insert red heart ❤️",exact:true});
+    await heart.click();
+    assert.equal(await composer.inputValue(),"a❤️b");await focusIs(composer);assert.ok(await picker.isVisible());
+    await recent.click();
+    assert.deepEqual(await labels(),["Insert red heart ❤️"]);
+    await edit.click();
+    const add=picker.getByRole("button",{name:"Add red heart ❤️ to favourites"});
+    await add.focus();await p.keyboard.press("Enter");
+    assert.equal(await composer.inputValue(),"a❤️b");
+    assert.equal(await picker.getByRole("button",{name:"Remove red heart ❤️ from favourites"}).getAttribute("aria-pressed"),"true");
+    await search.fill("👍🏼");
+    const addNative=picker.getByRole("button",{name:"Add native emoji 👍🏼 to favourites"});
+    assert.equal(await addNative.locator("[data-emoji-glyph]").count(),0,"native fallback should preserve system artwork");
+    await addNative.click();
+    await done.click();await favourites.click();
+    assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    const pack=picker.getByRole("combobox",{name:"Emoji pack"});
+    await pack.selectOption("noto");
+    assert.equal(await heart.locator("[data-emoji-pack=noto]").count(),1);
+    await pack.selectOption("system");
+    assert.equal(await heart.locator("[data-emoji-glyph]").count(),0);
+    await pack.selectOption("twemoji");
+    const nativeTile=picker.getByRole("button",{name:"Insert native emoji 👍🏼",exact:true});
+    await nativeTile.focus();await p.keyboard.press("ArrowRight");await focusIs(heart);
+    await p.keyboard.press("ArrowLeft");await focusIs(nativeTile);
+    await p.keyboard.press("Enter");
+    assert.equal(await composer.inputValue(),"a❤️👍🏼b");await focusIs(composer);
+    await heart.click();assert.equal(await composer.inputValue(),"a❤️👍🏼❤️b");await focusIs(composer);
+    await recent.click();assert.deepEqual(await labels(),["Insert red heart ❤️","Insert native emoji 👍🏼"]);
+    await picker.getByRole("button",{name:"Clear recent",exact:true}).click();
+    await picker.getByText("No recent emojis yet.").waitFor();await focusIs(recent);
+    await favourites.click();
+    assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    await picker.getByRole("button",{name:"Close emoji picker"}).click();
+    await picker.waitFor({state:"hidden"});await focusIs(composer);
+    assert.equal(await composer.inputValue(),"a❤️👍🏼❤️b");
+    // A second conversation shares only this account's emoji preferences.
+    if(viewport.width<768)await p.getByRole("button",{name:"Back to conversations"}).click();
+    await p.getByText(chats[1].name,{exact:true}).click();
+    await trigger.click();await picker.waitFor();
+    assert.equal(await favourites.getAttribute("aria-pressed"),"true");
+    assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    assert.equal(await composer.inputValue(),"");
+    // Reload retains favourites, clearing recents does not alter them.
+    await open(chats[1].name);assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    await edit.click();
+    const remove=picker.getByRole("button",{name:"Remove native emoji 👍🏼 from favourites"});
+    await remove.focus();await p.keyboard.press("Enter");await focusIs(done);
+    await done.click();assert.deepEqual(await labels(),["Insert red heart ❤️"]);
+    await recent.click();await picker.getByText("No recent emojis yet.").waitFor();
+    account="emoji-history-b";
+    await open();
+    assert.equal(await picker.getByRole("button",{name:"All",exact:true}).getAttribute("aria-pressed"),"true");
+    await favourites.click();await picker.getByText("No favourite emojis yet.").waitFor();
+    await recent.click();await picker.getByText("No recent emojis yet.").waitFor();
+    account="emoji-history-a";
+    await open();assert.deepEqual(await labels(),["Insert red heart ❤️"]);
+    assert.equal(sends,0,"emoji preference and insertion actions must not send any message");
+    if(screenshotDir)await shot(p,`emoji-history-${viewport.width}-${mode}`);
+  }finally{await p.context().close();}
+}
+
 async function quickReactionChecks(viewport, mode, touch) {
   const user={id:"quick-reaction-fixture",name:"Fixture User",email:"quick@example.invalid",avatar:""};
   const chat={id:"2",name:"Quick reaction fixture",lastMessage:"Latest",timestamp:1700000000,unreadCount:0,encrypted:false};
@@ -1980,6 +2083,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "quick-reactions") {
     await quickReactionChecks({width:390,height:640},"dark",true);
     await quickReactionChecks({width:1024,height:576},"light",false);
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "emoji-history") {
+    await emojiHistoryChecks({width:320,height:568},"dark",true);
+    await emojiHistoryChecks({width:1024,height:576},"light");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

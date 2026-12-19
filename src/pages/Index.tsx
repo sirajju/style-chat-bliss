@@ -14,6 +14,7 @@ import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
+import { EmojiHistoryProvider } from "@/contexts/EmojiHistoryContext";
 import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -750,6 +751,7 @@ const Index = () => {
   if (!preview && activePanel === "chat" && needsPreparation(chatLoad)) return <GlobalLoader />;
 
   return (
+    <EmojiHistoryProvider account={accountId}>
     <div className="h-[100dvh] overflow-hidden bg-background">
       <EffectLayer />
       <SidebarProvider className="!min-h-0 h-full overflow-hidden">
@@ -778,6 +780,7 @@ const Index = () => {
         </div>
       </SidebarProvider>
     </div>
+    </EmojiHistoryProvider>
   );
 };
 
