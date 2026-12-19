@@ -1211,6 +1211,122 @@ async function dialogChecks(viewport,mode,reducedMotion) {
   } finally {await p.context().close();}
 }
 
+async function attachmentPreviewChecks(viewport, mode) {
+  const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
+  const chat={id:"2",name:"Attachment fixture",lastMessage:"",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const uploads=[], mutations=[], messages=[];
+  let rejectNext=false, loseNext=false;
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    const req=route.request();
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/2/messages"&&req.method()==="GET")return send(messages);
+    if(path==="/devices")return send({id:"mock-device"},201);
+    if(path==="/chats/2/devices")return send({encrypted:false,members:[{userId:"100",me:true,name:user.name},{userId:"2",me:false,name:chat.name}],devices:[]});
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers")return send([]);
+    if(path.endsWith("/thumbnails")){
+      mutations.push(path);
+      return send({id:"thumb-id"},201);
+    }
+    if(path==="/chats/2/attachments"){
+      mutations.push(path);
+      const url=new URL(req.url()), name=url.searchParams.get("name"), captionHeader=req.headers()["x-bliss-caption"];
+      const caption=captionHeader?Buffer.from(captionHeader,"base64url").toString("utf8"):"";
+      assert.ok(!url.searchParams.has("caption")&&!url.href.includes(encodeURIComponent(captionHeader?caption:"impossible text")));
+      uploads.push({name,caption,once:url.searchParams.get("viewOnce")==="1"});
+      if(rejectNext&&name==="second.png"){rejectNext=false;return send({code:"ATTACHMENT_BUSY"},429);}
+      if(loseNext){loseNext=false;return send({code:"UNAVAILABLE"},503);}
+      const id=String(200+uploads.length);
+      messages.push({id,text:caption||"Attachment: "+name,timestamp:1700000000+uploads.length,isOwn:true,status:"sent",
+        attachment:{name,size:brightPng.length,mime:"image/png",inline:true,width:640,height:360,viewOnce:url.searchParams.has("viewOnce")}});
+      return send({id},201);
+    }
+    if(path.endsWith("/blobs")||path==="/chats/2/messages"){mutations.push(path);return send({},500);}
+    if(path.endsWith("/media"))return route.fulfill({status:200,contentType:"image/png",body:brightPng});
+    return send({});
+  });
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(chat.name,{exact:true}).click();
+    const composer=p.locator("[data-bliss-composer]");
+    await composer.fill("Keep this draft");
+    const file=(name,buffer=brightPng,mimeType="image/png")=>({name,mimeType,buffer});
+    const select=async(files,mode="Photos & Videos")=>{
+      await p.getByRole("button",{name:"Attach file"}).click();
+      const chooser=p.waitForEvent("filechooser");
+      await p.getByRole("button",{name:mode,exact:true}).click();
+      await (await chooser).setFiles(files);
+    };
+    await select([file("first.png"),file("second.png"),file("clip.webm",fixtureVideo,"video/webm")]);
+    let dialog=p.getByRole("dialog",{name:"Preview attachments"});
+    await dialog.waitFor();
+    await fits(dialog,p);
+    await dialog.getByLabel("Caption").fill("First caption 👋");
+    await dialog.getByRole("button",{name:"Move attachment later"}).click();
+    assert.equal(await dialog.getByLabel("Caption").inputValue(),"First caption 👋");
+    await dialog.getByRole("button",{name:/Select attachment 3: clip/}).click();
+    assert.equal(await dialog.locator("video").count(),1);
+    await dialog.getByRole("button",{name:"Remove attachment"}).click();
+    assert.equal(mutations.length,0,"choosing, reordering and previewing cannot upload");
+    await p.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(mutations.length,0);
+    assert.equal(await composer.inputValue(),"Keep this draft");
+    await focusIs(composer);
+
+    await select([file("first.png"),file("second.png")]);
+    dialog=p.getByRole("dialog",{name:"Preview attachments"});
+    await dialog.getByLabel("Caption").fill("First caption 👋");
+    await dialog.getByRole("button",{name:/Select attachment 2/}).click();
+    await dialog.getByLabel("Caption").fill("Second caption");
+    rejectNext=true;
+    await dialog.getByRole("button",{name:"Send 2 attachments"}).click();
+    await dialog.getByRole("button",{name:"Retry remaining"}).waitFor();
+    assert.deepEqual(uploads.map(x=>[x.name,x.caption]),[["first.png","First caption 👋"],["second.png","Second caption"]]);
+    await dialog.getByRole("button",{name:"Retry remaining"}).click();
+    await dialog.waitFor({state:"hidden"});
+    assert.deepEqual(uploads.map(x=>x.name),["first.png","second.png","second.png"],"confirmed first item never retried");
+    assert.equal(await composer.inputValue(),"Keep this draft");
+
+    // No blind retry after a potentially committed request.
+    await select([file("unknown.png")]);
+    dialog=p.getByRole("dialog",{name:"Preview attachments"});
+    loseNext=true;
+    await dialog.getByRole("button",{name:"Send attachment",exact:true}).click();
+    await dialog.getByText("Delivery could not be confirmed.",{exact:false}).waitFor();
+    assert.ok(await dialog.getByRole("button",{name:"Send attachment",exact:true}).isDisabled());
+    await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+    assert.equal(uploads.filter(x=>x.name==="unknown.png").length,1);
+
+    // Clipboard paths must use the same local preview.
+    const beforePaste=mutations.length;
+    await composer.evaluate((el,bytes)=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(bytes)],"pasted.png",{type:"image/png"}));
+      el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:transfer,bubbles:true,cancelable:true}));
+    },[...brightPng]);
+    dialog=p.getByRole("dialog",{name:"Preview attachments"});
+    await dialog.waitFor();
+    assert.equal(mutations.length,beforePaste);
+    await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+    assert.equal(mutations.length,beforePaste);
+
+    await select([file("once.png")],"View once");
+    dialog=p.getByRole("dialog",{name:"Preview view once media"});
+    await dialog.waitFor();
+    assert.equal(await dialog.getByLabel("Caption").count(),0);
+    const beforeOnce=mutations.length;
+    await dialog.getByRole("button",{name:"Send view once"}).click();
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(mutations.length,beforeOnce+1,"view once sends no thumbnail");
+    assert.deepEqual(uploads.at(-1),{name:"once.png",caption:"",once:true});
+    console.log(`Attachment preview: ${viewport.width}×${viewport.height} ${mode} — cancel/paste, reorder/remove, captions, partial retry, unknown delivery, view once and draft focus`);
+  } finally { await p.context().close(); }
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -1243,6 +1359,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "dialogs") {
     await dialogChecks({width:1024,height:576},"light","no-preference");
     await dialogChecks({width:390,height:640},"dark","reduce");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "attachments") {
+    await attachmentPreviewChecks({width:1024,height:576},"light");
+    await attachmentPreviewChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

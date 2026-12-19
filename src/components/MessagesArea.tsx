@@ -4,7 +4,7 @@ import { SelectableRow } from "./SelectableRow";
 import { Phone, Video, ArrowDown, Lock, MessageCircle, ShieldAlert, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteScope, Message } from "@/pages/Index";
-import { isVisual } from "@/lib/media";
+import { attachmentCaption, isVisual } from "@/lib/media";
 import { AlbumBubble } from "./media/AlbumBubble";
 import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
@@ -91,16 +91,17 @@ export function MessagesArea({
   };
 
   // Photos and videos one sender sends within a minute form an album (view once media never joins one).
+  const selecting = selection !== null;
   const rows = useMemo(() => {
     const out: Message[][] = [];
     for (const m of messages) {
       const row = out.at(-1), prev = row?.at(-1);
-      if (!selection && row && prev && chatId && isVisual(m) && isVisual(prev) && !m.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
+      if (!selecting && row && prev && chatId && isVisual(m) && isVisual(prev) && !attachmentCaption(m) && !attachmentCaption(prev) && !m.replyTo && !prev.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
         && Math.abs((m.sentAt ?? 0) - (prev.sentAt ?? 0)) <= 60) row.push(m);
       else out.push([m]);
     }
     return out;
-  }, [messages, chatId, !!selection]);
+  }, [messages, chatId, selecting]);
 
   const lastId = messages.at(-1)?.id;
   const showStale = loadState.hasSnapshot && loadState.failed;

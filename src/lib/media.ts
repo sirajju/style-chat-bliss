@@ -22,6 +22,15 @@ export function mediaKind(a: Attachment): MediaKind {
 
 export const isVisual = (m: Message) => !!m.attachment && !m.deleted && !m.attachment.kind && !m.attachment.viewOnce && ["image", "video"].includes(mediaKind(m.attachment));
 
+/** Legacy plain uploads put a generated file label in text; it is not a
+ * caption. Encrypted caption text is recovered from the same file envelope. */
+export function attachmentCaption(message: Message): string {
+  const attachment = message.attachment;
+  if (!attachment || message.deleted || message.e2eeError || attachment.viewOnce || attachment.kind) return "";
+  if (!attachment.encrypted && !message.encrypted && message.text === "Attachment: " + attachment.name) return "";
+  return message.text.trim();
+}
+
 export function formatSize(bytes: number) {
   if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + " MB";
   return Math.max(1, Math.ceil(bytes / 1024)) + " KB";

@@ -2,7 +2,7 @@
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban } from "lucide-react";
 import { CardBubble } from "./CardBubble";
-import { canDeleteMessageForEveryone, hasLink, linkify, mediaKind } from "@/lib/media";
+import { attachmentCaption, canDeleteMessageForEveryone, hasLink, linkify, mediaKind, tileSize } from "@/lib/media";
 import { MediaTile } from "./media/MediaTile";
 import { MessageMetadata } from "./MessageMetadata";
 import { AudioPlayer } from "./media/AudioPlayer";
@@ -86,6 +86,7 @@ export function MessageBubble({
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
   const kind = message.attachment && chatId ? mediaKind(message.attachment) : "document";
+  const caption = attachmentCaption(message);
   const visual = !!message.attachment && (kind === "image" || kind === "video");
   const sticker = !!chatId && message.attachment?.kind === "sticker";
   const gif = !!chatId && message.attachment?.kind === "gif";
@@ -168,6 +169,7 @@ export function MessageBubble({
         <div
           data-reply-bubble
           data-reply-swipe-area={!message.attachment || sticker || undefined}
+          style={caption && visual && message.attachment ? { maxWidth: "min(100%, " + (tileSize(message.attachment).width + 10) + "px)" } : undefined}
           className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
             message.isOwn
               ? 'bliss-own-bubble ' + (grouped ? '' : 'rounded-br-md')
@@ -190,6 +192,11 @@ export function MessageBubble({
             {chatId && !message.encrypted && !message.card && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
             {(!message.card || message.text) && <MessageText message={message} />}
           </>}
+          {caption && <p data-attachment-caption dir="auto" className="chat-text px-2 pb-1 pt-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {linkify(caption).map((part, i) => part.href
+              ? <a key={i} href={part.href} target="_blank" rel="noopener noreferrer nofollow" className="underline underline-offset-2 break-all">{part.text}</a>
+              : <PackedEmojiText key={i} text={part.text} />)}
+          </p>}
         </div>
         <ReactionPills reactions={message.reactions} isOwn={message.isOwn} onReact={onReact ? emoji => onReact(message.id, emoji) : undefined} />
         </div>

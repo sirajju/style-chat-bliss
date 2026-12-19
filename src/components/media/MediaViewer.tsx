@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type PointerEvent as React
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import type { Message } from "@/pages/Index";
-import { mediaKind } from "@/lib/media";
+import { attachmentCaption, mediaKind } from "@/lib/media";
 import { LoadingMediaImage } from "./LoadingMediaImage";
 import { useMediaSrc } from "@/lib/e2ee-files";
 
@@ -117,7 +117,7 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
                 className="absolute right-2 hidden rounded-full bg-black/50 p-2 hover:bg-black/70 focus-visible:outline focus-visible:outline-2 sm:block"><ChevronRight className="h-6 w-6" /></button>
             )}
           </div>
-          {current.text && !current.text.startsWith("Attachment: ") && <p className="px-4 py-3 text-center text-sm">{current.text}</p>}
+          {attachmentCaption(current) && <p data-attachment-caption dir="auto" className="max-h-[25dvh] overflow-y-auto whitespace-pre-wrap break-words px-4 py-3 text-center text-sm">{attachmentCaption(current)}</p>}
           <div className="flex justify-center gap-1.5 overflow-x-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
             {items.length > 1 && items.slice(Math.max(0, index - 6), index + 7).map(m => (
               <button key={m.id} type="button" aria-label={`Show ${m.attachment?.name}`} onClick={() => setIndex(items.indexOf(m))}

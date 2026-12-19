@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"mime"
 	"net/http"
@@ -11,10 +12,12 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 const maxAttachment = 25 << 20
 const maxUserAttachments = 512 << 20
+const maxAttachmentCaption = 2048
 
 // Shared process-wide limit for attachment transfers.
 var attachmentSlots = make(chan struct{}, 2)
@@ -29,6 +32,24 @@ func acquireAttachment(w http.ResponseWriter) bool {
 	}
 }
 func releaseAttachment() { <-attachmentSlots }
+
+// A caption is part of the attachment message body, not a second message.
+// The header is used only for unencrypted uploads to avoid caption text in URLs.
+// E2EE uploads put it inside the signed encrypted message envelope.
+func attachmentCaptionHeader(r *http.Request) (string, error) {
+	values := r.Header.Values("X-Bliss-Caption")
+	if len(values) == 0 {
+		return "", nil
+	}
+	if len(values) != 1 || len(values[0]) > base64.RawURLEncoding.EncodedLen(maxAttachmentCaption) {
+		return "", errors.New("invalid caption")
+	}
+	data, err := base64.RawURLEncoding.Strict().DecodeString(values[0])
+	if err != nil || len(data) > maxAttachmentCaption || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return "", errors.New("invalid caption")
+	}
+	return strings.TrimSpace(string(data)), nil
+}
 
 // Store the file on disk, then record it with its message in one transaction.
 // Never serve user content inline.
@@ -48,6 +69,12 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
 	if name == "" || len(name) > 200 || strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		fail(w, 400, "INVALID_FILENAME")
+		return
+	}
+	viewOnce := r.URL.Query().Get("viewOnce") == "1"
+	caption, err := attachmentCaptionHeader(r)
+	if err != nil || (viewOnce && caption != "") {
+		fail(w, 400, "INVALID_CAPTION")
 		return
 	}
 	rc := http.NewResponseController(w)
@@ -77,8 +104,10 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		fail(w, 400, "INVALID_MEDIA_META")
 		return
 	}
-	viewOnce := r.URL.Query().Get("viewOnce") == "1"
 	body := "Attachment: " + name
+	if caption != "" {
+		body = caption
+	}
 	if viewOnce {
 		isPhoto, isVideo := strings.HasPrefix(m.mime, "image/"), strings.HasPrefix(m.mime, "video/")
 		if !inlineTypes[m.mime] || !(isPhoto || isVideo) {
@@ -98,6 +127,17 @@ func (s *server) uploadAttachment(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	defer tx.Rollback()
+	// Encryption could become mandatory while the file was being uploaded.
+	// Check again in the same write transaction before persisting plaintext.
+	var encrypted bool
+	if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM chat_e2ee WHERE chat_id=?)", chat).Scan(&encrypted); err != nil {
+		fail(w, 500, "ATTACHMENT_FAILED")
+		return
+	}
+	if encrypted {
+		fail(w, 400, "E2EE_REQUIRED")
+		return
+	}
 	var used int64
 	if tx.QueryRowContext(r.Context(), "SELECT COALESCE(SUM(size),0) FROM media WHERE owner=?", u.ID).Scan(&used) != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")
