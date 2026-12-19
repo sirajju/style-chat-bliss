@@ -1,6 +1,6 @@
 # Bliss: project status
 
-Development now includes Phases 7g–7j and device verification safeguards. Phase 7f is the last documented server deployment.
+Phase 8 (messaging polish) is the latest server deployment. It was built from `development`, so it also puts Phases 7g–7j and the device verification safeguards live.
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
 
@@ -10,9 +10,10 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
-- **Live:** everything through Phase 7f runs on `192.168.1.230:8090` and over Tailscale. Every phase PR (#5 to #22) is merged into `development`; there are no open PRs.
+- **Live:** everything on `development` through Phase 8 runs on `192.168.1.230:8090` and over Tailscale. Every phase PR through #24 is merged into `development`.
 - **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
-- **Last deployed:** Phase 7f polished the UI: Bliss branding everywhere (the old "Whatsapp" name and logo are gone), an honest landing page, a welcome screen with a getting-started checklist, and tidier phone layouts (PR #22).
+- **Last deployed:** Phase 8 (PR #24) added message formatting and Markdown, 16 text styles and 14 send effects (party popper included), sticker reactions, WhatsApp sticker imports, right-click message menus, time and ticks at the end of the last line, a multiline composer with a compact attach menu, and a deeper dark theme.
+- **Before that:** Phase 7f polished the UI: Bliss branding everywhere (the old "Whatsapp" name and logo are gone), an honest landing page, a welcome screen with a getting-started checklist, and tidier phone layouts (PR #22).
 - **Earlier fix:** a view once photo sent within a minute of other photos was pulled into an album and showed as a broken image. It now always gets its own "Tap to view" bubble (PR #21).
 - **New in source:** installable app shell and offline reconnect, notification badges and a local display test, call history and optional TURN credentials, 24-hour encrypted text updates, passphrase-protected read-only ZIP imports, QR safety numbers and device-change checks. See [setup and limitations](../backend/README.md).
 - **Before deployment:** configure the optional TURN relay and backup destination, test on real phones and verify provider delivery. The scheduled backup is opt-in. ZIP imports never add messages to the live conversation.
@@ -43,6 +44,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 | 7e | Chat export and backup | #20 | Merged, live |
 | Fix | View once media no longer joins albums | #21 | Merged, live |
 | 7f | UI polish, branding, welcome | #22 | Merged, live |
+| 8 | Messaging polish: formatting, text styles and effects, sticker reactions and imports, dark theme | #24 | Merged, live |
 | 7 | WhatsApp feature parity | — | Planned |
 
 All work goes to the `development` branch. `main` is kept as the original design reference and is never pushed to.
@@ -78,6 +80,7 @@ All work goes to the `development` branch. `main` is kept as the original design
 | `20261218-124004-pre-phase7e` | Phase 7e |
 | `20261218-124852-pre-fix-viewonce-album` | View once album fix |
 | `20261218-140446-pre-phase7f` | Phase 7f |
+| `20261219-132238-pre-phase8` | Phase 8 (also first deploy of 7g–7j) |
 
 **Rolling back:**
 1. `systemctl --user stop bliss`
@@ -344,6 +347,26 @@ Database migrations only ever add things, but an older binary won't know about t
   - Banned and Maintenance no longer show invented case details or fake email addresses.
 - **Cleanup:** removed unused template pages and components (old landing sections, Navbar, shared status cards, NewChat/OTP/Profile pages, old empty screens).
 - **Verified:** before/after screenshot tours; checklist links; `tsc` clean, eslint 0 errors, node tests 14/14, E2E 30/30/36.
+
+### Phase 8: messaging polish (PR #24)
+- **Formatting:** WhatsApp markers (`*bold*` `_italic_` `~strike~` `` `mono` `` and code blocks) plus Markdown (`**bold**`, `~~strike~~`, links, `#` headings, `>` quotes, lists). `src/lib/format.ts` parses text into a tree and `FormattedText.tsx` renders it as elements, so no HTML gets in. Previews and quotes strip the markers.
+- **Time and ticks:** pinned to the bottom right of the bubble. An invisible copy of the time ends the last line, so the time shares that line when it fits and gets its own when it doesn't.
+- **Right-click:** opens the message's actions menu at the pointer (`MessageMenu` has an anchor that moves to the pointer or the ⋮ button). Touch long-press still selects; a text selection keeps the browser menu.
+- **Text styles and send effects:**
+  - 16 styles and 14 full-screen effects (`src/lib/message-fx.ts`, `components/effects/SendEffects.tsx`), chosen from ✨ in the composer.
+  - They travel in the encrypted payload (`x`), or in plain chats as a server-checked `fx` column (`backend/message_style.go`).
+  - An effect plays once when the message is under 45 seconds old; ✨ on the message replays it. Nothing plays with reduced motion.
+- **Stickers:**
+  - React with any of your stickers or the built-in pack. The server copies the PNG into `reaction_stickers` and serves `/reaction-stickers/{key}` only to members of a chat holding that reaction (`backend/sticker_reactions.go`).
+  - "Import from WhatsApp" in My stickers reads `.webp` files or `.wastickers` packs in the browser (`src/lib/sticker-import.ts`).
+- **Composer:**
+  - An auto-growing textarea. Shift+Enter adds a line, and on touch keyboards Enter does.
+  - A format bar appears on selection. Shortcuts: Ctrl+B, Ctrl+I, Ctrl+Shift+X and Ctrl+Shift+M.
+  - The attach menu is a compact list above the paperclip.
+- **Dark theme:** a deeper, neutral palette with clear surface steps (app, then panels, then cards, then menus), deep green own bubbles and quieter borders.
+- **Verified:**
+  - Go tests (new: styles, sticker reactions); node tests 73/73; `tsc` clean; E2E 30/30/36.
+  - Headless Edge at desktop and phone sizes in light and dark: times flush bottom right, right-click menu at the cursor, styled sends and the party popper effect, sticker reaction images.
 
 ## Building, testing and deploying
 
