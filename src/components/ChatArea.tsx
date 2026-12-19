@@ -180,6 +180,9 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     if (r.status !== 200 && reacting.current[id] === attempt) {
       onPatchMessage?.(id, { reactions: before });
       toast({ title: "Reaction not sent", variant: "destructive" });
+    } else if (r.status === 200 && reacting.current[id] === attempt && typeof r.data?.emoji === "string" && r.data.emoji !== emoji) {
+      // Sticker reactions come back under their shared key.
+      onPatchMessage?.(id, { reactions: applyReaction(before, r.data.emoji) });
     }
   };
   const handleSaveSticker = async (id: string) => {

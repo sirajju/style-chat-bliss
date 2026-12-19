@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, Loader2, Search, Sticker, X } from "lucide-react";
+import { Download, ImagePlus, Loader2, Search, Sticker, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { sendFile, type OutgoingFile } from "@/lib/e2ee-send";
 import { BUILTIN_STICKERS, builtinStickerPng, pictureToSticker, stickerUrl, svgDataUrl } from "@/lib/stickers";
+import { stickersFromFiles } from "@/lib/sticker-import";
 
 const API_BASE: string = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -88,7 +89,38 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
   const [mine, setMine] = useState<string[]>([]);
   const [managing, setManaging] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const pack = useRef<HTMLInputElement>(null);
+
+  // WhatsApp stickers: single .webp files or whole .wastickers packs.
+  const importStickers = async (picked: File[]) => {
+    let items;
+    try { items = await stickersFromFiles(picked); } catch (e) {
+      toast({ title: "Couldn't import stickers", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
+      return;
+    }
+    if (!items.length) { toast({ title: "No stickers found", description: "Pick .webp stickers or a .wastickers pack.", variant: "destructive" }); return; }
+    setImporting({ done: 0, total: items.length });
+    let added = 0, failed = 0, full = false;
+    for (const [i, item] of items.entries()) {
+      try {
+        const png = await pictureToSticker(item.file);
+        const r = await fetch("/stickers", { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
+        const id = (r.data as unknown as { id?: string })?.id;
+        if ((r.status === 201 || r.status === 200) && id) { added++; setMine(list => [id, ...list.filter(x => x !== id)]); }
+        else if (r.status === 409) { full = true; break; }
+        else failed++;
+      } catch { failed++; }
+      setImporting({ done: i + 1, total: items.length });
+    }
+    setImporting(null);
+    toast({
+      title: added ? `Imported ${added} sticker${added === 1 ? "" : "s"}` : "No stickers imported",
+      description: full ? "You can keep up to 120 stickers. Remove some to import the rest." : failed ? `${failed} couldn't be read.` : undefined,
+      variant: added ? undefined : "destructive",
+    });
+  };
 
   useEffect(() => {
     if (!signedIn) return;
@@ -136,7 +168,16 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
             </div>
           ))}
         </div>
+        <button type="button" disabled={!!importing} onClick={() => pack.current?.click()}
+          className="mb-3 flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-xs hover:bg-muted focus-visible:outline focus-visible:outline-2 disabled:opacity-60">
+          {importing ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-600" /> : <Download className="h-4 w-4 shrink-0 text-emerald-600" />}
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{importing ? `Importing ${importing.done} of ${importing.total}…` : "Import from WhatsApp"}</span>
+            {!importing && <span className="block text-muted-foreground">.webp stickers or a .wastickers pack</span>}
+          </span>
+        </button>
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void create(f); }} />
+        <input ref={pack} type="file" hidden multiple accept=".webp,.png,.wastickers,.zip,image/webp,image/png,application/zip" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ""; if (fs.length) void importStickers(fs); }} />
       </>}
       <h4 className="mb-1 px-1 text-xs font-semibold text-muted-foreground">Blip</h4>
       <div className="grid grid-cols-4 gap-1">
