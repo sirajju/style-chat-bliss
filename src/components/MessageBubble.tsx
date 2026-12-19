@@ -4,6 +4,7 @@ import { Ban, Pin, Star } from "lucide-react";
 import { CardBubble } from "./CardBubble";
 import { canDeleteMessageForEveryone, hasLink, linkify, mediaKind } from "@/lib/media";
 import { MediaTile } from "./media/MediaTile";
+import { MessageStatus } from "./MessageStatus";
 import { AudioPlayer } from "./media/AudioPlayer";
 import { DocumentCard } from "./media/DocumentCard";
 import { LinkPreviewCard } from "./media/LinkPreviewCard";
@@ -60,6 +61,7 @@ export function MessageBubble({
   const visual = !!message.attachment && (kind === "image" || kind === "video");
   const sticker = !!chatId && message.attachment?.kind === "sticker";
   const gif = !!chatId && message.attachment?.kind === "gif";
+  const mediaOverlay = !!chatId && !message.attachment?.viewOnce && !sticker && (visual || gif);
   const react = onReact && !message.deleted ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   const menu = (
     <MessageMenu onSelectMessage={onSelectMessage}
@@ -130,7 +132,7 @@ export function MessageBubble({
         {message.isOwn && <>{menu}{react}</>}
         <div className="flex min-w-0 flex-col">
         <div
-          className={sticker ? 'min-w-0' : `${visual ? 'p-1.5' : 'px-3.5 py-2.5'} rounded-2xl min-w-0 break-words ${
+          className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : 'px-3.5 py-2.5'} rounded-2xl min-w-0 break-words ${
             message.isOwn
               ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
@@ -143,8 +145,8 @@ export function MessageBubble({
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
             : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} />
-            : gif && chatId ? <GifTile chatId={chatId} messageId={message.id} attachment={message.attachment} />
-            : visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} />
+            : gif && chatId ? <GifTile chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />
+            : visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} metadata={{ message }} />
             : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} />
             : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} onDownload={() => onDownload(message.id)} />
           ) : <>
@@ -156,7 +158,7 @@ export function MessageBubble({
                 : <span key={i}>{part.text}</span>)}
             </p>}
           </>}
-          <div className={`flex items-center gap-1 mt-1 ${sticker ? 'w-fit rounded-full bg-black/75 px-2 py-0.5 text-white ' + (message.isOwn ? 'ml-auto' : '') : visual ? 'px-1.5 pb-1' : ''} ${
+          {!mediaOverlay && <div className={`flex items-center gap-1 mt-1 ${sticker ? 'w-fit rounded-full bg-black/75 px-2 py-0.5 text-white ' + (message.isOwn ? 'ml-auto' : '') : ''} ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
             <span className={`text-[13px] tabular-nums flex-shrink-0 ${
@@ -166,7 +168,7 @@ export function MessageBubble({
             </span>
             {message.pinned && <Pin className="h-3 w-3" aria-label="Pinned"/>}{message.bookmarked && <Star className="h-3 w-3 fill-current" aria-label="Starred"/>}
             <MessageStatus message={message} />
-          </div>
+          </div>}
         </div>
         <ReactionPills reactions={message.reactions} isOwn={message.isOwn} onReact={onReact ? emoji => onReact(message.id, emoji) : undefined} />
         </div>
@@ -176,26 +178,3 @@ export function MessageBubble({
   );
 }
 
-/** Sent / delivered / read ticks for the sender's own messages. */
-export function MessageStatus({ message }: { message: Message }) {
-  if (!message.isOwn) return null;
-  return (
-              <div className="flex flex-shrink-0">
-                {message.status === 'sent' && (
-                  <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                  </svg>
-                )}
-                {message.status === 'delivered' && (
-                  <svg className="w-3 h-3 text-emerald-200" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
-                  </svg>
-                )}
-                {message.status === 'read' && (
-                  <svg className="w-3 h-3 text-blue-300" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z"/>
-                  </svg>
-                )}
-              </div>
-  );
-}

@@ -230,12 +230,146 @@ async function authenticated() {
   console.log("Authenticated fixture: contact, block/unblock, mute/unmute, archive/undo, clear payload/cancel/busy/empty, group, profile cancel/save");
   await p.context().close();
 }
+// Local all-white/all-black PNGs and a one-second VP8 WebM generated for these tests.
+const brightPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAQklEQVR4nO3PMQ0AMAzAsPInvYLYYVWKESTzjhsd8KsBrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQGtAa0BrQFtARjn5oeUyTgoAAAAAElFTkSuQmCC", "base64");
+const darkPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAHUlEQVR4nO3BAQEAAACCIP+vbkhAAQAAAAAAwJcBGyQAAc2p4KgAAAAASUVORK5CYII=", "base64");
+const fixtureVideo = Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIzEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggId7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAj0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIcsRkMRlh2NacgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QO5rKA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIcsRkMRlh2NZnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAxLjAwMDAwMDAwMAAfQ7Z19eeBAKOogQAAgLACAJ0BKkAAJAAARwiFhYiFhIgCAgAGjk/Mx5vxWAD+/6PeAKOWgQD6ANEBAAUQrAAYABhYL/QACIwAAKOWgQH0ANEBAAUQrAAYABhYL/QACIwAAKOWgQLuANEBAAUQrAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=", "base64");
+
+async function mediaChecks(viewport, mode) {
+  const contact = {id:"2",name:"Media fixture",avatar:"",lastMessage:"Fixture media",timestamp:1700000600,unreadCount:0,encrypted:false};
+  const user = {id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
+  const photo = (id, timestamp, name, own, more={}) => ({
+    id:String(id), timestamp, isOwn:own, status:own?"read":"delivered", text:"", ...more,
+    attachment:{name,mime:"image/png",size:brightPng.length,inline:true,width:640,height:360},
+  });
+  const video = (id, timestamp, name, own, kind) => ({
+    id:String(id), timestamp, isOwn:own, status:own?"delivered":"read", text:"",
+    attachment:{name,mime:"video/webm",size:fixtureVideo.length,inline:true,thumb:true,width:640,height:360,duration:1000,...(kind?{kind}:{})},
+  });
+  const messages = [
+    photo(21,1700000000,"bright.png",false),
+    video(22,1700000200,"clip.webm",true),
+    video(23,1700000400,"loop.webm",false,"gif"),
+    photo(24,1700000600,"album-1.png",true),
+    photo(25,1700000610,"album-2.png",true),
+    photo(26,1700000620,"album-3.png",true),
+    video(27,1700000630,"album-4.webm",true),
+    photo(28,1700000640,"album-5.png",true),
+    photo(29,1700000800,"dark.png",true,{edited:true,restored:true,bookmarked:true}),
+    {id:"30",timestamp:1700001000,isOwn:false,status:"read",text:"",attachment:{name:"once.png",mime:"image/png",size:100,inline:true,viewOnce:true}},
+    {id:"31",timestamp:1700001200,isOwn:true,status:"sent",text:"Plain text still has a timestamp"},
+  ];
+  const p = await page(viewport, async (r,path)=>{
+    const send=(body,status=200)=>r.fulfill({status,json:body});
+    if(path==="/auth/get-session") return send(user);
+    if(path==="/chats") return send([contact]);
+    if(path==="/chats/2/messages") return send(messages);
+    const media=path.match(/^\/chats\/2\/messages\/(\d+)\/media$/);
+    if(media) {
+      const id=Number(media[1]);
+      const thumbnail = new URL(r.request().url()).searchParams.has("thumb");
+      if([22,23,27].includes(id) && !thumbnail) return r.fulfill({status:200,contentType:"video/webm",body:fixtureVideo});
+      return r.fulfill({status:200,contentType:"image/png",body:id===29||id===22?darkPng:brightPng});
+    }
+    if(path==="/appearance") return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path.endsWith("/presence")) return send({connected:true});
+    if(path==="/calls"||path==="/appearance/wallpapers") return send([]);
+    if(path==="/events") return r.abort();
+    return send({}, path.startsWith("/e2ee/")?503:200);
+  });
+  await p.goto(new URL("/chat",base).href);
+  await p.getByText(contact.name,{exact:true}).click();
+  if(mode==="dark") await wait(p,()=>document.documentElement.classList.contains("dark"));
+  const row = id => p.locator(`[data-message="${id}"]`);
+  const frame = id => row(id).locator("[data-media-frame]");
+  const timestamp = id => frame(id).locator("[data-media-timestamp]");
+  const checkOverlay = async (id, playing=false) => {
+    await frame(id).scrollIntoViewIfNeeded();
+    await timestamp(id).waitFor();
+    const bounds = await timestamp(id).evaluate(e=>{
+      const f=e.closest("[data-media-frame]"), a=e.getBoundingClientRect(), b=f.getBoundingClientRect();
+      const style=getComputedStyle(e);
+      const tick=e.querySelector("svg");
+      return {within:a.x>=b.x-1&&a.y>=b.y-1&&a.right<=b.right+1&&a.bottom<=b.bottom+1,
+        right:b.right-a.right,bottom:b.bottom-a.bottom,top:a.y-b.y,
+        position:style.position,pointer:style.pointerEvents,fg:style.color,bg:style.backgroundColor,
+        tick:tick?getComputedStyle(tick).color:null, width:b.width, height:b.height,
+        horizontalFit:b.x>=-1&&b.right<=innerWidth+1};
+    });
+    assert.ok(bounds.within&&bounds.horizontalFit&&bounds.position==="absolute"&&bounds.pointer==="none",JSON.stringify(bounds));
+    assert.ok(bounds.width>40&&bounds.height>40,"Media must have real dimensions");
+    assert.ok(playing ? bounds.top<=8 : bounds.right<=8&&bounds.bottom<=8, JSON.stringify(bounds));
+    const [r,g,b,alpha=1]=bounds.bg.match(/[\d.]+/g).map(Number);
+    const worst = `rgb(${r*alpha+255*(1-alpha)},${g*alpha+255*(1-alpha)},${b*alpha+255*(1-alpha)})`;
+    assert.ok(contrast(bounds.fg,worst)>=4.5,"Timestamp must contrast even over white media");
+    if(bounds.tick) assert.ok(contrast(bounds.tick,worst)>=3,"Delivery tick contrast");
+    return bounds;
+  };
+  const compact = async id => {
+    const gap=await frame(id).evaluate(e=>e.parentElement.getBoundingClientRect().bottom-e.getBoundingClientRect().bottom);
+    assert.ok(gap<=6,"Timestamp must not reserve a footer: "+gap);
+  };
+  await frame(21).waitFor();
+  await checkOverlay(21); await compact(21);
+  assert.equal(await timestamp(21).getByRole("img",{name:"read",exact:true}).count(),0);
+  await frame(21).locator("img").evaluate(e=>e.decode());
+  if(screenshotDir) await row(21).screenshot({path:screenshotDir+`/media-photo-${viewport.width}-${mode}.png`});
+  // Overlay must not intercept a tap on the bottom-right corner of a photo.
+  const pos=await timestamp(21).boundingBox();
+  await p.mouse.click(pos.x+pos.width/2,pos.y+pos.height/2);
+  await p.getByRole("dialog").waitFor(); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({state:"hidden"});
+  await checkOverlay(22); await compact(22);
+  assert.equal(await timestamp(22).getByRole("img",{name:"delivered",exact:true}).count(),1);
+  const duration=frame(22).locator("[data-media-duration]");
+  assert.ok(await duration.isVisible());
+  const a=await duration.boundingBox(), b=await timestamp(22).boundingBox();
+  assert.ok(a.y+a.height<=b.y,"Duration must not overlap send time");
+  if(screenshotDir) await row(22).screenshot({path:screenshotDir+`/media-video-${viewport.width}-${mode}.png`});
+  await frame(22).getByRole("button",{name:"Video: clip.webm"}).click();
+  await frame(22).locator("video[controls]").waitFor();
+  await frame(22).locator("video").evaluate(async e=>{ if(e.readyState<2) await new Promise((resolve,reject)=>{e.addEventListener("loadeddata",resolve,{once:true});e.addEventListener("error",reject,{once:true});setTimeout(()=>reject(Error("Video did not load")),6000);}); });
+  await checkOverlay(22,true); await compact(22);
+  // The top-right fullscreen button and playback timestamp must remain separate.
+  const fs=await frame(22).getByRole("button",{name:"Open full screen"}).boundingBox(), ts=await timestamp(22).boundingBox();
+  assert.ok(ts.x+ts.width<=fs.x,"Playback timestamp must not cover fullscreen control");
+  if(screenshotDir) await row(22).screenshot({path:screenshotDir+`/media-playing-${viewport.width}-${mode}.png`});
+  await frame(22).getByRole("button",{name:"Open full screen"}).click();
+  await p.getByRole("dialog").waitFor(); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({state:"hidden"});
+  await checkOverlay(23); await compact(23);
+  const album = p.getByRole("group",{name:"Album of 5 items"});
+  await album.scrollIntoViewIfNeeded();
+  assert.equal(await album.locator("[data-media-frame]").count(),4);
+  assert.equal(await album.locator("[data-media-timestamp]").count(),1);
+  assert.ok(await album.getByText("+1",{exact:true}).isVisible());
+  await checkOverlay(27);
+  assert.ok(await album.evaluate(e=>e.parentElement.getBoundingClientRect().bottom-e.getBoundingClientRect().bottom<=6),"Album must not reserve a footer");
+  if(screenshotDir) await album.screenshot({path:screenshotDir+`/media-album-${viewport.width}-${mode}.png`});
+  await checkOverlay(29); await compact(29);
+  assert.match(await timestamp(29).innerText(),/edited/);
+  assert.match(await timestamp(29).innerText(),/restored/);
+  assert.equal(await timestamp(29).getByRole("img",{name:"Starred",exact:true}).count(),1);
+  assert.equal(await timestamp(29).getByRole("img",{name:"read",exact:true}).count(),1);
+  await frame(29).locator("img").evaluate(e=>e.decode());
+  if(screenshotDir) await row(29).screenshot({path:screenshotDir+`/media-dark-photo-${viewport.width}-${mode}.png`});
+  assert.equal(await row(30).locator("[data-media-timestamp]").count(),0);
+  assert.equal(await row(31).locator("[data-media-timestamp]").count(),0);
+  assert.ok(await row(30).getByRole("button",{name:"Open view once photo"}).count(),"View once stays a private placeholder");
+  console.log(`Media: ${viewport.width}×${viewport.height} ${mode} — photo, video playback, GIF, album, flags, viewer and view-once placeholder passed`);
+  await p.context().close();
+}
+
 try {
-  if(process.env.BLISS_UI_PART !== "fixture") {
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
     await preview({width:390,height:640});
   }
-  if(process.env.BLISS_UI_PART !== "preview") await authenticated();
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "fixture") await authenticated();
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "media") {
+    await mediaChecks({width:1024,height:576},"light");
+    await mediaChecks({width:1024,height:576},"dark");
+    await mediaChecks({width:390,height:640},"dark");
+    await mediaChecks({width:320,height:568},"light");
+  }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");
 } finally { await browser.close(); }

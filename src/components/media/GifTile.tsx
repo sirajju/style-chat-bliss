@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { useMediaSrc } from "@/lib/e2ee-files";
 import type { Message } from "@/pages/Index";
+import { MediaTimestamp, type MediaMetadata } from "./MediaTimestamp";
 
 type Attachment = NonNullable<Message["attachment"]>;
 
@@ -14,7 +15,7 @@ function fit(a: Attachment, max: number) {
 }
 
 /** A sent GIF: a silent looping video that plays while visible. */
-export function GifTile({ chatId, messageId, attachment }: { chatId: string; messageId: string; attachment: Attachment }) {
+export function GifTile({ chatId, messageId, attachment, metadata }: { chatId: string; messageId: string; attachment: Attachment; metadata?: MediaMetadata }) {
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(!reducedMotion());
   const size = fit(attachment, 260);
@@ -30,12 +31,15 @@ export function GifTile({ chatId, messageId, attachment }: { chatId: string; mes
   }, [playing, src]);
 
   return (
-    <button type="button" onClick={() => setPlaying(p => !p)} aria-label={playing ? "Pause GIF" : "Play GIF"}
-      className="relative block overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2" style={size}>
-      <video ref={video} src={src || undefined} muted loop playsInline preload="auto" className="h-full w-full object-cover" />
-      <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">GIF</span>
-      {!playing && <span className="absolute inset-0 grid place-items-center"><span className="grid h-11 w-11 place-items-center rounded-full bg-black/55 text-white"><Play className="h-5 w-5" /></span></span>}
-    </button>
+    <div data-media-frame className="relative max-w-full" style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}>
+      <button type="button" onClick={() => setPlaying(p => !p)} aria-label={playing ? "Pause GIF" : "Play GIF"}
+        className="absolute inset-0 block h-full w-full overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2">
+        <video ref={video} src={src || undefined} muted loop playsInline preload="auto" className="h-full w-full object-cover" />
+        <span className="absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">GIF</span>
+        {!playing && <span className="absolute inset-0 grid place-items-center"><span className="grid h-11 w-11 place-items-center rounded-full bg-black/55 text-white"><Play className="h-5 w-5" /></span></span>}
+      </button>
+      {metadata && <MediaTimestamp {...metadata} />}
+    </div>
   );
 }
 

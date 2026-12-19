@@ -36,4 +36,12 @@
    BLISS_UI_SCREENSHOTS=/tmp/bliss-ui-checks \
    node tests/ui-redesign.browser.mjs
    ```
-   Executable and screenshot overrides are optional with normal Playwright setup. The script rejects non-loopback URLs, aborts external requests, blocks API access for preview, and mocks API traffic for authenticated fixtures. Use a disposable browser context only. Optional `BLISS_UI_PART=preview` or `fixture` runs one part.
+   Executable and screenshot overrides are optional with normal Playwright setup. The script rejects non-loopback URLs, aborts external requests, blocks API access for preview, and mocks API traffic for authenticated fixtures. Use a disposable browser context only. Optional `BLISS_UI_PART=preview`, `fixture` or `media` runs one part.
+
+
+## Media timestamp follow-up
+- Regular photos, videos and GIFs now render a compact timestamp/status badge **inside** the media frame. Albums use one badge on their last visible tile, representing the last message in the existing album group. No separate timestamp-only footer; retain the thin Bliss bubble border and the message action hierarchy.
+- White text on an 80%-opaque black badge yields at least 12.63:1 contrast against even pure-white media. Delivery ticks retain their existing colors and have accessible names; pinned, starred, restored and edited indicators are retained for individual media messages. The badge is not interactive and does not intercept the media viewer.
+- Video duration and file size remain accessible in the thumbnail. On inline playback the timestamp moves above the native controls, leaving the fullscreen control unobstructed. Album viewer behavior and view-once privacy, attachment loading/decryption, stickers, text, audio and documents are unchanged.
+- Media checks use mocked local fixtures for bright/dark photos, a locally generated video, GIF, an album with hidden items, status and flags, and view-once placeholders. Assert no footer, responsive bounds, contrast, click-through behavior, playback/control clearance, and no page errors. Run with `BLISS_UI_PART=media` and the isolated browser command above.
+- Verification: isolated full redesign suite passed, including preview and authenticated action regression. Media suite passed at 1024×576 light/dark, 390×640 dark and 320×568 light; screenshots inspected. TypeScript, Vite build and 18 Node tests passed. Existing global lint debt and real-backend/live build limitations remain.
