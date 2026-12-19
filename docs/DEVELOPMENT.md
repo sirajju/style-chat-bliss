@@ -6,7 +6,7 @@ Work exclusively on development; main is the original design reference. Preserve
 
 ## Current priority queue
 
-Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-06 and QA-08 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification). Per user direction, defer QA-07 group/contact creation work and all group-related feature work until explicitly resumed; keep its findings in the backlog. Next independent feature: P1.3 double-tap reactions; P1.1 remains gated. The requested media-download progress and scroll-date follow-up is implemented below; [P3.7 shared-source Android plan](ANDROID.md) is pending. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
+Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-06 and QA-08 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification). Per user direction, defer QA-07 group/contact creation work and all group-related feature work until explicitly resumed; keep its findings in the backlog. P1.3 double-tap reactions is implemented and pending browser/physical acceptance. Next independent feature: P1.4 recent and favourite emojis; P1.1 remains gated. The requested media-download progress and scroll-date follow-up is implemented below; [P3.7 shared-source Android plan](ANDROID.md) is pending. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
 
 ## Phase 8 follow-up — live QA
 - Based on user-authored PR #24 at development `d0e0d7d`; see [implementation and remaining acceptance](PROJECT_STATUS.md#phase-8-follow-up--live-messaging-qa).
@@ -23,7 +23,12 @@ Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#prior
 
 ## QA-08 jump-to-latest layout
 - Place the control in a compact normal-flow row outside history and above the composer; it consumes space only when reading older messages, never overlays bubbles or timestamps. Account for the measured row height and fractional zoom thresholds, preserve bottom following and history offsets, and transfer disappearing button focus to the scrollable history rather than opening the mobile keyboard. See [QA-08 verification](PROJECT_STATUS.md#qa-08-jump-to-latest-layout--december-19-2026).
-- Browser fixture `BLISS_UI_PART=jump-lane` is blocked by missing Chromium binary; real Brave split-window 175% zoom and keyboard/touch acceptance remain pending. Next P1.3; group QA stays deferred.
+- Browser fixture `BLISS_UI_PART=jump-lane` is blocked by missing Chromium binary; real Brave split-window 175% zoom and keyboard/touch acceptance remain pending. P1.3 is implemented below; group QA stays deferred.
+
+## P1.3 double-tap reactions
+- Settings → Reactions sets an account/device-local Unicode favourite (default heart) and enables/disables the touch shortcut. The favourite leads the existing direct-chat picker for keyboard/mouse use. Double-tap applies only to eligible text bubbles in direct chats; native mouse text selection, links, media, replies, swipes, long presses, restricted messages and group behavior stay unchanged.
+- Same existing optimistic reaction path, server endpoint and removal/replacement contract. One history-level gesture recognizer cancels on movement, multi-touch, selection, scrolling and overlays; skip another shortcut on the same message while a reaction request is pending. See [P1.3 checks](PROJECT_STATUS.md#p13-double-tap-reactions--december-19-2026). 
+- Browser fixture `BLISS_UI_PART=quick-reactions` could not launch (missing Chromium); test on physical touch, desktop and two accounts before release. Next P1.4; no automatic deployment.
 
 ## Current pass
 - Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.

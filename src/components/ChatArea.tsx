@@ -29,6 +29,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { useChatTyping } from "@/hooks/use-chat-typing";
 import { applyReaction } from "@/lib/reactions";
+import { DEFAULT_QUICK_REACTION, quickReactEligible, quickReactionValue, type QuickReactionPreference } from "@/lib/quick-reaction";
 import type { MessageFx } from "@/lib/message-fx";
 import { StickerPanel } from "./stickers/StickerPanel";
 import { EncryptionDialog } from "./EncryptionDialog";
@@ -39,6 +40,7 @@ import { MapPin, UserRound } from "lucide-react";
 import type { Card } from "@/lib/cards";
 
 interface ChatAreaProps {
+  quickReaction?: QuickReactionPreference;
   onLoadEarlier?: () => Promise<void>;
   onFindOlderReply?: (id: string) => Promise<boolean>;
   draft?: ChatDraft;
@@ -69,7 +71,7 @@ interface ChatAreaProps {
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
+export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -192,6 +194,7 @@ export function ChatArea({ onLoadEarlier, onFindOlderReply, draft, onDraftChange
     else await handleCopyMessage(m.text);
   };
   const reacting = useRef<Record<string, number>>({});
+  const pendingReactions = useRef(new Map<string, number>());
   const handleReact = async (id: string, emoji: string) => {
     const m = find(id); if (!m || m.deleted) return;
     const before = m.reactions;
@@ -199,14 +202,26 @@ export function ChatArea({ onLoadEarlier, onFindOlderReply, draft, onDraftChange
     if (preview || !selectedChat) return;
     const attempt = (reacting.current[id] || 0) + 1;
     reacting.current[id] = attempt;
-    const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/reaction", { method: "PUT", data: { emoji } });
-    if (r.status !== 200 && reacting.current[id] === attempt) {
-      onPatchMessage?.(id, { reactions: before });
-      toast({ title: "Reaction not sent", variant: "destructive" });
-    } else if (r.status === 200 && reacting.current[id] === attempt && typeof r.data?.emoji === "string" && r.data.emoji !== emoji) {
-      // Sticker reactions come back under their shared key.
-      onPatchMessage?.(id, { reactions: applyReaction(before, r.data.emoji) });
+    pendingReactions.current.set(id, (pendingReactions.current.get(id) ?? 0) + 1);
+    try {
+      const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/reaction", { method: "PUT", data: { emoji } });
+      if (r.status !== 200 && reacting.current[id] === attempt) {
+        onPatchMessage?.(id, { reactions: before });
+        toast({ title: "Reaction not sent", variant: "destructive" });
+      } else if (r.status === 200 && reacting.current[id] === attempt && typeof r.data?.emoji === "string" && r.data.emoji !== emoji) {
+        // Sticker reactions come back under their shared key.
+        onPatchMessage?.(id, { reactions: applyReaction(before, r.data.emoji) });
+      }
+    } finally {
+      const count = (pendingReactions.current.get(id) ?? 1) - 1;
+      if(count > 0) pendingReactions.current.set(id,count); else pendingReactions.current.delete(id);
     }
+  };
+  const handleQuickReact = (id: string) => {
+    const m = find(id);
+    if (!quickReaction.enabled || !selectedChat || selectedChat.group || selectedChat.blocked ||
+      busy || selection || !m || !quickReactEligible(m) || pendingReactions.current.has(id)) return;
+    void handleReact(id, quickReactionValue(m.reactions, quickReaction.emoji));
   };
   const handleSaveSticker = async (id: string) => {
     if (preview || !selectedChat) return;
@@ -413,6 +428,8 @@ export function ChatArea({ onLoadEarlier, onFindOlderReply, draft, onDraftChange
         onMessageInfo={handleMessageInfo}
         onDownloadMessage={handleDownloadMessage}
         onReactMessage={(id, emoji) => void handleReact(id, emoji)}
+        favouriteReaction={selectedChat.group ? undefined : quickReaction.emoji}
+        onQuickReact={quickReaction.enabled && !selectedChat.group && !selectedChat.blocked && !busy && !selection ? handleQuickReact : undefined}
         onSaveSticker={preview ? undefined : id => void handleSaveSticker(id)}
         onPreviewMessage={preview ? undefined : id => {previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;setPreviewId(id);}}
       />

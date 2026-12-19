@@ -1559,6 +1559,105 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function quickReactionChecks(viewport, mode, touch) {
+  const user={id:"quick-reaction-fixture",name:"Fixture User",email:"quick@example.invalid",avatar:""};
+  const chat={id:"2",name:"Quick reaction fixture",lastMessage:"Latest",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const msg=(id,text,extra={})=>({id:String(id),text,timestamp:1700000000+id*120,isOwn:id%2===0,status:"read",...extra});
+  const messages=[msg(1,"Double tap this message"),msg(2,"Other message"),msg(3,"See https://example.invalid/link"),
+    msg(4,"", {attachment:{name:"photo.png",mime:"image/png",inline:true,size:brightPng.length,width:640,height:360}}),
+    msg(5,"", {attachment:{name:"private.png",mime:"image/png",viewOnce:true,inline:true,size:100}}),
+    msg(6,"Deleted",{deleted:true}),msg(7,"Unreadable",{e2eeError:true}),msg(8,"Missed call",{system:"call:missed"}),msg(9,"Latest message")];
+  const writes=[];
+  let fail=false, hold=false, release;
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/profile")return send({...user,about:"",location:"",phone:""});
+    if(path==="/privacy")return send({showPresence:true});
+    if(path==="/privacy/read-receipts")return send({enabled:true});
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/2/messages")return send(messages);
+    const match=path.match(/^\/chats\/2\/messages\/(\d+)\/reaction$/);
+    if(match&&route.request().method()==="PUT"){
+      const emoji=route.request().postDataJSON().emoji;writes.push({id:match[1],emoji});
+      if(hold)await new Promise(resolve=>{release=resolve;});
+      if(fail)return send({},503);
+      const m=messages.find(x=>x.id===match[1]);
+      m.reactions=emoji?[{emoji,count:1,mine:true,users:["You"]}]:[];
+      return send({emoji});
+    }
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    if(path.endsWith("/media"))return route.fulfill({status:200,contentType:"image/png",body:brightPng});
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,hasTouch:touch,isMobile:touch});
+  const row=id=>p.locator(`[data-message="${id}"]`);
+  const bubble=id=>row(id).locator("[data-reply-bubble]");
+  const waitWrites=async n=>{for(let i=0;i<100&&writes.length<n;i++)await p.waitForTimeout(30);assert.equal(writes.length,n);};
+  const settings=async()=>{
+    await p.goto(new URL("/settings",base).href);
+    await p.getByRole("button",{name:/^Reactions Double-tap/}).click();
+    return p.getByRole("dialog",{name:"Reactions",exact:true});
+  };
+  const openChat=async()=>{
+    await p.goto(new URL("/chat",base).href);await p.getByText(chat.name,{exact:true}).click();
+    await row(9).waitFor();
+  };
+  try {
+    let dialog=await settings();
+    assert.equal(await dialog.getByRole("switch",{name:"Double-tap reactions"}).getAttribute("aria-checked"),"true");
+    await dialog.getByRole("radio",{name:/^🔥/}).focus();await p.keyboard.press("Space");
+    assert.ok(await dialog.getByRole("radio",{name:/^🔥/}).isChecked());
+    await openChat();
+    assert.equal(await bubble(1).getAttribute("data-quick-reaction-message"),"1");
+    for(const id of [4,5,6,7,8]) assert.equal(await row(id).locator("[data-quick-reaction-message]").count(),0);
+    const tap=async id=>{
+      const b=await bubble(id).boundingBox();assert.ok(b);await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);
+    };
+    const double=async id=>{await bubble(id).scrollIntoViewIfNeeded();await p.waitForTimeout(80);await tap(id);await p.waitForTimeout(60);await tap(id);};
+    const keyboard=async (id,emoji,remove=false)=>{
+      const button=row(id).getByRole("button",{name:"React",exact:true});await button.focus();await p.keyboard.press("Enter");
+      const picker=p.getByRole("dialog",{name:"Choose reaction"});await picker.waitFor();
+      const favorite=picker.getByRole("button",{name:remove?`Remove ${emoji}`:`React with ${emoji}`});
+      assert.equal(await favorite.getAttribute("title"),"Favourite reaction");
+      assert.equal(await picker.getByRole("button").first().getAttribute("aria-label"),remove?`Remove ${emoji}`:`React with ${emoji}`);
+      await favorite.focus();await p.keyboard.press("Enter");await picker.waitFor({state:"hidden"});
+    };
+    if(touch){
+      await bubble(1).scrollIntoViewIfNeeded();await p.waitForTimeout(80);await tap(1);await p.waitForTimeout(380);assert.equal(writes.length,0);
+      hold=true;
+      await double(1);await waitWrites(1);assert.deepEqual(writes[0],{id:"1",emoji:"🔥"});
+      await row(1).getByRole("button",{name:/🔥 1: You/}).waitFor();
+      // A pending request must not launch a second gesture-driven mutation.
+      await double(1);await p.waitForTimeout(400);assert.equal(writes.length,1);
+      hold=false;release();release=undefined;await p.waitForTimeout(150);
+      await double(1);await waitWrites(2);assert.equal(writes[1].emoji,"");
+      await row(1).getByRole("button",{name:/🔥 1: You/}).waitFor({state:"hidden"});
+      // No accidental reaction when touching different rows.
+      await bubble(1).scrollIntoViewIfNeeded();await bubble(2).scrollIntoViewIfNeeded();await p.waitForTimeout(80);
+      await tap(1);await tap(2);await p.waitForTimeout(350);assert.equal(writes.length,2);
+      fail=true;await double(1);await waitWrites(3);await p.getByText("Reaction not sent",{exact:true}).waitFor();
+      await row(1).getByRole("button",{name:/🔥 1: You/}).waitFor({state:"hidden"});fail=false;
+    } else {
+      // Desktop double-click must retain word selection rather than send.
+      await bubble(1).locator("[data-message-content]").dblclick();await p.waitForTimeout(350);assert.equal(writes.length,0);
+      await p.evaluate(()=>window.getSelection()?.removeAllRanges());
+    }
+    const count=writes.length;await keyboard(2,"🔥");await waitWrites(count+1);
+    await row(2).getByRole("button",{name:/🔥 1: You/}).waitFor();
+    await keyboard(2,"🔥",true);await waitWrites(count+2);
+    dialog=await settings();
+    assert.ok(await dialog.getByRole("radio",{name:/^🔥/}).isChecked());
+    await dialog.getByRole("switch",{name:"Double-tap reactions"}).click();
+    await openChat();
+    assert.equal(await p.locator("[data-quick-reaction-message]").count(),0);
+    if(touch){await double(1);await p.waitForTimeout(350);assert.equal(writes.length,count+2);}
+    // Explicit picker remains available even if the gesture is off.
+    await keyboard(2,"🔥");await waitWrites(count+3);
+  }finally{release?.();await p.context().close();}
+}
+
 async function jumpLaneChecks(viewport, mode) {
   const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
   const chat={id:"2",name:"Scroll fixture",lastMessage:"Latest fixture",timestamp:1700000000,unreadCount:0,encrypted:false};
@@ -1877,6 +1976,10 @@ try {
     await jumpLaneChecks({width:1024,height:576},"light");
     await jumpLaneChecks({width:390,height:640},"dark");
     await jumpLaneChecks({width:320,height:350},"light");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "quick-reactions") {
+    await quickReactionChecks({width:390,height:640},"dark",true);
+    await quickReactionChecks({width:1024,height:576},"light",false);
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

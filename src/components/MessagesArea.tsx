@@ -13,6 +13,8 @@ import { MessageBubble } from "./MessageBubble";
 import { ChatLoadFeedback } from "./ChatLoadFeedback";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 import { chatDateLabel, intersectingDay, localDay, messageDay } from "@/lib/chat-date";
+import { useDoubleTapReaction } from "@/hooks/use-double-tap-reaction";
+import { quickReactEligible } from "@/lib/quick-reaction";
 import { chatScrollPosition } from "@/lib/chat-scroll";
 
 interface MessagesAreaProps {
@@ -41,6 +43,8 @@ interface MessagesAreaProps {
   onMessageInfo: (messageId: string) => void;
   onDownloadMessage: (messageId: string) => void;
   onReactMessage?: (messageId: string, emoji: string) => void;
+  onQuickReact?: (messageId: string) => void;
+  favouriteReaction?: string;
   onSaveSticker?: (messageId: string) => void;
   /** Groups: opens the author's Contact info. */
   onAuthor?: (userId: string) => void;
@@ -66,9 +70,10 @@ export function MessagesArea({
   onBookmarkMessage, 
   onReportMessage, 
   onMessageInfo, 
-  onDownloadMessage, onPreviewMessage, onReactMessage, onSaveSticker, onAuthor 
+  onDownloadMessage, onPreviewMessage, onReactMessage, onQuickReact, favouriteReaction, onSaveSticker, onAuthor 
 }: MessagesAreaProps) {
   const viewport = useRef<HTMLDivElement>(null);
+  const {cancel: cancelDoubleTap, handlers: doubleTapHandlers} = useDoubleTapReaction(onQuickReact);
   const nearBottom = useRef(true);
   const atEnd = useRef(true);
   const latestLane = useRef<HTMLDivElement>(null);
@@ -139,9 +144,10 @@ export function MessagesArea({
     setShowLatest(position.showLatest);
   }, [returnJumpFocus]);
   const updatePosition = useCallback(() => {
+    cancelDoubleTap();
     syncPosition();
     scrollDate();
-  }, [syncPosition, scrollDate]);
+  }, [syncPosition, scrollDate, cancelDoubleTap]);
   const loadEarlier = async () => {
     if (!onLoadEarlier || loadingEarlier) return;
     const element = viewport.current?.querySelector<HTMLElement>("[data-message]");
@@ -215,7 +221,7 @@ export function MessagesArea({
       {showStale && <div className="relative shrink-0 px-3 sm:px-6"><ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry} compact /></div>}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={viewport} onScroll={updatePosition} data-chat-history-viewport tabIndex={0} role="region" aria-label="Message history"
+      <div ref={viewport} onScroll={updatePosition} {...doubleTapHandlers} data-chat-history-viewport tabIndex={0} role="region" aria-label="Message history"
         className="relative min-h-0 flex-1 [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
         <div data-message-list className="max-w-4xl mx-auto">
       {!showStale && <ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry}/>}
@@ -285,6 +291,8 @@ export function MessagesArea({
           onDownload={onDownloadMessage}
           onPreview={onPreviewMessage}
           onReact={onReactMessage}
+          favouriteReaction={favouriteReaction}
+          quickReactionEnabled={!!onQuickReact && !selection && quickReactEligible(message)}
           onSaveSticker={onSaveSticker}
           onAuthor={onAuthor}
         /></SelectableRow>);

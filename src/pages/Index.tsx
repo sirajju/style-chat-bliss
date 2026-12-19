@@ -18,6 +18,7 @@ import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
+import { readQuickReaction, saveQuickReaction, type QuickReactionPreference } from "@/lib/quick-reaction";
 import type { MessageFx } from "@/lib/message-fx";
 import { EffectLayer } from "@/components/effects/SendEffects";
 import { mockChats } from "@/components/AppSidebar";
@@ -128,6 +129,8 @@ const Index = () => {
   const navigate = useNavigate();
   const preview = import.meta.env.DEV && location.pathname === "/preview";
   const accountId = useContext(AccountIdContext);
+  const [quickReaction, setQuickReaction] = useState(() => readQuickReaction(accountId));
+  const updateQuickReaction = (value: QuickReactionPreference) => { setQuickReaction(value); saveQuickReaction(accountId, value); };
   const {fetch} = useAxios();
   const {toast} = useToast();
   const [busy, setBusy] = useState(false);
@@ -683,7 +686,7 @@ const Index = () => {
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel alerts={alerts} onBack={() => setActivePanel('chat')} onPanelChange={panel => {
+        return <SettingsPanel quickReaction={quickReaction} onQuickReactionChange={updateQuickReaction} alerts={alerts} onBack={() => setActivePanel('chat')} onPanelChange={panel => {
           setEditProfile(panel === 'profile');
           setActivePanel(panel);
         }} />;
@@ -693,7 +696,7 @@ const Index = () => {
         return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
+          <ChatArea quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
             messages={messages}
             outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}

@@ -20,6 +20,7 @@ import {
   ChevronRight,
   Edit,
   FileArchive,
+  SmilePlus,
 } from 'lucide-react';
 import { ChatBackupSetting } from './ExportChat';
 import { SETTINGS_SECTION_KEY } from '@/lib/settings-section';
@@ -40,15 +41,19 @@ import type { ActivePanel } from "@/pages/Index";
 import { Switch } from "@/components/ui/switch";
 
 import { useOwnProfile } from '@/hooks/use-own-profile';
+import { QuickReactionSettings } from "./reactions/QuickReactionSettings";
+import { DEFAULT_QUICK_REACTION, type QuickReactionPreference } from "@/lib/quick-reaction";
 import { ProfileLoadFeedback } from './ProfileLoadFeedback';
 
 interface SettingsPanelProps {
   alerts: ReturnType<typeof useMessageAlerts>;
+  quickReaction?: QuickReactionPreference;
+  onQuickReactionChange?: (value: QuickReactionPreference) => void;
   onBack: () => void;
   onPanelChange?: (panel: ActivePanel) => void;
 }
 
-export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelProps) => {
+export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = DEFAULT_QUICK_REACTION, onQuickReactionChange = () => {} }: SettingsPanelProps) => {
   const {theme, setTheme} = useTheme();
   const {toast} = useToast();
   const {fetch: logout, loading: loggingOut} = useAxios();
@@ -133,6 +138,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
     {
       title: 'Chats',
       items: [
+        { icon: SmilePlus, label: 'Reactions', description: 'Double-tap and favourite emoji' },
         { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
         { icon: FileArchive, label: 'Chat backup', description: 'Export or import a Bliss ZIP' },
       ]
@@ -279,7 +285,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
           sectionTrigger.current = null;
         }} closeClassName={section === "Theme" ? "right-3 top-3 grid h-10 w-10 place-items-center rounded-lg opacity-100 hover:bg-muted" : undefined}
         className={`w-[calc(100%-1.5rem)] rounded-2xl ${section === "Theme" ? "max-h-[94dvh] flex max-w-[56rem] flex-col gap-0 overflow-hidden p-0" : "max-h-[90dvh] overflow-y-auto p-4 sm:p-6"}`}>
-          <DialogHeader className={`shrink-0 pr-12 text-left ${section === "Theme" ? "border-b border-border px-5 py-4 sm:px-6" : ""}`}><DialogTitle>{section}</DialogTitle>{section === "Theme" && <DialogDescription>Personalize your chat. Changes appear instantly.</DialogDescription>}</DialogHeader>
+          <DialogHeader className={`shrink-0 pr-12 text-left ${section === "Theme" ? "border-b border-border px-5 py-4 sm:px-6" : ""}`}><DialogTitle>{section}</DialogTitle>{section === "Theme" && <DialogDescription>Personalize your chat. Changes appear instantly.</DialogDescription>}{section === "Reactions" && <DialogDescription className="sr-only">Customize the direct-chat reaction shortcut.</DialogDescription>}</DialogHeader>
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 py-3">
               <span>Message alerts</span>
@@ -299,6 +305,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
             </p>
           </div> :
           section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
+          section === "Reactions" ? <QuickReactionSettings preference={quickReaction} onChange={onQuickReactionChange} /> :
           section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"><AppearanceSettings signedIn={!preview} /></div> :
           section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
           section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :

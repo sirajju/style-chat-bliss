@@ -4,6 +4,7 @@ import { Plus, SmilePlus, Sticker } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { BUILTIN_STICKERS, builtinStickerPng, stickerUrl, svgDataUrl } from "@/lib/stickers";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { reactionChoices } from "@/lib/quick-reaction";
 import { MORE_REACTIONS, QUICK_REACTIONS, STICKER_REACTION, isStickerReaction, myReaction, reactionStickerUrl, type Reaction } from "@/lib/reactions";
 
 /** An emoji, or the small picture of a sticker reaction. */
@@ -78,13 +79,14 @@ export function ReactionPills({ reactions, isOwn, onReact }: { reactions?: React
 }
 
 /** The quick-react button beside a message. */
-export function ReactionPicker({ reactions, onReact, align }: { reactions?: Reaction[]; onReact: (emoji: string) => void; align: "start" | "end" }) {
+export function ReactionPicker({ reactions, onReact, align, favourite }: { favourite?: string; reactions?: Reaction[]; onReact: (emoji: string) => void; align: "start" | "end" }) {
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState<"" | "emoji" | "stickers">("");
   const mine = myReaction(reactions);
+  const choices = favourite ? reactionChoices(favourite) : {quick:QUICK_REACTIONS,more:MORE_REACTIONS};
   const pick = (emoji: string) => { onReact(emoji === mine ? "" : emoji); setOpen(false); };
   const button = (emoji: string) => (
-    <button key={emoji} type="button" onClick={() => pick(emoji)} aria-label={emoji === mine ? `Remove ${emoji}` : `React with ${emoji}`} aria-pressed={emoji === mine}
+    <button key={emoji} type="button" onClick={() => pick(emoji)} aria-label={emoji === mine ? `Remove ${emoji}` : `React with ${emoji}`} aria-pressed={emoji === mine} title={emoji === favourite ? "Favourite reaction" : undefined}
       className={`grid h-11 min-w-0 w-full place-items-center rounded-lg text-2xl transition hover:scale-105 hover:bg-muted focus-visible:outline focus-visible:outline-2 ${emoji === mine ? "bg-emerald-100 dark:bg-emerald-900/60" : ""}`}><EmojiGlyph emoji={emoji} /></button>
   );
   return (
@@ -96,13 +98,13 @@ export function ReactionPicker({ reactions, onReact, align }: { reactions?: Reac
       </PopoverTrigger>
       <PopoverContent align={align} side="top" collisionPadding={8} aria-label="Choose reaction" className="w-[min(22rem,calc(100vw-1rem))] max-w-[var(--radix-popover-content-available-width)] max-h-[min(24rem,var(--radix-popover-content-available-height))] overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl p-1.5">
         <div className="grid grid-cols-4 min-[400px]:grid-cols-8 items-center gap-0.5">
-          {QUICK_REACTIONS.map(button)}
+          {choices.quick.map(button)}
           <button type="button" aria-label="React with a sticker" aria-expanded={more === "stickers"} onClick={() => setMore(m => m === "stickers" ? "" : "stickers")}
             className={`grid h-11 w-full min-w-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:outline focus-visible:outline-2 ${more === "stickers" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300" : "bg-muted"}`}><Sticker className="h-4 w-4" /></button>
           <button type="button" aria-label="More reactions" aria-expanded={more === "emoji"} onClick={() => setMore(m => m === "emoji" ? "" : "emoji")}
             className={`grid h-11 w-full min-w-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:outline focus-visible:outline-2 ${more === "emoji" ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300" : "bg-muted"}`}><Plus className="h-4 w-4" /></button>
         </div>
-        {more === "emoji" && <div className="mt-1 grid max-h-48 grid-cols-4 min-[400px]:grid-cols-8 gap-0.5 overflow-y-auto border-t border-border pt-1">{MORE_REACTIONS.map(button)}</div>}
+        {more === "emoji" && <div className="mt-1 grid max-h-48 grid-cols-4 min-[400px]:grid-cols-8 gap-0.5 overflow-y-auto border-t border-border pt-1">{choices.more.map(button)}</div>}
         {more === "stickers" && <StickerReactions onPick={value => { onReact(value); setOpen(false); setMore(""); }} />}
       </PopoverContent>
     </Popover>

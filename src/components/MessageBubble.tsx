@@ -46,6 +46,8 @@ interface MessageBubbleProps {
   /** Group messages from others: show the author's photo, or keep its space in a run. */
   authorSlot?: "avatar" | "space";
   onReact?: (messageId: string, emoji: string) => void;
+  favouriteReaction?: string;
+  quickReactionEnabled?: boolean;
   onSaveSticker?: (messageId: string) => void;
   onAuthor?: (userId: string) => void;
 }
@@ -86,7 +88,7 @@ export function MessageBubble({
   onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, onSaveSticker, onAuthor
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, favouriteReaction, quickReactionEnabled, onSaveSticker, onAuthor
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
@@ -97,7 +99,7 @@ export function MessageBubble({
   const gif = !!chatId && message.attachment?.kind === "gif";
   const mediaOverlay = !!chatId && !message.attachment?.viewOnce && !sticker && (visual || gif);
   const compactAttachment = !!message.attachment && !sticker;
-  const react = onReact && !message.deleted ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
+  const react = onReact && !message.deleted ? <ReactionPicker favourite={favouriteReaction} reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   // Right-click (or the context-menu key) opens this message's actions at the
   // pointer. Touch long-press keeps selecting the message instead, and a text
   // selection keeps the browser menu so it can still be copied.
@@ -190,6 +192,7 @@ export function MessageBubble({
         <div className="flex min-w-0 flex-col">
         <div
           data-reply-bubble
+          data-quick-reaction-message={quickReactionEnabled ? message.id : undefined}
           data-reply-swipe-area={!message.attachment || sticker || undefined}
           style={caption && visual && message.attachment ? { maxWidth: "min(100%, " + (tileSize(message.attachment).width + 10) + "px)" } : undefined}
           className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
