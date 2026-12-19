@@ -1,5 +1,5 @@
 
-import { useLayoutEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useMemo, useCallback, Fragment } from "react";
 import { SelectableRow } from "./SelectableRow";
 import { Phone, Video, ArrowDown, Lock, MessageCircle, ShieldAlert, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
 import { ChatLoadFeedback } from "./ChatLoadFeedback";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
+import { chatDateLabel, intersectingDay, localDay, messageDay } from "@/lib/chat-date";
 
 interface MessagesAreaProps {
   selection: Set<string> | null;
@@ -65,6 +66,47 @@ export function MessagesArea({
   const nearBottom = useRef(true);
   const [showLatest, setShowLatest] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [calendarDay, setCalendarDay] = useState(() => localDay(new Date()));
+  const [floatingDay, setFloatingDay] = useState<string | null>(null);
+  const [dateVisible, setDateVisible] = useState(false);
+  const dayRows = useRef<HTMLElement[]>([]);
+  const dateTimer = useRef<number>();
+  const scrollFrame = useRef<number>();
+  const scrolling = useRef(false);
+  // Re-label Today/Yesterday on local midnight even if the conversation stays open.
+  useEffect(() => {
+    const tick = () => setCalendarDay(localDay(new Date()));
+    const timer = window.setInterval(tick, 60_000);
+    window.addEventListener("focus", tick);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", tick); };
+  }, []);
+  const readIntersectingDay = useCallback(() => {
+    const view = viewport.current;
+    if (!view) return;
+    const bounds = view.getBoundingClientRect();
+    setFloatingDay(intersectingDay(dayRows.current.length, i => {
+      const element = dayRows.current[i];
+      const r = element.getBoundingClientRect();
+      return { day: element.dataset.messageDay!, top: r.top, bottom: r.bottom };
+    }, bounds.top, bounds.bottom));
+  }, []);
+  const scrollDate = useCallback(() => {
+    scrolling.current = true;
+    if (scrollFrame.current === undefined) scrollFrame.current = window.requestAnimationFrame(() => {
+      scrollFrame.current = undefined;
+      readIntersectingDay();
+      setDateVisible(true);
+    });
+    window.clearTimeout(dateTimer.current);
+    dateTimer.current = window.setTimeout(() => {
+      scrolling.current = false;
+      setDateVisible(false);
+    }, 1800);
+  }, [readIntersectingDay]);
+  useEffect(() => () => {
+    window.clearTimeout(dateTimer.current);
+    if (scrollFrame.current !== undefined) window.cancelAnimationFrame(scrollFrame.current);
+  }, []);
   const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null);
   const jump = () => {
     const view = viewport.current;
@@ -72,12 +114,13 @@ export function MessagesArea({
     nearBottom.current = true;
     setShowLatest(false);
   };
-  const updatePosition = () => {
+  const updatePosition = useCallback(() => {
     const view = viewport.current;
     if (!view) return;
     nearBottom.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96;
     setShowLatest(!nearBottom.current);
-  };
+    scrollDate();
+  }, [scrollDate]);
   const loadEarlier = async () => {
     if (!onLoadEarlier || loadingEarlier) return;
     const element = viewport.current?.querySelector<HTMLElement>("[data-message]");
@@ -96,13 +139,26 @@ export function MessagesArea({
     const out: Message[][] = [];
     for (const m of messages) {
       const row = out.at(-1), prev = row?.at(-1);
-      if (!selecting && row && prev && chatId && isVisual(m) && isVisual(prev) && !attachmentCaption(m) && !attachmentCaption(prev) && !m.replyTo && !prev.replyTo && prev.isOwn === m.isOwn && prev.author === m.author
+      if (!selecting && row && prev && chatId && isVisual(m) && isVisual(prev) && !attachmentCaption(m) && !attachmentCaption(prev) && !m.replyTo && !prev.replyTo && prev.isOwn === m.isOwn && prev.author === m.author && messageDay(m.sentAt) === messageDay(prev.sentAt)
         && Math.abs((m.sentAt ?? 0) - (prev.sentAt ?? 0)) <= 60) row.push(m);
       else out.push([m]);
     }
     return out;
   }, [messages, chatId, selecting]);
 
+  useLayoutEffect(() => {
+    const view = viewport.current;
+    if (!view) return;
+    dayRows.current = Array.from(view.querySelectorAll<HTMLElement>("[data-message-day]"));
+    if (scrolling.current) readIntersectingDay();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+      if (scrolling.current) readIntersectingDay();
+    }) : null;
+    observer?.observe(view);
+    const content = view.querySelector("[data-message-list]");
+    if (content) observer?.observe(content);
+    return () => observer?.disconnect();
+  }, [rows, readIntersectingDay]);
   const lastId = messages.at(-1)?.id;
   const showStale = loadState.hasSnapshot && loadState.failed;
   useLayoutEffect(() => {
@@ -122,15 +178,16 @@ export function MessagesArea({
       viewport.current.scrollTop += element.offsetTop - offset;
       updatePosition();
     }
-  }, [loadingEarlier, messages]);
+  }, [loadingEarlier, messages, updatePosition]);
 
   return (
     <div className="relative flex flex-1 min-h-0 min-w-0 flex-col">
       <ChatWallpaper chatId={chatId} />
       {showStale && <div className="relative shrink-0 px-3 sm:px-6"><ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry} compact /></div>}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={viewport} onScroll={updatePosition}
         className="relative min-h-0 flex-1 [overflow-anchor:none] overscroll-contain overflow-y-auto px-3 sm:px-6 py-5">
-        <div className="max-w-4xl mx-auto">
+        <div data-message-list className="max-w-4xl mx-auto">
       {!showStale && <ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry}/>}
       {onLoadEarlier && (
         <div className="flex justify-center">
@@ -151,13 +208,19 @@ export function MessagesArea({
       {rows.map((row, index) => {
         const message = row[0];
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;
-        const grouped = !!previous && !previous.system && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
+        const day = messageDay(message.sentAt);
+        const newDay = !!day && day !== messageDay(previous?.sentAt);
+        const grouped = !!previous && !newDay && !previous.system && previous.isOwn === message.isOwn && previous.author === message.author && !previous.deleted === !message.deleted;
         const authorSlot = message.author !== undefined && !message.isOwn ? (grouped ? "space" : "avatar") : undefined;
         const props = { message, grouped, selecting: !!selection, selected: !!selection?.has(message.id), toggle };
+        const wrap = (content: React.ReactNode) => <Fragment key={message.id}>
+          {newDay && <div data-chat-date-separator={day} className="my-3 flex justify-center"><time dateTime={day!} className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-sm">{chatDateLabel(day!)}</time></div>}
+          <div data-message-day={day ?? undefined} className="flow-root">{content}</div>
+        </Fragment>;
         if (message.system?.startsWith("call:")) {
           const Icon = message.text.startsWith("video") ? Video : Phone;
           const missed = message.text.endsWith("missed");
-          return <SelectableRow key={message.id} {...props}>
+          return wrap(<SelectableRow key={message.id} {...props}>
             <div className="flex justify-center">
               <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border bg-card px-3 py-2 text-xs shadow-sm">
                 <Icon size={16} className={missed && !message.isOwn ? "text-destructive" : "text-primary"}/>
@@ -165,11 +228,11 @@ export function MessagesArea({
                 <time className="text-muted-foreground">{message.timestamp}</time>
               </div>
             </div>
-          </SelectableRow>;
+          </SelectableRow>);
         }
-        if (message.system) return <div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>;
-        if (row.length > 1 && chatId) return <div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>;
-        return (
+        if (message.system) return wrap(<div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>);
+        if (row.length > 1 && chatId) return wrap(<div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>);
+        return wrap(
         <SelectableRow key={message.id} {...props} onSwipeReply={onSwipeReply}>
         <MessageBubble onSelectMessage={toggle}
           grouped={grouped}
@@ -195,7 +258,12 @@ export function MessagesArea({
           onAuthor={onAuthor}
         /></SelectableRow>);
       })}
-      </div></div>{showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}
+      </div></div>
+      {dateVisible && floatingDay && <div data-floating-chat-date={floatingDay} key={calendarDay} className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center" aria-hidden="true">
+        <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-md">{chatDateLabel(floatingDay)}</span>
+      </div>}
+      {showLatest && <Button size="icon" variant="outline" aria-label="Jump to latest message" onClick={jump} className="absolute bottom-4 right-5 rounded-full shadow-lg bg-background text-emerald-600"><ArrowDown className="h-4 w-4"/></Button>}
+      </div>
     </div>
   );
 }

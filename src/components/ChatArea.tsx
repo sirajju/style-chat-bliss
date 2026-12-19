@@ -15,6 +15,8 @@ import { attachmentCaption, canDeleteMessageForEveryone, isVisual } from "@/lib/
 import { attachmentOutcome, plainCaptionHeaders, validCaption } from "@/lib/attachment-drafts";
 import { describeMedia, metaParams } from "@/lib/media-meta";
 import { decryptedMedia } from "@/lib/e2ee-files";
+import { initialTransfer, type TransferProgress } from "@/lib/media-transfer";
+import { DownloadProgressRow, type ActiveDownload } from "./media/MediaTransferIndicator";
 import { sendFile } from "@/lib/e2ee-send";
 import { Pin, X, Trash2, Search, Forward } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
@@ -66,6 +68,10 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const [infoId, setInfoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { fetch } = useAxios();
+  const [download, setDownload] = useState<ActiveDownload | null>(null);
+  const downloadController = useRef<AbortController | null>(null);
+  useEffect(() => () => { downloadController.current?.abort(); downloadController.current = null; }, []);
+  const cancelDownload = () => downloadController.current?.abort();
   const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -202,12 +208,42 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
     const m = find(id); if (!m) return;
     if (m.attachment?.viewOnce) { toast({title: "View once media can't be saved"}); return; }
     if (m.attachment && selectedChat && !preview) {
-      let blob: Blob | null = null;
-      if (m.attachment.encrypted) blob = await decryptedMedia(selectedChat.id, id, m.attachment).catch(() => null);
-      else { const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {timeout:180000,responseType:"blob"}); if (result.status === 200 && result.data instanceof Blob) blob = result.data; }
-      if(!blob){toast({title:"Download failed",variant:"destructive"});return;}
-      const url=URL.createObjectURL(blob);
-      const a=document.createElement("a");a.href=url;a.download=m.attachment.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+      if (downloadController.current || m.deleted || m.e2eeError) return;
+      const controller = new AbortController();
+      downloadController.current = controller;
+      const name = m.attachment.name;
+      const active = () => downloadController.current === controller && !controller.signal.aborted;
+      const progress = (snapshot: TransferProgress) => { if (active()) setDownload({ id, name, progress: snapshot }); };
+      progress(initialTransfer);
+      try {
+        let blob: Blob | null = null;
+        if (m.attachment.encrypted) {
+          blob = await decryptedMedia(selectedChat.id, id, m.attachment, false, { signal: controller.signal, progress });
+        } else {
+          const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {
+            timeout:180000,responseType:"blob",signal:controller.signal,
+            onDownloadProgress: event => progress({ phase:"downloading", loaded:event.loaded, total:event.total }),
+          });
+          if (result.status === 200 && result.data instanceof Blob) blob = result.data;
+        }
+        if (!active()) return;
+        if (!blob) throw new Error("Download failed");
+        progress({ phase:"preparing", loaded:blob.size });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast({title:"File ready to save"});
+      } catch {
+        if (active()) toast({title:"Download failed",description:"Try downloading this file again.",variant:"destructive"});
+      } finally {
+        if (downloadController.current === controller) {
+          downloadController.current = null;
+          setDownload(null);
+          if (controller.signal.aborted) toast({title:"Download cancelled"});
+        }
+      }
+      return;
     }
     const url = URL.createObjectURL(new Blob([m.text], {type: "text/plain"}));
     const a = document.createElement("a"); a.href = url; a.download = "message.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -323,6 +359,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
             </>}
         </DialogContent>
       </Dialog>
+      {download && !previewId && <DownloadProgressRow download={download} onCancel={cancelDownload} />}
       <MessagesArea selection={selection} toggle={toggle}
         encrypted={!!selectedChat.encrypted}
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
@@ -410,7 +447,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       } : undefined)} />}
       {!preview && previewId && <MediaViewer chatId={selectedChat.id} items={visualMessages} startId={previewId}
         onClose={() => { setPreviewId(null); requestAnimationFrame(() => { if (previewFocus.current?.isConnected) previewFocus.current.focus({ preventScroll: true }); }); }}
-        onDownload={id => void handleDownloadMessage(id)}
+        onDownload={id => void handleDownloadMessage(id)} download={download} onCancelDownload={cancelDownload}
         senderName={m => m.isOwn ? "You" : m.author || selectedChat.name}
         renderActions={m => <MessageMenu messageId={m.id} messageText={m.text} isOwn={m.isOwn} canDeleteForEveryone={canDeleteMessageForEveryone(m)}
           onDelete={(id, scope) => handleDeleteMessage(id, scope)} onReply={id => { setPreviewId(null); handleReplyMessage(id); }}

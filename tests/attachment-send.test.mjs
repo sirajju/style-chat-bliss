@@ -111,4 +111,13 @@ test("captioned media stays out of grouped albums and retains its single media t
   assert.match(captioned,/data-attachment-caption="true"|data-attachment-caption=""/);
   assert.match(captioned,/A separate media caption/);
   assert.equal((captioned.match(/data-media-timestamp/g)||[]).length,2,"one timestamp per standalone media tile");
+  const midnight = new Date(2026,11,19,0,0).getTime()/1000;
+  const acrossDay = render([{...message,sentAt:midnight-1},{...next,sentAt:midnight+1}]);
+  assert.doesNotMatch(acrossDay,/Album of 2 items/);
+  assert.match(acrossDay,/data-chat-date-separator="2026-12-18"/);
+  assert.match(acrossDay,/data-chat-date-separator="2026-12-19"/);
+  assert.equal((acrossDay.match(/data-media-timestamp/g)||[]).length,2);
+  const noDate = render([{...message,sentAt:undefined}]);
+  assert.doesNotMatch(noDate,/data-chat-date-separator/);
+
 });

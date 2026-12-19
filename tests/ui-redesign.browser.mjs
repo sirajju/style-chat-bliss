@@ -391,7 +391,7 @@ async function mediaChecks(viewport, mode) {
   const viewer = p.getByRole("dialog",{name:"You",exact:true});
   await viewer.waitFor();
   await viewer.locator('[data-media-load-state="loading"]').waitFor();
-  assert.equal(await viewer.locator('img[alt="dark.png"]').evaluate(e=>getComputedStyle(e).opacity),"0");
+  assert.equal(await viewer.locator('img[alt="dark.png"]').count(),0,"full image is not mounted until tracked bytes finish");
   await viewer.locator('[data-media-load-state]').waitFor({state:"hidden"});
   assert.equal(await viewer.locator('img[alt="dark.png"]').evaluate(e=>getComputedStyle(e).opacity),"1");
   await p.keyboard.press("Escape"); await viewer.waitFor({state:"hidden"});
@@ -1327,6 +1327,89 @@ async function attachmentPreviewChecks(viewport, mode) {
   } finally { await p.context().close(); }
 }
 
+async function dateDownloadChecks(viewport, mode) {
+  const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
+  const chat={id:"2",name:"Dates and downloads",lastMessage:"latest",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const now=new Date(), midnight=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate())/1000;
+  const dayKey=(seconds)=>new Date(seconds*1000).toISOString().slice(0,10);
+  const msgs=[];
+  for(let day=2;day>=0;day--)for(let i=0;i<12;i++){
+    const id=String(100+msgs.length);
+    msgs.push({id,text:"Day "+day+" message "+i+" — scroll fixture ".repeat(3),timestamp:midnight-day*86400+3600+i*60,isOwn:i%2===0,status:"read"});
+  }
+  msgs.push({id:"200",text:"Attachment: photo.png",timestamp:midnight+5000,isOwn:true,status:"sent",
+    attachment:{name:"photo.png",mime:"image/png",inline:true,size:brightPng.length,width:640,height:360,thumb:true}});
+  let downloads=0, onceRequests=0;
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/2/messages")return send(msgs);
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers")return send([]);
+    if(path.endsWith("/view")){onceRequests++;return send({},500);}
+    if(path.endsWith("/media")) {
+      if(!new URL(route.request().url()).searchParams.has("thumb")) await new Promise(r=>setTimeout(r,900));
+      return route.fulfill({status:200,contentType:"image/png",body:brightPng});
+    }
+    if(path.endsWith("/attachment")) {
+      downloads++;
+      if(downloads===1) await new Promise(r=>setTimeout(r,1600));
+      else await new Promise(r=>setTimeout(r,500));
+      return route.fulfill({status:200,contentType:"application/octet-stream",body:brightPng}).catch(()=>{});
+    }
+    return send({});
+  },{timezoneId:"UTC",colorScheme:mode});
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(chat.name,{exact:true}).click();
+    await p.locator('[data-chat-date-separator]').last().waitFor();
+    assert.equal(await p.locator("[data-chat-date-separator]").count(),3);
+    assert.equal(await p.locator(`[data-chat-date-separator="${dayKey(midnight)}"]`).innerText(),"Today");
+    assert.equal(await p.locator(`[data-chat-date-separator="${dayKey(midnight-86400)}"]`).innerText(),"Yesterday");
+    const goTo=async(id,expected)=>{
+      await p.locator(`[data-message="${id}"]`).evaluate(el=>{
+        const view=el.closest("[data-message-list]").parentElement;
+        view.scrollTop+=el.getBoundingClientRect().top-view.getBoundingClientRect().top+5;
+      });
+      const pill=p.locator(`[data-floating-chat-date="${expected}"]`);
+      await pill.waitFor();
+      assert.ok(await pill.evaluate(el=>getComputedStyle(el).pointerEvents==="none"));
+      await fits(pill,p);
+    };
+    await goTo("103",dayKey(midnight-2*86400));
+    await goTo("115",dayKey(midnight-86400));
+    await goTo("128",dayKey(midnight));
+    await goTo("114",dayKey(midnight-86400));
+    await p.locator("[data-floating-chat-date]").waitFor({state:"hidden",timeout:4000});
+    // Full photo load gets a measured download phase; no broken full image.
+    const photo=p.locator('[data-message="200"]').getByRole("button",{name:"Photo: photo.png"});
+    await photo.scrollIntoViewIfNeeded();await photo.click();
+    const viewer=p.getByRole("dialog",{name:"You"});
+    await viewer.locator('[data-media-transfer="downloading"]').waitFor();
+    await viewer.locator('img[alt="photo.png"]').waitFor();
+    await viewer.locator('[data-media-load-state]').waitFor({state:"hidden"});
+    // Explicit download progress is visible inside the modal and can be cancelled.
+    const requested=p.waitForRequest(r=>new URL(r.url()).pathname.endsWith("/attachment"));
+    await viewer.getByRole("button",{name:"Download",exact:true}).click();
+    await requested;
+    const progress=viewer.locator('[data-active-download="200"]');
+    await progress.waitFor();
+    assert.ok(await progress.getByRole("progressbar").count());
+    await progress.getByRole("button",{name:"Cancel",exact:true}).click();
+    await progress.waitFor({state:"hidden"});
+    const saved=p.waitForEvent("download");
+    await viewer.getByRole("button",{name:"Download",exact:true}).click();
+    await progress.waitFor();
+    assert.equal((await saved).suggestedFilename(),"photo.png");
+    await progress.waitFor({state:"hidden"});
+    assert.equal(downloads,2);
+    assert.equal(onceRequests,0);
+    console.log(`Dates/downloads: ${viewport.width}×${viewport.height} ${mode} — day intersections, fade, preview progress, cancel and save`);
+  } finally {await p.context().close();}
+}
+
 try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
@@ -1363,6 +1446,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "attachments") {
     await attachmentPreviewChecks({width:1024,height:576},"light");
     await attachmentPreviewChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "date-download") {
+    await dateDownloadChecks({width:1024,height:576},"light");
+    await dateDownloadChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

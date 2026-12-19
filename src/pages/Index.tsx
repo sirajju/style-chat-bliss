@@ -512,6 +512,7 @@ const Index = () => {
       text,
       replyTo,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      sentAt: Math.floor(Date.now()/1000),
       isOwn: true,
       status: 'sent'
     };
@@ -615,7 +616,7 @@ const Index = () => {
             preview={preview}
             onForward={async (id, text, card) => {
               if(!preview)return sendTo(id,text,undefined,card);
-              const message: Message = {id: crypto.randomUUID(), text, card, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), isOwn: true, status: "sent"};
+              const message: Message = {id: crypto.randomUUID(), text, card, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), sentAt: Math.floor(Date.now()/1000), isOwn: true, status: "sent"};
               setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
               setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
               return true;

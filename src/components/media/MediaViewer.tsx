@@ -4,7 +4,9 @@ import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import type { Message } from "@/pages/Index";
 import { attachmentCaption, mediaKind } from "@/lib/media";
 import { LoadingMediaImage } from "./LoadingMediaImage";
-import { useMediaSrc } from "@/lib/e2ee-files";
+import { useMediaSrc, useTrackedMediaSrc } from "@/lib/e2ee-files";
+import { TrackedVideo } from "./TrackedVideo";
+import { DownloadProgressRow, type ActiveDownload } from "./MediaTransferIndicator";
 
 const NONE = { name: "", size: 0 };
 
@@ -19,6 +21,8 @@ interface Props {
   startId: string;
   onClose: () => void;
   onDownload: (messageId: string) => void;
+  download?: ActiveDownload | null;
+  onCancelDownload?: () => void;
   /** Message actions for the current item (reply, forward, delete…). */
   renderActions?: (message: Message) => ReactNode;
   senderName: (message: Message) => string;
@@ -27,7 +31,7 @@ interface Props {
 type Pointer = { x: number; y: number };
 
 /** Full-screen photo and video viewer: swipe or arrow keys between the chat's media, pinch or double-tap to zoom. */
-export function MediaViewer({ chatId, items, startId, onClose, onDownload, renderActions, senderName }: Props) {
+export function MediaViewer({ chatId, items, startId, onClose, onDownload, renderActions, senderName, download, onCancelDownload }: Props) {
   const [index, setIndex] = useState(() => Math.max(0, items.findIndex(m => m.id === startId)));
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0 });
   const pointers = useRef(new Map<number, Pointer>());
@@ -39,10 +43,11 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
   useEffect(() => setZoom({ scale: 1, x: 0, y: 0 }), [index]);
   const go = (step: number) => setIndex(i => Math.min(items.length - 1, Math.max(0, i + step)));
 
-  const fullSrc = useMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, false, !!current?.attachment);
+  const video = !!current?.attachment && mediaKind(current.attachment) === "video";
+  const full = useTrackedMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, false, !!current?.attachment, !video);
   const posterSrc = useMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, true, !!current?.attachment?.thumb);
   if (!current?.attachment) return null;
-  const video = mediaKind(current.attachment) === "video";
+  const fullSrc = full.src;
 
   const distance = () => {
     const [a, b] = [...pointers.current.values()];
@@ -95,17 +100,17 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
               <DialogPrimitive.Title className="truncate text-sm font-semibold">{senderName(current)}</DialogPrimitive.Title>
               <p className="text-xs text-white/70">{current.timestamp} · {index + 1} of {items.length}</p>
             </div>
-            <button type="button" aria-label="Download" onClick={() => onDownload(current.id)} className="rounded-full p-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-2"><Download className="h-5 w-5" /></button>
+            <button type="button" aria-label="Download" disabled={!!download} onClick={() => onDownload(current.id)} className="rounded-full p-2 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 disabled:opacity-50"><Download className="h-5 w-5" /></button>
             {renderActions && <div className="[&_button]:!opacity-100 [&_button]:text-white [&_svg]:!text-white">{renderActions(current)}</div>}
           </div>
+          {download && onCancelDownload && <DownloadProgressRow download={download} onCancel={onCancelDownload} darkSurface />}
           <div className="relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden"
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
             onDoubleClick={() => !video && setZoom(z => (z.scale > 1 ? { scale: 1, x: 0, y: 0 } : { scale: 2.5, x: 0, y: 0 }))}>
             {video ? (
-              <video key={current.id} src={fullSrc || undefined} poster={posterSrc || undefined}
-                controls autoPlay playsInline className="max-h-full max-w-full" aria-label={current.attachment.name} />
+              <TrackedVideo key={current.id} src={fullSrc} poster={posterSrc || undefined} name={current.attachment.name} progress={full.progress} />
             ) : (
-              <LoadingMediaImage key={current.id} src={fullSrc} preview={posterSrc || current.attachment.placeholder} alt={current.attachment.name}
+              <LoadingMediaImage key={current.id} src={fullSrc} preview={posterSrc || current.attachment.placeholder} alt={current.attachment.name} progress={full.progress}
                 style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`, transition: gesture.current ? "none" : "transform 150ms ease-out" }} />
             )}
             {index > 0 && (

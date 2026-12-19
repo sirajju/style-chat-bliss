@@ -1,0 +1,31 @@
+# Bliss Android — shared-source plan (not implemented)
+
+**Roadmap:** P3.7, requested December 19, 2026. Build an Android companion from the same Bliss source, extending rather than duplicating the UI. The web/PWA remains supported; do not change the current view-once behavior until the new trust and delivery model is implemented and verified.
+
+## A1 — Shared app foundation
+
+- Evaluate [Capacitor for Android](https://capacitorjs.com/docs/android) as the native wrapper for the existing React/Vite app. Bundle local production assets, share components, tokens, routing, validation and data models. Use an isolated platform adapter for native capabilities, with browser fallbacks for ordinary features. Keep Go/SQLite as the server.
+- Add reproducible Gradle/APK builds, signed releases, emulator/device smoke tests and explicit version/capability reporting. Do not enable remote code loading or expose arbitrary native bridge calls; allow only bundled, trusted app origins. Review WebView navigation, external links, bridge input, deep links and platform storage.
+- Support self-hosted and LAN installs: explicit server selection, authenticated pairing and validated TLS (trusted private CA or deliberately verified pin with rotation). Never disable TLS validation or accept arbitrary certificates. Audit current cookie/session, CSRF, origin and API-base assumptions for the Android origin; use platform-specific authentication where necessary.
+- Native pickers, camera/mic permission prompts, notifications (minimal privacy-safe metadata, consent), safe areas, Android back/keyboard, foreground/background lifecycle, file sharing, and call cleanup. Test on physical phones, in airplane mode and on unstable LAN networks. No new third-party service required by default.
+
+## A2 — Device identity and secure local storage
+
+- Threat-model sessions, E2EE device identity, key recovery, backups and account switching before enabling native-only media. Evaluate Android Keystore non-exportable device-signing keys and [hardware-backed key attestation](https://developer.android.com/privacy-and-security/security-key-attestation). Verify attestation on the server (chain, trusted roots/revocation, app identity, fresh server challenge); not a client-provided Boolean. Keep existing E2EE interoperability and explicitly review key migration/recovery.
+- Bind device capability to authenticated device/session and challenge-based proof of possession. Define capability versions, expiry, revocation and safe fallback when verification is unavailable. Investigate [Play Integrity request binding](https://developer.android.com/google/play/integrity/standard) separately: dependence on Play services, sideloading, availability, privacy and self-hosting requirements must be resolved before selecting it. Never send message bodies or encryption keys to an attestation provider.
+- Secure local secrets, optionally use biometric app lock, redact private notifications and logs, prevent accidental backups/caches of sensitive payloads. A native shell alone is not proof of a trustworthy client. Do not trust user-agent strings, custom headers, app version claims or client-only UI switches as an enforcement mechanism.
+
+## A3 — Supported-Android-only view-once media (opt-in, versioned policy)
+
+- Make a native private viewer for a future Android-only policy. Render ephemeral decrypted content in native memory; avoid file/gallery/share/export/clipboard access and WebView exposure; clear on close, background or session loss. Use Android [FLAG_SECURE](https://developer.android.com/security/fraud-prevention/activities) for the private activity/window and test screenshots, screen recording and recents thumbnails. These are best-effort platform safeguards, **not a guarantee against external cameras, modified/rooted devices, compromised OS or older platform limitations**.
+- Audit existing membership, consume and encryption paths in `backend/viewonce.go`, `backend/media_e2ee.go`, `backend/e2ee.go` and `src/lib/e2ee-client.ts`, as well as normal media, export, backup/recovery, realtime and forwarding paths. Never give web devices the protected ciphertext **and** decryption envelope/key; design new device-scoped delivery/envelopes for this policy, not just a CSS restriction. Do not downgrade encryption.
+- On send, clearly mark the policy and check recipient support; warn when a recipient lacks an eligible Android device. Do not silently lose delivery or change existing messages. On receive, web/unsupported devices show “Open on a supported Android device”; they cannot fetch or consume this policy's media. Before the atomic existing per-recipient consume transition, the server validates authenticated membership and verified, non-revoked device capability, bound to the request. A refused or spoofed request must not consume the item. Handle races between eligible devices, expiry, network interruption, retry/unknown acknowledgement and revocation explicitly; preserve existing exactly-once consumption semantics.
+- Keep ordinary chat/media and legacy view-once messages interoperable; do not enable the new policy for legacy items automatically. Rollout behind a versioned, disabled-by-default capability gate after review and migration tests.
+
+## Release gates
+
+- Shared web and Android builds from one commit; both themes, routing/back, zoom/touch, physical Android keyboard, screen rotation and accessibility; permissions/denials, calls and notifications on real devices.
+- Isolated Go authorization/atomicity tests: spoofed app/UA/headers, missing/expired/replayed/revoked proof, wrong user/device/conversation, simultaneous opens, denial before consumption, successful supported-device consumption and repeat rejection; no alternative media, export, envelope, history, recovery or cache bypass. Test legacy behavior and ordinary browser media unchanged.
+- Two accounts, multiple enrolled devices, web + native, self-hosted and offline/interrupted connections; independent security review and physical screenshot/recording tests. Document limitations clearly. Do not release or deploy automatically.
+
+No Android dependency, native app, capability gate or web restriction has been implemented by adding this plan.

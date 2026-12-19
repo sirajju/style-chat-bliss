@@ -6,6 +6,7 @@
  * them, and a swapped file fails authentication.
  */
 import { useEffect, useState } from "react";
+import { initialTransfer, readMediaResponse, type TransferListener, type TransferProgress } from "./media-transfer.ts";
 
 const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
 const AAD = new TextEncoder().encode("bliss-e2ee-v1 media");
@@ -108,66 +109,111 @@ function rawUrl(chatId: string, messageId: string, thumb: boolean) {
 }
 
 /** Downloads and decrypts; the Blob gets the real type only if it is displayable. */
-export async function fetchDecrypted(url: string, init: RequestInit, fk: FileKey, mime?: string): Promise<Blob> {
+export async function fetchDecrypted(url: string, init: RequestInit, fk: FileKey, mime?: string, progress?: TransferListener): Promise<Blob> {
   const r = await fetch(url, { credentials: "same-origin", cache: "no-store", ...init });
-  if (!r.ok) throw Object.assign(new Error("download failed"), { status: r.status });
-  const plain = await decryptBytes(await r.arrayBuffer(), fk);
+  const cipher = await readMediaResponse(r, progress);
+  if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  progress?.({ phase: "decrypting", loaded: cipher.byteLength });
+  const plain = await decryptBytes(cipher, fk);
+  if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   return new Blob([plain], { type: mime && INLINE_TYPES.has(mime) ? mime : "application/octet-stream" });
 }
 
 /** Decrypted copy of an encrypted attachment (or its thumbnail). */
-export function decryptedMedia(chatId: string, messageId: string, att: E2EEAttachment, thumb = false): Promise<Blob> {
+export function decryptedMedia(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, options: { signal?: AbortSignal; progress?: TransferListener } = {}): Promise<Blob> {
+  // Ordinary download paths must never consume or display view-once content.
+  if (att.viewOnce) return Promise.reject(new Error("view once media requires its dedicated route"));
   const fk = thumb ? att.e2ee?.thumb : att.e2ee?.file;
   if (!fk) return Promise.reject(new Error("not readable here"));
-  return fetchDecrypted(rawUrl(chatId, messageId, thumb), {}, fk, thumb ? "image/jpeg" : att.mime);
+  return fetchDecrypted(rawUrl(chatId, messageId, thumb), { signal: options.signal }, fk, thumb ? "image/jpeg" : att.mime, options.progress);
 }
 
-// Object URLs of decrypted media, shared by every view of a message. Full-size
-// files are few and large, so only the most recent ones are kept.
-const urls = new Map<string, { url: Promise<string>; big: boolean }>();
+type MediaEntry = { url: Promise<string>; big: boolean; progress: TransferProgress | null; listeners: Set<TransferListener> };
+// Preserve the existing shared bounded object-URL cache: parallel consumers
+// of the same encrypted media now also share the real network progress.
+const urls = new Map<string, MediaEntry>();
 const MAX_BIG = 6, MAX_SMALL = 300;
 
-function remember(key: string, big: boolean, url: Promise<string>) {
-  urls.set(key, { url, big });
-  const same = [...urls.entries()].filter(([, v]) => v.big === big);
-  for (const [k, v] of same.slice(0, Math.max(0, same.length - (big ? MAX_BIG : MAX_SMALL)))) {
+function remember(key: string, entry: MediaEntry) {
+  urls.set(key, entry);
+  const same = [...urls.entries()].filter(([, v]) => v.big === entry.big);
+  for (const [k, v] of same.slice(0, Math.max(0, same.length - (entry.big ? MAX_BIG : MAX_SMALL)))) {
     urls.delete(k);
     void v.url.then(u => setTimeout(() => URL.revokeObjectURL(u), 30000), () => {});
   }
 }
 
-export function decryptedUrl(chatId: string, messageId: string, att: E2EEAttachment, thumb = false): Promise<string> {
+function mediaEntry(chatId: string, messageId: string, att: E2EEAttachment, thumb: boolean): MediaEntry {
   const fileKey = thumb ? att.e2ee?.thumb : att.e2ee?.file;
   const key = JSON.stringify([chatId, messageId, thumb, fileKey?.k, fileKey?.iv]);
   const hit = urls.get(key);
-  if (hit) { urls.delete(key); urls.set(key, hit); return hit.url; }
-  const url = decryptedMedia(chatId, messageId, att, thumb).then(b => URL.createObjectURL(b));
-  url.catch(() => urls.delete(key));
-  remember(key, !thumb && att.size > 512 * 1024, url);
-  return url;
+  if (hit) { urls.delete(key); urls.set(key, hit); return hit; }
+  const entry: MediaEntry = { url: Promise.resolve(""), big: !thumb && att.size > 512 * 1024, progress: initialTransfer, listeners: new Set() };
+  entry.url = decryptedMedia(chatId, messageId, att, thumb, { progress: snapshot => {
+    entry.progress = snapshot;
+    for (const listener of entry.listeners) listener(snapshot);
+  }}).then(blob => {
+    const result = URL.createObjectURL(blob);
+    entry.progress = null;
+    return result;
+  });
+  entry.url.catch(() => { if (urls.get(key) === entry) urls.delete(key); });
+  remember(key, entry);
+  return entry;
 }
 
-/**
- * Source for an <img>/<video>/<audio>: the server URL for plain media, a
- * decrypted object URL for encrypted media ("" while loading or not wanted,
- * null if it can't be decrypted here).
- */
-export function useMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true): string | null {
+export function decryptedUrl(chatId: string, messageId: string, att: E2EEAttachment, thumb = false): Promise<string> {
+  return att.viewOnce ? Promise.reject(new Error("view once")) : mediaEntry(chatId, messageId, att, thumb).url;
+}
+
+type TrackedSource = { src: string | null; progress: TransferProgress | null };
+/** Native URLs for ordinary media preserve lazy image loads and streaming video.
+ * The full-screen plain photo can opt into a single tracked, abortable fetch.
+ * Only encrypted content uses the existing shared decrypted URL cache. */
+export function useTrackedMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true, trackPlain = false): TrackedSource {
   const encrypted = !!att.encrypted;
-  const [resolved, setResolved] = useState<{ request: string; value: string | null } | null>(null);
+  const allowed = enabled && !att.viewOnce;
+  const tracked = encrypted || trackPlain;
+  const [resolved, setResolved] = useState<{ request: string; value: TrackedSource } | null>(null);
   const fileKey = thumb ? att.e2ee?.thumb : att.e2ee?.file;
   const fk = fileKey?.k;
-  const request = JSON.stringify([chatId, messageId, thumb, fk, fileKey?.iv]);
+  const request = JSON.stringify([chatId, messageId, thumb, fk, fileKey?.iv, encrypted, trackPlain, allowed]);
   useEffect(() => {
-    if (!encrypted || !enabled) return;
+    if (!allowed || !tracked) { setResolved(null); return; }
     let live = true;
-    setResolved(null);
-    if (!fk) { setResolved({ request, value: null }); return; }
-    decryptedUrl(chatId, messageId, att, thumb).then(u => { if (live) setResolved({ request, value: u }); }, () => { if (live) setResolved({ request, value: null }); });
-    return () => { live = false; };
+    let localUrl: string | undefined;
+    const publish = (value: TrackedSource) => { if (live) setResolved({ request, value }); };
+    const progress = (snapshot: TransferProgress) => publish({ src: "", progress: snapshot });
+    const failed = () => publish({ src: null, progress: null });
+    if (encrypted) {
+      if (!fk) { failed(); return; }
+      const entry = mediaEntry(chatId, messageId, att, thumb);
+      if (entry.progress) progress(entry.progress);
+      entry.listeners.add(progress);
+      entry.url.then(src => publish({ src, progress: null }), failed);
+      return () => { live = false; entry.listeners.delete(progress); };
+    }
+    const controller = new AbortController();
+    progress(initialTransfer);
+    void (async () => {
+      const response = await fetch(rawUrl(chatId, messageId, thumb), { credentials: "same-origin", cache: "no-store", signal: controller.signal });
+      const bytes = await readMediaResponse(response, progress);
+      if (!live) return;
+      const mime = thumb ? "image/jpeg" : att.mime;
+      if (!mime || !INLINE_TYPES.has(mime)) throw new Error("Unsupported preview");
+      localUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      publish({ src: localUrl, progress: null });
+    })().catch(failed);
+    return () => { live = false; controller.abort(); if (localUrl) URL.revokeObjectURL(localUrl); };
+    // Keys and request identity contain all fields used to resolve this media.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [encrypted, enabled, chatId, messageId, thumb, fk, request]);
-  if (!enabled) return "";
-  if (!encrypted) return rawUrl(chatId, messageId, thumb);
-  return resolved?.request === request ? resolved.value : "";
+  }, [allowed, tracked, encrypted, chatId, messageId, thumb, fk, request]);
+  if (!allowed) return { src: "", progress: null };
+  if (!tracked) return { src: rawUrl(chatId, messageId, thumb), progress: null };
+  return resolved?.request === request ? resolved.value : { src: "", progress: initialTransfer };
+}
+
+/** Backwards-compatible source for existing audio, stickers and gallery callers. */
+export function useMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true): string | null {
+  return useTrackedMediaSrc(chatId, messageId, att, thumb, enabled).src;
 }
