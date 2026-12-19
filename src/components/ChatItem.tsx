@@ -29,7 +29,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
         aria-current={isActiveChat ? "true" : undefined}
         onClick={() => onClick(chat)}
         onContextMenu={onPrefs ? e => { e.preventDefault(); setMenuOpen(true); } : undefined}
-        className={`w-full p-0 rounded-xl transition-all duration-300 group relative overflow-hidden border-0 h-auto ${
+        className={`w-full p-0 rounded-lg transition-colors group relative overflow-hidden border-0 h-auto ${
           isActiveChat
             ? 'bg-teal-800 hover:bg-teal-800 dark:bg-teal-900 dark:hover:bg-teal-900'
             : 'hover:bg-sidebar-accent'
@@ -37,7 +37,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
       >
         <div className="flex items-center gap-3 w-full min-w-0 p-3 relative z-10">
           <div className="relative flex-shrink-0">
-            <Avatar className={`h-12 w-12 shadow-md transition-all duration-300 ${
+            <Avatar className={`h-11 w-11 transition-colors ${
               isActiveChat ? 'ring-2 ring-white/30' : 'ring-1 ring-gray-200 dark:ring-border'
             }`}>
               <AvatarImage src={chat.avatar} alt={chat.name} />
@@ -54,12 +54,12 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
 
           <div className="flex-1 min-w-0">
             <div className="flex justify-between items-start mb-1">
-              <h3 className={`font-semibold text-sm truncate ${
+              <h3 className={`font-semibold text-[15px] truncate ${
                 isActiveChat ? 'text-white' : 'text-gray-900 dark:text-foreground'
               }`}>
                 {chat.name}
               </h3>
-              <span className={`text-xs font-medium ml-2 flex-shrink-0 ${
+              <span className={`text-[13px] tabular-nums font-medium ml-2 flex-shrink-0 ${
                 isActiveChat ? 'text-emerald-100' : (chat.unreadCount || dot) && !muted ? 'text-teal-700 dark:text-teal-400' : 'text-gray-500 dark:text-muted-foreground'
               }`}>
                 {chat.timestamp}
@@ -77,10 +77,10 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
               {muted && <BellOff className={`h-3.5 w-3.5 shrink-0 ${subtle}`} aria-label="Muted" />}
               {chat.pinned && <Pin className={`h-3.5 w-3.5 shrink-0 rotate-45 ${subtle}`} aria-label="Pinned" />}
               {chat.unreadCount > 0 && (
-                <Badge aria-label={`${chat.unreadCount} unread`} className={`ml-1.5 px-2 py-1 text-xs font-bold min-w-[20px] h-5 flex items-center justify-center shadow-md transition-all duration-300 ${
+                <Badge aria-label={`${chat.unreadCount} unread`} className={`ml-1.5 px-2 py-1 text-xs font-bold min-w-[20px] h-5 flex items-center justify-center transition-colors ${
                   isActiveChat
-                    ? 'bg-white/90 text-emerald-600 hover:bg-white'
-                    : muted ? 'bg-gray-400 text-white hover:bg-gray-400 dark:bg-zinc-600 dark:hover:bg-zinc-600' : 'bg-teal-700 text-white hover:bg-teal-700'
+                    ? 'bg-white/90 text-emerald-800 hover:bg-white'
+                    : muted ? 'bg-gray-600 text-white hover:bg-gray-600 dark:bg-zinc-600 dark:hover:bg-zinc-600' : 'bg-teal-700 text-white hover:bg-teal-700'
                 }`}>
                   {chat.unreadCount > 99 ? '99+' : chat.unreadCount}
                 </Badge>
@@ -90,10 +90,6 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
           </div>
         </div>
 
-        {/* Hover effect overlay */}
-        {!isActiveChat && (
-          <div className="absolute inset-0 bg-gradient-to-r from-emerald-50/0 via-emerald-50/50 to-teal-50/30 dark:via-emerald-950/20 dark:to-teal-950/20 opacity-0 group-hover:opacity-100 transition-all duration-300 rounded-xl"></div>
-        )}
       </SidebarMenuButton>
       {onPrefs && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -103,7 +99,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
               <ChevronDown />
             </SidebarMenuAction>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuContent align="end" className="bliss-menu bliss-chat-menu w-64 rounded-xl p-1.5">
             <ChatPrefsItems chat={chat} update={onPrefs} list />
           </DropdownMenuContent>
         </DropdownMenu>

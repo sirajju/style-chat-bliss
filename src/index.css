@@ -295,3 +295,138 @@
   font-size: var(--chat-text);
   line-height: 1.45;
 }
+
+/* Bliss interaction roles: separate danger text and solid action colors from
+   shadcn's shared destructive token (alerts, toasts, badges and forms). */
+@layer base {
+  :root {
+    --bliss-danger-text: #a52229;
+    --bliss-danger-hover: #fcebec;
+    --bliss-danger-solid: #a52229;
+    --bliss-danger-solid-hover: #891b23;
+    --bliss-danger-solid-text: #fff;
+    --bliss-selected: #e1f2ed;
+    --bliss-selected-text: #075c50;
+    --bliss-focus: #087568;
+    --bliss-control-border: #849a97;
+  }
+  .dark {
+    --bliss-danger-text: #ffb4b5;
+    --bliss-danger-hover: #482b32;
+    --bliss-danger-solid: #aa303d;
+    --bliss-danger-solid-hover: #952633;
+    --bliss-danger-solid-text: #fff;
+    --bliss-selected: #203f3d;
+    --bliss-selected-text: #b7eee1;
+    --bliss-focus: #81dcca;
+    --bliss-control-border: #78918e;
+  }
+}
+
+@layer components {
+  .bliss-menu.bliss-menu {
+    max-width: calc(100vw - 1rem);
+    max-height: var(--radix-dropdown-menu-content-available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* On small screens reserve horizontal room for the portalled mute submenu. */
+  @media (max-width: 540px) {
+    .bliss-chat-menu.bliss-chat-menu { width: min(20rem, calc(100vw - 9.5rem)); }
+    .bliss-chat-menu .bliss-menu-row { overflow-wrap: anywhere; }
+  }
+  .bliss-menu-row.bliss-menu-row {
+    min-height: 2.5rem;
+    border-radius: .5rem;
+    gap: .625rem;
+    padding: .5rem .625rem;
+    cursor: pointer;
+    line-height: 1.35;
+  }
+  .bliss-menu-row > svg { flex-shrink: 0; }
+  .bliss-menu-row.bliss-menu-row[data-highlighted] {
+    background: hsl(var(--accent));
+    color: hsl(var(--accent-foreground));
+    outline: 2px solid var(--bliss-focus);
+    outline-offset: -2px;
+  }
+  .bliss-menu-row[data-disabled] {
+    opacity: .5;
+    cursor: not-allowed;
+    outline: none;
+  }
+  .bliss-menu-row.bliss-menu-row[data-state="checked"] {
+    background: var(--bliss-selected);
+    color: var(--bliss-selected-text);
+    font-weight: 600;
+  }
+  .bliss-menu-row[role="menuitemradio"] { padding-left: 2rem; }
+  .bliss-danger-row.bliss-danger-row {
+    color: var(--bliss-danger-text);
+  }
+  .bliss-danger-row:hover:not(:disabled),
+  .bliss-menu-row.bliss-danger-row[data-highlighted],
+  .bliss-danger-row:focus-visible {
+    background: var(--bliss-danger-hover);
+    color: var(--bliss-danger-text);
+  }
+  .bliss-danger-button.bliss-danger-button {
+    background: var(--bliss-danger-solid);
+    color: var(--bliss-danger-solid-text);
+  }
+  .bliss-danger-button.bliss-danger-button:hover:not(:disabled) {
+    background: var(--bliss-danger-solid-hover);
+    color: var(--bliss-danger-solid-text);
+  }
+  .bliss-choice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    min-width: 0;
+    min-height: 3rem;
+    border: 1px solid var(--bliss-control-border);
+    border-radius: .75rem;
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    padding: .5rem;
+    transition: background-color .15s, color .15s;
+  }
+  .bliss-choice:hover { background: hsl(var(--accent)); }
+  .bliss-choice[data-state="checked"] {
+    border-color: var(--bliss-focus);
+    background: var(--bliss-selected);
+    color: var(--bliss-selected-text);
+    font-weight: 600;
+  }
+  .bliss-choice:has(input:focus-visible), .bliss-choice:focus-visible, .bliss-row-focus:focus-visible {
+    outline: 2px solid var(--bliss-focus);
+    outline-offset: 2px;
+  }
+  .bliss-choice:disabled, .bliss-row-focus:disabled { opacity: .5; cursor: not-allowed; }
+  .bliss-profile-container { container-type: inline-size; }
+  @container (min-width: 34rem) {
+    .bliss-profile-form[data-editing="true"] {
+      display: grid;
+      grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+      align-items: start;
+      gap: 1rem 1.5rem;
+    }
+    .bliss-profile-form[data-editing="true"] > * { margin: 0; }
+    .bliss-profile-form[data-editing="true"] .bliss-profile-identity {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+    .bliss-profile-form[data-editing="true"] .bliss-profile-footer { grid-column: 1 / -1; }
+  }
+  .bliss-panel-header {
+    background: hsl(var(--background));
+    border-bottom: 1px solid hsl(var(--border));
+    color: hsl(var(--foreground));
+  }
+  .bliss-settings-switch.bliss-settings-switch[data-state="checked"] { background: #087568; }
+  .bliss-settings-switch.bliss-settings-switch[data-state="unchecked"] { background: #657d7b; }
+  .dark .bliss-settings-switch.bliss-settings-switch[data-state="checked"] { background: #81dcca; }
+  .dark .bliss-settings-switch.bliss-settings-switch[data-state="unchecked"] { background: #78918e; }
+}

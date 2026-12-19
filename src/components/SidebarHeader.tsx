@@ -29,13 +29,13 @@ export const SidebarHeader = ({
   actions
 }: SidebarHeaderProps) => {
   return (
-    <div className="p-4 pb-4 bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-emerald-950/40 dark:via-teal-950/40 dark:to-cyan-950/40 border-b border-emerald-100/50 dark:border-emerald-900/50">
+    <div className="p-3 sm:p-4 border-b border-border bg-sidebar">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <BlissMark className="h-10 w-10 drop-shadow-md" />
+          <BlissMark className="h-10 w-10 shrink-0" />
           <div>
-            <h1 className="font-bold text-xl text-gray-900 dark:text-foreground tracking-tight">Bliss</h1>
-            <p className="text-xs text-gray-600 dark:text-muted-foreground font-medium">{searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}</p>
+            <h1 className="font-semibold text-xl text-foreground tracking-tight">Bliss</h1>
+            <p className="text-sm text-muted-foreground font-medium">{searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}</p>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -67,7 +67,7 @@ export const SidebarHeader = ({
           }}
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          className="pl-10 pr-10 py-3 bg-white/90 dark:bg-background/90 border-0 focus:bg-white dark:focus:bg-background focus:ring-2 focus:ring-emerald-200 transition-all duration-200 rounded-xl shadow-sm text-sm placeholder:text-muted-foreground"
+          className="pl-10 pr-10 py-3 bg-background border border-border focus-visible:ring-2 focus-visible:ring-ring transition-colors rounded-xl text-sm placeholder:text-muted-foreground"
         />
         {searchQuery && (
           <Button aria-label="Clear search" variant="ghost" size="icon"

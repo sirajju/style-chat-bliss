@@ -7,7 +7,7 @@ import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { 
   ArrowLeft, 
   User, 
@@ -61,6 +61,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
     return { name: name || null, anchor };
   });
   const [section, setSection] = useState<string | null>(wanted.name);
+  const sectionTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!wanted.anchor) return;
     const timer = setTimeout(() => document.getElementById(wanted.anchor)?.scrollIntoView({ block: "start", behavior: "smooth" }), 400);
@@ -166,20 +167,20 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
   ];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white/70 dark:bg-background/70 backdrop-blur-md">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background min-w-0">
       {/* Header */}
-      <div className="shrink-0 bg-gradient-to-r from-emerald-500 to-teal-500 p-4 text-white">
+      <div className="bliss-panel-header shrink-0 px-4 py-3">
         <div className="flex items-center space-x-3">
-          <Button variant="ghost" size="icon" className="text-white hover:bg-white/20" onClick={onBack}>
+          <Button variant="ghost" size="icon" className="rounded-lg text-muted-foreground" aria-label="Back" onClick={onBack}>
             <ArrowLeft size={20} />
           </Button>
           <h1 className="text-xl font-semibold">Settings</h1>
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain"><div className="mx-auto w-full max-w-3xl px-2 sm:px-5">
         {/* Profile Section */}
-        <div className="p-6 border-b border-gray-100 dark:border-border">
+        <div className="p-6 border-b border-border">
           <div className="flex items-center space-x-4">
             <Avatar className="w-16 h-16 shrink-0">
               <AvatarImage src={profile?.avatar} alt="Your profile photo" />
@@ -189,12 +190,12 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
               {preview ? <p className="text-muted-foreground">Sign in to view your profile.</p> : profile ? (
                 <>
                   <div className="flex items-center space-x-2">
-                    <h2 className="text-xl font-semibold break-words min-w-0 text-gray-900 dark:text-foreground">{profile.name}</h2>
+                    <h2 className="text-xl font-semibold break-words min-w-0 text-foreground">{profile.name}</h2>
                     <button type="button" aria-label="Edit profile" onClick={() => onPanelChange?.("profile")} className="shrink-0 p-1 hover:bg-gray-100 dark:hover:bg-accent rounded">
                       <Edit className="text-gray-400 dark:text-muted-foreground" size={16} />
                     </button>
                   </div>
-                  {profile.about && <p className="text-gray-500 dark:text-muted-foreground break-words">{profile.about}</p>}
+                  {profile.about && <p className="text-muted-foreground break-words">{profile.about}</p>}
                 </>
               ) : (
                 <div role="status">
@@ -208,37 +209,37 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
 
         <InstallBliss/>
         {/* Quick Settings */}
-        <div className="p-4 border-b border-gray-100 dark:border-border">
-          <h3 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
+        <div className="p-4 border-b border-border">
+          <h3 className="text-sm font-semibold text-muted-foreground mb-3">
             Quick Settings
           </h3>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-3">
+          <div className="divide-y divide-border" >
+            <div className="flex items-center justify-between gap-3 py-3">
               <div>
                 <p className="font-medium">Message alerts</p>
                 <p className="text-sm text-muted-foreground">Show the sender’s name in Bliss while viewing other chats.</p>
               </div>
-              <Switch aria-label="Message alerts" disabled={!alerts.signedIn || alerts.pending}
+              <Switch className="bliss-settings-switch" aria-label="Message alerts" disabled={!alerts.signedIn || alerts.pending}
                 checked={alerts.mode !== "off"} onCheckedChange={on => alerts.change(on ? "app" : "off")} />
             </div>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p className="font-medium">Read receipts</p>
                 <p className="text-sm text-muted-foreground">Let senders see when you read messages. Your unread counts still update when disabled.</p>
               </div>
-              {receipts !== null && !preview ? <Switch aria-label="Read receipts" checked={receipts} disabled={receiptsLoading} onCheckedChange={saveReceipts} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : receiptsError ? 'Unavailable' : 'Loading…'}</span>}
+              {receipts !== null && !preview ? <Switch className="bliss-settings-switch" aria-label="Read receipts" checked={receipts} disabled={receiptsLoading} onCheckedChange={saveReceipts} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : receiptsError ? 'Unavailable' : 'Loading…'}</span>}
             </div>
             {receiptsError && <Button variant="outline" size="sm" disabled={receiptsLoading} onClick={() => setReceiptsRetry(n => n + 1)}>Retry read receipts</Button>}
           </div>
         </div>
 
-        <div className="p-4 border-b border-gray-100 dark:border-border">
-          <div className="flex items-center justify-between gap-3">
+        <div className="p-4 border-b border-border">
+          <div className="flex items-center justify-between gap-3 py-3">
             <div>
               <p className="font-medium">Show connection status</p>
               <p className="text-sm text-muted-foreground">Allow chat contacts to see whether your app is connected. Typing and read receipts are separate.</p>
             </div>
-            {showPresence !== null && !preview ? <Switch aria-label="Show connection status" checked={showPresence} disabled={privacyLoading} onCheckedChange={savePresence} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : privacyError ? 'Unavailable' : 'Loading…'}</span>}
+            {showPresence !== null && !preview ? <Switch className="bliss-settings-switch" aria-label="Show connection status" checked={showPresence} disabled={privacyLoading} onCheckedChange={savePresence} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : privacyError ? 'Unavailable' : 'Loading…'}</span>}
           </div>
           {privacyError && <Button variant="outline" size="sm" onClick={() => setPrivacyRetry(n => n + 1)}>Retry</Button>}
         </div>
@@ -247,24 +248,27 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         <div className="pb-6">
           {settingSections.map((section, sectionIndex) => (
             <div key={sectionIndex} className="p-4">
-              <h3 className="text-sm font-medium text-gray-500 dark:text-muted-foreground uppercase tracking-wide mb-3">
+              <h3 className="text-sm font-semibold text-muted-foreground mb-3">
                 {section.title}
               </h3>
               <div className="space-y-1">
                 {section.items.map((item, itemIndex) => (
                   <button
                     key={itemIndex}
-                    onClick={() => item.label === "Profile" ? onPanelChange?.("profile") : setSection(item.label)}
-                    className="flex items-center space-x-3 w-full p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-muted transition-colors text-left"
+                    onClick={event => {
+                      if (item.label === "Profile") onPanelChange?.("profile");
+                      else { sectionTrigger.current = event.currentTarget; setSection(item.label); }
+                    }}
+                    className="bliss-row-focus flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-accent"
                   >
-                    <div className="w-10 h-10 bg-gray-100 dark:bg-muted rounded-full flex items-center justify-center">
-                      <item.icon className="text-gray-600 dark:text-muted-foreground" size={20} />
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]">
+                      <item.icon className="shrink-0" size={20} />
                     </div>
-                    <div className="flex-1">
-                      <div className="font-medium text-gray-900 dark:text-foreground">{item.label}</div>
-                      <div className="text-sm text-gray-500 dark:text-muted-foreground">{item.description}</div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-foreground">{item.label}</div>
+                      <div className="text-sm text-muted-foreground">{item.description}</div>
                     </div>
-                    <ChevronRight className="text-gray-400 dark:text-muted-foreground" size={20} />
+                    <ChevronRight className="shrink-0 text-muted-foreground" size={20} />
                   </button>
                 ))}
               </div>
@@ -273,27 +277,30 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
         </div>
 
         {/* Logout Button */}
-        <div className="p-4 border-t border-gray-100 dark:border-border">
+        <div className="p-4 border-t border-border">
           <Button 
             variant="destructive" 
-            className="w-full py-3 bg-red-500 hover:bg-red-600"
+            className="bliss-danger-button w-full py-3"
             disabled={loading} onClick={async () => {const {status} = await fetch("/auth/logout", {method:"POST"}); if(status===200) { clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>
         </div>
-      </div>
+      </div></div>
       <Dialog open={!!section} onOpenChange={open => !open && setSection(null)}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] rounded-2xl overflow-y-auto p-4 sm:p-6"><DialogHeader><DialogTitle>{section}</DialogTitle></DialogHeader>
+        <DialogContent onCloseAutoFocus={event => {
+          if (sectionTrigger.current?.isConnected) { event.preventDefault(); sectionTrigger.current.focus(); }
+          sectionTrigger.current = null;
+        }} className={`max-h-[90dvh] w-[calc(100%-1.5rem)] rounded-2xl p-4 sm:p-6 ${section === "Theme" ? "flex max-w-3xl flex-col overflow-hidden" : "overflow-y-auto"}`}><DialogHeader className="shrink-0 pr-8 text-left"><DialogTitle>{section}</DialogTitle></DialogHeader>
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 py-3">
               <span>Message alerts</span>
-              <Switch aria-label="Message alerts" checked={alerts.mode !== "off"} disabled={!alerts.signedIn || alerts.pending}
+              <Switch className="bliss-settings-switch" aria-label="Message alerts" checked={alerts.mode !== "off"} disabled={!alerts.signedIn || alerts.pending}
                 onCheckedChange={on => alerts.change(on ? "app" : "off")} />
             </div>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 py-3">
               <span>Browser alerts</span>
-              <Switch aria-label="Browser alerts" checked={alerts.mode === "desktop"}
+              <Switch className="bliss-settings-switch" aria-label="Browser alerts" checked={alerts.mode === "desktop"}
                 disabled={!alerts.signedIn || !alerts.available || alerts.pending}
                 onCheckedChange={on => on ? void alerts.enableDesktop() : alerts.change("app")} />
             </div>
@@ -304,7 +311,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange }: SettingsPanelPr
             </p>
           </div> :
           section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
-          section === "Theme" ? <AppearanceSettings signedIn={!preview} /> :
+          section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain p-1"><AppearanceSettings signedIn={!preview} /></div> :
           section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
           section === "Privacy" ? <div className="space-y-4"><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :

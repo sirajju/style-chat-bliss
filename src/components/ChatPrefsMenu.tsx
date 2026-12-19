@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Archive, ArchiveRestore, Bell, BellOff, MailCheck, MailOpen, Pin, PinOff } from "lucide-react";
-import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from "@/components/ui/dropdown-menu";
 import { ToastAction } from "@/components/ui/toast";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -59,8 +59,8 @@ export function useChatPrefs(preview = false) {
   return update;
 }
 
-const item = "cursor-pointer gap-3 py-2.5";
-const icon = "h-4 w-4 text-muted-foreground";
+const item = "bliss-menu-row";
+const icon = "h-4 w-4";
 
 /** Archive, mute, pin and read/unread items for a chat's dropdown menu. */
 export function ChatPrefsItems({ chat, update, list = false }: { chat: Chat; update: (chat: Chat, change: PrefsChange) => unknown; list?: boolean }) {
@@ -73,9 +73,9 @@ export function ChatPrefsItems({ chat, update, list = false }: { chat: Chat; upd
       ) : (
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className={item}><BellOff className={icon} />Mute notifications</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {MUTE_OPTIONS.map(o => <DropdownMenuItem key={o.seconds} className="cursor-pointer" onSelect={() => void update(chat, { mute: o.seconds })}>{o.label}</DropdownMenuItem>)}
-          </DropdownMenuSubContent>
+          <DropdownMenuPortal><DropdownMenuSubContent collisionPadding={8} className="bliss-menu rounded-xl p-1.5">
+            {MUTE_OPTIONS.map(o => <DropdownMenuItem key={o.seconds} className="bliss-menu-row" onSelect={() => void update(chat, { mute: o.seconds })}>{o.label}</DropdownMenuItem>)}
+          </DropdownMenuSubContent></DropdownMenuPortal>
         </DropdownMenuSub>
       )}
       <DropdownMenuItem className={item} onSelect={() => void update(chat, { archived: !chat.archived })}>

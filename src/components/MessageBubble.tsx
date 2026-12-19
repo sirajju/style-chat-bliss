@@ -130,7 +130,7 @@ export function MessageBubble({
         {message.isOwn && <>{menu}{react}</>}
         <div className="flex min-w-0 flex-col">
         <div
-          className={sticker ? 'min-w-0' : `${visual ? 'p-1' : 'px-3.5 py-2.5'} rounded-2xl shadow-sm min-w-0 break-words ${
+          className={sticker ? 'min-w-0' : `${visual ? 'p-1.5' : 'px-3.5 py-2.5'} rounded-2xl min-w-0 break-words ${
             message.isOwn
               ? 'bg-teal-700 text-white dark:bg-teal-800 ' + (grouped ? '' : 'rounded-br-md')
               : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
@@ -156,10 +156,10 @@ export function MessageBubble({
                 : <span key={i}>{part.text}</span>)}
             </p>}
           </>}
-          <div className={`flex items-center gap-1 mt-1 ${sticker ? 'w-fit rounded-full bg-black/45 px-2 py-0.5 text-white ' + (message.isOwn ? 'ml-auto' : '') : visual ? 'px-1.5 pb-0.5' : ''} ${
+          <div className={`flex items-center gap-1 mt-1 ${sticker ? 'w-fit rounded-full bg-black/75 px-2 py-0.5 text-white ' + (message.isOwn ? 'ml-auto' : '') : visual ? 'px-1.5 pb-1' : ''} ${
             message.isOwn ? 'justify-end' : 'justify-start'
           }`}>
-            <span className={`text-xs flex-shrink-0 ${
+            <span className={`text-[13px] tabular-nums flex-shrink-0 ${
               sticker ? 'text-white' : message.isOwn ? 'text-emerald-100' : 'text-muted-foreground'
             }`}>
               {message.restored && "restored · "}{message.edited && "edited · "}{message.timestamp}

@@ -15,7 +15,7 @@ import { sendFile } from "@/lib/e2ee-send";
 import { Pin, X, Trash2, Search, Forward } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -67,6 +67,8 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   const [edit, setEdit] = useState<{id: string; text: string} | null>(null);
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const clearThrough = useRef("");
+  const root = useRef<HTMLDivElement>(null);
+  const clearOrigin = useRef(false);
   const [confirm, setConfirm] = useState<"clear" | "delete" | null>(null);
   const [forward, setForward] = useState<string[] | null>(null);
   const selected = messages.filter(m => selection?.has(m.id));
@@ -240,7 +242,7 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+    <div ref={root} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
@@ -258,18 +260,25 @@ export function ChatArea({ onLoadEarlier, draft, onDraftChange, onBack, selected
       ) : <ChatHeader onSelectMessages={() => setSelection(new Set())} onClear={() => {
         if (!messages.length) return toast({ title: "Chat already empty" });
         clearThrough.current = messages.at(-1)!.id;
+        clearOrigin.current = true;
         setConfirm("clear");
       }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span>{m.text}</span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader><DialogTitle>{confirm === "clear" ? "Clear chat?" : `Delete ${selected.length} selected?`}</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">
+        <DialogContent className="max-w-sm w-[calc(100%-1.5rem)] rounded-xl" onCloseAutoFocus={event => {
+          if (clearOrigin.current) {
+            clearOrigin.current = false;
+            const trigger = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]");
+            if (trigger) { event.preventDefault(); trigger.focus(); }
+          }
+        }}>
+          <DialogHeader className="text-left pr-6"><DialogTitle>{confirm === "clear" ? "Clear chat?" : `Delete ${selected.length} selected?`}</DialogTitle></DialogHeader>
+          <DialogDescription className="leading-relaxed">
             {confirm === "clear" ? "This removes all messages and call events in this chat for you across your devices. Other participants keep their history. Your separate call log stays." : "Delete for me removes these messages only from your account."}
-          </p>
+          </DialogDescription>
           <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button>
-          {confirm === "clear" ? <Button variant="destructive" disabled={busy || !messages.length} onClick={() => remove("clear")}>Clear for me</Button> :
+          {confirm === "clear" ? <Button variant="destructive" className="bliss-danger-button" disabled={busy || !messages.length} onClick={() => remove("clear")}>Clear for me</Button> :
             <>
               <Button variant="destructive" disabled={busy || !selected.length} onClick={() => remove("me")}>Delete for me</Button>
               {selected.length > 0 && selected.every(m => !m.system && canDeleteMessageForEveryone(m)) &&

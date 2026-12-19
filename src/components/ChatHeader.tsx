@@ -120,7 +120,7 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
     finally{pending.current=false;}
   };
   return (
-    <div className="shrink-0 border-b border-border bg-background/70 backdrop-blur-sm p-2 sm:p-4">
+    <div className="shrink-0 border-b border-border bg-background px-2 py-2 sm:px-4 sm:py-3">
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
@@ -140,7 +140,7 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
             )}
           </button>
           <div className="min-w-0">
-            <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+            <h3 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
               {!selectedChat.group && onContactInfo
                 ? <button type="button" onClick={onContactInfo} className="truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Contact info">{selectedChat.name}</button>
                 : <span className="truncate">{selectedChat.name}</span>}
@@ -162,10 +162,10 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
           {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : <>
-          <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
-          <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button></>}
           <ChatOptionsMenu onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />

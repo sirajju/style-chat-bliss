@@ -147,7 +147,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && progress === null && !disabled) { e.preventDefault(); void uploadAll(pasted); } }}
             placeholder="Type a message..."
             disabled={disabled || voiceBusy}
-            className="pr-12 bg-gray-50/80 dark:bg-muted border-gray-200/50 dark:border-border focus:bg-white dark:focus:bg-background transition-colors"
+            className="pr-12 rounded-xl bg-background border-[var(--bliss-control-border)] text-base transition-colors"
           />
           
           {/* Emoji Picker */}
@@ -162,8 +162,9 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
         ) : message.trim() ? (
           <Button
             onClick={handleSend}
+            aria-label="Send message"
             disabled={disabled || progress!==null || !message.trim()}
-            className="bg-emerald-500 hover:bg-emerald-600 h-9 w-9 p-0 flex-shrink-0"
+            className="bg-teal-700 text-white hover:bg-teal-800 h-10 w-10 rounded-xl p-0 flex-shrink-0"
           >
             <Send className="h-4 w-4" />
           </Button>
