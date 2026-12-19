@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Gift, Sparkles } from "lucide-react";
 import { effectInfo, parseFx, type SendEffect } from "@/lib/message-fx";
-import { autoPlay, effectPlayed, giftOpened, markGiftOpened, playEffect } from "@/lib/send-effects";
+import { autoPlay, effectPlayed, giftOpened, markEffectPlayed, markGiftOpened, playEffect } from "@/lib/send-effects";
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban } from "lucide-react";
 import { CardBubble } from "./CardBubble";
@@ -83,10 +83,12 @@ function MessageText({ message }: { message: Message }) {
     setUnwrapping(true);
     window.setTimeout(() => {
       markGiftOpened(message.id);
+      // Opening is the gift's moment: always play its effect (or the popper) now,
+      // and count it as played so it doesn't run a second time on screen.
+      markEffectPlayed(message.id);
+      playEffect(fx?.e || "popper", firstEmoji(message.text));
       setWrapped(false);
       setUnwrapping(false);
-      // The gift's own effect, or confetti, celebrates the opening.
-      if (!fx?.e) playEffect("popper");
     }, 650);
   };
   if (wrapped) return (

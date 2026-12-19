@@ -36,6 +36,12 @@ const playedNow = new Set<string>(); // also covers storage being unavailable
 
 export const effectPlayed = (id: string) => playedNow.has(id) || readSet(PLAYED_KEY).includes(id);
 
+/** Records that a message's effect has played here, without playing it. */
+export function markEffectPlayed(id: string) {
+  playedNow.add(id);
+  addTo(PLAYED_KEY, id);
+}
+
 /** The first time a message is seen on this device, its effect plays by itself. */
 export function autoPlay(id: string, effect: SendEffect, emoji?: string) {
   if (effectPlayed(id)) return;
