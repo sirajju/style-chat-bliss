@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
+import { RefreshCw, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
+import { useAxios } from "@/hooks/use-axios";
+import { isValidReleasePayload } from "@/lib/android-update";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -13,9 +15,28 @@ import {
 /** P3.7 / A1 — Platform capability report and (on Android) explicit HTTPS server origin control. */
 export function PlatformConnectionCard() {
   const { toast } = useToast();
+  const { fetch } = useAxios();
   const caps = getPlatformCapabilities();
   const [saved, setSaved] = useState<string | null>(() => getSavedServerOrigin());
   const [origin, setOrigin] = useState(() => getSavedServerOrigin() || "");
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState("");
+
+  const checkRelease = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg("");
+    try {
+      const r = await fetch("/android/release");
+      if (r.status !== 200) { setUpdateMsg("Couldn't check release metadata."); return; }
+      const checked = isValidReleasePayload(r.data);
+      if (!checked.ok || !checked.value) { setUpdateMsg(checked.error || "No signed Android release configured yet."); return; }
+      setUpdateMsg(`Latest signed release: v${checked.value.version} (SHA-256 verified before install).`);
+    } catch {
+      setUpdateMsg("Couldn't check for updates.");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const save = () => {
     const res = saveServerOrigin(origin);
@@ -55,6 +76,13 @@ export function PlatformConnectionCard() {
           <p className="font-medium text-foreground">Android-only view-once: Not active</p>
           <p>Requires hardware-backed device attestation (planned A2/A3). Ordinary web view-once remains unchanged.</p>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" variant="outline" size="sm" className="min-h-9 text-xs" disabled={checkingUpdate} onClick={() => void checkRelease()}>
+          <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} /> Check for Android release
+        </Button>
+        {updateMsg && <span className="text-xs text-muted-foreground">{updateMsg}</span>}
       </div>
 
       {caps.serverSelectable && (
