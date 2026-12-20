@@ -88,7 +88,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   const downloadController = useRef<AbortController | null>(null);
   useEffect(() => () => { downloadController.current?.abort(); downloadController.current = null; }, []);
   const cancelDownload = () => downloadController.current?.abort();
-  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group);
+  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group && !selectedChat?.self);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFocus = useRef<HTMLElement | null>(null);
@@ -389,7 +389,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
       {onSendCard && <ShareContactDialog open={share === "contact"} onOpenChange={o => { if (!o) setShare(null); }} chats={chats} onSend={onSendCard} />}
       {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
-      {!preview && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
+      {!preview && !selectedChat.self && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => { previewFocus.current = root.current?.querySelector<HTMLElement>('[title="Contact info"]') ?? null; setPreviewId(id); }} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
       {selection ? (
         <div className="flex shrink-0 items-center gap-2 border-b bg-card px-3 py-3">
@@ -404,7 +404,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         clearThrough.current = messages.at(-1)!.id;
         confirmTrigger.current = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]") ?? null;
         setConfirm("clear");
-      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
+      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
@@ -418,7 +418,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         }}>
           <DialogHeader className="text-left pr-6"><DialogTitle>{confirm === "clear" ? "Clear chat?" : `Delete ${selected.length} selected?`}</DialogTitle></DialogHeader>
           <DialogDescription className="leading-relaxed">
-            {confirm === "clear" ? "This removes all messages and call events in this chat for you across your devices. Other participants keep their history. Your separate call log stays." : "Delete for me removes these messages only from your account."}
+            {confirm === "clear" ? selectedChat.self ? "This removes your saved messages from this private chat across your devices." : "This removes all messages and call events in this chat for you across your devices. Other participants keep their history. Your separate call log stays." : "Delete for me removes these messages only from your account."}
           </DialogDescription>
           <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button>
           {confirm === "clear" ? <Button variant="destructive" className="bliss-danger-button" disabled={busy || !messages.length} onClick={() => remove("clear")}>Clear for me</Button> :
@@ -431,9 +431,9 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       </Dialog>
       {download && !previewId && <DownloadProgressRow download={download} onCancel={cancelDownload} />}
       <MessagesArea selection={selection} toggle={toggle}
-        encrypted={!!selectedChat.encrypted}
+        encrypted={!!selectedChat.encrypted} self={selectedChat.self}
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
-        onAuthor={preview ? undefined : userId => setContact({ userId })}
+        onAuthor={preview || selectedChat.self ? undefined : userId => setContact({ userId })}
         onLoadEarlier={onLoadEarlier}
         messages={messages} outgoing={outgoing} onDismissOutgoing={onDismissOutgoing} onRetryOutgoing={onRetryOutgoing} onCancelOutgoing={onCancelOutgoing} onJumpToReply={jumpToReply}
         loadState={historyLoad}
@@ -482,12 +482,12 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           <Button variant="link" className="h-auto p-0 font-semibold text-emerald-700 dark:text-emerald-400" onClick={() => void unblock()}>Unblock to send messages</Button>
         </div>
       ) : <EnhancedMessageInput
-        message={draft?.text ?? ""} attachmentRecipient={selectedChat.name}
+        message={draft?.text ?? ""} attachmentRecipient={selectedChat.name} allowViewOnce={!selectedChat.self}
         setMessage={text => onDraftChange({ text })}
         onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} beginOutgoing={beginOutgoing} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
         const chat = encodeURIComponent(selectedChat.id);
         const caption = options?.viewOnce ? "" : options?.caption?.trim() || "";
-        if (signal.aborted || !validCaption(caption)) return "failed";
+        if (signal.aborted || !validCaption(caption) || (selectedChat.self && options?.viewOnce)) return "failed";
         if (options?.viewOnce) { // no thumbnail or preview metadata
           if (!/^(image|video)\//.test(file.type)) { toast({title:'Upload failed',description:'View once works with photos and videos.',variant:'destructive'}); return 'failed'; }
           const finish = beginOutgoing?.(selectedChat.id, file.type.startsWith("video/") ? "View once video" : "View once photo");

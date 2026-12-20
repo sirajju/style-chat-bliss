@@ -3,6 +3,7 @@ import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./
 import { parseFx } from "./message-fx";
 import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
 import axios from "axios";
+import { isSelfChatId, validSelfRecipients } from "./self-chat";
 import {
   createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
   normalizeRecoveryCode, openRecovery, publicKeys, safetyNumber, saveRecovery, setDeviceId,
@@ -13,6 +14,7 @@ import {
 
 export interface ChatKeys {
   encrypted: boolean;
+  self?: boolean;
   members: { userId: string; name: string; me: boolean }[];
   devices: DeviceKey[];
   fetched: number;
@@ -138,6 +140,7 @@ class E2EEClient {
 
   // Check the exact recipients used for this send, including retries and file uploads.
   private async checkRecipients(chatId:string,keys:ChatKeys,interactive=true,reviewQueued=false) {
+    if ((keys.self || isSelfChatId(chatId)) && !validSelfRecipients(chatId, this.userId, keys)) throw Error("Private chat recipient mismatch");
     const key=this.deviceKey(chatId,keys);
     const previous=localStorage.getItem(key);
     const current=this.deviceList(keys);

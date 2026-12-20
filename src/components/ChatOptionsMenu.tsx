@@ -24,13 +24,13 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
   const [scheduledEnabled, setScheduledEnabled] = useState(false);
   const [scheduledOpen, setScheduledOpen] = useState(false);
   useEffect(() => {
-    if (preview || chat.group) return;
+    if (preview || chat.group || chat.self) return;
     let live = true;
     void fetch("/scheduled/capability").then(r => {
       if (live) setScheduledEnabled(r.status === 200 && r.data?.enabled === true);
     });
     return () => { live = false; };
-  }, [preview, chat.group, fetch]);
+  }, [preview, chat.group, chat.self, fetch]);
   const path = "/chats/" + encodeURIComponent(chat.id);
   const current = chat.disappearing || 0;
   const updatePrefs = useChatPrefs(preview);
@@ -69,7 +69,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
             <DropdownMenuItem disabled={!historyAvailable} onSelect={onSelectMessages} className="bliss-menu-row">
               <CheckSquare size={16} aria-hidden="true"/>Select messages
             </DropdownMenuItem>
-            {!chat.group && scheduledEnabled && <DropdownMenuItem onSelect={() => setScheduledOpen(true)} className="bliss-menu-row">
+            {!chat.group && !chat.self && scheduledEnabled && <DropdownMenuItem onSelect={() => setScheduledOpen(true)} className="bliss-menu-row">
               <CalendarClock className="h-4 w-4" aria-hidden="true" />Scheduled messages
             </DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to export chats" }) : setExportOpen(true)} className="bliss-menu-row">
@@ -100,7 +100,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
             <DropdownMenuItem disabled={!historyAvailable} onSelect={onClear} className="bliss-menu-row bliss-danger-row">
               <Trash2 size={16} aria-hidden="true"/>Clear chat
             </DropdownMenuItem>
-            {!chat.group && (
+            {!chat.group && !chat.self && (
               <DropdownMenuItem onSelect={() => void toggleBlock()} disabled={loading}
                 className={`bliss-menu-row ${chat.blocked ? "" : "bliss-danger-row"}`}>
                 <Ban className="h-4 w-4" aria-hidden="true" /><span className="min-w-0 break-words">{chat.blocked ? `Unblock ${chat.name}` : `Block ${chat.name}`}</span>
@@ -109,7 +109,7 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {!preview && !chat.group && scheduledEnabled && <ScheduledMessages key={chat.id} chat={chat} open={scheduledOpen} onOpenChange={setScheduledOpen} />}
+      {!preview && !chat.group && !chat.self && scheduledEnabled && <ScheduledMessages key={chat.id} chat={chat} open={scheduledOpen} onOpenChange={setScheduledOpen} />}
       {!preview && <EncryptionDialog chat={chat} open={lockOpen} onOpenChange={setLockOpen} />}
       {!preview && <ExportChatDialog chat={chat} open={exportOpen} onOpenChange={setExportOpen} />}
       <Dialog open={timerOpen} onOpenChange={setTimerOpen}>

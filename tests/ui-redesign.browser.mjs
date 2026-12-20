@@ -2003,6 +2003,46 @@ async function quickReactionChecks(viewport, mode, touch) {
   }finally{release?.();await p.context().close();}
 }
 
+async function selfChatChecks(viewport, mode) {
+  const user={id:"notes-owner",name:"Notes fixture",email:"notes@example.invalid"};
+  const self={id:"self-notes-fixture",name:"Message yourself",self:true,group:false,encrypted:true,lastMessage:"",timestamp:0,unreadCount:0};
+  let created=false, opens=0;
+  const unsupported=[];
+  const p=await page(viewport, async(route,path)=>{
+    const method=route.request().method();
+    const send=(body,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(path==="/auth/get-session" || path==="/profile")return send(user);
+    if(path==="/chats/self" && method==="POST"){created=true;opens++;return send({id:self.id});}
+    if(path==="/chats")return send(created?[self]:[]);
+    if(path==="/chats/"+self.id+"/messages")return send([]);
+    if(path==="/chats/"+self.id+"/devices")return send({self:true,encrypted:true,members:[{userId:user.id,name:user.name,me:true}],devices:[]});
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"none",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status"||path==="/reminders")return send([]);
+    if(path.startsWith("/chats/"+self.id+"/"))unsupported.push(path);
+    return send({},404);
+  },{colorScheme:mode});
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByRole("button",{name:"New conversation",exact:true}).click();
+    const entry=p.getByRole("button",{name:/Message yourself/});
+    await entry.focus();await p.keyboard.press("Enter");
+    await p.getByText("Your private space",{exact:true}).waitFor();
+    assert.equal(opens,1);
+    assert.equal(await p.getByRole("button",{name:"Audio call",exact:true}).count(),0);
+    assert.equal(await p.getByRole("button",{name:"Video call",exact:true}).count(),0);
+    await menu(p).click();
+    await p.getByRole("menuitem",{name:"Archive chat",exact:true}).waitFor();
+    assert.equal(await p.getByRole("menuitem",{name:/Block Message yourself|Mute notifications|Scheduled messages/}).count(),0);
+    await p.keyboard.press("Escape");
+    await p.getByRole("button",{name:"Attach file",exact:true}).click();
+    await p.getByRole("button",{name:"Photos & Videos",exact:true}).waitFor();
+    assert.equal(await p.getByRole("button",{name:"View once",exact:true}).count(),0);
+    assert.equal(unsupported.filter(path=>/presence|typing|calls/.test(path)).length,0);
+    await shot(p,"self-chat-"+mode+"-"+viewport.width);
+  } finally {await p.context().close();}
+}
+
 async function reminderChecks(viewport, mode) {
   const user={id:"reminders-a",name:"Reminders fixture",email:"reminders@example.invalid"};
   const chat={id:"reminders-ab",name:"Reminder contact",lastMessage:"Remember this",timestamp:1700000000,unreadCount:0,encrypted:false};
@@ -2424,6 +2464,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "reminders") {
     await reminderChecks({width:1024,height:576},"light");
     await reminderChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "self-chat") {
+    await selfChatChecks({width:1024,height:650},"light");
+    await selfChatChecks({width:390,height:640},"dark");
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "polish") {
     await requestedPolishChecks({width:1024,height:576},"light");

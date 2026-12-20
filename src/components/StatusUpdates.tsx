@@ -36,7 +36,7 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const { fetch } = useAxios();
-  const contacts = chats.filter((c) => !c.group && !c.blocked);
+  const contacts = chats.filter((c) => !c.group && !c.self && !c.blocked);
   useEffect(() => {
     let live = true;
     let request: AbortController | null = null;

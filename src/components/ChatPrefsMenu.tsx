@@ -68,7 +68,7 @@ export function ChatPrefsItems({ chat, update, list = false }: { chat: Chat; upd
   const unread = chat.unreadCount > 0 || !!chat.markedUnread;
   return (
     <>
-      {muted ? (
+      {!chat.self && (muted ? (
         <DropdownMenuItem className={item} onSelect={() => void update(chat, { mute: 0 })}><Bell className={icon} />Unmute notifications</DropdownMenuItem>
       ) : (
         <DropdownMenuSub>
@@ -77,7 +77,7 @@ export function ChatPrefsItems({ chat, update, list = false }: { chat: Chat; upd
             {MUTE_OPTIONS.map(o => <DropdownMenuItem key={o.seconds} className="bliss-menu-row" onSelect={() => void update(chat, { mute: o.seconds })}>{o.label}</DropdownMenuItem>)}
           </DropdownMenuSubContent></DropdownMenuPortal>
         </DropdownMenuSub>
-      )}
+      ))}
       <DropdownMenuItem className={item} onSelect={() => void update(chat, { archived: !chat.archived })}>
         {chat.archived ? <ArchiveRestore className={icon} /> : <Archive className={icon} />}{chat.archived ? "Unarchive chat" : "Archive chat"}
       </DropdownMenuItem>

@@ -102,6 +102,16 @@ func checkEnvelope(ctx context.Context, q rowQuerier, chat, uid string, raw json
 	if !seen[e.S] {
 		return "", errEnvelope // the sender's own device must be able to read it back
 	}
+	// A private note must wrap the key for every current device of the
+	// sole owner, including recovery. A stale list cannot silently omit a
+	// linked device (the client refreshes and asks to review device changes).
+	if strings.HasPrefix(chat, "self-") {
+		var active int
+		if q.QueryRowContext(ctx, `SELECT COUNT(*) FROM self_chats sc JOIN user_devices dv ON dv.user_id=sc.owner
+ WHERE sc.chat_id=? AND sc.owner=? AND dv.revoked=0`, chat, uid).Scan(&active) != nil || active != len(seen) {
+			return "", errEnvelope
+		}
+	}
 	var buf bytes.Buffer
 	if json.Compact(&buf, raw) != nil {
 		return "", errEnvelope
@@ -330,5 +340,5 @@ func (s *server) chatDevices(w http.ResponseWriter, r *http.Request, u user) {
 			devices = append(devices, map[string]any{"id": id, "userId": uid, "enc": enc, "sig": sig, "revoked": revoked != 0, "recovery": backup != 0})
 		}
 	}
-	send(w, 200, map[string]any{"encrypted": chatEncrypted(r.Context(), s.db, chat), "members": members, "devices": devices})
+	send(w, 200, map[string]any{"encrypted": chatEncrypted(r.Context(), s.db, chat), "self": strings.HasPrefix(chat, "self-"), "members": members, "devices": devices})
 }

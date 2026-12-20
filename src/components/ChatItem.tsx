@@ -74,7 +74,7 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
               }`}>
                 {chat.draftPreview ? (
                   <><span className="font-semibold">Draft · </span><PackedEmojiText text={chat.draftPreview} /></>
-                ) : <PackedEmojiText text={plainText(chat.lastMessage || "")} />}
+                ) : <PackedEmojiText text={plainText(chat.lastMessage || (chat.self ? "Private notes and files" : ""))} />}
               </p>
               {muted && <BellOff className={`h-3.5 w-3.5 shrink-0 ${subtle}`} aria-label="Muted" />}
               {chat.pinned && <Pin className={`h-3.5 w-3.5 shrink-0 rotate-45 ${subtle}`} aria-label="Pinned" />}

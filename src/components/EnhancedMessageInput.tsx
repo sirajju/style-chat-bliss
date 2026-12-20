@@ -18,13 +18,14 @@ interface EnhancedMessageInputProps {
   onTyping?: (active: boolean) => void;
   onAttachment?: AttachmentSender;
   attachmentRecipient?: string;
+  allowViewOnce?: boolean;
   /** Another composer button, e.g. stickers and GIFs. */
   extraAction?: React.ReactNode;
   /** More attach-menu buttons (location, contact). */
   extraAttachments?: { label: string; icon: LucideIcon; color: string; onSelect: () => void }[];
 }
 
-export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, attachmentRecipient, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, attachmentRecipient, allowViewOnce = true, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
   const [fx, setFx] = useState<MessageFx | undefined>();
@@ -224,7 +225,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
           {showAttachments && (
             <div role="group" aria-label="Attach" data-bliss-escape-layer="true"
               className="absolute bottom-full left-0 z-30 mb-2 w-52 origin-bottom-left rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl animate-in fade-in zoom-in-95 slide-in-from-bottom-2">
-              {attachmentOptions.map(option => (
+              {attachmentOptions.filter(option => allowViewOnce || option.label !== "View once").map(option => (
                 <button key={option.label} type="button" onClick={() => chooseAttachment(option.label)}
                   className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left text-sm font-medium transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2">
                   <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${option.color}`}><option.icon size={16} aria-hidden="true" /></span>

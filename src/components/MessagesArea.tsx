@@ -54,11 +54,12 @@ interface MessagesAreaProps {
   onPreviewMessage?: (messageId: string) => void;
   /** Show the end-to-end encryption banner. */
   encrypted?: boolean;
+  self?: boolean;
   onSecurityNotice?: () => void;
 }
 
 export function MessagesArea({
-  selection, toggle, encrypted = false,
+  selection, toggle, encrypted = false, self = false,
   onSecurityNotice, 
   messages, outgoing = [], onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, onJumpToReply,
   loadState = readyLoad, onRetry = () => {},
@@ -239,11 +240,11 @@ export function MessagesArea({
         <div className="mb-3 flex justify-center">
           <p className="max-w-md rounded-lg border border-amber-200/70 bg-amber-50/95 px-3 py-1.5 text-center text-xs leading-relaxed text-amber-900 shadow-sm dark:border-border/60 dark:bg-card/90 dark:text-muted-foreground">
             <Lock className="mr-1 inline h-3 w-3 -translate-y-px align-middle" aria-hidden="true" />
-            Messages are end-to-end encrypted. No one outside this chat, not even Bliss, can read them.
+            {self ? "Saved messages are end-to-end encrypted for your own devices." : "Messages are end-to-end encrypted. No one outside this chat, not even Bliss, can read them."}
           </p>
         </div>
       )}
-      {!messages.length && !outgoing.length && canShowEmpty(loadState) && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">Start a conversation</p><p className="text-sm mt-1">Send your first message below.</p></div>}
+      {!messages.length && !outgoing.length && canShowEmpty(loadState) && <div className="text-center py-16 text-muted-foreground"><MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-500"/><p className="font-medium">{self ? "Your private space" : "Start a conversation"}</p><p className="text-sm mt-1">{self ? "Save notes, links and files to your linked devices." : "Send your first message below."}</p></div>}
       {rows.map((row, index) => {
         const message = row[0];
         const previous = index > 0 ? rows[index-1].at(-1)! : undefined;

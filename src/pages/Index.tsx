@@ -36,6 +36,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 
 export interface Chat {
   group?: boolean;
+  self?: boolean;
   id: string;
   name: string;
   avatar: string;
@@ -525,6 +526,14 @@ const Index = () => {
     const rows=await refreshChats();const contact=rows?.find(c=>c.id===data.id);
     if(!contact)return requestFailed();handleContactSelect(contact);return true;
   });
+  const openSelfChat = async () => run(async()=>{
+    const {status,data}=await fetch("/chats/self",{method:"POST"});
+    if(status!==200 || typeof data?.id!=="string")return requestFailed();
+    const rows=await refreshChats();
+    const chat=rows?.find(c=>c.id===data.id && c.self && c.encrypted && !c.group);
+    if(!chat)return requestFailed();
+    handleContactSelect(chat);return true;
+  });
   const updateMessages = async (next: Message[]) => {
     if (!selectedChat) return false;
     const id = selectedChat.id;
@@ -815,7 +824,7 @@ const Index = () => {
       case 'profile':
         return <ProfilePanel startEditing={editProfile} onBack={() => setActivePanel(editProfile ? 'settings' : 'chat')} />;
       case 'new-chat':
-        return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
+        return <NewChatPanel preview={preview} onCreateDirect={createDirect} onOpenSelf={openSelfChat} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
           <ChatArea onQuickSwitch={openQuickFromButton} quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
@@ -841,7 +850,7 @@ const Index = () => {
               // The local row owns the text immediately. Do not wait for an ACK
               // or history refresh before clearing the exact submitted draft.
               const current = chats.find(chat=>chat.id===selectedChat.id) ?? selectedChat;
-              const durable = !preview && outbox.enabled && current.encrypted && !current.group && !current.blocked;
+              const durable = !preview && outbox.enabled && current.encrypted && !current.group && !current.self && !current.blocked;
               let accepted:boolean;
               if(durable){
                 accepted=await outbox.submit(current.id,text,reply?.id,fx);

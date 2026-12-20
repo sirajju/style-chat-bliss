@@ -1,7 +1,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ArrowLeft, Phone, Video } from "lucide-react";
+import { ArrowLeft, Phone, Video, NotebookPen } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WallpaperPicker } from "./appearance/WallpaperPicker";
 import { ChatOptionsMenu } from "./ChatOptionsMenu";
@@ -49,7 +49,7 @@ function useVerification(chatId: string, encrypted: boolean) {
 }
 
 export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember, onQuickSwitch }: ChatHeaderProps) {
-  const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify);
+  const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify && !selectedChat.self);
   const navigate = useNavigate();
   const { toast } = useToast();
   const {fetch,loading}=useAxios();
@@ -77,7 +77,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
   }, [selectedChat.id, selectedChat.group, preview, fetchMembers]);
   const [showWallpaper, setShowWallpaper] = useState(false);
   useEffect(() => {
-    if (preview || selectedChat.group) return;
+    if (preview || selectedChat.group || selectedChat.self) return;
     const chatId = selectedChat.id;
     let disposed = false;
     let request: AbortController | null = null;
@@ -109,10 +109,10 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [selectedChat.id, selectedChat.group, preview, fetchPresence]);
-  const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
+  }, [selectedChat.id, selectedChat.group, selectedChat.self, preview, fetchPresence]);
+  const connected = selectedChat.self ? null : preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
   const groupLine = memberLine?.chatId === selectedChat.id && memberLine.text ? memberLine.text : "Group";
-  const statusText = selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "Tap for info" : preview ? "last seen recently" : "";
+  const statusText = selectedChat.self ? "Private notes & files" : selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "Tap for info" : preview ? "last seen recently" : "";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -128,13 +128,13 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
           <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <button type="button" aria-label="Contact information"
+          <button type="button" aria-label={selectedChat.self ? "Your private chat" : "Contact information"}
             className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => !selectedChat.group && onContactInfo ? onContactInfo() : selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
             <Avatar className="h-11 w-11">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
-                {selectedChat.name.split(' ').map(n => n[0]).join('')}
+                {selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
             </Avatar>
             {connected === true && (
@@ -166,7 +166,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
-          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : <>
+          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : selectedChat.self ? null : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
@@ -182,7 +182,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
           <DialogHeader><DialogTitle className="break-all">{selectedChat.name}</DialogTitle><DialogDescription>{statusText}</DialogDescription></DialogHeader>
           <Avatar className="mx-auto h-64 w-64 rounded-2xl">
             <AvatarImage src={selectedChat.avatar} alt={`Photo of ${selectedChat.name}`} className="object-cover" />
-            <AvatarFallback className="rounded-2xl text-4xl">{selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+            <AvatarFallback className="rounded-2xl text-4xl">{selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
           </Avatar>
         </DialogContent>
       </Dialog>

@@ -1,6 +1,6 @@
 
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, Search, UserPlus, Users, Mail, Lock } from 'lucide-react';
+import { ArrowLeft, Search, UserPlus, Users, Mail, Lock, NotebookPen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from "@/hooks/use-toast";
@@ -21,10 +21,11 @@ interface NewChatPanelProps {
   onBack: () => void;
   preview?: boolean;
   busy?: boolean;
+  onOpenSelf?: ()=>Promise<boolean>;
   onCreateDirect?: (email:string,groupName?:string)=>Promise<boolean>;
 }
 
-export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false, onCreateDirect }: NewChatPanelProps) => {
+export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false, onOpenSelf, onCreateDirect }: NewChatPanelProps) => {
   const {toast} = useToast();
   const [createType, setCreateType] = useState<"Group" | "Contact" | null>(null);
   const [name, setName] = useState("");
@@ -129,13 +130,19 @@ export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+        {!preview && onOpenSelf && <div className="p-4 border-b border-border">
+          <button type="button" disabled={busy} onClick={() => void onOpenSelf()} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"><NotebookPen className="h-5 w-5" aria-hidden="true" /></span>
+            <span className="min-w-0"><span className="block font-semibold text-foreground">Message yourself</span><span className="block text-sm text-muted-foreground">Private notes, links and files</span></span>
+          </button>
+        </div>}
         {!preview && (
           <form onSubmit={startByEmail} className="border-b border-gray-100 p-4 dark:border-border">
             <label htmlFor="new-chat-email" className="mb-2 block text-sm font-medium text-foreground">Start a chat</label>
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input id="new-chat-email" type="email" inputMode="email" autoComplete="off" autoFocus placeholder="Their email address" value={email} onChange={e => setEmail(e.target.value)} className="h-11 rounded-xl pl-9" />
+                <Input id="new-chat-email" type="email" inputMode="email" autoComplete="off" placeholder="Their email address" value={email} onChange={e => setEmail(e.target.value)} className="h-11 rounded-xl pl-9" />
               </div>
               <Button type="submit" disabled={busy || !email.trim()} className="h-11 rounded-xl bg-emerald-600 px-5 text-white hover:bg-emerald-700">Chat</Button>
             </div>
