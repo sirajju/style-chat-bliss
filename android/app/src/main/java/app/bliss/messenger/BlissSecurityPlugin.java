@@ -227,6 +227,54 @@ public class BlissSecurityPlugin extends Plugin {
         }
     }
 
+    // Pairing diagnostic: only sign a fixed typed transcript and require
+    // the challenge's Android fingerprint to match this local enrollment.
+    @PluginMethod
+    public synchronized void signPairingProof(PluginCall call) {
+        String deviceId = call.getString("deviceId");
+        String e2eeId = call.getString("e2eeId");
+        String id = call.getString("id");
+        String origin = call.getString("origin");
+        String challenge = call.getString("challenge");
+        String androidHash = call.getString("androidHash");
+        String e2eeHash = call.getString("e2eeHash");
+        if (deviceId == null || !deviceId.matches("ad_[0-9a-f]{20}") ||
+                e2eeId == null || !e2eeId.matches("[0-9a-f]{24}") ||
+                id == null || !id.matches("ab_[0-9a-f]{20}") ||
+                origin == null || !origin.matches("https://[a-z0-9.\\[\\]:-]{1,255}") ||
+                challenge == null || !challenge.matches("[0-9a-f]{64}") ||
+                androidHash == null || !androidHash.matches("[0-9a-f]{64}") ||
+                e2eeHash == null || !e2eeHash.matches("[0-9a-f]{64}")) {
+            call.reject("Invalid key-pairing challenge.");
+            return;
+        }
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            String alias = "bliss_device_enroll_v2_" + deviceId.substring(3);
+            java.security.Key key = ks.getKey(alias, null);
+            Certificate cert = ks.getCertificate(alias);
+            if (!(key instanceof PrivateKey) || cert == null) {
+                call.reject("Enrollment key is not available on this phone.");
+                return;
+            }
+            byte[] fingerprint = java.security.MessageDigest.getInstance("SHA-256").digest(cert.getPublicKey().getEncoded());
+            if (!java.security.MessageDigest.isEqual(fingerprint, hexToBytes(androidHash))) {
+                call.reject("Enrollment fingerprint mismatch.");
+                return;
+            }
+            Signature signature = Signature.getInstance("SHA256withECDSA");
+            signature.initSign((PrivateKey) key);
+            String transcript = "bliss.android.e2ee-pair.v1|" + origin + "|" + deviceId + "|" + e2eeId + "|" + id + "|" + challenge + "|" + androidHash + "|" + e2eeHash;
+            signature.update(transcript.getBytes(StandardCharsets.UTF_8));
+            JSObject out = new JSObject();
+            out.put("signature", Base64.encodeToString(signature.sign(), Base64.NO_WRAP));
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Could not sign the pairing proof on this phone.");
+        }
+    }
+
     @PluginMethod
     public synchronized void removeDeviceProofKey(PluginCall call) {
         String id = call.getString("deviceId");

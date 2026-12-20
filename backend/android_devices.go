@@ -77,7 +77,22 @@ CREATE TABLE IF NOT EXISTS android_session_proof_challenges(
  used INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS android_session_proof_user ON android_session_proof_challenges(user_id,expires);
-CREATE INDEX IF NOT EXISTS android_session_proof_expiry ON android_session_proof_challenges(expires);`)
+CREATE INDEX IF NOT EXISTS android_session_proof_expiry ON android_session_proof_challenges(expires);
+CREATE TABLE IF NOT EXISTS android_pairing_challenges(
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ device_id TEXT NOT NULL REFERENCES android_devices(id) ON DELETE CASCADE,
+ e2ee_id TEXT NOT NULL REFERENCES user_devices(id) ON DELETE CASCADE,
+ session_hash TEXT NOT NULL REFERENCES sessions(hash) ON DELETE CASCADE,
+ origin TEXT NOT NULL,
+ challenge TEXT NOT NULL,
+ android_hash TEXT NOT NULL,
+ e2ee_hash TEXT NOT NULL,
+ expires INTEGER NOT NULL,
+ used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS android_pairing_user ON android_pairing_challenges(user_id,expires);
+CREATE INDEX IF NOT EXISTS android_pairing_expiry ON android_pairing_challenges(expires);`)
 	return err
 }
 
@@ -160,6 +175,7 @@ func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) 
 	send(w, 200, map[string]any{
 		"devices":      out,
 		"sessionProofAvailable": androidSessionProofAvailable(),
+		"pairingProofAvailable": androidPairingOrigin()!="",
 		"viewOnceGate": androidViewOnceEnabled(),
 	})
 }

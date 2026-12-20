@@ -3,11 +3,12 @@ import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./
 import { parseFx } from "./message-fx";
 import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
 import axios from "axios";
-import { API_BASE } from "./api-base";
+import { API_BASE, apiServerOrigin } from "./api-base";
+import { androidPairingKeyHash, androidPairingTranscript, parseAndroidPairingChallenge, type AndroidPairingChallenge } from "./android-pairing";
 import { isSelfChatId, validSelfRecipients } from "./self-chat";
 import { parseStatusContent, type StatusContent } from "./status-media";
 import {
-  createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
+  b64, createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
   normalizeRecoveryCode, openRecovery, publicKeys, safetyNumber, saveRecovery, setDeviceId,
   type DeviceKey, type Envelope, type Payload, type RecoveryKeys, type Sealed,
 } from "./e2ee";
@@ -90,6 +91,22 @@ class E2EEClient {
 
   /** This browser's device id, once registered. */
   async currentDeviceId() { return (await this.me())?.deviceId ?? null; }
+
+  /** Sign only the dedicated pairing transcript with this browser's
+   * registered signing key, never the recovery key or arbitrary JS bytes. */
+  async signAndroidPairing(challenge: AndroidPairingChallenge): Promise<string> {
+    const owner = this.userId;
+    const me = await this.me();
+    if (!owner || this.userId !== owner || !me?.deviceId || me.userId !== owner) throw Error("Current encryption identity unavailable.");
+    const checked = parseAndroidPairingChallenge(challenge, challenge.deviceId, me.deviceId, apiServerOrigin());
+    if (!checked) throw Error("Pairing challenge does not match this server or device.");
+    const keys = await publicKeys(me);
+    if (await androidPairingKeyHash(keys.enc, keys.sig) !== checked.e2eeHash) throw Error("Encryption keys do not match the pairing challenge.");
+    if (this.userId !== owner) throw Error("Account changed.");
+    const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, me.sig.privateKey, androidPairingTranscript(checked));
+    if (this.userId !== owner) throw Error("Account changed.");
+    return b64(signature);
+  }
 
   /** Device keys for a chat; cached for a short while. */
   chatKeys(chatId: string, force = false): Promise<ChatKeys | null> {

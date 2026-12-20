@@ -2,10 +2,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAxios } from "@/hooks/use-axios";
 import { detectPlatform } from "@/lib/platform";
+import { apiServerOrigin } from "@/lib/api-base";
+import { e2ee } from "@/lib/e2ee-client";
+import { parseAndroidPairingChallenge, type AndroidPairingChallenge } from "@/lib/android-pairing";
 
 type Device = { id: string; label: string; keyProofVerified: boolean; revoked: boolean; expires: number };
 type Bridge = {
   createDeviceProof(input: { challengeId: string; challenge: string; includeCertificateEvidence?: boolean }): Promise<{publicKey: string; signature: string; certificateChain?: string[]}>;
+  signPairingProof(input: AndroidPairingChallenge): Promise<{signature: string}>;
   signSessionProof(input: { deviceId: string; challengeId: string; challenge: string }): Promise<{signature: string}>;
   removeDeviceProofKey(input: { deviceId: string }): Promise<void>;
 };
@@ -17,6 +21,7 @@ const bridge = (): Bridge | undefined => detectPlatform() === "android"
 export function AndroidDeviceEnrollment() {
   const { fetch } = useAxios();
   const [devices, setDevices] = useState<Device[] | null>(null);
+  const [pairingProofAvailable, setPairingProofAvailable] = useState(false);
   const [sessionProofAvailable, setSessionProofAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -25,6 +30,7 @@ export function AndroidDeviceEnrollment() {
     if (r.status !== 200 || !Array.isArray(r.data?.devices)) throw Error("Could not load Android enrollments.");
     setDevices(r.data.devices);
     setSessionProofAvailable(r.data?.sessionProofAvailable === true);
+    setPairingProofAvailable(r.data?.pairingProofAvailable === true);
   };
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -101,6 +107,30 @@ export function AndroidDeviceEnrollment() {
     setStatus("Key possession confirmed for this login session. Hardware trust and protected media remain unverified.");
   });
 
+  const verifyPairing = (deviceId: string) => run(async () => {
+    const native = bridge();
+    if (!native?.signPairingProof) throw Error("Install the latest Android app to check key pairing.");
+    const owner = e2ee.currentUser();
+    const e2eeId = await e2ee.currentDeviceId();
+    const origin = apiServerOrigin();
+    if (!owner || !e2eeId || !origin.startsWith("https://")) throw Error("An active encryption identity and HTTPS server are required.");
+    const r = await fetch("/android/pairing/challenge", {method:"POST", data:{deviceId,e2eeId,origin}});
+    if (r.status === 429) throw Error("Too many pairing attempts. Wait two minutes and retry.");
+    const challenge = r.status === 201 ? parseAndroidPairingChallenge(r.data,deviceId,e2eeId,origin) : null;
+    if (!challenge || e2ee.currentUser() !== owner) throw Error("Could not obtain a matching pairing challenge.");
+    const e2eeSignature = await e2ee.signAndroidPairing(challenge);
+    const nativeResult = await native.signPairingProof(challenge);
+    if (e2ee.currentUser() !== owner || typeof nativeResult?.signature !== "string" ||
+        !nativeResult.signature || nativeResult.signature.length > 256) throw Error("Pairing proof unavailable or account changed.");
+    const result = await fetch("/android/pairing/verify", {method:"POST",data:{
+      challengeId:challenge.id,deviceId,e2eeId,androidSignature:nativeResult.signature,e2eeSignature,
+    }});
+    if (result.status !== 200 || result.data?.deviceId !== deviceId || result.data?.e2eeId !== e2eeId || result.data?.pairingProofVerified !== true) {
+      throw Error("Key pairing diagnostic failed or expired.");
+    }
+    setStatus("Both signing keys matched for this challenge. No trusted link or protected media access was granted.");
+  });
+
   const revoke = (id: string) => run(async () => {
     const r = await fetch("/android/devices/" + encodeURIComponent(id), {method: "DELETE"});
     if (r.status !== 200) throw Error("Could not revoke this enrollment.");
@@ -130,6 +160,7 @@ export function AndroidDeviceEnrollment() {
           </div>
           <div className="flex flex-wrap gap-2">
             {sessionProofAvailable && detectPlatform() === "android" && d.keyProofVerified && !d.revoked && d.expires > Date.now() / 1000 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void verifySession(d.id)}>Verify on this phone</Button>}
+            {pairingProofAvailable && detectPlatform() === "android" && d.keyProofVerified && !d.revoked && d.expires > Date.now() / 1000 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void verifyPairing(d.id)}>Check encryption key pairing</Button>}
             {!d.revoked && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void revoke(d.id)}>Revoke enrollment</Button>}
           </div>
         </div>
