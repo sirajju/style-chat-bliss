@@ -14,7 +14,7 @@
 export const VAULT_ITERATIONS = 300_000;
 export const MAX_VAULT_NOTES = 200;
 export const MAX_VAULT_TITLE_CHARS = 120;
-export const MAX_VAULT_BODY_CHARS = 40_000;
+export const MAX_VAULT_BODY_CHARS = 24_000;
 export const MIN_VAULT_PASSPHRASE_LEN = 8;
 
 export type VaultEncryptedNote = {

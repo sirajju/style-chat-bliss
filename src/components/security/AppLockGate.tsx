@@ -24,6 +24,14 @@ export function AppLockGate({ accountId, onSignOut }: { accountId: string | null
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    const next = getAppLockConfig(accountId);
+    setConfig(next);
+    setLocked(!!next);
+    setPin("");
+    setError("");
+  }, [accountId]);
+
+  useEffect(() => {
     const sync = () => {
       const next = getAppLockConfig(accountId);
       setConfig(next);

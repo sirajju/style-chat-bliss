@@ -3,7 +3,9 @@ package main
 import (
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -79,7 +81,14 @@ func (s *server) transfers(w http.ResponseWriter, r *http.Request, u user) {
 			Ciphertext string `json:"ciphertext"`
 			SHA256     string `json:"sha256"`
 		}
-		if !decode(w, r, &x) {
+		if !strings.EqualFold(strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]), "application/json") {
+			fail(w, 415, "JSON_REQUIRED")
+			return
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTransferCipherB64+4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&x) != nil || dec.Decode(&struct{}{}) != io.EOF {
+			fail(w, 400, "INVALID_JSON")
 			return
 		}
 		if !userStickerID.MatchString(x.ID) ||

@@ -96,7 +96,15 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
     setBusy(true);
     try {
       const encrypted = await encryptVaultNote(ownerId, unlockedKey, editing);
-      const r = await fetch(`/vault/${encodeURIComponent(encrypted.id)}`, { method: "PUT", data: encrypted });
+      const r = await fetch(`/vault/${encodeURIComponent(encrypted.id)}`, {
+        method: "PUT",
+        data: {
+          salt: encrypted.salt,
+          iterations: encrypted.iterations,
+          nonce: encrypted.nonce,
+          ciphertext: encrypted.ciphertext,
+        },
+      });
       if (r.status === 200 || r.status === 201) {
         const saved = r.data as VaultEncryptedNote;
         setRows(list => [saved, ...list.filter(x => x.id !== saved.id)]);

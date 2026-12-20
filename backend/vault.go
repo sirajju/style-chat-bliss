@@ -15,7 +15,7 @@ const (
 	maxVaultIterations = 1000000
 	maxVaultSaltB64    = 64
 	maxVaultNonceB64   = 32
-	maxVaultCipherB64  = 96 * 1024 // ~72 KiB raw ciphertext
+	maxVaultCipherB64  = 48 * 1024 // fits within decode()'s 64 KiB JSON body limit
 )
 
 type vaultNoteRow struct {
@@ -123,7 +123,7 @@ func (s *server) vaultNote(w http.ResponseWriter, r *http.Request, u user) {
 	if x.Iterations < minVaultIterations || x.Iterations > maxVaultIterations ||
 		!validVaultB64(x.Salt, 16, 32, maxVaultSaltB64) ||
 		!validVaultB64(x.Nonce, 12, 16, maxVaultNonceB64) ||
-		!validVaultB64(x.Ciphertext, 16, 65536, maxVaultCipherB64) {
+		!validVaultB64(x.Ciphertext, 16, 36000, maxVaultCipherB64) {
 		fail(w, 400, "INVALID_VAULT_PAYLOAD")
 		return
 	}

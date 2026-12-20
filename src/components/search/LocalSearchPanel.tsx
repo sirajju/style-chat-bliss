@@ -64,7 +64,7 @@ export function LocalSearchPanel({ ownerId, onNavigate }: { ownerId: string; onN
 
   const openHit = (hit: SearchHit) => {
     onNavigate?.();
-    window.dispatchEvent(new CustomEvent(OPEN_CHAT, { detail: hit.chatId }));
+    window.dispatchEvent(new CustomEvent(OPEN_CHAT, { detail: { id: hit.chatId } }));
     window.setTimeout(() => jumpToMessage(hit.messageId), 200);
   };
 
