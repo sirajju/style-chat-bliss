@@ -38,7 +38,6 @@ var (
 	passkeyTransportsSet = map[string]bool{
 		"usb": true, "nfc": true, "ble": true, "smart-card": true, "hybrid": true, "internal": true,
 	}
-var (
 	errInvalidPasskey      = errors.New("invalid passkey")
 	errPasskeyIPNotAllowed = errors.New("passkey IP not allowed")
 )
