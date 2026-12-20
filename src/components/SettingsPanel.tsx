@@ -5,6 +5,7 @@ import { InstallBliss } from "./InstallBliss";
 import { PushSettings } from "./PushSettings";
 import { BlissVault } from "./vault/BlissVault";
 import { LocalSearchPanel } from "./search/LocalSearchPanel";
+import { DeviceTransferPanel } from "./transfer/DeviceTransferPanel";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
@@ -24,6 +25,7 @@ import {
   FileArchive,
   Lock,
   Search,
+  Smartphone,
   SmilePlus,
 } from 'lucide-react';
 import { ChatBackupSetting } from './ExportChat';
@@ -149,6 +151,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       items: [
         { icon: SmilePlus, label: 'Reactions', description: 'Double-tap and favourite emoji' },
         { icon: Search, label: 'Local search', description: 'Search your encrypted message index' },
+        { icon: Smartphone, label: 'Device transfer', description: 'Encrypted pairing bundle to another device' },
         { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
         { icon: FileArchive, label: 'Chat backup', description: 'Export or import a Bliss ZIP' },
       ]
@@ -309,6 +312,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) :
          section === "Bliss Vault" ? (preview || !accountId ? <p className="text-sm text-muted-foreground">Sign in to use Bliss Vault.</p> : <BlissVault ownerId={accountId} />) :
          section === "Local search" ? (preview || !accountId ? <p className="text-sm text-muted-foreground">Sign in to search your encrypted index.</p> : <LocalSearchPanel ownerId={String(accountId)} onNavigate={() => setSection(null)} />) :
+         section === "Device transfer" ? (preview || !accountId ? <p className="text-sm text-muted-foreground">Sign in to transfer between devices.</p> : <DeviceTransferPanel ownerId={String(accountId)} />) :
          section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 py-3">
               <span>Message alerts</span>

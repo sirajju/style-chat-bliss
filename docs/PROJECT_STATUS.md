@@ -548,8 +548,8 @@ The following three product priorities replace the old product ordering. Work in
 | Order | Feature | Status and acceptance |
 |---:|---|---|
 | P3.1 | Bliss Vault | Implemented in development (`9f1b678` / `377c08c`, CI green); zero-knowledge AES-256-GCM notes in Settings → Account → Bliss Vault with encrypted backup export/restore & inline wipe confirm. Browser/physical acceptance pending. |
-| P3.2 | Local encrypted search | Implemented in development; on-device AES-256-GCM IndexedDB index (owner/chat/message AAD), passive indexing of decrypted history, Settings → Chats → Local search, clear index & revocation cleanup. Browser/physical acceptance pending. |
-| P3.3 | Device-to-device chat transfer | Pending; authenticated pairing, encrypted transfer, integrity, revocation and conflicts; never import into live data automatically. |
+| P3.2 | Local encrypted search | Implemented in development (`3fb172a`, CI green); on-device AES-256-GCM IndexedDB index (owner/chat/message AAD), passive indexing of decrypted history, Settings → Chats → Local search, clear index & revocation cleanup. Browser/physical acceptance pending. |
+| P3.3 | Device-to-device chat transfer | Implemented in development; 15-min authenticated ephemeral relay, Crockford pairing code + AES-256-GCM/SHA-256 integrity, revoke, conflict detection & read-only archive (never auto-merged). Browser/two-device acceptance pending. |
 | P3.4 | App lock | Pending; optional PIN or supported platform authentication, timeout, fallback/recovery, no claim that locking replaces encryption or session auth. |
 | P3.5 | Privacy dashboard | Pending; connected devices, sessions, encryption verification and notification controls, safe revocation and clear explanations. Reuse existing privacy/security capabilities. |
 | P3.6 | Self-hosting dashboard | Pending; authorized server status, storage, backup status and health; no secrets/log content exposure or unaudited destructive operations. |
