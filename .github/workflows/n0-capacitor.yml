@@ -7,6 +7,7 @@ on:
       - '.github/workflows/n0-capacitor.yml'
       - 'src/pages/N0Benchmark.tsx'
       - 'src/lib/n0-readiness.ts'
+      - 'tests/n0-faults.browser.mjs'
       - 'android/app/src/main/java/app/bliss/messenger/BlissN0BenchmarkPlugin.java'
       - 'android/app/build.gradle'
 
@@ -40,7 +41,7 @@ jobs:
           npx cap sync android
       - name: Build isolated unsigned release APK
         working-directory: android
-        run: ./gradlew assembleRelease -PblissN0Benchmark=true --no-daemon
+        run: bash ./gradlew assembleRelease -PblissN0Benchmark=true --no-daemon
       - name: Verify packaged benchmark assets and record APK size
         run: |
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -53,3 +54,17 @@ jobs:
           name: bliss-n0-capacitor-release-unsigned
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+
+  browser-faults:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: VITE_N0_BENCHMARK=1 npm run build -- --outDir dist-n0-bench
+      - run: npm install --no-save --package-lock=false playwright@1.57.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/n0-faults.browser.mjs dist-n0-bench

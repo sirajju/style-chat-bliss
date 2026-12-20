@@ -76,6 +76,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 
 // Matches shared/design/typography.json (not yet emitted into BlissTokens.kt).
 private const val EMOJI_ONLY_SCALE = 2.45f
@@ -95,6 +98,7 @@ private fun bubblePalette(dark: Boolean, accentIndex: Int): BlissTokens.BubblePa
 class MainActivity : ComponentActivity() {
     private var launchStartNanos = 0L
     private var fullyDrawnReported = false
+    private var readinessFailed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         launchStartNanos = SystemClock.elapsedRealtimeNanos()
@@ -103,6 +107,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.WHITE, android.graphics.Color.parseColor("#0c1318")),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.WHITE, android.graphics.Color.parseColor("#0c1318")),
         )
+        val fault = N0Fault.parse(intent.getStringExtra("n0_fault"))
         setContent {
             val systemDark = isSystemInDarkTheme()
             var dark by remember { mutableStateOf(systemDark) }
@@ -119,6 +124,7 @@ class MainActivity : ComponentActivity() {
             }
 
             PrototypeConversationScreen(
+                fault = fault,
                 dark = dark,
                 onToggleDark = { dark = !dark },
                 accentIndex = accentIndex,
@@ -129,7 +135,7 @@ class MainActivity : ComponentActivity() {
                     emojiPack = values[(values.indexOf(emojiPack) + 1) % values.size]
                 },
                 onConversationReady = { dataElapsedMs, mediaCount, glyphCount ->
-                    if (!fullyDrawnReported) {
+                    if (!fullyDrawnReported && !readinessFailed) {
                         fullyDrawnReported = true
                         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - launchStartNanos) / 1_000_000L
                         Log.i(
@@ -140,6 +146,7 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onConversationFailed = { reason, failedMedia, failedGlyphs ->
+                    readinessFailed = true
                     Log.e(
                         "BlissN0Bench",
                         "BLISS_TTFD_FAILED reason=$reason failedMedia=$failedMedia failedGlyphs=$failedGlyphs",
@@ -152,6 +159,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PrototypeConversationScreen(
+    fault: N0Fault,
     dark: Boolean,
     onToggleDark: () -> Unit,
     accentIndex: Int,
@@ -162,8 +170,8 @@ private fun PrototypeConversationScreen(
     onConversationFailed: (reason: String, failedMedia: Int, failedGlyphs: Int) -> Unit,
 ) {
     val context = LocalContext.current
-    val emojiStore = remember(context) { BlissEmojiStore(context) }
-    val mediaStore = remember(context) { BlissMediaStore(context) }
+    val emojiStore = remember(context) { BlissEmojiStore(context, fault) }
+    val mediaStore = remember(context) { BlissMediaStore(context, fault) }
     DisposableEffect(emojiStore, mediaStore) {
         onDispose {
             emojiStore.close()
@@ -174,14 +182,31 @@ private fun PrototypeConversationScreen(
     val messages = remember { mutableStateListOf<ProtoMessage>() }
     var assetsReady by remember { mutableStateOf(false) }
     var datasetStartNanos by remember { mutableStateOf(0L) }
+    val painted = remember { mutableSetOf<String>() }
+    var expectedMessages by remember { mutableStateOf<List<ProtoMessage>>(emptyList()) }
+    var terminal by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         datasetStartNanos = SystemClock.elapsedRealtimeNanos()
-        emojiStore.ensureLoaded()
-        val loaded = loadBenchmarkMessages(context)
-        messages.clear()
-        messages.addAll(loaded)
-        assetsReady = true
+        try {
+            val loaded = withTimeout(10_000L) {
+                emojiStore.ensureLoaded()
+                loadBenchmarkMessages(context)
+            }
+            require(loaded.size == 500 && loaded.map { it.id } == (1L..500L).toList()) { "invalid dataset" }
+            expectedMessages = loaded
+            messages.clear()
+            messages.addAll(if (fault == N0Fault.MISSING_ROW) loaded.dropLast(1) else loaded)
+            assetsReady = true
+        } catch (e: TimeoutCancellationException) {
+            terminal = true
+            onConversationFailed("dataset-timeout", 0, 0)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            terminal = true
+            onConversationFailed("dataset-failed", 0, 0)
+        }
     }
 
     val bg = Color(if (dark) BlissTokens.DarkColors.background else BlissTokens.LightColors.background)
@@ -205,47 +230,78 @@ private fun PrototypeConversationScreen(
     val scope = rememberCoroutineScope()
     val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * BlissTokens.BubbleGeometry.maxWidthFraction).dp
 
-    // TTFD fires only AFTER the 500-message list is populated, scrolled to bottom,
-    // laid out with visible rows, ALL expected visible media & emoji sprites decode
-    // cleanly (non-null), and a post-decode frame is presented.
-    LaunchedEffect(assetsReady) {
-        if (!assetsReady || messages.isEmpty()) return@LaunchedEffect
-        listState.scrollToItem(messages.lastIndex)
-        withFrameNanos { }
-        val visibleMsgs = listState.layoutInfo.visibleItemsInfo
-            .mapNotNull { messages.getOrNull(it.index) }
-        if (visibleMsgs.isEmpty()) {
-            onConversationFailed("no-visible-messages", 0, 0)
-            return@LaunchedEffect
+    // The LazyColumn is virtualized: validate the independent full dataset and
+    // the identity of the actually composed visible keys, not all 500 views.
+    LaunchedEffect(assetsReady, emojiPack) {
+        if (!assetsReady || terminal) return@LaunchedEffect
+        var stage = "missing-expected-rows"
+        try {
+            check(messages.map { it.id } == expectedMessages.map { it.id })
+            val elapsed = (SystemClock.elapsedRealtimeNanos() - datasetStartNanos) / 1_000_000L
+            withTimeout((10_000L - elapsed).coerceAtLeast(1L)) {
+                listState.scrollToItem(messages.lastIndex)
+                fun visible(): List<ProtoMessage>? {
+                    val items = listState.layoutInfo.visibleItemsInfo
+                    if (items.isEmpty() || items.last().index != expectedMessages.lastIndex) return null
+                    return items.map { item ->
+                        val msg = expectedMessages.getOrNull(item.index) ?: return null
+                        if (item.key != msg.id) return null
+                        msg
+                    }
+                }
+                withFrameNanos { }
+                while (true) {
+                    stage = "missing-expected-rows"
+                    val visibleMsgs = visible()
+                    if (visibleMsgs == null) { withFrameNanos { }; continue }
+                    val visibleMedia = visibleMsgs.mapNotNull { it.media }.distinct()
+                    val visibleGlyphs = visibleMsgs.flatMap { msg ->
+                        emojiStore.tokenize(msg.text, emojiPack).filterIsInstance<TextSegment.Emoji>().map { it.spec }
+                    }.distinct()
+                    val required = visibleMsgs.flatMap { msg ->
+                        buildList {
+                            add("row:${msg.id}")
+                            if (msg.media != null) add("media:${msg.id}")
+                            val glyphCount = emojiStore.tokenize(msg.text, emojiPack).count { it is TextSegment.Emoji }
+                            repeat(glyphCount) { add("glyph:${msg.id}:${emojiPack.name}:$it") }
+                        }
+                    }
+                    stage = "decode-failed"
+                    val (mediaResults, glyphResults) = coroutineScope {
+                        val mediaJobs = visibleMedia.map { name -> async { mediaStore.load(name, targetMaxPx = 640) } }
+                        val glyphJobs = visibleGlyphs.map { spec -> async { emojiStore.loadGlyph(spec) } }
+                        mediaJobs.awaitAll() to glyphJobs.awaitAll()
+                    }
+                    val failedMedia = mediaResults.count { it == null }
+                    val failedGlyphs = glyphResults.count { it == null }
+                    if (failedMedia > 0 || failedGlyphs > 0) {
+                        terminal = true
+                        onConversationFailed("decode-failed", failedMedia, failedGlyphs)
+                        return@withTimeout
+                    }
+                    stage = "missing-rendered-content"
+                    // Effects mark actual composed rows/decoded Image nodes,
+                    // not just populated caches. Wait until a subsequent frame.
+                    withFrameNanos { }
+                    if (visible()?.map { it.id } == visibleMsgs.map { it.id } && painted.containsAll(required)) {
+                        withFrameNanos { }
+                        if (visible()?.map { it.id } != visibleMsgs.map { it.id } || !painted.containsAll(required)) continue
+                        terminal = true
+                        val dataElapsed = (SystemClock.elapsedRealtimeNanos() - datasetStartNanos) / 1_000_000L
+                        onConversationReady(dataElapsed, visibleMedia.size, visibleGlyphs.size)
+                        return@withTimeout
+                    }
+                }
+            }
+        } catch (e: TimeoutCancellationException) {
+            terminal = true
+            onConversationFailed("$stage-timeout", 0, 0)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            terminal = true
+            onConversationFailed(stage, 0, 0)
         }
-        val visibleMedia = visibleMsgs.mapNotNull { it.media }.distinct()
-        val visibleGlyphs = if (emojiPack == EmojiPackMode.SYSTEM) {
-            emptyList()
-        } else {
-            visibleMsgs.flatMap { msg ->
-                emojiStore.tokenize(msg.text, emojiPack)
-                    .filterIsInstance<TextSegment.Emoji>()
-                    .map { it.spec }
-            }.distinct()
-        }
-        val (mediaResults, glyphResults) = coroutineScope {
-            val mediaJobs = visibleMedia.map { name -> async { mediaStore.load(name, targetMaxPx = 640) } }
-            val glyphJobs = visibleGlyphs.map { spec -> async { emojiStore.loadGlyph(spec) } }
-            mediaJobs.awaitAll() to glyphJobs.awaitAll()
-        }
-        val failedMedia = mediaResults.count { it == null }
-        val failedGlyphs = glyphResults.count { it == null }
-        if (failedMedia > 0 || failedGlyphs > 0) {
-            onConversationFailed("decode-failed", failedMedia, failedGlyphs)
-            return@LaunchedEffect
-        }
-        withFrameNanos { }
-        val dataElapsedMs = if (datasetStartNanos > 0L) {
-            (SystemClock.elapsedRealtimeNanos() - datasetStartNanos) / 1_000_000L
-        } else {
-            -1L
-        }
-        onConversationReady(dataElapsedMs, visibleMedia.size, visibleGlyphs.size)
     }
 
     val showLatest by remember {
@@ -358,6 +414,7 @@ private fun PrototypeConversationScreen(
                     items = messages,
                     key = { _, item -> item.id },
                 ) { index, message ->
+                    MarkRendered("row:${message.id}", painted)
                     val prev = messages.getOrNull(index - 1)
                     val showDay = prev == null || prev.day != message.day
                     val grouped = prev != null && !showDay && prev.isOwn == message.isOwn
@@ -413,6 +470,8 @@ private fun PrototypeConversationScreen(
                             if (message.media != null) {
                                 DecodedMediaPreview(
                                     mediaName = message.media,
+                                    renderedKey = "media:${message.id}",
+                                    painted = painted,
                                     mediaStore = mediaStore,
                                     dark = dark,
                                     mutedFg = mutedFg,
@@ -421,6 +480,9 @@ private fun PrototypeConversationScreen(
                             }
                             BlissPackedText(
                                 text = message.text,
+                                messageId = message.id,
+                                painted = painted,
+                                fault = fault,
                                 emojiPack = emojiPack,
                                 emojiStore = emojiStore,
                                 color = if (message.isOwn) ownFg else fg,
@@ -551,6 +613,8 @@ private fun PrototypeConversationScreen(
 @Composable
 private fun DecodedMediaPreview(
     mediaName: String,
+    renderedKey: String,
+    painted: MutableSet<String>,
     mediaStore: BlissMediaStore,
     dark: Boolean,
     mutedFg: Color,
@@ -569,6 +633,7 @@ private fun DecodedMediaPreview(
     ) {
         val current = bitmap
         if (current != null) {
+            MarkRendered(renderedKey, painted)
             Image(
                 bitmap = current,
                 contentDescription = "Sample photo $mediaName",
@@ -584,6 +649,9 @@ private fun DecodedMediaPreview(
 @Composable
 private fun BlissPackedText(
     text: String,
+    messageId: Long,
+    painted: MutableSet<String>,
+    fault: N0Fault,
     emojiPack: EmojiPackMode,
     emojiStore: BlissEmojiStore,
     color: Color,
@@ -608,13 +676,15 @@ private fun BlissPackedText(
         (BlissTokens.Typography.chatTextDefaultSp * INLINE_EMOJI_SCALE).sp
     }
 
-    val inlineContent = remember(segments, glyphSize) {
+    val inlineContent = remember(segments, glyphSize, messageId, emojiPack, fault) {
         val map = LinkedHashMap<String, InlineTextContent>()
         var idx = 0
         for (seg in segments) {
             if (seg is TextSegment.Emoji) {
+                val glyphIndex = idx
                 val id = "e_$idx"
                 idx++
+                if (fault == N0Fault.MISSING_GLYPH && glyphIndex == 0) continue
                 map[id] = InlineTextContent(
                     Placeholder(
                         width = glyphSize,
@@ -622,7 +692,7 @@ private fun BlissPackedText(
                         placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
                     ),
                 ) {
-                    EmojiSpriteGlyph(seg.text, seg.spec, emojiStore, color, glyphSize)
+                    EmojiSpriteGlyph(seg.text, seg.spec, emojiStore, color, glyphSize, "glyph:$messageId:${emojiPack.name}:$glyphIndex", painted)
                 }
             }
         }
@@ -660,12 +730,15 @@ private fun EmojiSpriteGlyph(
     emojiStore: BlissEmojiStore,
     fallbackColor: Color,
     sizeSp: androidx.compose.ui.unit.TextUnit,
+    renderedKey: String,
+    painted: MutableSet<String>,
 ) {
     val glyph by produceState<ImageBitmap?>(initialValue = emojiStore.cachedGlyph(spec), key1 = spec) {
         if (value == null) value = emojiStore.loadGlyph(spec)
     }
     val current = glyph
     if (current != null) {
+        MarkRendered(renderedKey, painted)
         Image(
             bitmap = current,
             contentDescription = fallback,
@@ -674,5 +747,13 @@ private fun EmojiSpriteGlyph(
         )
     } else {
         Text(text = fallback, color = fallbackColor, fontSize = sizeSp * 0.8f)
+    }
+}
+
+@Composable
+private fun MarkRendered(key: String, painted: MutableSet<String>) {
+    DisposableEffect(key, painted) {
+        painted.add(key)
+        onDispose { painted.remove(key) }
     }
 }

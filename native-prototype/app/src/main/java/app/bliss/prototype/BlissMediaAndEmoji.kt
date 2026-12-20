@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -23,6 +24,12 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.max
+
+enum class N0Fault(val arg: String) {
+    NONE("none"), MISSING_ROW("missing-row"), MISSING_GLYPH("missing-glyph"),
+    CORRUPT_MEDIA("corrupt-media"), CORRUPT_SHEET("corrupt-sheet"), STALL_DECODE("stall-decode");
+    companion object { fun parse(value: String?): N0Fault = entries.find { it.arg == value } ?: NONE }
+}
 
 data class ProtoMessage(
     val id: Long,
@@ -127,7 +134,7 @@ private class SingleFlight<T : Any>(
  * Byte-bounded bitmap caches with reference-counted single-flight decoding on Dispatchers.IO.
  * Evicted bitmaps are never manually recycled, avoiding draw-time crashes while composed.
  */
-class BlissEmojiStore(private val context: Context) {
+class BlissEmojiStore(private val context: Context, private val fault: N0Fault = N0Fault.NONE) {
     companion object {
         const val SHEET_CACHE_MAX_BYTES = 16 * 1024 * 1024 // 16 MiB
         const val GLYPH_CACHE_MAX_BYTES = 8 * 1024 * 1024  // 8 MiB
@@ -220,7 +227,9 @@ class BlissEmojiStore(private val context: Context) {
         return sheetFlight.run(assetPath) {
             sheetCache.get(assetPath)?.let { return@run it }
             currentCoroutineContext().ensureActive()
-            val decoded = context.assets.open(assetPath).use { stream ->
+            if (fault == N0Fault.STALL_DECODE) awaitCancellation()
+            val decoded = if (fault == N0Fault.CORRUPT_SHEET) BitmapFactory.decodeByteArray(byteArrayOf(1, 2, 3), 0, 3)
+            else context.assets.open(assetPath).use { stream ->
                 BitmapFactory.decodeStream(stream)
             }
             currentCoroutineContext().ensureActive()
@@ -258,7 +267,7 @@ class BlissEmojiStore(private val context: Context) {
     }
 }
 
-class BlissMediaStore(private val context: Context) {
+class BlissMediaStore(private val context: Context, private val fault: N0Fault = N0Fault.NONE) {
     companion object {
         const val MEDIA_CACHE_MAX_BYTES = 16 * 1024 * 1024 // 16 MiB
         const val MEDIA_DECODE_CONCURRENCY = 2
@@ -281,6 +290,7 @@ class BlissMediaStore(private val context: Context) {
         return flight.run(key) {
             cache.get(key)?.let { return@run it.image }
             currentCoroutineContext().ensureActive()
+            if (fault == N0Fault.STALL_DECODE) awaitCancellation()
             val path = "media/$name"
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -293,7 +303,8 @@ class BlissMediaStore(private val context: Context) {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val decoded = context.assets.open(path).use { BitmapFactory.decodeStream(it, null, opts) }
+            val decoded = if (fault == N0Fault.CORRUPT_MEDIA) BitmapFactory.decodeByteArray(byteArrayOf(1, 2, 3), 0, 3)
+            else context.assets.open(path).use { BitmapFactory.decodeStream(it, null, opts) }
             currentCoroutineContext().ensureActive()
             if (decoded != null) {
                 val entry = CachedImage(decoded, decoded.asImageBitmap(), decoded.allocationByteCount)
@@ -313,7 +324,10 @@ class BlissMediaStore(private val context: Context) {
 
 suspend fun loadBenchmarkMessages(context: Context): List<ProtoMessage> = withContext(Dispatchers.IO) {
     val raw = context.assets.open("benchmark-dataset-v1.json").bufferedReader().use { it.readText() }
-    val arr = JSONObject(raw).getJSONArray("messages")
+    val dataset = JSONObject(raw)
+    require(dataset.getInt("version") == 1 && dataset.getInt("messageCount") == 500)
+    val arr = dataset.getJSONArray("messages")
+    require(arr.length() == 500)
     List(arr.length()) { idx ->
         val obj = arr.getJSONObject(idx)
         ProtoMessage(
