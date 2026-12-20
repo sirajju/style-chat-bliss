@@ -26,3 +26,14 @@ test("native entry and keyboard configuration remain app-oriented", () => {
   assert.match(app, /appEntry \? <Navigate to="\/login" replace \/> : <Landing \/>/);
   assert.match(app, /<Protected isPublic>\s*<Login \/>/);
 });
+
+test("system bars use neutral theme surfaces independent of accent", () => {
+  const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  const css = read("src/index.css");
+  assert.match(css, /--bliss-system-bar: #ffffff;/);
+  assert.match(css, /--bliss-system-bar: #0c1318;/);
+  const bridge = read("src/lib/android-system-ui.ts");
+  assert.match(bridge, /getPropertyValue\("--bliss-system-bar"\)/);
+  assert.doesNotMatch(bridge, /--teal-|dataset\.accent/);
+  assert.match(read("android/app/src/main/java/app/bliss/messenger/MainActivity.java"), /dark \? "#0c1318" : "#ffffff"/);
+});

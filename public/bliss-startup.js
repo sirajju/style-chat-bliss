@@ -16,4 +16,5 @@
   const dark = mode === "dark" || ((mode === "system" || !mode) && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.classList.toggle("light", !dark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0c1318" : "#ffffff");
 })();

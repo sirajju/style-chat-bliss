@@ -8,6 +8,7 @@
 @layer base {
   :root {
     --background: 0 0% 100%;
+    --bliss-system-bar: #ffffff;
     --foreground: 222.2 84% 4.9%;
 
     --card: 0 0% 100%;
@@ -51,6 +52,7 @@
      (app 7% -> panels 10% -> cards 14% -> menus 17%) with quiet borders. */
   .dark {
     --background: 204 33% 7%;
+    --bliss-system-bar: #0c1318;
     --foreground: 200 15% 92%;
 
     --card: 203 24% 13%;

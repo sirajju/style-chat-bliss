@@ -8,14 +8,16 @@ const script = readFileSync(new URL("../public/bliss-startup.js", import.meta.ur
 
 function startupMode(values, systemDark, storageBlocked = false) {
   const classes = new Set();
+  let themeColor;
   runInNewContext(script,{
     window: {
       localStorage: { getItem(key) { if (storageBlocked) throw new Error("storage disabled"); return values[key] ?? null; } },
       matchMedia(query) { assert.equal(query, "(prefers-color-scheme: dark)"); return { matches: systemDark }; },
     },
-    document: { documentElement: { classList: { toggle(name, on) { if(on) classes.add(name); else classes.delete(name); } } } },
+    document: { documentElement: { classList: { toggle(name, on) { if(on) classes.add(name); else classes.delete(name); } } }, querySelector(selector) { assert.equal(selector, 'meta[name="theme-color"]'); return { setAttribute(name, value) { assert.equal(name, "content"); themeColor = value; } }; } },
   });
   assert.equal(classes.size,1);
+  assert.equal(themeColor, classes.has("dark") ? "#0c1318" : "#ffffff");
   return Array.from(classes)[0];
 }
 

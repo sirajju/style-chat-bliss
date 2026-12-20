@@ -73,7 +73,7 @@ public class MainActivity extends BridgeActivity {
         }
         boolean dark = (getResources().getConfiguration().uiMode
             & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        applySystemBarColor(Color.parseColor(dark ? "#134e4a" : "#0f766e"));
+        applySystemBarColor(Color.parseColor(dark ? "#0c1318" : "#ffffff"));
     }
 
     void applySystemBarColor(int color) {
@@ -81,13 +81,17 @@ public class MainActivity extends BridgeActivity {
         View content = findViewById(android.R.id.content);
         content.setBackgroundColor(color);
         window.setStatusBarColor(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Color.TRANSPARENT : color);
-        window.setNavigationBarColor(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Color.TRANSPARENT : color);
+        boolean darkIcons = ColorUtils.calculateLuminance(color) > 0.179;
+        // Android 6–7 cannot draw dark navigation icons. Keep their light-mode
+        // navigation bar dark enough for the system white icons to remain visible.
+        int navigationColor = Build.VERSION.SDK_INT < Build.VERSION_CODES.O && darkIcons
+            ? Color.parseColor("#0c1318") : color;
+        window.setNavigationBarColor(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Color.TRANSPARENT : navigationColor);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.setStatusBarContrastEnforced(false);
             window.setNavigationBarContrastEnforced(false);
         }
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, content);
-        boolean darkIcons = ColorUtils.calculateLuminance(color) > 0.179;
         controller.setAppearanceLightStatusBars(darkIcons);
         controller.setAppearanceLightNavigationBars(darkIcons);
     }
