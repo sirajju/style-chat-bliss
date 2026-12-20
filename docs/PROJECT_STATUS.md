@@ -538,16 +538,16 @@ The following three product priorities replace the old product ordering. Work in
 | P2.1 | Photo and video stories | Implemented; single active encrypted text/photo/video, explicit audience, preview/caption, progress, authorized retrieval and expiry cleanup. Await exact CI and isolated browser/physical acceptance. |
 | P2.2 | Encrypted video streaming and seeking | Implemented experimentally; opt-in v2 chunk writes, authenticated range playback, full-download fallback. Test and physical acceptance pending; leave new writes off by default. |
 | P2.3 | Custom sticker packs | Implemented in development (`a8726bc`, CI green); owner-scoped packs with attribution, reorder, archive import/export, atomic add, streaming inflate cap and delete. Browser/physical acceptance pending. |
-| P2.4 | Voice message transcription | Implemented in development; opt-in browser speech engine disclosure, device-local storage, copy/delete, no external upload. Browser/physical acceptance pending. |
-| P2.5 | Advanced media gallery | Implemented in development; type/date/name filters, pagination, excludes deleted/errored/view-once/sticker items. Integration trigger & browser acceptance pending. |
-| P2.6 | Per-chat appearance | Implemented in development; per-chat bubble colour override alongside existing per-chat wallpapers, device-local scope with reset. Live bubble application & browser acceptance pending. |
-| P2.7 | Custom notification sounds | Implemented in development; 5 locally synthesized Web Audio chimes + silent, global & per-chat overrides, respects mute & autoplay. Browser/physical acceptance pending. |
+| P2.4 | Voice message transcription | Implemented in development (`4c7db02`, CI green); opt-in browser speech engine disclosure, device-local storage, copy/delete, no external upload. Browser/physical acceptance pending. |
+| P2.5 | Advanced media gallery | Implemented in development (`4c7db02`, CI green); type/date/name filters, pagination, excludes deleted/errored/view-once/sticker items. Integration trigger & browser acceptance pending. |
+| P2.6 | Per-chat appearance | Implemented in development (`4c7db02`, CI green); per-chat bubble colour override alongside existing per-chat wallpapers, device-local scope with reset. Live bubble application & browser acceptance pending. |
+| P2.7 | Custom notification sounds | Implemented in development (`4c7db02`, CI green); 5 locally synthesized Web Audio chimes + silent, global & per-chat overrides, respects mute & autoplay. Browser/physical acceptance pending. |
 
 ### P3 — Distinctive Bliss features
 
 | Order | Feature | Status and acceptance |
 |---:|---|---|
-| P3.1 | Bliss Vault | Pending; encrypted private files/notes, key recovery and explicit export/delete, review threat model before implementation. |
+| P3.1 | Bliss Vault | Implemented in development; zero-knowledge AES-256-GCM notes (PBKDF2-SHA256 300k, AAD-bound to owner+noteId), encrypted backup export, wipe & Go/Node tests. Settings mount & browser acceptance pending. |
 | P3.2 | Local encrypted search | Pending; full-history on-device encrypted index, rebuild/clear and account isolation, no plaintext server search for E2EE. Existing loaded-message search remains. |
 | P3.3 | Device-to-device chat transfer | Pending; authenticated pairing, encrypted transfer, integrity, revocation and conflicts; never import into live data automatically. |
 | P3.4 | App lock | Pending; optional PIN or supported platform authentication, timeout, fallback/recovery, no claim that locking replaces encryption or session auth. |
