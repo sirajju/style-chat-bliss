@@ -40,7 +40,7 @@
 > - **Workload-phase diagnostic (`BLISS_TTFD_DATA_MS`):** Elapsed ms from starting dataset load to presenting a post-decode frame on both clients. Client-local diagnostics (`BLISS_TTFD_MS` from `onCreate` / document navigation start, `BLISS_TTFD_MOUNT_MS` from React mount) are logged alongside, never substituted for OS `TotalTime`/`Fully drawn`.
 > - **Strict readiness gating:** Both clients verify all expected visible media (and visible Bliss emoji sprite sheets when pack ≠ `system`) are present and decode cleanly before emitting `BLISS_TTFD_MS`. Missing assets or decode failures log `BLISS_TTFD_FAILED` and do **not** report readiness. Loading placeholders are never counted.
 > - **Explicit decode concurrency limits (Compose):** `MEDIA_DECODE_CONCURRENCY = 2`, `SHEET_DECODE_CONCURRENCY = 2`, `GLYPH_DECODE_CONCURRENCY = 4` (separate non-nested `Semaphore` permits inside `SingleFlight`).
-> - **Capacitor harness isolation (CI-enforced):** Built exclusively with `VITE_N0_BENCHMARK=1` via the `virtual:n0-benchmark` gate in `vite.config.ts`. `scripts/verify-n0-bundle-isolation.mjs dist` runs automatically in `.github/workflows/ubuntu.yml` on every push.
+> - **Capacitor harness isolation (CI-enforced):** Built exclusively with `VITE_N0_BENCHMARK=1` via the `virtual:n0-benchmark` gate in `vite.config.ts`. `scripts/verify-n0-bundle-isolation.mjs backend/web` runs automatically in `.github/workflows/ubuntu.yml` on every push.
 
 | Metric | N0 Target (Release vs Release) | Capacitor Baseline | Native Compose Prototype | Status |
 |---|---|---|---|---|
