@@ -27,6 +27,9 @@ import java.security.spec.ECGenParameterSpec;
 @CapacitorPlugin(name = "BlissSecurity")
 public class BlissSecurityPlugin extends Plugin {
     private static final String KEY_ALIAS = "bliss_device_attest_key_v1";
+    private static final int MAX_EVIDENCE_CERTS = 8;
+    private static final int MAX_EVIDENCE_CERT_BYTES = 16 * 1024;
+    private static final int MAX_EVIDENCE_DER_BYTES = 40 * 1024;
 
     @PluginMethod
     public void setSecureWindow(PluginCall call) {
@@ -131,6 +134,7 @@ public class BlissSecurityPlugin extends Plugin {
             call.reject("Device key enrollment requires Android 7.0 or newer.");
             return;
         }
+        boolean includeEvidence = Boolean.TRUE.equals(call.getBoolean("includeCertificateEvidence", false));
         String alias = "bliss_device_enroll_v2_" + id.substring(3);
         KeyStore ks = null;
         boolean created = false;
@@ -158,6 +162,28 @@ public class BlissSecurityPlugin extends Plugin {
             out.put("publicKey", Base64.encodeToString(
                 ks.getCertificate(alias).getPublicKey().getEncoded(), Base64.NO_WRAP));
             out.put("signature", Base64.encodeToString(signature.sign(), Base64.NO_WRAP));
+            if (includeEvidence) {
+                // Only the enrollment alias generated for this specific
+                // challenge, never a global or unrelated Android key.
+                Certificate[] chain = ks.getCertificateChain(alias);
+                if (chain == null || chain.length < 2 || chain.length > MAX_EVIDENCE_CERTS) {
+                    throw new IllegalStateException("Certificate evidence unavailable");
+                }
+                JSArray evidence = new JSArray();
+                int total = 0;
+                for (Certificate cert : chain) {
+                    byte[] der = cert.getEncoded();
+                    if (der.length == 0 || der.length > MAX_EVIDENCE_CERT_BYTES) {
+                        throw new IllegalStateException("Certificate evidence too large");
+                    }
+                    total += der.length;
+                    if (total > MAX_EVIDENCE_DER_BYTES) {
+                        throw new IllegalStateException("Certificate evidence too large");
+                    }
+                    evidence.put(Base64.encodeToString(der, Base64.NO_WRAP));
+                }
+                out.put("certificateChain", evidence);
+            }
             call.resolve(out);
         } catch (Exception e) {
             if (created && ks != null) {

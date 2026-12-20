@@ -5,7 +5,7 @@ import { detectPlatform } from "@/lib/platform";
 
 type Device = { id: string; label: string; keyProofVerified: boolean; revoked: boolean; expires: number };
 type Bridge = {
-  createDeviceProof(input: { challengeId: string; challenge: string }): Promise<{publicKey: string; signature: string}>;
+  createDeviceProof(input: { challengeId: string; challenge: string; includeCertificateEvidence?: boolean }): Promise<{publicKey: string; signature: string; certificateChain?: string[]}>;
   removeDeviceProofKey(input: { deviceId: string }): Promise<void>;
 };
 const bridge = (): Bridge | undefined => detectPlatform() === "android"
@@ -31,7 +31,7 @@ export function AndroidDeviceEnrollment() {
     finally { setBusy(false); }
   };
 
-  const enroll = () => run(async () => {
+  const enroll = (withEvidence = false) => run(async () => {
     const native = bridge();
     if (!native?.createDeviceProof) throw Error("Install the latest Android app to enroll this phone.");
     const r = await fetch("/android/challenge", {method: "POST"});
@@ -41,8 +41,21 @@ export function AndroidDeviceEnrollment() {
       || typeof challenge !== "string" || !/^[0-9a-f]{64}$/.test(challenge)) {
       throw Error("Could not obtain a fresh enrollment challenge.");
     }
-    const proof = await native.createDeviceProof({challengeId, challenge});
-    const result = await fetch("/android/enroll", {method: "POST", data: {challengeId, publicKey: proof.publicKey, signature: proof.signature}});
+    if (withEvidence && r.data?.certificateEvidenceAvailable !== true) {
+      throw Error("Certificate evidence preflight is not enabled on this server.");
+    }
+    const proof = await native.createDeviceProof({challengeId, challenge, includeCertificateEvidence: withEvidence});
+    const chain = proof.certificateChain;
+    if (withEvidence && (!Array.isArray(chain) || chain.length < 2 || chain.length > 8
+      || !chain.every(value => typeof value === "string" && value.length > 0 && value.length <= 21848)
+      || chain.reduce((sum, value) => sum + value.length, 0) > 55 * 1024)) {
+      await native.removeDeviceProofKey({deviceId: "ad_" + challengeId.slice(3)}).catch(() => {});
+      throw Error("Bounded certificate evidence unavailable. Update the Android app or use key-only enrollment.");
+    }
+    const result = await fetch("/android/enroll", {method: "POST", data: {
+      challengeId, publicKey: proof.publicKey, signature: proof.signature,
+      ...(withEvidence ? {certificateChain: chain} : {}),
+    }});
     if (result.status !== 201) {
       // A lost response may mean the server saved an untrusted enrollment.
       // Keep that key until the user can refresh/revoke it.
@@ -51,7 +64,9 @@ export function AndroidDeviceEnrollment() {
       }
       throw Error(result.data?.code === "ANDROID_DEVICE_LIMIT" ? "Enrollment limit reached. Revoke an old enrollment first." : "Enrollment could not be confirmed. Refresh before retrying.");
     }
-    setStatus("Key possession verified. Hardware trust is still unverified.");
+    setStatus(withEvidence && result.data?.evidenceStatus === "received_unverified"
+      ? "Certificate evidence received and checked for format and binding. Hardware trust is still unverified."
+      : "Key possession verified. Hardware trust is still unverified.");
     await refresh();
   });
 
@@ -68,9 +83,13 @@ export function AndroidDeviceEnrollment() {
       <h4 className="text-sm font-semibold">Android device enrollment</h4>
       <p className="text-xs text-muted-foreground">Verify possession of a device key. Hardware trust and protected media access are not enabled.</p>
       <div className="flex flex-wrap gap-2">
-        {detectPlatform() === "android" && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void enroll()}>Enroll this phone</Button>}
+        {detectPlatform() === "android" && <>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void enroll()}>Enroll this phone</Button>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void enroll(true)}>Enroll with certificate evidence</Button>
+        </>}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(refresh)}>Refresh enrollments</Button>
       </div>
+      {detectPlatform() === "android" && <p className="text-xs text-muted-foreground">Optional certificate evidence sends the new key’s public certificate chain, which may include device metadata, to your selected Bliss server for temporary format and binding checks. It requires server opt-in and does not grant hardware trust or protected media access.</p>}
       {devices?.length === 0 && <p className="text-xs text-muted-foreground">No enrollments found.</p>}
       {devices?.map(d => (
         <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2">

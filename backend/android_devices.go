@@ -32,6 +32,7 @@ type androidDeviceRow struct {
 	CapabilityVersion int    `json:"capabilityVersion"`
 	KeyProofVerified  bool   `json:"keyProofVerified"`
 	Attested          bool   `json:"attested"`
+	EvidenceStatus string `json:"evidenceStatus,omitempty"`
 	Revoked           bool   `json:"revoked"`
 	Created           int64  `json:"created"`
 	Expires           int64  `json:"expires"`
@@ -114,6 +115,7 @@ func (s *server) androidChallenge(w http.ResponseWriter, r *http.Request, u user
 		"expires":         expires,
 		"viewOnceGate":    androidViewOnceEnabled(),
 		"attestationMode": "key_proof_only",
+		"certificateEvidenceAvailable": androidEvidencePreflightAvailable(),
 	})
 }
 
@@ -204,8 +206,10 @@ func (s *server) androidEnroll(w http.ResponseWriter, r *http.Request, u user) {
 		ChallengeID string `json:"challengeId"`
 		PublicKey string `json:"publicKey"`
 		Signature string `json:"signature"`
+		CertificateChain []string `json:"certificateChain,omitempty"`
 	}
 	if !decode(w,r,&in) { return }
+	if in.CertificateChain != nil && !androidEvidencePreflightAvailable() { fail(w,400,"ANDROID_EVIDENCE_UNAVAILABLE"); return }
 	if !androidChallengeID.MatchString(in.ChallengeID) || len(in.PublicKey)>512 || len(in.Signature)>256 {
 		fail(w,400,"INVALID_ANDROID_PROOF"); return
 	}
@@ -231,6 +235,9 @@ WHERE c.id=? AND c.user_id=? AND b.session_hash=? AND s.user_id=? AND s.expires>
 	if err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
 	proof := sha256.Sum256([]byte("bliss.android.enroll.v1:" + in.ChallengeID + ":" + challenge))
 	if !ecdsa.VerifyASN1(key,proof[:],sig) { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	if in.CertificateChain != nil {
+		if err:=validateAndroidEnrollmentEvidence(in.CertificateChain,der,challenge);err!=nil {fail(w,400,"INVALID_ANDROID_EVIDENCE");return}
+	}
 	var count int
 	if err := tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM android_devices WHERE user_id=? AND revoked=0 AND expires>?",u.ID,now).Scan(&count); err != nil {
 		fail(w,500,"ANDROID_ENROLL_FAILED"); return
@@ -244,5 +251,7 @@ WHERE c.id=? AND c.user_id=? AND b.session_hash=? AND s.user_id=? AND s.expires>
 	if _,err := tx.ExecContext(ctx,"INSERT INTO android_devices(id,user_id,label,capability_version,attested,revoked,created,expires) VALUES(?,?,?,1,0,0,?,?)",id,u.ID,"Android enrollment (unverified)",now,expires); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
 	if _,err := tx.ExecContext(ctx,"INSERT INTO android_device_keys(device_id,public_key) VALUES(?,?)",id,der); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
 	if err := tx.Commit(); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
-	send(w,201,androidDeviceRow{ID:id,Label:"Android enrollment (unverified)",CapabilityVersion:1,KeyProofVerified:true,Created:now,Expires:expires})
+	result:=androidDeviceRow{ID:id,Label:"Android enrollment (unverified)",CapabilityVersion:1,KeyProofVerified:true,Created:now,Expires:expires}
+	if in.CertificateChain!=nil {result.EvidenceStatus="received_unverified"}
+	send(w,201,result)
 }
