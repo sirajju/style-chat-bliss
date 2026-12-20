@@ -6,6 +6,10 @@ on:
     paths:
       - "native-prototype/**"
       - "shared/**"
+      - "src/assets/emoji/**"
+      - "src/lib/emoji/atlas.json"
+      - "src/lib/emoji/modern-atlas.json"
+      - "public/emoji-licenses/**"
       - "scripts/generate-design-tokens.mjs"
       - ".github/workflows/native-prototype.yml"
   workflow_dispatch:

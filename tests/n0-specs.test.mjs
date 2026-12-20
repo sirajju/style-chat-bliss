@@ -81,3 +81,24 @@ test("N0 vault-note-v1 vector decrypts and rejects wrong owner/note/passphrase",
   await assert.rejects(() => decryptVaultNote(v.ownerId, v.passphrase, { ...v.encrypted, id: "vn_ffffffffffffffffffffffff" }));
   await assert.rejects(() => decryptVaultNote(v.ownerId, "wrong passphrase!", v.encrypted));
 });
+
+test("N0 benchmark-dataset-v1 contains 500 messages and valid PNG media assets", () => {
+  const dataset = JSON.parse(readFileSync(resolve(root, "shared/protocol/benchmark-dataset-v1.json"), "utf8"));
+  assert.equal(dataset.messageCount, 500);
+  assert.equal(dataset.messages.length, 500);
+  assert.equal(dataset.mediaFiles.length, 6);
+  const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const mediaSet = new Set();
+  for (const file of dataset.mediaFiles) {
+    const bytes = readFileSync(resolve(root, "shared/assets/benchmark-media", file.name));
+    assert.equal(bytes.length, file.bytes);
+    assert.deepEqual(bytes.subarray(0, 8), pngMagic);
+    mediaSet.add(file.name);
+  }
+  const mediaCount = dataset.messages.filter((m) => m.media !== null).length;
+  assert.equal(mediaCount, dataset.mediaMessageCount);
+  assert.ok(mediaCount > 0);
+  for (const m of dataset.messages) {
+    if (m.media !== null) assert.ok(mediaSet.has(m.media), `missing ${m.media}`);
+  }
+});

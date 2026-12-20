@@ -4,6 +4,28 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val syncBlissBenchmarkAssets by tasks.registering(Sync::class) {
+    from("../../src/assets/emoji") {
+        include("*.webp")
+        into("emoji")
+    }
+    from("../../src/lib/emoji") {
+        include("atlas.json", "modern-atlas.json")
+        into("emoji")
+    }
+    from("../../public/emoji-licenses") {
+        into("emoji-licenses")
+    }
+    from("../../shared/assets/benchmark-media") {
+        include("*.png")
+        into("media")
+    }
+    from("../../shared/protocol") {
+        include("benchmark-dataset-v1.json")
+    }
+    into(layout.buildDirectory.dir("generated/blissAssets"))
+}
+
 android {
     namespace = "app.bliss.prototype"
     compileSdk = 35
@@ -12,8 +34,8 @@ android {
         applicationId = "app.bliss.messenger.prototype"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-n0-prototype"
+        versionCode = 2
+        versionName = "0.2-n0-media-emoji"
     }
 
     buildTypes {
@@ -41,8 +63,13 @@ android {
     sourceSets {
         getByName("main") {
             java.srcDirs("src/main/java", "../../shared/generated")
+            assets.srcDir(layout.buildDirectory.dir("generated/blissAssets"))
         }
     }
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncBlissBenchmarkAssets)
 }
 
 dependencies {

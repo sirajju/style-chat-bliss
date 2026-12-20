@@ -6,6 +6,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +34,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,25 +54,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bliss.prototype.design.BlissTokens
 import kotlinx.coroutines.launch
-
-private data class ProtoMessage(
-    val id: Long,
-    val text: String,
-    val isOwn: Boolean,
-    val time: String,
-    val day: String,
-    val status: String,
-    val mediaLabel: String? = null,
-)
 
 private val ACCENT_NAMES = listOf("Emerald", "Blue", "Violet", "Rose", "Amber", "Slate")
 
@@ -78,38 +79,6 @@ private fun bubblePalette(dark: Boolean, accentIndex: Int): BlissTokens.BubblePa
     4 -> if (dark) BlissTokens.DarkBubbles.Amber else BlissTokens.LightBubbles.Amber
     5 -> if (dark) BlissTokens.DarkBubbles.Slate else BlissTokens.LightBubbles.Slate
     else -> if (dark) BlissTokens.DarkBubbles.Emerald else BlissTokens.LightBubbles.Emerald
-}
-
-private fun seedMessages(count: Int = 500): List<ProtoMessage> {
-    val samples = listOf(
-        "Hey! Testing the N0 native Compose conversation prototype.",
-        "Tokens are generated straight from shared/design/*.json.",
-        "😀🔥✨",
-        "Scroll performance check across 500 messages — watch frame times and memory.",
-        "End-to-end encryption keeps WebCrypto on web and Android crypto on native.",
-        "Got it. Also keeping the latest-message pill compact and right-aligned!",
-        "Photo attachment preview placeholder",
-    )
-    return List(count) { idx ->
-        val day = when {
-            idx < 180 -> "Dec 18, 2026"
-            idx < 360 -> "Dec 19, 2026"
-            else -> "Today"
-        }
-        val hour = (9 + (idx / 30) % 12)
-        val min = (idx * 7) % 60
-        val isOwn = idx % 3 != 0
-        val body = samples[idx % samples.size]
-        ProtoMessage(
-            id = (idx + 1).toLong(),
-            text = if (idx % 7 == 6) "Field test frame #${idx + 1}" else "$body (#${idx + 1})",
-            isOwn = isOwn,
-            time = "%02d:%02d".format(hour, min),
-            day = day,
-            status = if (idx > count - 5) "✓" else "✓✓",
-            mediaLabel = if (idx % 7 == 6) "Photo · 1280×960" else null,
-        )
-    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -123,6 +92,8 @@ class MainActivity : ComponentActivity() {
             val systemDark = isSystemInDarkTheme()
             var dark by remember { mutableStateOf(systemDark) }
             var accentIndex by remember { mutableIntStateOf(0) }
+            var emojiPack by remember { mutableStateOf(EmojiPackMode.TWEMOJI) }
+
             LaunchedEffect(dark) {
                 val bar = if (dark) {
                     SystemBarStyle.dark(android.graphics.Color.parseColor("#0c1318"))
@@ -131,11 +102,17 @@ class MainActivity : ComponentActivity() {
                 }
                 enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
             }
+
             PrototypeConversationScreen(
                 dark = dark,
                 onToggleDark = { dark = !dark },
                 accentIndex = accentIndex,
                 onCycleAccent = { accentIndex = (accentIndex + 1) % ACCENT_NAMES.size },
+                emojiPack = emojiPack,
+                onCycleEmojiPack = {
+                    val values = EmojiPackMode.entries
+                    emojiPack = values[(values.indexOf(emojiPack) + 1) % values.size]
+                },
             )
         }
     }
@@ -147,7 +124,23 @@ private fun PrototypeConversationScreen(
     onToggleDark: () -> Unit,
     accentIndex: Int,
     onCycleAccent: () -> Unit,
+    emojiPack: EmojiPackMode,
+    onCycleEmojiPack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val emojiStore = remember(context) { BlissEmojiStore(context) }
+    val mediaStore = remember(context) { BlissMediaStore(context) }
+    val messages = remember { mutableStateListOf<ProtoMessage>() }
+    var assetsReady by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        emojiStore.ensureLoaded()
+        val loaded = loadBenchmarkMessages(context)
+        messages.clear()
+        messages.addAll(loaded)
+        assetsReady = true
+    }
+
     val bg = Color(if (dark) BlissTokens.DarkColors.background else BlissTokens.LightColors.background)
     val card = Color(if (dark) BlissTokens.DarkColors.card else BlissTokens.LightColors.card)
     val fg = Color(if (dark) BlissTokens.DarkColors.foreground else BlissTokens.LightColors.foreground)
@@ -164,16 +157,24 @@ private fun PrototypeConversationScreen(
     val ownReceipt = Color(palette.receipt)
     val ownRead = Color(palette.read)
 
-    val messages = remember { mutableStateListOf<ProtoMessage>().apply { addAll(seedMessages(500)) } }
     var draft by remember { mutableStateOf("") }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = messages.lastIndex)
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * BlissTokens.BubbleGeometry.maxWidthFraction).dp
 
+    LaunchedEffect(assetsReady) {
+        if (assetsReady && messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+        }
+    }
+
     val showLatest by remember {
         derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: messages.lastIndex
-            lastVisible < messages.lastIndex - 2
+            if (messages.isEmpty()) false
+            else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: messages.lastIndex
+                lastVisible < messages.lastIndex - 2
+            }
         }
     }
 
@@ -205,7 +206,7 @@ private fun PrototypeConversationScreen(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Bliss N0 Prototype",
+                    "Bliss N0 Proto",
                     color = fg,
                     fontSize = BlissTokens.Typography.headerTitleSp.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -213,7 +214,7 @@ private fun PrototypeConversationScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "Option 3A · ${ACCENT_NAMES[accentIndex]} · ${messages.size} msgs",
+                    if (assetsReady) "3A · ${emojiPack.label} · ${messages.size} msgs" else "Loading dataset…",
                     color = mutedFg,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -222,135 +223,147 @@ private fun PrototypeConversationScreen(
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = selected,
+                color = muted,
                 modifier = Modifier
-                    .height(36.dp)
-                    .clickable(onClick = onCycleAccent),
+                    .height(34.dp)
+                    .clickable(onClick = onCycleEmojiPack),
             ) {
-                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(ACCENT_NAMES[accentIndex], color = selectedText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(emojiPack.label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = selected,
+                modifier = Modifier
+                    .height(34.dp)
+                    .clickable(onClick = onCycleAccent),
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(ACCENT_NAMES[accentIndex], color = selectedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = muted,
                 modifier = Modifier
-                    .height(36.dp)
+                    .height(34.dp)
                     .clickable(onClick = onToggleDark),
             ) {
-                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                    Text(if (dark) "Light" else "Dark", color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(if (dark) "Light" else "Dark", color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(border))
 
-        // History list
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                horizontal = BlissTokens.Spacing.screenHorizontalPaddingDp.dp,
-                vertical = 12.dp,
-            ),
-        ) {
-            itemsIndexed(
-                items = messages,
-                key = { _, item -> item.id },
-            ) { index, message ->
-                val prev = messages.getOrNull(index - 1)
-                val showDay = prev == null || prev.day != message.day
-                val grouped = prev != null && !showDay && prev.isOwn == message.isOwn
+        if (!assetsReady) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("Loading 500-message benchmark dataset…", color = mutedFg, fontSize = 14.sp)
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    horizontal = BlissTokens.Spacing.screenHorizontalPaddingDp.dp,
+                    vertical = 12.dp,
+                ),
+            ) {
+                itemsIndexed(
+                    items = messages,
+                    key = { _, item -> item.id },
+                ) { index, message ->
+                    val prev = messages.getOrNull(index - 1)
+                    val showDay = prev == null || prev.day != message.day
+                    val grouped = prev != null && !showDay && prev.isOwn == message.isOwn
 
-                if (showDay) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = card,
-                            border = BorderStroke(1.dp, border),
+                    if (showDay) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                message.day,
-                                color = fg,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = card,
+                                border = BorderStroke(1.dp, border),
+                            ) {
+                                Text(
+                                    message.day,
+                                    color = fg,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
+                            }
                         }
                     }
-                }
 
-                val topGap = if (grouped) BlissTokens.BubbleGeometry.groupedGapDp.dp else BlissTokens.BubbleGeometry.unGroupedGapDp.dp
-                val bubbleShape = RoundedCornerShape(
-                    topStart = BlissTokens.BubbleGeometry.cornerRadiusDp.dp,
-                    topEnd = BlissTokens.BubbleGeometry.cornerRadiusDp.dp,
-                    bottomStart = if (message.isOwn) BlissTokens.BubbleGeometry.cornerRadiusDp.dp else BlissTokens.BubbleGeometry.tailRadiusDp.dp,
-                    bottomEnd = if (message.isOwn) BlissTokens.BubbleGeometry.tailRadiusDp.dp else BlissTokens.BubbleGeometry.cornerRadiusDp.dp,
-                )
+                    val topGap = if (grouped) BlissTokens.BubbleGeometry.groupedGapDp.dp else BlissTokens.BubbleGeometry.unGroupedGapDp.dp
+                    val bubbleShape = RoundedCornerShape(
+                        topStart = BlissTokens.BubbleGeometry.cornerRadiusDp.dp,
+                        topEnd = BlissTokens.BubbleGeometry.cornerRadiusDp.dp,
+                        bottomStart = if (message.isOwn) BlissTokens.BubbleGeometry.cornerRadiusDp.dp else BlissTokens.BubbleGeometry.tailRadiusDp.dp,
+                        bottomEnd = if (message.isOwn) BlissTokens.BubbleGeometry.tailRadiusDp.dp else BlissTokens.BubbleGeometry.cornerRadiusDp.dp,
+                    )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = topGap),
-                    horizontalArrangement = if (message.isOwn) Arrangement.End else Arrangement.Start,
-                ) {
-                    Column(
+                    Row(
                         modifier = Modifier
-                            .widthIn(max = maxBubbleWidth)
-                            .clip(bubbleShape)
-                            .background(if (message.isOwn) ownBg else card)
-                            .border(1.dp, if (message.isOwn) ownBorder else border, bubbleShape)
-                            .padding(
-                                horizontal = BlissTokens.Spacing.bubblePaddingHorizontalDp.dp,
-                                vertical = BlissTokens.Spacing.bubblePaddingVerticalDp.dp,
-                            ),
+                            .fillMaxWidth()
+                            .padding(top = topGap),
+                        horizontalArrangement = if (message.isOwn) Arrangement.End else Arrangement.Start,
                     ) {
-                        if (message.mediaLabel != null) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(min = 180.dp)
-                                    .height(110.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (dark) Color(0xFF1F353B) else Color(0xFFE6F0EE)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(message.mediaLabel, color = mutedFg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        val emojiOnly = message.text.length <= 8 && message.text.none { it.isLetterOrDigit() }
-                        Text(
-                            message.text,
-                            color = if (message.isOwn) ownFg else fg,
-                            fontSize = if (emojiOnly) (BlissTokens.Typography.chatTextDefaultSp * 1.9f).sp else BlissTokens.Typography.chatTextDefaultSp.sp,
-                            lineHeight = if (emojiOnly) 30.sp else (BlissTokens.Typography.chatTextDefaultSp * BlissTokens.Typography.chatLineHeightMultiplier).sp,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            modifier = Modifier.align(Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = maxBubbleWidth)
+                                .clip(bubbleShape)
+                                .background(if (message.isOwn) ownBg else card)
+                                .border(1.dp, if (message.isOwn) ownBorder else border, bubbleShape)
+                                .padding(
+                                    horizontal = BlissTokens.Spacing.bubblePaddingHorizontalDp.dp,
+                                    vertical = BlissTokens.Spacing.bubblePaddingVerticalDp.dp,
+                                ),
                         ) {
-                            Text(
-                                message.time,
-                                color = if (message.isOwn) Color(palette.muted) else mutedFg,
-                                fontSize = BlissTokens.Typography.timestampSp.sp,
-                            )
-                            if (message.isOwn) {
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    message.status,
-                                    color = if (message.status == "✓✓") ownRead else ownReceipt,
-                                    fontSize = BlissTokens.Typography.timestampSp.sp,
-                                    fontWeight = FontWeight.Bold,
+                            if (message.media != null) {
+                                DecodedMediaPreview(
+                                    mediaName = message.media,
+                                    mediaStore = mediaStore,
+                                    dark = dark,
+                                    mutedFg = mutedFg,
                                 )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            BlissPackedText(
+                                text = message.text,
+                                emojiPack = emojiPack,
+                                emojiStore = emojiStore,
+                                color = if (message.isOwn) ownFg else fg,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.align(Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    message.time,
+                                    color = if (message.isOwn) Color(palette.muted) else mutedFg,
+                                    fontSize = BlissTokens.Typography.timestampSp.sp,
+                                )
+                                if (message.isOwn) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        if (message.status == "read") "✓✓" else "✓",
+                                        color = if (message.status == "read") ownRead else ownReceipt,
+                                        fontSize = BlissTokens.Typography.timestampSp.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                             }
                         }
                     }
@@ -358,7 +371,7 @@ private fun PrototypeConversationScreen(
             }
         }
 
-        // Compact right-aligned Latest messages pill (explicitly wrap_content, matching Bliss design!)
+        // Compact right-aligned Latest messages pill
         if (showLatest) {
             Box(
                 modifier = Modifier
@@ -429,7 +442,7 @@ private fun PrototypeConversationScreen(
                 color = if (draft.isBlank()) muted else focus,
                 modifier = Modifier
                     .size(BlissTokens.Spacing.minTouchTargetDp.dp)
-                    .clickable(enabled = draft.isNotBlank()) {
+                    .clickable(enabled = draft.isNotBlank() && assetsReady) {
                         val text = draft.trim()
                         if (text.isNotEmpty()) {
                             messages.add(
@@ -439,7 +452,7 @@ private fun PrototypeConversationScreen(
                                     isOwn = true,
                                     time = "Now",
                                     day = "Today",
-                                    status = "✓",
+                                    status = "sent",
                                 ),
                             )
                             draft = ""
@@ -452,5 +465,120 @@ private fun PrototypeConversationScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DecodedMediaPreview(
+    mediaName: String,
+    mediaStore: BlissMediaStore,
+    dark: Boolean,
+    mutedFg: Color,
+) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = mediaStore.cached(mediaName), key1 = mediaName) {
+        if (value == null) value = mediaStore.load(mediaName, targetMaxPx = 640)
+    }
+    Box(
+        modifier = Modifier
+            .widthIn(min = 200.dp, max = 260.dp)
+            .fillMaxWidth()
+            .aspectRatio(4f / 3f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (dark) Color(0xFF1F353B) else Color(0xFFE6F0EE)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val current = bitmap
+        if (current != null) {
+            Image(
+                bitmap = current,
+                contentDescription = "Sample photo $mediaName",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text("Decoding…", color = mutedFg, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun BlissPackedText(
+    text: String,
+    emojiPack: EmojiPackMode,
+    emojiStore: BlissEmojiStore,
+    color: Color,
+) {
+    val segments = remember(text, emojiPack) { emojiStore.tokenize(text, emojiPack) }
+    val emojiOnly = remember(segments) { emojiStore.isEmojiOnly(segments) }
+    val fontSize = if (emojiOnly) (BlissTokens.Typography.chatTextDefaultSp * 2.1f).sp else BlissTokens.Typography.chatTextDefaultSp.sp
+    val lineHeight = if (emojiOnly) 36.sp else (BlissTokens.Typography.chatTextDefaultSp * BlissTokens.Typography.chatLineHeightMultiplier).sp
+    val glyphSize = if (emojiOnly) 34.sp else 21.sp
+
+    val inlineContent = remember(segments, glyphSize) {
+        val map = LinkedHashMap<String, InlineTextContent>()
+        var idx = 0
+        for (seg in segments) {
+            if (seg is TextSegment.Emoji) {
+                val id = "e_$idx"
+                idx++
+                map[id] = InlineTextContent(
+                    Placeholder(
+                        width = glyphSize,
+                        height = glyphSize,
+                        placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+                    ),
+                ) {
+                    EmojiSpriteGlyph(seg.text, seg.spec, emojiStore, color, glyphSize)
+                }
+            }
+        }
+        map
+    }
+
+    val annotated = remember(segments) {
+        buildAnnotatedString {
+            var idx = 0
+            for (seg in segments) {
+                when (seg) {
+                    is TextSegment.Plain -> append(seg.text)
+                    is TextSegment.Emoji -> {
+                        appendInlineContent("e_$idx", seg.text)
+                        idx++
+                    }
+                }
+            }
+        }
+    }
+
+    Text(
+        text = annotated,
+        inlineContent = inlineContent,
+        color = color,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+    )
+}
+
+@Composable
+private fun EmojiSpriteGlyph(
+    fallback: String,
+    spec: EmojiSpec,
+    emojiStore: BlissEmojiStore,
+    fallbackColor: Color,
+    sizeSp: androidx.compose.ui.unit.TextUnit,
+) {
+    val glyph by produceState<ImageBitmap?>(initialValue = emojiStore.cachedGlyph(spec), key1 = spec) {
+        if (value == null) value = emojiStore.loadGlyph(spec)
+    }
+    val current = glyph
+    if (current != null) {
+        Image(
+            bitmap = current,
+            contentDescription = fallback,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        Text(text = fallback, color = fallbackColor, fontSize = sizeSp * 0.8f)
     }
 }
