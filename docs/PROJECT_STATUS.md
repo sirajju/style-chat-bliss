@@ -2,6 +2,8 @@
 
 > **Development update, December 20 (N0 Architecture Validation active, ref `226dfc4`):** Android native migration is gated behind **N0** ([ANDROID.md](ANDROID.md#n0-decision-gate--shared-specifications-first)) using **Option 3A** as the default architecture (shared versioned design tokens, API/SSE contracts, crypto test vectors, and platform-native crypto). **Option 3B** (Rust/WASM/JNI) stays experimental only. Web/Android passkeys (`7466f2c`), clickable sender/preview in-app notifications, and `/.well-known/assetlinks.json` are implemented on `development` (and `assetlinks.json` is live on `.230`). Until N0 clears its measured release-build decision gate: no full native UI rewrite, no production encryption changes, no Rust in production, no Capacitor removal, and no breaking backend changes. Group features remain on hold.
 
+> **December 20 — benchmark work paused by request.** Keep the measurements and isolated tooling, but do not spend further development cycles on N0 benchmark collection until explicitly resumed. Continue independent A2 security and existing-client feature work. The pause is not an N0 approval or permission to replace the production client, change its cryptography, or relax any media gate.
+
 Phase 8 (messaging polish) is the latest server deployment. It was built from `development`, so it also puts Phases 7g–7j and the device verification safeguards live.
 
 Bliss is being turned into a private, self-hosted alternative to WhatsApp. It's one Go binary (standard-library HTTP server, SQLite) with the React UI embedded. This file records what has been built phase by phase, how it's built, tested and deployed, what it does and doesn't protect against, and what's left to do.
