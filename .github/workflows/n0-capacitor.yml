@@ -1,6 +1,14 @@
-name: N0 Capacitor benchmark release (manual)
+name: N0 Capacitor benchmark release
 on:
   workflow_dispatch:
+  push:
+    branches: [development]
+    paths:
+      - '.github/workflows/n0-capacitor.yml'
+      - 'src/pages/N0Benchmark.tsx'
+      - 'src/lib/n0-readiness.ts'
+      - 'android/app/src/main/java/app/bliss/messenger/BlissN0BenchmarkPlugin.java'
+      - 'android/app/build.gradle'
 
 permissions:
   contents: read
