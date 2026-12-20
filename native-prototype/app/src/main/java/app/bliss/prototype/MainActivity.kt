@@ -53,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +80,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.collect
 
 // Matches shared/design/typography.json (not yet emitted into BlissTokens.kt).
 private const val EMOJI_ONLY_SCALE = 2.45f
@@ -185,6 +187,7 @@ private fun PrototypeConversationScreen(
     val painted = remember { mutableSetOf<String>() }
     var expectedMessages by remember { mutableStateOf<List<ProtoMessage>>(emptyList()) }
     var terminal by remember { mutableStateOf(false) }
+    var benchmarkReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         datasetStartNanos = SystemClock.elapsedRealtimeNanos()
@@ -288,6 +291,7 @@ private fun PrototypeConversationScreen(
                         if (visible()?.map { it.id } != visibleMsgs.map { it.id } || !painted.containsAll(required)) continue
                         terminal = true
                         val dataElapsed = (SystemClock.elapsedRealtimeNanos() - datasetStartNanos) / 1_000_000L
+                        benchmarkReady = true
                         onConversationReady(dataElapsed, visibleMedia.size, visibleGlyphs.size)
                         return@withTimeout
                     }
@@ -301,6 +305,20 @@ private fun PrototypeConversationScreen(
         } catch (e: Exception) {
             terminal = true
             onConversationFailed(stage, 0, 0)
+        }
+    }
+
+    LaunchedEffect(benchmarkReady, messages.size, emojiPack, dark, accentIndex) {
+        if (!benchmarkReady || messages.size != 500) return@LaunchedEffect
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            when {
+                !listState.canScrollBackward && visible.firstOrNull()?.key == 1L -> "top"
+                !listState.canScrollForward && visible.lastOrNull()?.key == 500L -> "bottom"
+                else -> ""
+            }
+        }.collect { edge ->
+            if (edge.isNotEmpty()) Log.i("BlissN0Bench", "BLISS_N0_SCROLL_EDGE=$edge pack=${emojiPack.name.lowercase()} theme=${if (dark) "dark" else "light"} accent=${ACCENT_NAMES[accentIndex].lowercase()}")
         }
     }
 

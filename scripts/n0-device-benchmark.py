@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated Bliss N0 cold-start, PSS snapshot and native fault runs; no production package operations."""
+"""Isolated Bliss N0 cold-start, scroll/jank, attributed PSS and fault tests."""
 import argparse
 import json
 import re
@@ -7,6 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 from statistics import median
+from n0_device_metrics import parse_gfxinfo, gfx_delta, parse_pss, owned_processes, current_edge, focused, portrait_size
 
 CLIENTS = {
     "capacitor": ("app.bliss.messenger.benchmark", "app.bliss.messenger.MainActivity"),
@@ -51,10 +52,14 @@ def main():
     parser.add_argument("--serial",required=True,help="Exact ADB device serial from adb devices")
     parser.add_argument("--runs",type=int,default=5)
     parser.add_argument("--faults",action="store_true",help="Also run the five isolated Compose fault cases")
+    parser.add_argument("--scroll",action="store_true",help="Full bottom→top→bottom frame and separate sampled-memory traversals after each healthy launch")
+    parser.add_argument("--max-swipes",type=int,default=160,help="Bound each traversal leg (default 160)")
     parser.add_argument("--out",type=Path,default=Path("n0-results"))
     args=parser.parse_args()
     if args.runs < 3 or args.runs > 30:
         parser.error("runs must be between 3 and 30")
+    if not 4 <= args.max_swipes <= 300:
+        parser.error("max-swipes must be between 4 and 300")
     if args.out.exists():
         parser.error("output directory exists; use a new path")
     def adb(*argv, timeout=30):
@@ -64,6 +69,81 @@ def main():
             raise SystemExit("Missing isolated benchmark APK: "+pkg)
     args.out.mkdir(parents=True)
     (args.out/"device.txt").write_text(adb("shell","getprop","ro.product.model")+adb("shell","getprop","ro.build.version.release")+adb("shell","wm","size")+adb("shell","wm","density"),encoding="utf-8")
+    size=portrait_size(adb("shell","wm","size")) if args.scroll else None
+    def capture_memory(client,package,pid,label):
+        # Only exact app process names or explicitly owned isolated renderer
+        # records may contribute to totals; never guess from generic WebView PIDs.
+        ps=adb("shell","ps","-A","-o","PID,NAME")
+        scoped=adb("shell","dumpsys","activity","processes",package) if client=="capacitor" else ""
+        owned,attributed=owned_processes(ps,scoped,package,pid,client=="capacitor")
+        records=[]
+        for process_id,name in sorted(owned.items()):
+            mem=adb("shell","dumpsys","meminfo",str(process_id))
+            value=parse_pss(mem,process_id,name)
+            records.append({"pid":process_id,"name":name,"pss_kb":value})
+            # Save only verified, directly attributable process data.
+            if value is not None:
+                (args.out/(label+f"-pid{process_id}-meminfo.txt")).write_text(mem,encoding="utf-8")
+        complete=bool(records) and attributed and all(x["pss_kb"] is not None for x in records)
+        return {"processes":records,"renderer_attributed":attributed if client=="capacitor" else None,
+                "total_attributed_pss_kb":sum(x["pss_kb"] for x in records) if complete else None,
+                "main_process_pss_kb":next((x["pss_kb"] for x in records if x["pid"]==int(pid)),None)}
+    def scroll_run(client,package,pid,since,label):
+        width,height=size
+        def edge():
+            lines=adb("logcat","-d","-v","epoch","--pid",pid,"BlissN0Bench:I","BlissN0:I","*:S")
+            return current_edge(lines,pid,since)
+        def guard():
+            if not focused(adb("shell","dumpsys","window","windows"),package):
+                raise RuntimeError("benchmark is not the focused window; refusing to swipe")
+            if adb("shell","pidof",package).strip()!=pid:
+                raise RuntimeError("benchmark process changed")
+        def traverse(target,after,sampler=None):
+            if after is None or after[1]==target:
+                raise RuntimeError("starting scroll edge is unverified")
+            y1,y2=(int(height*.30),int(height*.73)) if target=="top" else (int(height*.73),int(height*.30))
+            start=time.monotonic()
+            for count in range(1,args.max_swipes+1):
+                guard()
+                adb("shell","input","swipe",str(width//2),str(y1),str(width//2),str(y2),"300")
+                time.sleep(.35)
+                current=edge()
+                if current and current[2]!=after[2]:
+                    raise RuntimeError("benchmark pack/theme/accent changed during traversal")
+                if sampler and (count%8==0 or (current and current[0]>after[0] and current[1]==target)):
+                    sampler(f"{target}-{count}")
+                if current and current[0]>after[0] and current[1]==target:
+                    return current,{"target":target,"swipes":count,"seconds":round(time.monotonic()-start,3)}
+            raise RuntimeError("did not reach "+target+" within swipe limit")
+        guard()
+        initial=edge()
+        if not initial or initial[1]!="bottom":
+            raise RuntimeError("initial bottom marker missing")
+        if initial[2][0]!="twemoji" or initial[2][2]!="emerald":
+            raise RuntimeError("set both benchmark clients to Twemoji and Emerald before running")
+        adb("shell","dumpsys","gfxinfo",package,"reset")
+        before=adb("shell","dumpsys","gfxinfo",package)
+        top,up=traverse("top",initial)
+        bottom,down=traverse("bottom",top)
+        time.sleep(1)
+        guard()
+        after=adb("shell","dumpsys","gfxinfo",package)
+        (args.out/(label+"-gfx-before.txt")).write_text(before,encoding="utf-8")
+        (args.out/(label+"-gfx-after.txt")).write_text(after,encoding="utf-8")
+        frames=gfx_delta(parse_gfxinfo(before,pid,package),parse_gfxinfo(after,pid,package))
+        # Separate pass: dumpsys itself may add stalls, so never sample memory
+        # during the frame-counting traversal.
+        snapshots=[]
+        def sample(phase):
+            snapshots.append({"phase":phase,**capture_memory(client,package,pid,label+"-scroll-"+phase)})
+        sample("start")
+        top2,mem_up=traverse("top",bottom,sample)
+        _,mem_down=traverse("bottom",top2,sample)
+        values=[s["total_attributed_pss_kb"] for s in snapshots]
+        peak=max(values) if values and all(v is not None for v in values) else None
+        return {"configuration":dict(zip(("pack","theme","accent"),initial[2])),"frame_metrics":frames,"frame_legs":[up,down],"memory_legs":[mem_up,mem_down],
+                "memory_snapshots":snapshots,"sampled_peak_attributed_pss_kb":peak,
+                "passed":frames is not None and peak is not None}
     rows=[]
     def run(client, fault, number):
         package,activity=CLIENTS[client]
@@ -89,13 +169,25 @@ def main():
         # Exclude unrelated app logs from persisted results.
         relevant="\n".join(line for line in logs.splitlines() if package+"/" in line or re.match(r"\s*\d+(?:\.\d+)?\s+"+re.escape(pid[0])+r"\s+",line))
         (args.out/(label+".log")).write_text(launch+"\n"+relevant,encoding="utf-8")
-        mem=adb("shell","dumpsys","meminfo",package)
-        (args.out/(label+"-meminfo.txt")).write_text(mem,encoding="utf-8")
-        pss=re.search(r"TOTAL PSS:\s*(\d+)",mem)
         timing=parse_launch(launch)
         valid_cold=timing.get("LaunchState")=="COLD" and isinstance(timing.get("TotalTime"),int)
         passed=(valid_cold and verdict["ttfd_ms"] is not None and verdict["ready"] and not verdict["failed"]) if fault=="none" else (verdict["failed"] and not verdict["ready"] and verdict["ttfd_ms"] is None)
-        row={"client":client,"fault":fault,"run":number,"launch":timing,**verdict,"main_process_pss_kb":int(pss[1]) if pss else None,"passed":passed}
+        row={"client":client,"fault":fault,"run":number,"launch":timing,**verdict,"startup_passed":passed,"passed":passed}
+        if fault=="none" and passed:
+            try:
+                time.sleep(5)
+                if not focused(adb("shell","dumpsys","window","windows"),package):
+                    raise RuntimeError("benchmark lost foreground")
+                row["idle_memory"]=capture_memory(client,package,pid[0],label+"-idle")
+                if args.scroll:
+                    row["scroll"]=scroll_run(client,package,pid[0],since,label)
+            except (RuntimeError,subprocess.SubprocessError,ValueError) as err:
+                row["measurement_error"]=str(err)
+                row["passed"]=False
+        if fault=="none" and passed:
+            row["passed"]=row["passed"] and row.get("idle_memory",{}).get("total_attributed_pss_kb") is not None
+            if args.scroll:
+                row["passed"]=row["passed"] and row.get("scroll",{}).get("passed",False)
         rows.append(row)
         print(label, "PASS" if passed else "INVALID/FAIL", row, flush=True)
         (args.out/"runs.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
@@ -110,11 +202,25 @@ def main():
             run("compose",fault,1)
     summary={}
     for client in CLIENTS:
-        valid=[r for r in rows if r["client"]==client and r["fault"]=="none" and r["passed"]]
+        valid=[r for r in rows if r["client"]==client and r["fault"]=="none" and r["startup_passed"]]
         if len(valid)==args.runs:
             summary[client]={"ttid_median_ms":median(r["launch"]["TotalTime"] for r in valid),"ttfd_median_ms":median(r["ttfd_ms"] for r in valid),"ttfd_max_ms":max(r["ttfd_ms"] for r in valid)}
+            idle=[r.get("idle_memory",{}).get("total_attributed_pss_kb") for r in valid]
+            if all(v is not None for v in idle):
+                summary[client]["idle_attributed_pss_median_kb"]=median(idle)
+            if args.scroll:
+                scrolls=[r.get("scroll",{}) for r in valid]
+                frames=[v.get("frame_metrics") for v in scrolls]
+                peaks=[v.get("sampled_peak_attributed_pss_kb") for v in scrolls]
+                if all(v is not None for v in frames):
+                    summary[client]["jank_percent_median"]=median(v["jank_percent"] for v in frames)
+                if all(v is not None for v in peaks):
+                    summary[client]["sampled_peak_attributed_pss_median_kb"]=median(peaks)
+    configs=[r.get("scroll",{}).get("configuration") for r in rows if r["fault"]=="none"]
+    same_configuration=bool(configs) and all(c is not None and c==configs[0] for c in configs)
+    summary["scroll_comparison_eligible"]=bool(args.scroll and same_configuration and all(r["passed"] for r in rows if r["fault"]=="none"))
     (args.out/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
-    return 0 if all(r["passed"] for r in rows) else 1
+    return 0 if all(r["passed"] for r in rows) and (not args.scroll or same_configuration) else 1
 
 if __name__=="__main__":
     raise SystemExit(main())

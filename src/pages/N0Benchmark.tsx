@@ -302,6 +302,44 @@ export default function N0Benchmark() {
     return () => controller.abort();
   }, [expectedRows, emojiPack]);
 
+  // Edge-only telemetry for the isolated ADB workload. Never log each
+  // frame or scroll offset; the runner requires actual first/last rows.
+  useEffect(() => {
+    if (ttfdMs === null || ttfdError || messages.length !== 500) return;
+    const viewport = document.querySelector<HTMLElement>("[data-chat-history-viewport]");
+    if (!viewport) return;
+    const capacitor = (window as unknown as { Capacitor?: {
+      Plugins?: { BlissN0Benchmark?: { reportEdge(input: {edge: string; pack: string; theme: string; accent: string}): Promise<void> } };
+    } }).Capacitor;
+    const bridge = capacitor?.Plugins?.BlissN0Benchmark;
+    let last = "";
+    let frame: number | null = null;
+    const update = () => {
+      frame = null;
+      const rect = viewport.getBoundingClientRect();
+      const intersects = (id: string) => {
+        const row = viewport.querySelector<HTMLElement>(`[data-message="${id}"]`);
+        const bounds = row?.getBoundingClientRect();
+        return !!bounds && bounds.height > 0 && bounds.bottom > rect.top && bounds.top < rect.bottom;
+      };
+      const edge = viewport.scrollTop <= 2 && intersects("1") ? "top" :
+        viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2 && intersects("500") ? "bottom" : "";
+      if (edge === last) return;
+      last = edge;
+      if (edge) {
+        if (bridge) void bridge.reportEdge({edge, pack: emojiPack, theme: dark ? "dark" : "light", accent: appearance.accent}).catch(() => {});
+        else console.info(`BLISS_N0_SCROLL_EDGE=${edge} pack=${emojiPack} theme=${dark ? "dark" : "light"} accent=${appearance.accent}`);
+      }
+    };
+    const schedule = () => { if (frame === null) frame = requestAnimationFrame(update); };
+    viewport.addEventListener("scroll", schedule, { passive: true });
+    schedule();
+    return () => {
+      viewport.removeEventListener("scroll", schedule);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [ttfdMs, ttfdError, messages.length, emojiPack, dark, appearance.accent]);
+
   const cycleEmojiPack = useCallback(() => {
     const idx = EMOJI_PACKS.findIndex(p => p.id === emojiPack);
     setEmojiPack(EMOJI_PACKS[(idx + 1) % EMOJI_PACKS.length].id);

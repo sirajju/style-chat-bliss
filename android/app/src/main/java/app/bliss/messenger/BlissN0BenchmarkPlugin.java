@@ -18,6 +18,22 @@ public class BlissN0BenchmarkPlugin extends Plugin {
     private boolean reported;
 
     @PluginMethod
+    public void reportEdge(PluginCall call) {
+        String edge = call.getString("edge");
+        String pack = call.getString("pack", "");
+        String theme = call.getString("theme", "");
+        String accent = call.getString("accent", "");
+        if (!BuildConfig.N0_BENCHMARK || !("top".equals(edge) || "bottom".equals(edge)) ||
+            !pack.matches("twemoji|noto|system") || !theme.matches("light|dark") ||
+            !accent.matches("emerald|blue|violet|rose|amber|slate")) {
+            call.reject("Invalid benchmark edge");
+            return;
+        }
+        Log.i("BlissN0", "BLISS_N0_SCROLL_EDGE=" + edge + " pack=" + pack + " theme=" + theme + " accent=" + accent);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void reportReady(PluginCall call) {
         if (!BuildConfig.N0_BENCHMARK || Build.VERSION.SDK_INT < 23) {
             call.reject("Benchmark measurement unavailable");
