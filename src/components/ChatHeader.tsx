@@ -190,7 +190,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
       </Dialog>
       <Dialog open={showWallpaper} onOpenChange={setShowWallpaper}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Wallpaper for this chat</DialogTitle><DialogDescription>Only you see it. Other chats keep your default wallpaper.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Chat appearance</DialogTitle><DialogDescription>Wallpaper and bubble colour saved only for you. Other chats keep your defaults.</DialogDescription></DialogHeader>
           <WallpaperPicker chatId={selectedChat.id} signedIn={!preview} />
         </DialogContent>
       </Dialog>
