@@ -1,4 +1,47 @@
-# Bliss Android — shared-source plan
+# Bliss Android — native migration roadmap
+
+**Decision (December 20, 2026):** Supersede the shared React/Capacitor UI strategy. Build the Android client from scratch using Kotlin and Jetpack Compose (proposed native UI toolkit), with the current Bliss mobile UI as the exact visual and behavioral reference. The web/PWA and Go/SQLite backend remain supported. This is a documentation-only decision, not a completed migration.
+
+## N0 — Baseline and inventory
+- Pin the reference development commit and capture actual mobile screenshots and interaction recordings for every screen, overlay, loading/error/empty state, light/dark/system theme, accent and per-chat bubble palette. Record fonts, gradients, dimensions, spacing, icons, assets, animations, keyboard behavior and accessibility. Maintain a screen/feature parity matrix; do not redesign or substitute generic Material styling.
+- Inventory existing React routes, components, API calls, SSE, encryption formats, local storage, native plugins, permissions and feature gates. Extract a versioned API/protocol contract and cross-client fixtures from actual source. Preserve group-work deferral.
+- Create a separate native Gradle module alongside the existing Capacitor app; do not remove the working client. Use a distinct debug application ID for side-by-side comparison. Preserve production application ID and signing continuity only at approved cutover.
+
+## N1 — Native foundation and design system
+- Kotlin, Compose, coroutines/Flow, ViewModels, repositories, dependency injection and lifecycle-aware state. Use native navigation, edge-to-edge insets, IME handling, system Back and accessibility. XML only where platform configuration requires it; no WebView/React runtime for application screens.
+- Recreate Bliss tokens, typography, gradients, avatar treatments, original launcher branding, bubble shapes, emoji assets and pack selection with their licenses. Keep Unicode graphemes unchanged. Native layouts must match reference screenshots, not default Material widgets.
+- Implement explicit server selection, validated TLS, session lifecycle and account isolation. Audit existing cookie/CSRF contracts before selecting native HTTP/session storage; do not weaken browser rules or trust spoofable app headers. Use bounded native networking, SSE reconnect/reconciliation and Room/SQLite only where justified.
+
+## N2 — Screen and messaging parity
+- Port login/register, chat list/search, profile, settings, contacts, direct and self-chat, archive/pin/star/reminders, conversation history, composer, replies, reactions, edit/delete/forward, delivery/read states, typing/presence, drafts, scroll anchoring and compact latest-message pill.
+- Port emoji picker, sticker packs, formatting, media preview/viewer, audio recording, status and attachment flows. Preserve current eligibility and release gates; do not expand deferred group scope.
+- Use lazy lists, stable keys, bounded caches and lifecycle-aware media decoding. Match gestures, keyboard focus, loading and failure behavior. Never fabricate acknowledgements or silently retry ambiguous writes.
+
+## N3 — Security and interoperability
+- Reimplement the existing E2EE protocol only from audited source and test vectors: exact algorithms, key formats, serialization, AAD, signatures, envelopes, device changes, recovery and encrypted media formats. Use vetted crypto providers; no plaintext fallback or new incompatible protocol. Verify web-to-native and native-to-web in both directions, including multi-device and legacy content.
+- Use Android Keystore for appropriate local key protection; do not assume existing WebView keys can be exported. Design explicit secure device linking/recovery or re-enrollment and migration of drafts/preferences where safe. Never silently lose access to historical messages. Keep hardware attestation and native-only view-once disabled until existing A2/A3 server-side gates pass.
+- Preserve app lock, account boundaries, privacy, mute/block, expiry, authorization and existing view-once consumption semantics. No private content in logs or backups.
+
+## N4 — Native system integration
+- Port FCM token lifecycle, permission and notification channels, privacy-safe payloads, authenticated conversation deep links and logout/server-switch cleanup. Sender/content previews must respect encryption and user privacy; never send plaintext to FCM merely to display previews.
+- Native camera/gallery/document pickers, share intents, scoped storage, cancellable uploads/downloads and actual progress. Use WorkManager for deferrable work and permitted foreground services for user-visible ongoing work, respecting Android restrictions.
+- Native WebRTC engine with existing signaling, audio focus/routing, Bluetooth, incoming call notifications and permitted lock-screen call UX. Verify TURN, reconnect, termination and two-device calls; do not claim guaranteed background execution.
+
+## N5 — Acceptance and cutover
+- Compare reference and native screenshots on identical devices, density, font scale, themes and states; review diffs and explicitly approve unavoidable platform differences. Test 360/390 dp widths, rotation, gesture/three-button navigation, multiple IMEs, accessibility and supported API levels (retain API 23 unless explicitly changed).
+- Require unit, Compose UI, protocol/crypto, Go integration, physical-device and two-account/multi-device tests. Measure cold start, RSS, scrolling/jank, battery, network and APK size against the existing client; no unmeasured improvement claims.
+- Keep Capacitor builds available until feature/security parity, signing/upgrade compatibility, safe local-data migration and rollback are verified. Test upgrades from the existing signed APK. No automatic deployment, deletion of legacy source or production cutover. Work on development only; preserve web behavior and backend compatibility.
+
+## Execution order
+N0 → N1 → N2 → N3/N4 (security foundations must precede real encrypted messaging) → N5. First implementation task: baseline inventory and native module skeleton; no feature is considered complete without evidence. Maintain this roadmap and PROJECT_STATUS.md as work progresses.
+
+---
+
+# Historical Capacitor implementation (superseded as target architecture)
+
+The following sections preserve existing implementation history, configuration, security requirements and outstanding QA. They remain applicable to the legacy client and inform native parity; they are not instructions to continue expanding the WebView UI.
+
+## Original shared-source plan (historical)
 
 **Roadmap:** P3.7, requested December 19, 2026. Build an Android companion from the same Bliss source, extending rather than duplicating the UI. The web/PWA remains supported; do not change the current view-once behavior until the new trust and delivery model is implemented and verified.
 
