@@ -200,13 +200,14 @@ const Login = () => {
                   value={otp}
                   onChange={(value) => setOtp(value)}
                   maxLength={6}
-                  className="gap-2"
+                  containerClassName="w-full max-w-[18rem]"
                 >
-                  <InputOTPGroup>
+                  <InputOTPGroup className="w-full">
                     {Array.from({ length: 6 }).map((_, index) => (
                       <InputOTPSlot
+                        key={index}
                         index={index}
-                        className="w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background"
+                        className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background"
                       />
                     ))}
                   </InputOTPGroup>

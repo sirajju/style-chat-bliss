@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { LoaderProvider } from "@/contexts/LoaderContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import LoadingBar from "@/components/LoadingBar";
@@ -20,10 +20,13 @@ import VideoCall from "./pages/VideoCall";
 import Maintenance from "./pages/Maintenance";
 import Banned from "./pages/Banned";
 import Protected from "./auth/Protected";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { usesAppEntry } from "@/lib/platform";
 
 const AppContent = () => {
   const { isLoading } = useLoader();
   const location = useLocation();
+  const appEntry = usesAppEntry(useIsMobile());
 
   const handleMaintenanceStart = () => {
     console.log("Maintenance timer ended, redirecting to maintenance page");
@@ -45,7 +48,7 @@ const AppContent = () => {
         />
       )}
       <Routes>
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={appEntry ? <Navigate to="/login" replace /> : <Landing />} />
         {import.meta.env.DEV && <Route path="/preview" element={<Index />} />}
         <Route
           path="/chat"

@@ -19,6 +19,11 @@ export type PlatformCapabilities = {
   serverSelectable: boolean;
 };
 
+/** The mobile web and installed app share the authenticated entry point. */
+export function usesAppEntry(narrow: boolean, platform: BlissPlatform = detectPlatform(), standalone = typeof window !== "undefined" && window.matchMedia?.("(display-mode: standalone)").matches === true): boolean {
+  return platform === "android" || narrow || standalone;
+}
+
 const SERVER_ORIGIN_KEY = "bliss.server-origin";
 
 export function detectPlatform(): BlissPlatform {

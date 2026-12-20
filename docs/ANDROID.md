@@ -75,3 +75,10 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 **Debugging:** open `chrome://inspect/#devices` with the phone on USB (debug APK only), or run `adb logcat -s Capacitor/Console`.
 
 **Tests:** `backend/app_origins_test.go` (preflight, CSRF matrix, cookie attributes, logout invalidation) and `tests/android-connectivity.test.mjs` (API-base resolution, error messages, log redaction, no hardcoded bases or same-origin credentials, Capacitor/Activity settings).
+
+## Mobile-first launch and viewport pass (December 20, 2026)
+
+- Native Android (any width), narrow web (<768 CSS px) and standalone PWA entry at / now route to the existing public session guard at /login; signed-in users reach /chat, new users can select a server/sign in, and desktop browser landing stays available. Session and E2EE behavior are unchanged.
+- Mobile authentication uses an unboxed, scrollable viewport-height form; OTP cells share available width, the narrowest registration layout stacks names, and a failed native session check can return to server selection through Login.
+- Explicit Capacitor 7.1+ automatic edge-to-edge margin handling and native adjustResize protect the WebView from Android 15 system bar/IME overlap. Use the normal WebView input connection rather than captureInput. The existing chat visual-viewport correction remains. Actual phone inset and keyboard behavior still needs verification.
+- Physical QA: fresh install without server; reopen signed in; unavailable server recovery; 320/360/390px layout; keyboard typing/sending and OTP; rotation; gesture and three-button navigation; dark/light; mobile browser and desktop landing; native call, picker, notification, and screenshot/privacy tests. Do not infer secure view-once from the app shell. APK CI is manual and a native rebuild is required.

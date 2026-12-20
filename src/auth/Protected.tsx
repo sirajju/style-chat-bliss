@@ -4,8 +4,9 @@ import { API } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
 import { createContext, useEffect, useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
+import { detectPlatform } from "@/lib/platform";
 
 export const AccountIdContext = createContext<string | null>(null);
 
@@ -44,7 +45,7 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
   },[location.pathname,fetch,retry,isPublic]);
   if(state==="checking")return <GlobalLoader/>;
   if(state==="banned" && location.pathname!=="/banned")return <Navigate to="/banned" replace/>;
-  if(state==="unavailable" && !isPublic)return <div className="min-h-[100dvh] grid place-items-center bg-background p-6"><div role="alert" className="max-w-sm space-y-4 text-center"><h1 className="text-xl font-semibold">{navigator.onLine?"Unable to connect":"Bliss is offline"}</h1><p className="text-muted-foreground">Reconnect to unlock your chats. Bliss will retry automatically when you come online.</p><Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{setResult({path:location.pathname,state:"checking"});setRetry(n=>n+1);}}>Retry</Button></div></div>;
+  if(state==="unavailable" && !isPublic)return <div className="min-h-[100dvh] grid place-items-center bg-background p-6"><div role="alert" className="max-w-sm space-y-4 text-center"><h1 className="text-xl font-semibold">{navigator.onLine?"Unable to connect":"Bliss is offline"}</h1><p className="text-muted-foreground">Reconnect to unlock your chats. Bliss will retry automatically when you come online.</p><Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={()=>{setResult({path:location.pathname,state:"checking"});setRetry(n=>n+1);}}>Retry</Button>{detectPlatform() === "android" && <Link to="/login" replace className="block text-sm font-medium text-primary underline underline-offset-4">Sign in or change server</Link>}</div></div>;
   if(state==="anonymous" && !isPublic)return <Navigate to="/login" replace/>;
   if(state==="authenticated" && isPublic)return <Navigate to="/chat" replace/>;
   return (

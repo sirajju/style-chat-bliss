@@ -125,15 +125,15 @@ const Register = () => {
                   value={otp}
                   onChange={(value) => setOtp(value)}
                   maxLength={6}
-                  className="gap-2"
+                  containerClassName="w-full max-w-[18rem]"
                 >
-                  <InputOTPGroup>
-                    <InputOTPSlot index={0} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={1} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={2} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={3} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={4} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={5} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                  <InputOTPGroup className="w-full">
+                    <InputOTPSlot index={0} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={1} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={2} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={3} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={4} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={5} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
                   </InputOTPGroup>
                 </InputOTP>
               </div>
@@ -194,7 +194,7 @@ const Register = () => {
       subtitle="It takes a minute. Your chats stay on this server."
     >
       <form onSubmit={handleDetailsSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label htmlFor="firstName" className="text-gray-700 dark:text-gray-300 font-medium">
               First Name
