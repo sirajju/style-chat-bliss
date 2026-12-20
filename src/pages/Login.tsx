@@ -1,5 +1,5 @@
 import { useAndroidBack } from "@/hooks/use-android-back";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from "@/components/ui/input-otp";
-import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from "lucide-react";
+import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield, KeyRound } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import LoadingButton from "@/components/LoadingButton";
 import { useAxios } from "@/hooks/use-axios";
@@ -18,6 +18,11 @@ import { useLoader } from "@/contexts/LoaderContext";
 import { ServerAddressField } from "@/components/android/ServerAddressField";
 import { apiServerOrigin } from "@/lib/api-base";
 import { apiErrorMessage } from "@/lib/api-errors";
+import {
+  checkPasskeySupport,
+  hasRegisteredPasskeyHint,
+  signInWithPasskey,
+} from "@/lib/passkey";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -31,7 +36,45 @@ const Login = () => {
   const { fetch, loading } = useAxios();
   const { setLoading } = useLoader();
   const [error, setError] = useState("");
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const autoPrompted = useRef(false);
   const navigate = useNavigate();
+
+  const handlePasskeySignIn = useCallback(async (automatic: boolean) => {
+    setPasskeyBusy(true);
+    if (!automatic) setError("");
+    const result = await signInWithPasskey(fetch, apiServerOrigin());
+    setPasskeyBusy(false);
+    if (result.ok) {
+      toast({
+        title: "Login Successful!",
+        description: "Welcome back to your account.",
+      });
+      navigate("/chat");
+      return;
+    }
+    if (result.cancelled) return;
+    if (!automatic && result.error) setError(result.error);
+  }, [fetch, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    void checkPasskeySupport().then((support) => {
+      if (!active) return;
+      setPasskeySupported(support.supported);
+      if (
+        support.supported &&
+        step === "credentials" &&
+        !autoPrompted.current &&
+        hasRegisteredPasskeyHint(apiServerOrigin())
+      ) {
+        autoPrompted.current = true;
+        void handlePasskeySignIn(true);
+      }
+    });
+    return () => { active = false; };
+  }, [handlePasskeySignIn, step]);
 
   useEffect(() => {
     if (step === "otp" && timeLeft > 0) {
@@ -288,6 +331,7 @@ const Login = () => {
           <Input
             id="email"
             type="email"
+            autoComplete="username webauthn"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Enter your email"
@@ -341,13 +385,26 @@ const Login = () => {
 
         <LoadingButton
           className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200"
-          disabled={loading}
+          disabled={loading || passkeyBusy}
           loading={loading}
           loadingText=""
           type="submit"
         >
           Sign In
         </LoadingButton>
+
+        {passkeySupported && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading || passkeyBusy}
+            onClick={() => void handlePasskeySignIn(false)}
+            className="w-full h-12 gap-2 rounded-xl border-border font-medium"
+          >
+            <KeyRound className="h-4 w-4" aria-hidden="true" />
+            {passkeyBusy ? "Checking passkey…" : "Sign in with passkey"}
+          </Button>
+        )}
 
         <div className="text-center pt-4">
           <span className="text-gray-600 dark:text-gray-400">

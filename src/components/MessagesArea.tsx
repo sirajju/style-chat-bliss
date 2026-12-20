@@ -310,7 +310,7 @@ export function MessagesArea({
       </div>
       {showLatest && <div ref={latestLane} data-chat-latest-lane className="relative flex shrink-0 justify-end bg-transparent px-3 py-1 sm:px-6">
         <Button type="button" variant="outline" aria-label="Jump to latest message" onClick={jump}
-          className="h-11 w-fit max-w-full shrink-0 rounded-full px-3 border-border bg-card shadow-sm text-[var(--bliss-selected-text)] hover:bg-[var(--bliss-selected)] hover:text-[var(--bliss-selected-text)]">
+          className="h-11 w-fit max-w-full flex-none shrink-0 self-end rounded-full px-3 border-border bg-card shadow-sm text-[var(--bliss-selected-text)] hover:bg-[var(--bliss-selected)] hover:text-[var(--bliss-selected-text)]">
           <ArrowDown className="h-5 w-5" aria-hidden="true"/>Latest messages
         </Button>
       </div>}

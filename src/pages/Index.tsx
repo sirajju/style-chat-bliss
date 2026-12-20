@@ -49,6 +49,7 @@ export interface Chat {
   name: string;
   avatar: string;
   lastMessage: string;
+  lastSenderName?: string;
   timestamp: string;
   unreadCount: number;
   isOnline: boolean;

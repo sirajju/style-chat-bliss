@@ -28,6 +28,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BlissSystemUiPlugin.class);
         registerPlugin(BlissSecurityPlugin.class);
         registerPlugin(BlissBiometricPlugin.class);
+        registerPlugin(BlissPasskeyPlugin.class);
         registerPlugin(BlissNotificationsPlugin.class);
         registerPlugin(BlissMediaPickerPlugin.class);
         registerPlugin(BlissFileSavePlugin.class);

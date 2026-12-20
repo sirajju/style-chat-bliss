@@ -148,7 +148,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       title: 'Account',
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
-        { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
+        { icon: Shield, label: 'Security', description: 'Passkeys, verify email and save a recovery code' },
         { icon: Lock, label: 'Bliss Vault', description: 'Zero-knowledge encrypted private notes' },
         { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, devices, recovery key' },
         { icon: Bell, label: 'Notifications', description: native ? 'In-app alerts and Android notifications' : 'In-app alerts, browser alerts and Web Push' },
@@ -229,7 +229,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
             <div className="flex items-center justify-between gap-3 py-3">
               <div>
                 <p className="font-medium">Message alerts</p>
-                <p className="text-sm text-muted-foreground">Show the sender’s name in Bliss while viewing other chats.</p>
+                <p className="text-sm text-muted-foreground">Show the sender and a message preview in Bliss while viewing other chats.</p>
               </div>
               <Switch className="bliss-settings-switch" aria-label="Message alerts" disabled={!alerts.signedIn || alerts.pending}
                 checked={alerts.mode !== "off"} onCheckedChange={on => alerts.change(on ? "app" : "off")} />
