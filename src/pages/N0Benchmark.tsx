@@ -47,6 +47,10 @@ const ACCENTS: { id: Accent; label: string }[] = [
 ];
 
 const noop = () => {};
+function reportComposerFocus(state: 'gained' | 'lost') {
+  const bridge = (window as unknown as { Capacitor?: { Plugins?: { BlissN0Benchmark?: { reportFocus(input: { state: string }): Promise<void> } } } }).Capacitor?.Plugins?.BlissN0Benchmark;
+  if (bridge) void bridge.reportFocus({state}).catch(() => {});
+}
 
 function parseSentAtSeconds(day: string, time: string, fallbackIndex: number): number {
   const parsed = Date.parse(`${day} ${time}`);
@@ -107,6 +111,7 @@ export default function N0Benchmark() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [expectedRows, setExpectedRows] = useState<BenchmarkMessageRow[]>([]);
   const [draft, setDraft] = useState("");
+  const composerRef = useRef<HTMLInputElement>(null);
   const [ttfdMs, setTtfdMs] = useState<number | null>(null);
   const [ttfdError, setTtfdError] = useState<string | null>(null);
   const mountTimeRef = useRef<number>(performance.now());
@@ -389,6 +394,7 @@ export default function N0Benchmark() {
         </div>
         <button
           type="button"
+          aria-label={`N0 pack ${emojiPack}`}
           onClick={cycleEmojiPack}
           className="h-[34px] shrink-0 rounded-[10px] bg-muted px-2 text-[11px] font-medium text-foreground"
         >
@@ -396,6 +402,7 @@ export default function N0Benchmark() {
         </button>
         <button
           type="button"
+          aria-label={`N0 accent ${appearance.accent}`}
           onClick={cycleAccent}
           className="h-[34px] shrink-0 rounded-[10px] bg-[var(--bliss-selected)] px-2 text-[11px] font-medium text-[var(--bliss-selected-text)]"
         >
@@ -403,6 +410,7 @@ export default function N0Benchmark() {
         </button>
         <button
           type="button"
+          aria-label={`N0 theme ${dark ? "dark" : "light"}`}
           onClick={() => setTheme(dark ? "light" : "dark")}
           className="h-[34px] shrink-0 rounded-[10px] bg-muted px-2 text-[11px] font-medium text-foreground"
         >
@@ -439,18 +447,22 @@ export default function N0Benchmark() {
 
       <footer className="flex shrink-0 items-center gap-2 border-t border-border bg-background px-2.5 py-2">
         <input
+          ref={composerRef}
           type="text"
           value={draft}
           onChange={e => setDraft(e.target.value)}
+          onFocus={() => reportComposerFocus('gained')}
+          onBlur={() => reportComposerFocus('lost')}
           onKeyDown={e => { if (e.key === "Enter") sendMessage(); }}
           placeholder="Message"
-          aria-label="Message"
+          aria-label="N0 composer"
           className="h-11 min-w-0 flex-1 rounded-full bg-muted px-4 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
         />
         <button
           type="button"
-          aria-label="Send message"
+          aria-label="N0 send"
           disabled={!draft.trim() || !messages.length}
+          onPointerDown={e => { if (document.activeElement === composerRef.current) e.preventDefault(); }}
           onClick={sendMessage}
           className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--bliss-focus)] text-white disabled:bg-muted disabled:text-muted-foreground"
         >

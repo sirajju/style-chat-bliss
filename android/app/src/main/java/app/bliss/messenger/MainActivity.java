@@ -23,6 +23,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     private boolean backInFlight = false;
     private int backGeneration = 0;
+    private Boolean n0ImeVisible;
     @Override
     public void onCreate(Bundle savedInstanceState) {
         if (BuildConfig.N0_BENCHMARK) registerPlugin(BlissN0BenchmarkPlugin.class);
@@ -64,6 +65,13 @@ public class MainActivity extends BridgeActivity {
                 Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
                 Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+                if (BuildConfig.N0_BENCHMARK) {
+                    boolean visible = insets.isVisible(WindowInsetsCompat.Type.ime());
+                    if (n0ImeVisible == null || n0ImeVisible != visible) {
+                        n0ImeVisible = visible;
+                        android.util.Log.i("BlissN0", "BLISS_N0_IME=" + (visible ? "shown" : "hidden"));
+                    }
+                }
                 view.setPadding(Math.max(bars.left, ime.left), bars.top,
                     Math.max(bars.right, ime.right), Math.max(bars.bottom, ime.bottom));
                 // The WebView is already inset, so do not apply these twice.

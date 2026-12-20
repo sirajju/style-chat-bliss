@@ -18,6 +18,17 @@ public class BlissN0BenchmarkPlugin extends Plugin {
     private boolean reported;
 
     @PluginMethod
+    public void reportFocus(PluginCall call) {
+        String state = call.getString("state", "");
+        if (!BuildConfig.N0_BENCHMARK || !state.matches("gained|lost")) {
+            call.reject("Invalid benchmark focus");
+            return;
+        }
+        Log.i("BlissN0", "BLISS_N0_FOCUS=" + state);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void reportEdge(PluginCall call) {
         String edge = call.getString("edge");
         String pack = call.getString("pack", "");

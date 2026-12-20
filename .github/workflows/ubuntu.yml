@@ -27,6 +27,7 @@ jobs:
       - run: npx tsc --noEmit -p tsconfig.app.json
       - run: node --test tests/*.test.mjs
       - run: python3 tests/n0-device-metrics.test.py
+      - run: python3 tests/n0-qa-metrics.test.py
       - name: Build isolated N0 benchmark bundle and verify inclusion
         run: |
           VITE_N0_BENCHMARK=1 npm run build -- --outDir dist-n0-bench

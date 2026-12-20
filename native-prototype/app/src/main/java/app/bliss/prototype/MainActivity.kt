@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +66,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextStyle
@@ -229,6 +235,14 @@ private fun PrototypeConversationScreen(
     val ownRead = Color(palette.read)
 
     var draft by remember { mutableStateOf("") }
+    var composerFocused by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    LaunchedEffect(imeInsets, density) {
+        snapshotFlow { imeInsets.getBottom(density) > 0 }.collect { shown ->
+            Log.i("BlissN0Bench", "BLISS_N0_IME=" + if (shown) "shown" else "hidden")
+        }
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * BlissTokens.BubbleGeometry.maxWidthFraction).dp
@@ -380,7 +394,8 @@ private fun PrototypeConversationScreen(
                 color = muted,
                 modifier = Modifier
                     .height(34.dp)
-                    .clickable(onClick = onCycleEmojiPack),
+                    .clickable(onClick = onCycleEmojiPack)
+                    .semantics { contentDescription = "N0 pack ${emojiPack.name.lowercase()}" },
             ) {
                 Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                     Text(emojiPack.label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -392,7 +407,8 @@ private fun PrototypeConversationScreen(
                 color = selected,
                 modifier = Modifier
                     .height(34.dp)
-                    .clickable(onClick = onCycleAccent),
+                    .clickable(onClick = onCycleAccent)
+                    .semantics { contentDescription = "N0 accent ${ACCENT_NAMES[accentIndex].lowercase()}" },
             ) {
                 Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                     Text(ACCENT_NAMES[accentIndex], color = selectedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -404,7 +420,8 @@ private fun PrototypeConversationScreen(
                 color = muted,
                 modifier = Modifier
                     .height(34.dp)
-                    .clickable(onClick = onToggleDark),
+                    .clickable(onClick = onToggleDark)
+                    .semantics { contentDescription = "N0 theme ${if (dark) "dark" else "light"}" },
             ) {
                 Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                     Text(if (dark) "Light" else "Dark", color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -593,7 +610,13 @@ private fun PrototypeConversationScreen(
                     singleLine = true,
                     textStyle = TextStyle(color = fg, fontSize = BlissTokens.Typography.chatTextDefaultSp.sp),
                     cursorBrush = SolidColor(focus),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "N0 composer" }
+                        .onFocusChanged { state ->
+                            if (composerFocused != state.isFocused) {
+                                composerFocused = state.isFocused
+                                Log.i("BlissN0Bench", "BLISS_N0_FOCUS=" + if (state.isFocused) "gained" else "lost")
+                            }
+                        },
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -602,6 +625,7 @@ private fun PrototypeConversationScreen(
                 color = if (draft.isBlank()) muted else focus,
                 modifier = Modifier
                     .size(BlissTokens.Spacing.minTouchTargetDp.dp)
+                    .semantics { contentDescription = "N0 send" }
                     .clickable(enabled = draft.isNotBlank() && assetsReady) {
                         val text = draft.trim()
                         if (text.isNotEmpty()) {
