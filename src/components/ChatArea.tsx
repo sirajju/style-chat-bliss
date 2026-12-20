@@ -6,6 +6,8 @@ import {ReportDialog} from "./MessageReports";
 import type { ChatDraft } from "@/lib/chat-drafts";
 import { Chat, Message, ActivePanel, DeleteScope } from "@/pages/Index";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
+import { useAndroidBack } from "@/hooks/use-android-back";
+import { isAndroidOverlayEscape } from "@/lib/android-back";
 import { WelcomePane } from "./WelcomePane";
 import { ChatLoadFeedback } from "./ChatLoadFeedback";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
@@ -133,7 +135,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   useEffect(() => {
     if (!selectedChat) return;
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || e.repeat || e.isComposing) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.repeat || e.isComposing || isAndroidOverlayEscape(e)) return;
       // Radix handles the topmost overlay; never also dismiss its chat.
       if (document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"],[role="alertdialog"][data-state="open"],[data-bliss-escape-layer]')) return;
       if (e.target instanceof HTMLSelectElement || confirm || forward) return;
@@ -148,6 +150,14 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
   }, [selectedChat, selection, confirm, forward, onBack]);
+  useAndroidBack(50, () => {
+    if (!selectedChat) return false;
+    if (busy || confirm || forward || edit || download || document.querySelector("[data-chat-composer][data-bliss-switch-blocked]")) return true;
+    if (!selection && document.querySelector("[data-bliss-switch-blocked]")) return true;
+    if (selection) setSelection(null);
+    else onBack();
+    return true;
+  });
   const remove = async (scope: DeleteScope | "clear") => {
     const ids = scope === "clear" ? [clearThrough.current] : selected.map(m => m.id);
     if (await onDeleteSelection(scope, ids)) {

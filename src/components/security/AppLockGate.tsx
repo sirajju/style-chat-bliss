@@ -103,7 +103,7 @@ export function AppLockGate({ accountId, onSignOut }: { accountId: string | null
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/95 p-6 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Bliss is locked">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/95 p-6 backdrop-blur-sm" data-bliss-app-locked role="dialog" aria-modal="true" aria-label="Bliss is locked">
       <div className="w-full max-w-sm space-y-5 rounded-2xl border border-border bg-card p-6 text-center shadow-lg">
         <div className="mx-auto grid h-14 w-14 place-items-center">
           <BlissMark className="h-12 w-12" />

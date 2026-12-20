@@ -10,6 +10,7 @@ import { useLocation } from 'react-router-dom';
 import { useOwnProfile } from '@/hooks/use-own-profile';
 import { parseOwnProfile, type OwnProfile as Profile } from '@/lib/own-profile';
 import { ProfileLoadFeedback } from './ProfileLoadFeedback';
+import { useAndroidBack } from '@/hooks/use-android-back';
 
 export const ProfileContent = ({ startEditing = false }: { startEditing?: boolean }) => {
   const { fetch } = useAxios<unknown>();
@@ -51,6 +52,17 @@ export const ProfileContent = ({ startEditing = false }: { startEditing?: boolea
       }
     }
   };
+  useAndroidBack(50, () => {
+    if (!editing) return false;
+    if (saving || cropping || pending.current) return true;
+    if (changes || photo) {
+      toast({ title: "Save or cancel your profile changes first" });
+      return true;
+    }
+    setEditing(false);
+    setError('');
+    return true;
+  });
   if (!signedIn) return <p className="text-muted-foreground">Sign in to view and edit your profile.</p>;
   if (!saved) return <ProfileLoadFeedback state={state} onRetry={retry} editing={editing} />;
   const profile = draft || saved;

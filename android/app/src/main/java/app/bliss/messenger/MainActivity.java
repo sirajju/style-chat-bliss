@@ -1,16 +1,62 @@
 package app.bliss.messenger;
 
 import android.os.Bundle;
+import android.net.Uri;
+import androidx.activity.OnBackPressedCallback;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private boolean backInFlight = false;
+    private int backGeneration = 0;
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BlissSecurityPlugin.class);
         super.onCreate(savedInstanceState);
         allowServerSessionCookie();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                dispatchBlissBack();
+            }
+        });
+    }
+
+    /**
+     * Android owns IME dismissal. When Back reaches the activity, ask the bundled
+     * UI to unwind one layer. A cancelled event means the UI handled the press;
+     * otherwise background the task instead of replaying auth/WebView history.
+     */
+    private void dispatchBlissBack() {
+        if (backInFlight || isFinishing() || isDestroyed()) return;
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        Uri url = webView == null || webView.getUrl() == null ? null : Uri.parse(webView.getUrl());
+        if (url == null || !"https".equals(url.getScheme()) || !"localhost".equals(url.getHost())
+                || (url.getPort() != -1 && url.getPort() != 443)) {
+            moveTaskToBack(true);
+            return;
+        }
+        backInFlight = true;
+        final int generation = ++backGeneration;
+        // A renderer reload or stall must not disable Back for the rest of the session.
+        webView.postDelayed(() -> {
+            if (backGeneration == generation) {
+                backGeneration++;
+                backInFlight = false;
+            }
+        }, 1500);
+        webView.evaluateJavascript(
+            "window.dispatchEvent(new Event('bliss:android-back',{cancelable:true}))",
+            result -> {
+                if (backGeneration != generation) return;
+                backGeneration++;
+                backInFlight = false;
+                if ("true".equals(result) && !isFinishing() && !isDestroyed() && hasWindowFocus()) {
+                    moveTaskToBack(true);
+                }
+            }
+        );
     }
 
     /**
@@ -34,6 +80,8 @@ public class MainActivity extends BridgeActivity {
     /** Persist the session cookie so sign-in survives the app being killed. */
     @Override
     public void onPause() {
+        backGeneration++;
+        backInFlight = false;
         super.onPause();
         CookieManager.getInstance().flush();
     }

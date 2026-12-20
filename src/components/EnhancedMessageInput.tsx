@@ -1,3 +1,4 @@
+import { isAndroidDialogEscape } from "@/lib/android-back";
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { Send, Paperclip, Mic, Image, FileText, Eye, Bold, Italic, Strikethrough, Code, X, type LucideIcon } from 'lucide-react';
@@ -95,7 +96,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   useEffect(() => {
     if (!showAttachments) return;
     const close = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"]')) return;
+      if (e.key !== "Escape" || e.defaultPrevented || isAndroidDialogEscape(e) || document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"]')) return;
       e.preventDefault();
       setShowAttachments(false);
     };
@@ -191,7 +192,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   ];
 
   return (
-    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments && !isAndroidDialogEscape(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';prepareAttachments(list,pickerMode.current);}} />
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Style and effect chosen for the next message */}

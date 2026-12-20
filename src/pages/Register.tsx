@@ -1,3 +1,4 @@
+import { useAndroidBack } from "@/hooks/use-android-back";
 
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -100,6 +101,13 @@ const Register = () => {
     setTimeLeft(60);
     setCanResend(false);
   };
+
+  useAndroidBack(50, () => {
+    if (isLoading || isResending) return true;
+    if (step !== 'otp') return false;
+    handleBackToDetails();
+    return true;
+  });
 
   if (step === 'otp') {
     return (

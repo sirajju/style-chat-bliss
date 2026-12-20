@@ -1,4 +1,5 @@
 import { useChatViewport } from "@/hooks/use-chat-viewport";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { API_BASE } from "@/lib/api-base";
 import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
@@ -895,6 +896,25 @@ const Index = () => {
         );
     }
   };
+
+  useAndroidBack(10, () => {
+    // Do not abandon a mutation or an unresolved media action.
+    if (mutation.current || document.querySelector("[data-bliss-switch-blocked]")) return true;
+    if (activePanel !== "chat") {
+      if (activePanel === "profile" && editProfile) setActivePanel("settings");
+      else {
+        setActivePanel("chat");
+        if (location.pathname !== "/chat") navigate("/chat", { replace: true });
+      }
+      setEditProfile(false);
+      return true;
+    }
+    if (selectedChat) {
+      selectConversation(null);
+      return true;
+    }
+    return false; // top-level chat list: Android backgrounds the application
+  });
 
   const keyboardViewport = useChatViewport();
 

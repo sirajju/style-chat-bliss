@@ -358,3 +358,7 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 
 ## Android mobile-first entry and layout
 - Baseline e014876533ca4fee0cbdc81e5df3eb5d6fcaadb9. P1–P3 roadmap features have source implementations; current focus is mobile UX and the A1 physical-device release gate, before A2/A3 trust changes. Native/mobile launch skips desktop marketing, auth forms fit narrow screens and native system insets/keyboard resizing are explicit. See [Android QA](ANDROID.md#mobile-first-launch-and-viewport-pass-december-20-2026). No deployment or server data changes. Native APK workflow/manual phone acceptance still pending.
+
+
+## A1 native Android Back navigation
+- Continue mobile quality before device trust or native-only view-once. Android system Back unwinds app state, preserves the session at the root and does not bypass locks or end active calls. See [ANDROID.md](ANDROID.md#a1-native-back-navigation-december-20-2026) for behavior and outstanding physical tests. Native APK rebuild required; Ubuntu CI alone is not an Android acceptance test.

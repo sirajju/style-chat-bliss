@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { LoaderProvider } from "@/contexts/LoaderContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import LoadingBar from "@/components/LoadingBar";
@@ -22,11 +22,22 @@ import Banned from "./pages/Banned";
 import Protected from "./auth/Protected";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usesAppEntry } from "@/lib/platform";
+import { useAndroidBack, useAndroidBackReceiver } from "@/hooks/use-android-back";
+import { androidBackRoute } from "@/lib/android-back";
 
 const AppContent = () => {
   const { isLoading } = useLoader();
   const location = useLocation();
   const appEntry = usesAppEntry(useIsMobile());
+  const navigate = useNavigate();
+  useAndroidBackReceiver();
+  useAndroidBack(-100, () => {
+    const next = androidBackRoute(location.pathname, Number(window.history.state?.idx ?? 0) > 0);
+    if (!next) return false;
+    if (next === "history") navigate(-1);
+    else navigate(next, { replace: true });
+    return true;
+  });
 
   const handleMaintenanceStart = () => {
     console.log("Maintenance timer ended, redirecting to maintenance page");

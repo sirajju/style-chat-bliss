@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isAndroidDialogEscape } from "@/lib/android-back";
 import { Loader2, X } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -30,7 +31,7 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   useEffect(() => () => { if (shown) URL.revokeObjectURL(shown); }, [shown]);
   useEffect(() => {
     if (!shown) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); close(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !isAndroidDialogEscape(e)) { e.preventDefault(); close(); } };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
@@ -68,7 +69,7 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   const hint = message.isOwn ? `View once ${what.toLowerCase()}` : opened ? "View once" : "Tap to view · View once";
   return (
     <>
-      <div data-message-body className={`relative flex w-64 max-w-full min-w-0 items-center gap-2.5 rounded-xl p-2.5 ${message.isOwn ? "bliss-own-inset" : "bg-muted/70"}`}>
+      <div data-message-body data-bliss-switch-blocked={busy ? true : undefined} className={`relative flex w-64 max-w-full min-w-0 items-center gap-2.5 rounded-xl p-2.5 ${message.isOwn ? "bliss-own-inset" : "bg-muted/70"}`}>
         <button type="button" onClick={() => void open()} disabled={message.isOwn || opened || busy || !chatId}
           aria-label={message.isOwn ? `View once ${what.toLowerCase()} you sent${a.openedCount ? ", opened" : ""}` : opened ? `View once ${what.toLowerCase()}, opened` : `Open view once ${what.toLowerCase()}`}
           className="absolute inset-0 rounded-xl enabled:hover:bg-foreground/5 disabled:cursor-default focus-visible:outline focus-visible:outline-2" />

@@ -7,6 +7,8 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useAxios } from "@/hooks/use-axios";
 import { AccountIdContext } from "@/auth/Protected";
 import { createCallSession, initialCallView } from "@/lib/call-session";
+import { useAndroidBack } from "@/hooks/use-android-back";
+import { useToast } from "@/hooks/use-toast";
 
 export default function VideoCall() {
   const [params] = useSearchParams();
@@ -74,6 +76,12 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
   const incoming = phase === "running" && call?.status === "ringing" && call.callee === uid;
   const terminal = phase === "terminal";
   const ending = phase === "ending";
+  const { toast } = useToast();
+  useAndroidBack(80, () => {
+    if (terminal) session.current?.leave();
+    else if (!pending) toast({ title: "Call in progress", description: "Use the call controls to decline, end or return to the chat." });
+    return true;
+  });
   const duration = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   return <div data-call-phase={phase} className="relative flex h-[100dvh] flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-zinc-950 via-slate-900 to-black p-4 text-white sm:p-8">
     <video ref={remote} autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/>

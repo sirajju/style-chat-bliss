@@ -8,6 +8,7 @@ import {
 import { Chat, ActivePanel } from "@/pages/Index";
 import { StatusUpdates } from "./StatusUpdates";
 import { useState } from "react";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
 import { ArrowLeft, Archive, Plus } from "lucide-react";
@@ -123,6 +124,12 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
     (chat.name.toLowerCase().includes(query) || (chat.self && "message yourself you".includes(query)) || chat.lastMessage?.toLowerCase().includes(query))
   );
   const showList = activePanel === 'chat' && !selectedChat;
+  useAndroidBack(40, () => {
+    if (!showList) return false;
+    if (searchQuery) { setSearchQuery(''); return true; }
+    if (archiveView) { setShowArchived(false); return true; }
+    return false;
+  });
 
   return (
     <Sidebar

@@ -1,3 +1,4 @@
+import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
@@ -175,6 +176,13 @@ const Login = () => {
     setTimeLeft(60);
     setCanResend(false);
   };
+
+  useAndroidBack(50, () => {
+    if (loading || isResending) return true;
+    if (step !== "otp") return false;
+    handleBackToCredentials();
+    return true;
+  });
 
   if (step === "otp") {
     return (
