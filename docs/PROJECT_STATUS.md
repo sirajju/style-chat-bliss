@@ -552,8 +552,8 @@ The following three product priorities replace the old product ordering. Work in
 | P3.3 | Device-to-device chat transfer | Implemented in development (`0a32b45`, CI green); 15-min authenticated ephemeral relay, Crockford pairing code + AES-256-GCM/SHA-256 integrity, revoke, conflict detection & read-only archive (never auto-merged). Browser/two-device acceptance pending. |
 | P3.4 | App lock | Implemented in development (`17b059c` / `82b0938`, CI green); optional device-local PBKDF2-SHA256 PIN lock, constant-time verify, 5-try cooldown, idle timeout, Lock now & Sign-out fallback. Browser/physical acceptance pending. |
 | P3.5 | Privacy dashboard | Implemented in development (`9843fa3`, CI green); live overview inside Settings → Privacy aggregating linked devices, recovery key, app lock, presence/receipt visibility, blocked count, Web Push & local search index. Browser/physical acceptance pending. |
-| P3.6 | Self-hosting dashboard | Implemented in development; read-only `GET /server/status` (health, uptime, Go runtime heap/sys, caller media/sticker/pack/vault/transfer quotas; zero secrets/paths/logs) inside Settings → About. Browser/physical acceptance pending. |
-| P3.7 | Shared-source Android app | Planned: [Android foundation, device trust and native-only view-once policy](ANDROID.md). Web remains supported; no restriction until verified server-side capability and device-scoped key delivery. |
+| P3.6 | Self-hosting dashboard | Implemented in development (`3c8f7b7`, CI pushed); read-only `GET /server/status` (health, uptime, Go runtime heap/sys, caller quotas; zero secrets/paths/logs) inside Settings → About. Browser/physical acceptance pending. |
+| P3.7 | Shared-source Android app | A1 foundation started (`src/lib/platform.ts`, `capacitor.config.json`, origin validation tests); no native Gradle project, A2 attestation or A3 Android-only view-once restriction yet. See [ANDROID.md](ANDROID.md). |
 
 ### Cross-cutting engineering track (retained from earlier queue)
 
