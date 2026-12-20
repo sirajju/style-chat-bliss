@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
-import { ArrowLeft, Archive, Plus } from "lucide-react";
+import { ArrowLeft, Archive, Plus, Bell } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
 import { ReminderListButton } from "./MessageReminders";
@@ -146,6 +146,12 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           chatLoad={chatLoad}
           activePanel={activePanel}
           onPanelChange={change}
+          secondaryAction={onOpenReminders && (remindersDue === 0 || !!query || archiveView) ? (
+            <button type="button" data-reminder-trigger aria-label={remindersDue ? `Reminders, ${remindersDue} due` : "Message reminders"} title="Message reminders" onClick={event=>onOpenReminders(event.currentTarget)}
+              className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+              <Bell className="h-5 w-5" aria-hidden="true"/>
+              {remindersDue > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bliss-focus)]" aria-hidden="true"/>}
+            </button>) : undefined}
           actions={onOpenStarred && <StarredMessages onOpen={(chatId, id) => { onOpenStarred(chatId, id); setOpenMobile(false); }} />}
         />
       </SidebarHeader>
@@ -153,7 +159,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
       <div className="relative flex min-h-0 flex-1 flex-col">
       <SidebarContent className={`p-2 overscroll-contain ${activePanel === "chat" ? "pb-24" : ""}`}>
         {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
-        {onOpenReminders && !query && !archiveView && <ReminderListButton dueCount={remindersDue} onClick={onOpenReminders}/>}
+        {onOpenReminders && remindersDue > 0 && !query && !archiveView && <ReminderListButton dueCount={remindersDue} onClick={onOpenReminders}/>}
         {archiveView && !query && (
           <div className="mb-1 flex items-center gap-2 px-1">
             <button type="button" onClick={() => setShowArchived(false)} aria-label="Back to chats"

@@ -671,3 +671,21 @@
   padding-top: .375rem;
   padding-bottom: .25rem;
 }
+
+
+/* Mobile conversation entry and contact sheet: transform only during entry,
+   then restore the normal containing block for popovers and keyboard layout. */
+@keyframes bliss-conversation-enter {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  [data-bliss-conversation="true"] {
+    animation: bliss-conversation-enter 200ms cubic-bezier(.2,.75,.25,1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bliss-contact-sheet[data-state="open"] {
+    animation: bliss-conversation-enter 240ms cubic-bezier(.2,.75,.25,1);
+  }
+}

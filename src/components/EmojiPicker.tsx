@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Smile, Search, Star, X, Clock3 } from 'lucide-react';
+import { Smile, Search, Star, X, Clock3, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useEmojiHistory } from '@/contexts/emoji-history-state';
-import { EMOJI_PACKS, normalizeEmojiPack } from '@/lib/emoji/packs';
+import { EMOJI_CATALOG, EMOJI_PACKS, normalizeEmojiPack } from '@/lib/emoji/packs';
 import { EmojiGlyph } from '@/components/emoji/PackedEmoji';
 import { emojiItem, MAX_FAVOURITE_EMOJI, searchEmoji } from '@/lib/emoji-history';
 
@@ -18,9 +18,6 @@ interface EmojiPickerProps {
 type Collection = 'recent' | 'favourites' | 'all';
 
 const PAGE_SIZE = 120;
-const collections: {id:Collection;label:string}[]=[
-  {id:'recent',label:'Recent'},{id:'favourites',label:'Favourites'},{id:'all',label:'All'},
-];
 
 export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocusComposer }: EmojiPickerProps) => {
   const [open, setOpen] = useState(false);
@@ -35,8 +32,7 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
-  const recentRef = useRef<HTMLButtonElement>(null);
-  const allRef = useRef<HTMLButtonElement>(null);
+  const browseRef = useRef<HTMLSelectElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   // A transient toast can be Radix's newest dismissable layer. Give Escape
@@ -128,7 +124,7 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
         </Button>
       </PopoverTrigger>
       <PopoverContent ref={panelRef} side="top" align="end" collisionPadding={8}
-        className="w-[min(22rem,calc(100vw-1rem))] max-h-[min(25rem,var(--radix-popover-content-available-height))] flex flex-col overflow-y-auto overscroll-contain rounded-xl p-0"
+        className="w-[min(23rem,calc(100vw-1rem))] max-h-[min(26rem,var(--radix-popover-content-available-height))] flex flex-col overflow-y-auto overscroll-contain rounded-2xl p-0"
         aria-label="Emoji picker"
         onOpenAutoFocus={event=>{
           if(openedFromComposer.current){event.preventDefault();onFocusComposer();}
@@ -139,56 +135,57 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
         }}
         onEscapeKeyDown={() => { explicitClose.current = document.activeElement?.hasAttribute("data-emoji-keep-open") ?? false; }}
         onCloseAutoFocus={event => { if (explicitClose.current) { event.preventDefault(); onFocusComposer(); } }}>
-        <div className="shrink-0 space-y-2 border-b border-border px-2.5 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex-1 text-sm font-semibold">Emoji</span>
-            <select aria-label="Emoji pack" value={emojiPack} onChange={e => setEmojiPack(normalizeEmojiPack(e.target.value))}
-              className="min-h-11 max-w-[60%] rounded-lg border border-input bg-background px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+        <div className="shrink-0 space-y-1.5 border-b border-border px-2 py-2">
+          <div className="flex items-center gap-1">
+            <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-muted px-2.5 focus-within:ring-2 focus-within:ring-ring">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <input ref={searchRef} value={query} onChange={e => changeQuery(e.target.value)} aria-label="Search emoji" placeholder="Search emoji"
+                className="min-h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" />
+              {query && <button type="button" aria-label="Clear emoji search" onClick={()=>{searchRef.current?.focus({preventScroll:true});changeQuery('');}}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-background focus-visible:outline focus-visible:outline-2"><X className="h-4 w-4"/></button>}
+            </label>
+            <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" aria-label="Close emoji picker"
+              onClick={() => { explicitClose.current = true; setOpen(false); }}><X className="h-5 w-5" /></Button>
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <select ref={browseRef} aria-label="Emoji collection or category" value={searching ? "search" : collection === "all" ? "category:" + category : collection}
+              onChange={event=>{
+                const next = event.target.value;
+                if (next === "recent" || next === "favourites") browse(next);
+                else if (next.startsWith("category:")) { setCategory(next.slice(9)); browse("all"); }
+              }}
+              className="min-h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+              {searching && <option value="search" disabled>Search results</option>}
+              <option value="recent">Recent</option>
+              <option value="favourites">Favourites</option>
+              <optgroup label="All emoji">
+                {EMOJI_CATALOG.map(group => <option key={group.label} value={"category:" + group.label}>{group.label}</option>)}
+              </optgroup>
+            </select>
+            <select aria-label="Emoji pack" title="Emoji pack" value={emojiPack} onChange={e => setEmojiPack(normalizeEmojiPack(e.target.value))}
+              className="min-h-10 min-w-0 max-w-[34%] rounded-lg border border-input bg-background px-2 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
               {EMOJI_PACKS.map(pack => <option key={pack.id} value={pack.id}>{pack.label}</option>)}
             </select>
-            <Button type="button" size="icon" variant="ghost" className="h-11 w-11 shrink-0" aria-label="Close emoji picker"
-              onClick={() => { explicitClose.current = true; setOpen(false); }}><X className="h-4 w-4" /></Button>
-          </div>
-          <label className="flex items-center gap-2 rounded-lg border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring">
-            <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <input ref={searchRef} value={query} onChange={e => changeQuery(e.target.value)} aria-label="Search emoji" placeholder="Search or paste an emoji"
-              className="min-h-10 min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
-            {query && <button type="button" aria-label="Clear emoji search" onClick={()=>{searchRef.current?.focus({preventScroll:true});changeQuery('');}}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2"><X className="h-4 w-4"/></button>}
-          </label>
-          <div className="flex items-center gap-1.5">
-            <div role="group" aria-label="Emoji collection" className="grid min-w-0 flex-1 grid-cols-3 rounded-xl border border-border bg-muted p-0.5">
-              {collections.map(tab=><button key={tab.id} ref={tab.id==='recent'?recentRef:tab.id==='all'?allRef:undefined} type="button"
-                aria-pressed={activeCollection===tab.id} onClick={()=>browse(tab.id)}
-                className={`min-h-11 min-w-0 rounded-lg px-0.5 text-xs font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${activeCollection===tab.id?'bg-card text-foreground shadow-sm ring-1 ring-border':'text-muted-foreground hover:bg-card/70 hover:text-foreground'}`}>
-                {tab.label}
-              </button>)}
-            </div>
-            <Button ref={editRef} type="button" variant={editing?'secondary':'ghost'} aria-label={editing?'Done editing emoji favourites':'Edit emoji favourites'}
-              aria-pressed={editing} className={`h-11 shrink-0 gap-1 px-2 text-xs ${editing?'bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]':''}`}
-              title={editing?'Done editing favourites':'Edit favourites'} onClick={()=>{setEditing(value=>!value);}}>
-              <Star aria-hidden="true" className={editing?'fill-current':''}/>{editing?'Done':'Edit'}
+            <Button ref={editRef} type="button" size="icon" variant={editing?'secondary':'ghost'} aria-label={editing?'Done editing emoji favourites':'Edit emoji favourites'}
+              aria-pressed={editing} className={`h-10 w-10 shrink-0 ${editing?'bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]':''}`}
+              title={editing?'Done editing favourites':'Edit favourites'} onClick={()=>setEditing(value=>!value)}>
+              <Pencil aria-hidden="true" className="h-4 w-4"/>
             </Button>
           </div>
-          {!searching && activeCollection==='all' && <select aria-label="Emoji category" value={category}
-            onChange={event=>{setCategory(event.target.value);setPageSizes({});if(scrollRef.current)scrollRef.current.scrollTop=0;}}
-            className="min-h-10 w-full rounded-lg border border-input bg-background px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-            {groups.map(group=><option key={group.label} value={group.label}>{group.label} ({group.items.length})</option>)}
-          </select>}
         </div>
-        <div ref={scrollRef} onKeyDown={navigateGrid} className="min-h-[5rem] flex-1 overflow-y-auto overscroll-contain px-2 py-1.5">
+        <div ref={scrollRef} onKeyDown={navigateGrid} className="min-h-[4.5rem] flex-1 overflow-y-auto overscroll-contain px-2 py-1.5">
           {editing && <p className="px-1 py-2 text-xs leading-relaxed text-muted-foreground" role="status">
             {history.favourites.length>=MAX_FAVOURITE_EMOJI?'Favourite limit reached. Remove one to add another.':'Choose emoji to add or remove favourites. Nothing is inserted while editing.'}
           </p>}
           {!editing && activeCollection==='recent' && history.recent.length>0 && <div className="flex justify-end">
             <Button variant="ghost" type="button" className="min-h-11 px-2 text-xs text-muted-foreground" onClick={()=>{
-              recentRef.current?.focus({preventScroll:true});clearRecent();
+              browseRef.current?.focus({preventScroll:true});clearRecent();
             }}>Clear recent</Button>
           </div>}
           {visibleGroups.map(group => (
             <section key={group.label} aria-label={group.label} className="mb-1">
               <h4 className="px-1 py-1.5 text-xs font-semibold text-muted-foreground">{group.label}</h4>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-0.5">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(42px,1fr))] gap-0.5">
                 {group.items.slice(0,pageSizes[group.label]??PAGE_SIZE).map(({ emoji, name }) => {
                   const favourite=favourites.has(emoji);
                   return <button key={emoji} type="button" data-emoji-tile aria-label={editing?`${favourite?'Remove':'Add'} ${name} ${emoji} ${favourite?'from':'to'} favourites`:`Insert ${name} ${emoji}`}
@@ -216,7 +213,7 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
           {!visibleGroups.length && <div className="flex flex-col items-center gap-2 px-2 py-5 text-center text-sm text-muted-foreground">
             <div role="status" className="flex flex-col items-center gap-2">{activeCollection==='recent'? <><Clock3 className="h-5 w-5" aria-hidden="true"/>No recent emojis yet.</>:
               activeCollection==='favourites'? <><Star className="h-5 w-5" aria-hidden="true"/>No favourite emojis yet.</> : 'No matching emoji.'}</div>
-            {!searching && activeCollection!=='all' && <Button type="button" variant="outline" className="h-11" onClick={()=>{browse('all');if(activeCollection==='favourites'){setEditing(true);editRef.current?.focus({preventScroll:true});}else allRef.current?.focus({preventScroll:true});}}>
+            {!searching && activeCollection!=='all' && <Button type="button" variant="outline" className="h-11" onClick={()=>{browse('all');if(activeCollection==='favourites'){setEditing(true);editRef.current?.focus({preventScroll:true});}else browseRef.current?.focus({preventScroll:true});}}>
               {activeCollection==='favourites'?'Choose favourites':'Browse all'}
             </Button>}
           </div>}

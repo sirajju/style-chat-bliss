@@ -175,7 +175,7 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
         if (handoff.current) event.preventDefault();
         else if (origin.current?.isConnected) { event.preventDefault(); origin.current.focus(); }
       }} overlayClassName="bg-black/45 data-[state=closed]:hidden" closeClassName="right-3 top-2 grid h-11 w-11 place-items-center rounded-lg opacity-100 data-[state=open]:bg-transparent hover:bg-accent [&_svg]:h-5 [&_svg]:w-5"
-        className="flex w-full flex-col gap-0 overflow-hidden bg-background p-0 sm:max-w-md data-[state=closed]:hidden motion-reduce:animate-none">
+        className="bliss-contact-sheet flex w-full flex-col gap-0 overflow-hidden bg-background p-0 sm:max-w-md data-[state=closed]:hidden motion-reduce:animate-none">
         <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-16 text-left">
           <SheetTitle>Contact info</SheetTitle>
           <SheetDescription className="sr-only">Profile, shared media and settings for {name || "this contact"}</SheetDescription>

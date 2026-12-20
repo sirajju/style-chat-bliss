@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, X } from "lucide-react";
 import { useTheme, type Wallpaper } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
@@ -17,6 +17,7 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
   const { fetch } = useAxios<string[]>();
   const { toast } = useToast();
   const file = useRef<HTMLInputElement>(null);
+  const paletteId = useId();
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const override = chatId ? appearance.chatWallpapers?.[chatId] : undefined;
@@ -146,25 +147,22 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
               </Button>
             )}
           </div>
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Chat bubble colour">
-            {CHAT_ACCENTS.map(a => {
-              const selected = (chatAccent ?? appearance.accent) === a.id;
+          <fieldset className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            <legend className="sr-only">Chat bubble colour</legend>
+            {[{ id: null, label: "Default" }, ...CHAT_ACCENTS].map(a => {
+              const selected = chatAccent === a.id;
               return (
-                <button
-                  key={a.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={a.label}
-                  title={a.label}
-                  onClick={() => chooseChatAccent(a.id)}
-                  className={`grid h-7 w-7 place-items-center rounded-full ${a.swatch} text-white ${selected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : "opacity-80 hover:opacity-100"}`}
-                >
-                  {selected && <Check className="h-3.5 w-3.5" />}
-                </button>
+                <label key={a.id ?? "default"} data-state={selected ? "checked" : "unchecked"} data-chat-accent={a.id ?? undefined}
+                  className={`bliss-appearance-choice relative flex cursor-pointer flex-col items-center gap-1 rounded-xl border p-2 text-xs ${selected ? "border-[var(--bliss-focus)] ring-1 ring-[var(--bliss-focus)]" : "border-border hover:bg-muted"}`}>
+                  <input type="radio" name={paletteId} className="sr-only" checked={selected} onChange={()=>chooseChatAccent(a.id)} aria-label={a.id === null ? "Default, follows app theme" : a.label} value={a.id ?? "default"}/>
+                  <span className="grid h-8 w-10 place-items-center rounded-xl rounded-br-sm border border-[var(--bliss-own-border)] bg-[var(--bliss-own-bg)] text-[var(--bliss-own-fg)]" aria-hidden="true">
+                    {selected ? <Check className="h-4 w-4" strokeWidth={2.5}/> : <span className="h-1.5 w-5 rounded-full bg-current opacity-30"/>}
+                  </span>
+                  <span className="max-w-full truncate">{a.label}</span>
+                </label>
               );
             })}
-          </div>
+          </fieldset>
         </div>
       )}
     </div>

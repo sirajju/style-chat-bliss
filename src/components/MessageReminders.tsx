@@ -12,7 +12,7 @@ export type ReminderView = { kind: "list" } | { kind: "edit"; target: ReminderRe
 type Controller = ReturnType<typeof useMessageReminders>;
 
 export function ReminderListButton({ dueCount, onClick, disabled }: { dueCount: number; onClick: (origin: HTMLElement) => void; disabled?: boolean }) {
-  return <button type="button" disabled={disabled} onClick={e=>onClick(e.currentTarget)} className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-foreground hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2 disabled:opacity-50">
+  return <button type="button" data-reminder-trigger disabled={disabled} onClick={e=>onClick(e.currentTarget)} className="mb-1 flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-foreground hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2 disabled:opacity-50">
     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Bell className="h-5 w-5" aria-hidden="true"/></span>
     <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Reminders</span><span className="block text-xs text-muted-foreground">{dueCount ? "Ready to review" : "Revisit important messages"}</span></span>
     {dueCount>0 && <span className="rounded-full bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground" aria-label={dueCount+" due"}>{dueCount}</span>}

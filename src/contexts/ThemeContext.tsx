@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 import { normalizeEmojiPack, type EmojiPack } from '@/lib/emoji/packs';
 
+import { syncSystemBars } from "@/lib/android-system-ui";
+
 const EMOJI_PACK_KEY = 'bliss.emoji-pack';
 
 type Theme = 'dark' | 'light' | 'system';
@@ -94,7 +96,14 @@ export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props
     root.classList.toggle('light', !dark);
     root.dataset.accent = appearance.accent;
     root.dataset.chatText = appearance.fontSize;
+    syncSystemBars();
   }, [dark, appearance.accent, appearance.fontSize]);
+
+  useEffect(() => {
+    // The OS may restore bar appearance when returning from a native activity.
+    window.addEventListener("bliss:android-resume", syncSystemBars);
+    return () => window.removeEventListener("bliss:android-resume", syncSystemBars);
+  }, []);
 
   const persist = useCallback((next: Appearance) => {
     try {

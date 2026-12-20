@@ -14,7 +14,11 @@ test("mobile and native launch directly into the authenticated app flow", () => 
 test("native entry and keyboard configuration remain app-oriented", () => {
   const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
   const cap = JSON.parse(read("capacitor.config.json"));
-  assert.equal(cap.android.adjustMarginsForEdgeToEdge, "auto");
+  assert.equal(cap.android.adjustMarginsForEdgeToEdge, "disable");
+  const native = read("android/app/src/main/java/app/bliss/messenger/MainActivity.java");
+  assert.match(native, /WindowInsetsCompat\.Type\.ime\(\)/);
+  assert.match(native, /Math\.max\(bars\.bottom, ime\.bottom\)/);
+  assert.match(native, /WindowInsetsCompat\.CONSUMED/);
   assert.equal(cap.android.captureInput, false);
   assert.equal(cap.server.cleartext, false);
   assert.match(read("android/app/src/main/AndroidManifest.xml"), /android:windowSoftInputMode="adjustResize"/);

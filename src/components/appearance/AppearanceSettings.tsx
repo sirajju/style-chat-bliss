@@ -3,7 +3,7 @@ import { useId, type ReactNode } from "react";
 import { useTheme, type FontSize } from "@/contexts/ThemeContext";
 import { ACCENTS } from "@/lib/appearance";
 import { THEME_MODES } from "@/lib/theme-modes";
-import { EMOJI_PACKS } from "@/lib/emoji/packs";
+import { EMOJI_PACKS, normalizeEmojiPack } from "@/lib/emoji/packs";
 import { EmojiGlyph } from "@/components/emoji/PackedEmoji";
 import { WallpaperPicker } from "./WallpaperPicker";
 
@@ -22,10 +22,6 @@ function Choice({ name, value, checked, select, children, className = "", label 
       {children}
     </label>
   );
-}
-
-function CheckMark({ selected, className = "" }: { selected: boolean; className?: string }) {
-  return <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full ${selected ? "bg-[var(--bliss-focus)] text-background dark:text-slate-950" : "border border-[var(--bliss-control-border)]"} ${className}`} aria-hidden="true">{selected && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}</span>;
 }
 
 /** Shared appearance preferences with a live chat preview and compact controls. */
@@ -75,15 +71,14 @@ export function AppearanceSettings({ signedIn }: { signedIn: boolean }) {
         </fieldset>
         <fieldset className="min-w-0">
           <legend className="mb-2 text-sm font-semibold">Emoji pack</legend>
-          <div className="grid grid-cols-3 gap-2">
-            {EMOJI_PACKS.map(pack => (
-              <Choice key={pack.id} name={id + "-emoji"} value={pack.id} checked={emojiPack === pack.id} select={() => setEmojiPack(pack.id)}
-                label={pack.label} className="flex min-w-0 flex-col items-center gap-1.5 border border-border px-1.5 py-2.5">
-                <span aria-hidden="true" className="flex gap-1 text-2xl leading-none"><EmojiGlyph emoji="😀" pack={pack.id} /><EmojiGlyph emoji="❤️" pack={pack.id} /></span>
-                <span className="text-xs font-medium">{pack.label}</span>
-                <CheckMark selected={emojiPack === pack.id} />
-              </Choice>
-            ))}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <select aria-label="Emoji pack" value={emojiPack} onChange={event=>setEmojiPack(normalizeEmojiPack(event.target.value))}
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+              {EMOJI_PACKS.map(pack=><option key={pack.id} value={pack.id}>{pack.label}</option>)}
+            </select>
+            <div aria-label="Emoji pack preview" className="flex shrink-0 gap-1.5 rounded-xl bg-muted px-2.5 py-2 text-2xl leading-none">
+              <EmojiGlyph emoji="😀" pack={emojiPack}/><EmojiGlyph emoji="❤️" pack={emojiPack}/><EmojiGlyph emoji="🫢" pack={emojiPack}/>
+            </div>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">On this device only. <a className="underline" href="emoji-licenses/twemoji.txt" target="_blank" rel="noreferrer">Twemoji</a> · <a className="underline" href="emoji-licenses/noto.txt" target="_blank" rel="noreferrer">Noto</a> licenses</p>
         </fieldset>

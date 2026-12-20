@@ -1,6 +1,18 @@
 package app.bliss.messenger;
 
 import android.os.Bundle;
+import android.os.Build;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import androidx.core.graphics.Insets;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import android.content.Intent;
 import android.net.Uri;
 import androidx.activity.OnBackPressedCallback;
@@ -13,6 +25,7 @@ public class MainActivity extends BridgeActivity {
     private int backGeneration = 0;
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(BlissSystemUiPlugin.class);
         registerPlugin(BlissSecurityPlugin.class);
         registerPlugin(BlissBiometricPlugin.class);
         registerPlugin(BlissNotificationsPlugin.class);
@@ -24,6 +37,7 @@ public class MainActivity extends BridgeActivity {
             setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
         }
         super.onCreate(savedInstanceState);
+        configureWindowInsets();
         allowServerSessionCookie();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -31,6 +45,51 @@ public class MainActivity extends BridgeActivity {
                 dispatchBlissBack();
             }
         });
+    }
+
+    /**
+     * One owner for system and IME insets. Android 15 enforces edge-to-edge;
+     * the WebView must actually shrink above the keyboard, not merely move
+     * its content with a JS transform. Capacitor margin handling is disabled.
+     */
+    private void configureWindowInsets() {
+        Window window = getWindow();
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        View content = findViewById(android.R.id.content);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+                Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+                view.setPadding(Math.max(bars.left, ime.left), bars.top,
+                    Math.max(bars.right, ime.right), Math.max(bars.bottom, ime.bottom));
+                // The WebView is already inset, so do not apply these twice.
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(content);
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, true);
+        }
+        boolean dark = (getResources().getConfiguration().uiMode
+            & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        applySystemBarColor(Color.parseColor(dark ? "#134e4a" : "#0f766e"));
+    }
+
+    void applySystemBarColor(int color) {
+        Window window = getWindow();
+        View content = findViewById(android.R.id.content);
+        content.setBackgroundColor(color);
+        window.setStatusBarColor(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Color.TRANSPARENT : color);
+        window.setNavigationBarColor(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? Color.TRANSPARENT : color);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setStatusBarContrastEnforced(false);
+            window.setNavigationBarContrastEnforced(false);
+        }
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, content);
+        boolean darkIcons = ColorUtils.calculateLuminance(color) > 0.179;
+        controller.setAppearanceLightStatusBars(darkIcons);
+        controller.setAppearanceLightNavigationBars(darkIcons);
     }
 
     @Override

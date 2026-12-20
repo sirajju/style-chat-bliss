@@ -676,10 +676,10 @@ async function emojiChecks(viewport, mode) {
   await p.getByRole("button",{name:/Theme Mode, colour/}).click();
   const appearance = p.getByRole("dialog",{name:"Theme",exact:true});
   const choices = appearance.getByRole("group",{name:"Emoji pack"});
-  const twRadio = choices.getByRole("radio",{name:/Twemoji/});
-  assert.equal(await twRadio.isChecked(),true);
-  await twRadio.focus(); await p.keyboard.press("ArrowDown");
-  assert.equal(await choices.getByRole("radio",{name:/Noto/}).isChecked(),true);
+  const packChoice = choices.getByRole("combobox",{name:"Emoji pack"});
+  assert.equal(await packChoice.inputValue(),"twemoji");
+  await packChoice.focus(); await p.keyboard.press("ArrowDown");
+  assert.equal(await packChoice.inputValue(),"noto");
   assert.equal(await p.evaluate(()=>localStorage.getItem("bliss.emoji-pack")),"noto");
   await p.waitForTimeout(250); await shot(p,`theme-new-${viewport.width}-${mode}`);
   await p.context().close();
@@ -1825,8 +1825,7 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
   const trigger=p.getByRole("button",{name:"Choose emoji"});
   const composer=p.getByRole("textbox",{name:"Message",exact:true});
   const search=picker.getByRole("textbox",{name:"Search emoji"});
-  const recent=picker.getByRole("button",{name:"Recent",exact:true});
-  const favourites=picker.getByRole("button",{name:"Favourites",exact:true});
+  const browse=picker.getByRole("combobox",{name:"Emoji collection or category"});
   const edit=picker.getByRole("button",{name:"Edit emoji favourites",exact:true});
   const done=picker.getByRole("button",{name:"Done editing emoji favourites",exact:true});
   const open=async(name=chats[0].name)=>{
@@ -1839,13 +1838,13 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
   const labels=async()=>picker.locator('button[aria-label^="Insert "]').evaluateAll(els=>els.map(e=>e.getAttribute("aria-label")));
   try{
     await open();
-    assert.equal(await picker.getByRole("button",{name:"All",exact:true}).getAttribute("aria-pressed"),"true");
+    assert.match(await browse.inputValue(),/^category:/);
     await composer.fill("ab");await composer.evaluate(e=>e.setSelectionRange(1,1));
     await search.fill("heart red");
     const heart=picker.getByRole("button",{name:"Insert red heart ❤️",exact:true});
     await heart.click();
     assert.equal(await composer.inputValue(),"a❤️b");await focusIs(composer);assert.ok(await picker.isVisible());
-    await recent.click();
+    await browse.selectOption("recent");
     assert.deepEqual(await labels(),["Insert red heart ❤️"]);
     await edit.click();
     const add=picker.getByRole("button",{name:"Add red heart ❤️ to favourites"});
@@ -1856,7 +1855,7 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
     const addNative=picker.getByRole("button",{name:"Add thumbs up: medium-light skin tone 👍🏼 to favourites"});
     assert.equal(await addNative.locator("[data-emoji-glyph]").count(),1,"expanded pack supplies a local modern glyph");
     await addNative.click();
-    await done.click();await favourites.click();
+    await done.click();await browse.selectOption("favourites");
     assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     const pack=picker.getByRole("combobox",{name:"Emoji pack"});
     await pack.selectOption("noto");
@@ -1870,10 +1869,10 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
     await p.keyboard.press("Enter");
     assert.equal(await composer.inputValue(),"a❤️👍🏼b");await focusIs(composer);
     await heart.click();assert.equal(await composer.inputValue(),"a❤️👍🏼❤️b");await focusIs(composer);
-    await recent.click();assert.deepEqual(await labels(),["Insert red heart ❤️","Insert thumbs up: medium-light skin tone 👍🏼"]);
+    await browse.selectOption("recent");assert.deepEqual(await labels(),["Insert red heart ❤️","Insert thumbs up: medium-light skin tone 👍🏼"]);
     await picker.getByRole("button",{name:"Clear recent",exact:true}).click();
-    await picker.getByText("No recent emojis yet.").waitFor();await focusIs(recent);
-    await favourites.click();
+    await picker.getByText("No recent emojis yet.").waitFor();await focusIs(browse);
+    await browse.selectOption("favourites");
     assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     await picker.getByRole("button",{name:"Close emoji picker"}).click();
     await picker.waitFor({state:"hidden"});await focusIs(composer);
@@ -1882,7 +1881,7 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
     if(viewport.width<768)await p.getByRole("button",{name:"Back to conversations"}).click();
     await p.getByText(chats[1].name,{exact:true}).click();
     await trigger.click();await picker.waitFor();
-    assert.equal(await favourites.getAttribute("aria-pressed"),"true");
+    assert.equal(await browse.inputValue(),"favourites");
     assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     assert.equal(await composer.inputValue(),"");
     // Reload retains favourites, clearing recents does not alter them.
@@ -1891,12 +1890,12 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
     const remove=picker.getByRole("button",{name:"Remove thumbs up: medium-light skin tone 👍🏼 from favourites"});
     await remove.focus();await p.keyboard.press("Enter");await focusIs(done);
     await done.click();assert.deepEqual(await labels(),["Insert red heart ❤️"]);
-    await recent.click();await picker.getByText("No recent emojis yet.").waitFor();
+    await browse.selectOption("recent");await picker.getByText("No recent emojis yet.").waitFor();
     account="emoji-history-b";
     await open();
-    assert.equal(await picker.getByRole("button",{name:"All",exact:true}).getAttribute("aria-pressed"),"true");
-    await favourites.click();await picker.getByText("No favourite emojis yet.").waitFor();
-    await recent.click();await picker.getByText("No recent emojis yet.").waitFor();
+    assert.match(await browse.inputValue(),/^category:/);
+    await browse.selectOption("favourites");await picker.getByText("No favourite emojis yet.").waitFor();
+    await browse.selectOption("recent");await picker.getByText("No recent emojis yet.").waitFor();
     account="emoji-history-a";
     await open();assert.deepEqual(await labels(),["Insert red heart ❤️"]);
     assert.equal(sends,0,"emoji preference and insertion actions must not send any message");
@@ -2196,7 +2195,7 @@ async function reminderChecks(viewport, mode) {
     await dialog().waitFor({state:"hidden"});
     await p.locator('[data-message="1"]').waitFor();
     if(viewport.width<768)await p.getByRole("button",{name:"Back to conversations"}).click();
-    await p.getByRole("button",{name:/^Reminders/}).click();
+    await p.getByRole("button",{name:/^(Message reminders|Reminders)/i}).click();
     await dialog().getByRole("button",{name:"Cancel reminder",exact:true}).click();
     await dialog().getByText("No reminders yet",{exact:true}).waitFor();
     assert.equal(writes.length,3);assert.equal(writes[2].method,"DELETE");

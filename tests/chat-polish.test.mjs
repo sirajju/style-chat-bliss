@@ -20,3 +20,10 @@ test("status indicator counts only distinct currently active authorized peers, n
   assert.equal(activePeerStatusCount(items,now+86400),0);
   assert.equal(activeStatus({author:"c",created:now,own:undefined},now),false);
 });
+
+test("keyboard viewport remains active when a picker temporarily receives focus",()=>{
+  assert.deepEqual(chatKeyboardViewport({...metrics,visualHeight:420,editable:false,previouslyOpen:true}),{height:420,top:0});
+  assert.deepEqual(chatKeyboardViewport({...metrics,layoutHeight:420,visualHeight:420,editable:false,previouslyOpen:true}),{height:420,top:0});
+  assert.equal(chatKeyboardViewport({...metrics,editable:false,previouslyOpen:true}),null);
+  assert.equal(chatKeyboardViewport({...metrics,visualHeight:420,editable:false,previouslyOpen:true,scale:1.5}),null);
+});

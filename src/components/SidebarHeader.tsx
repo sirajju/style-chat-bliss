@@ -22,6 +22,7 @@ interface SidebarHeaderProps {
   onPanelChange: (panel: ActivePanel) => void;
   /** Extra header buttons (starred messages). */
   actions?: ReactNode;
+  secondaryAction?: ReactNode;
   onQuickSwitch?: (origin: HTMLElement) => void;
 }
 
@@ -34,6 +35,7 @@ export const SidebarHeader = ({
   activePanel, 
   onPanelChange,
   actions,
+  secondaryAction,
   onQuickSwitch
 }: SidebarHeaderProps) => {
   const { profile } = useOwnProfile(useLocation().pathname === "/preview", true, activePanel === "chat");
@@ -90,6 +92,7 @@ export const SidebarHeader = ({
           </Button>
         )}
       </div>
+        {secondaryAction}
         {onQuickSwitch && <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0 rounded-xl"
           data-quick-chat-trigger aria-label="Switch conversation" aria-keyshortcuts="Control+K Meta+K" title="Switch conversation (Ctrl/⌘+K)"
           onClick={event => onQuickSwitch(event.currentTarget)}><ArrowLeftRight className="h-5 w-5" aria-hidden="true" /></Button>}

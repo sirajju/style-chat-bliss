@@ -842,6 +842,7 @@ const Index = () => {
     requestAnimationFrame(()=>{
       if (!alive.current) return;
       if (!navigation && origin?.isConnected && origin.getClientRects().length) origin.focus({preventScroll:true});
+      else if (!navigation && document.querySelector<HTMLElement>("[data-reminder-trigger]")?.getClientRects().length) document.querySelector<HTMLElement>("[data-reminder-trigger]")?.focus({preventScroll:true});
       else document.querySelector<HTMLElement>("[data-bliss-chat-focus]")?.focus({preventScroll:true});
     });
   };
@@ -953,7 +954,7 @@ const Index = () => {
 
   return (
     <EmojiHistoryProvider account={accountId}>
-    <div data-bliss-chat-shell data-keyboard-open={keyboardViewport ? true : undefined}
+    <div data-bliss-chat-shell data-keyboard-open={keyboardViewport?.keyboardOpen ? true : undefined}
       style={keyboardViewport ? { position: "fixed", top: keyboardViewport.top, left: 0, right: 0, height: keyboardViewport.height } : undefined}
       className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background">
       <EffectLayer />
@@ -981,7 +982,7 @@ const Index = () => {
             activePanel={activePanel}
             onPanelChange={panel => { setEditProfile(false); setActivePanel(panel); }}
           />
-          <main className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
+          <main data-bliss-conversation={selectedChat && activePanel === "chat" ? true : undefined} className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
             {renderMainContent()}
           </main>
         </div>
