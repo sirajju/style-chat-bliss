@@ -26,6 +26,11 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit -p tsconfig.app.json
       - run: node --test tests/*.test.mjs
+      - name: Build isolated N0 benchmark bundle and verify inclusion
+        run: |
+          VITE_N0_BENCHMARK=1 npm run build -- --outDir dist-n0-bench
+          node scripts/verify-n0-bundle-isolation.mjs dist-n0-bench --expect-bench
+          rm -rf dist-n0-bench
       - run: npm run build:ubuntu
       - name: Verify N0 benchmark assets are excluded from production bundle
         run: node scripts/verify-n0-bundle-isolation.mjs backend/web

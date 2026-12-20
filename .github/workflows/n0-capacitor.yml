@@ -1,0 +1,45 @@
+name: N0 Capacitor benchmark release (manual)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: Build explicit benchmark web assets
+        run: |
+          VITE_N0_BENCHMARK=1 npm run build:android
+          node scripts/verify-n0-bundle-isolation.mjs backend/web --expect-bench
+      - name: Sync Capacitor
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap sync android
+      - name: Build isolated unsigned release APK
+        working-directory: android
+        run: ./gradlew assembleRelease -PblissN0Benchmark=true --no-daemon
+      - name: Verify packaged benchmark assets and record APK size
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          unzip -q "$apk" 'assets/public/*' -d "$RUNNER_TEMP/n0-apk"
+          node scripts/verify-n0-bundle-isolation.mjs "$RUNNER_TEMP/n0-apk/assets/public" --expect-bench
+          stat -c '%s bytes' "$apk"
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bliss-n0-capacitor-release-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error

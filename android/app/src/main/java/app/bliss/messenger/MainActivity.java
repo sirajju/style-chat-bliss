@@ -25,6 +25,7 @@ public class MainActivity extends BridgeActivity {
     private int backGeneration = 0;
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        if (BuildConfig.N0_BENCHMARK) registerPlugin(BlissN0BenchmarkPlugin.class);
         registerPlugin(BlissSystemUiPlugin.class);
         registerPlugin(BlissSecurityPlugin.class);
         registerPlugin(BlissBiometricPlugin.class);

@@ -63,6 +63,13 @@ Before declaring a rewrite necessary, track whether the actual pain points are s
 - Biometrics, camera/photo/doc pickers, file save, ShareSheet, system bars, Back nav — **already implemented as native plugins in `android/`**.
 - Remaining genuine native advantages to measure: cold start, idle/peak PSS, long-chat scroll latency (with real decoded media and Bliss emoji packs, not placeholders/system emoji), and future native WebRTC / A3 `FLAG_SECURE` viewer ergonomics.
 
+## Readiness audit follow-up (post-de95e2d)
+- Capacitor v1 uses the complete independent dataset ID sequence (all 500 non-virtualized rows), then checks exact per-intersecting-row media URL and packed glyph sequence against the original text and selected atlas. Revalidates the viewport after decode. One deadline bounds row discovery, decoding and frame scheduling; failed or timed-out attempts emit failure, not readiness.
+- New Node tests cover sequence omissions/duplicates/order and stalled/rejected/cancelled readiness promises. Ubuntu CI now builds and checks benchmark inclusion as well as separately checking production exclusion.
+- Added a manual `N0 Capacitor benchmark release (manual)` workflow: builds with `VITE_N0_BENCHMARK=1`, syncs Capacitor, assembles an unsigned release APK with `-PblissN0Benchmark=true` and checks the packaged assets. Isolated application ID `app.bliss.messenger.benchmark`; sign locally for device installation. No production Firebase setup or accounts needed.
+- Added benchmark-only native `reportFullyDrawn()` bridge. It waits for Android WebView visual state and two animation callbacks after successful JS readiness, then emits `BLISS_N0_OS_READY`; verify Android `Fully drawn` log for the isolated package on a real device. Normal builds never register this bridge. The native callback is bounded independently and failure is logged separately from JS readiness.
+- This is source-level instrumentation, not device evidence. Workflow execution, OS timing validation, runtime DOM/decoder fault injection and physical comparison remain pending; the N0 gate count is unchanged. The independent glyph expectation uses the same production tokenizer and atlas mapping, not an independent Unicode implementation.
+
 ## 5. Remaining N0 Acceptance Gates (2/11 Closed, 2 Partial)
 - [x] Equivalent Capacitor release APK *(unsigned `app-release-unsigned.apk` built cleanly: `9,903,135` B; debug-key signing locally only if installing side-by-side)*
 - [ ] Native and Capacitor cold-start measurements (TTID + TTFD, 3+ repeated runs, median + tail) — *instrumentation implemented on both; blocked on USB device*

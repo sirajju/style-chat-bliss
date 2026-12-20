@@ -1,10 +1,14 @@
 apply plugin: 'com.android.application'
 
+def n0Benchmark = providers.gradleProperty('blissN0Benchmark').orNull == 'true'
+
 android {
+    buildFeatures { buildConfig true }
     namespace "app.bliss.messenger"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "app.bliss.messenger"
+        applicationId = n0Benchmark ? "app.bliss.messenger.benchmark" : "app.bliss.messenger"
+        buildConfigField "boolean", "N0_BENCHMARK", n0Benchmark.toString()
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
