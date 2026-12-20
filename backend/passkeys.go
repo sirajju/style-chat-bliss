@@ -15,6 +15,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -37,7 +38,9 @@ var (
 	passkeyTransportsSet = map[string]bool{
 		"usb": true, "nfc": true, "ble": true, "smart-card": true, "hybrid": true, "internal": true,
 	}
-	errInvalidPasskey = errors.New("invalid passkey")
+var (
+	errInvalidPasskey      = errors.New("invalid passkey")
+	errPasskeyIPNotAllowed = errors.New("passkey IP not allowed")
 )
 
 func migratePasskeySchema(db *sql.DB) error {
@@ -110,31 +113,83 @@ func (s *server) assetLinks(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func hostWithoutPort(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		return strings.ToLower(strings.Trim(h, "[]"))
+	}
+	return strings.ToLower(strings.Trim(raw, "[]"))
+}
+
+func validPasskeyRPID(host string) (string, error) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return "", errors.New("passkey origin not configured")
+	}
+	if net.ParseIP(host) != nil {
+		return "", errPasskeyIPNotAllowed
+	}
+	if !passkeyRPIDRe.MatchString(host) {
+		return "", errors.New("invalid passkey rpId")
+	}
+	return host, nil
+}
+
+func extraOriginRPID(r *http.Request) string {
+	_, extraHosts, err := extraOrigins()
+	if err != nil || len(extraHosts) == 0 {
+		return ""
+	}
+	allowed := make(map[string]bool, len(extraHosts))
+	for _, h := range extraHosts {
+		allowed[hostWithoutPort(h)] = true
+	}
+	for _, candidate := range []string{
+		strings.SplitN(r.Header.Get("X-Forwarded-Host"), ",", 2)[0],
+		r.Host,
+	} {
+		h := hostWithoutPort(candidate)
+		if h != "" && allowed[h] {
+			if valid, err := validPasskeyRPID(h); err == nil {
+				return valid
+			}
+		}
+	}
+	return ""
+}
+
 func passkeyRPID(r *http.Request) (string, error) {
 	if explicit := strings.ToLower(strings.TrimSpace(os.Getenv("BLISS_PASSKEY_RP_ID"))); explicit != "" {
-		if !passkeyRPIDRe.MatchString(explicit) {
-			return "", errors.New("invalid BLISS_PASSKEY_RP_ID")
-		}
-		return explicit, nil
+		return validPasskeyRPID(explicit)
 	}
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin != "" && allowedOrigin(origin) && !appOrigin(origin) {
 		if u, err := url.Parse(origin); err == nil {
-			host := strings.ToLower(u.Hostname())
-			if passkeyRPIDRe.MatchString(host) {
-				return host, nil
+			if valid, err := validPasskeyRPID(u.Hostname()); err == nil {
+				return valid, nil
 			}
 		}
+	}
+	if extra := extraOriginRPID(r); extra != "" {
+		return extra, nil
 	}
 	if base := strings.TrimSpace(os.Getenv("BLISS_ORIGIN")); base != "" {
 		if u, err := url.Parse(base); err == nil {
-			host := strings.ToLower(u.Hostname())
-			if passkeyRPIDRe.MatchString(host) {
-				return host, nil
-			}
+			return validPasskeyRPID(u.Hostname())
 		}
 	}
 	return "", errors.New("passkey origin not configured")
+}
+
+func failPasskeyRPID(w http.ResponseWriter, err error) {
+	if errors.Is(err, errPasskeyIPNotAllowed) {
+		fail(w, 400, "PASSKEY_IP_NOT_ALLOWED")
+		return
+	}
+	fail(w, 400, "PASSKEY_NOT_CONFIGURED")
 }
 
 func passkeyOriginValid(clientOrigin, rpID string) bool {
@@ -543,7 +598,7 @@ func parseAttestation(b64, rpID, rawID string) (credID string, spki []byte, sign
 func (s *server) passkeyRegisterOptions(w http.ResponseWriter, r *http.Request, u user) {
 	rpID, err := passkeyRPID(r)
 	if err != nil {
-		fail(w, 400, "PASSKEY_NOT_CONFIGURED")
+		failPasskeyRPID(w, err)
 		return
 	}
 	var count int
@@ -742,7 +797,7 @@ func (s *server) passkeyDelete(w http.ResponseWriter, r *http.Request, u user) {
 func (s *server) passkeyLoginOptions(w http.ResponseWriter, r *http.Request) {
 	rpID, err := passkeyRPID(r)
 	if err != nil {
-		fail(w, 400, "PASSKEY_NOT_CONFIGURED")
+		failPasskeyRPID(w, err)
 		return
 	}
 	cid, challenge, err := s.issuePasskeyChallenge(r, "", "login", rpID)

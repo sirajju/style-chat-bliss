@@ -149,6 +149,8 @@ function passkeyErrorMessage(code: string | undefined, fallback: string): string
   switch (code) {
     case "PASSKEY_NOT_CONFIGURED":
       return "Passkeys are not configured on this server (set BLISS_ORIGIN to an HTTPS domain).";
+    case "PASSKEY_IP_NOT_ALLOWED":
+      return "Passkeys require an HTTPS domain name (not an IP address). Connect via your HTTPS domain or set BLISS_PASSKEY_RP_ID on the server.";
     case "PASSKEY_LIMIT_REACHED":
       return "You can save up to 10 passkeys on your account.";
     case "PASSKEY_ALREADY_EXISTS":

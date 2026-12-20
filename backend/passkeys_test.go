@@ -357,3 +357,45 @@ func TestChatsIncludeLastSenderName(t *testing.T) {
 		t.Fatalf("chat ab missing from /chats: %s", w.Body.String())
 	}
 }
+
+func TestPasskeyRPIDUsesExtraOriginForAndroidAndRejectsIP(t *testing.T) {
+	t.Setenv("BLISS_ORIGIN", "https://192.168.1.230")
+	t.Setenv("BLISS_EXTRA_ORIGINS", "https://chat.example.test")
+	t.Setenv("BLISS_APP_ORIGINS", "https://localhost")
+	t.Setenv("BLISS_PASSKEY_RP_ID", "")
+	s := fixture(t)
+
+	// Android calling through the extra HTTPS domain must receive that domain as rpId.
+	r := httptest.NewRequest("POST", "/auth/passkey/login/options", strings.NewReader("{}"))
+	r.Host = "chat.example.test"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "https://localhost")
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"rpId":"chat.example.test"`) {
+		t.Fatalf("expected rpId chat.example.test via Host, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// X-Forwarded-Host matching BLISS_EXTRA_ORIGINS also works behind a proxy.
+	r2 := httptest.NewRequest("POST", "/auth/passkey/login/options", strings.NewReader("{}"))
+	r2.Host = "127.0.0.1:8090"
+	r2.Header.Set("X-Forwarded-Host", "chat.example.test")
+	r2.Header.Set("Content-Type", "application/json")
+	r2.Header.Set("Origin", "https://localhost")
+	w2 := httptest.NewRecorder()
+	s.routes().ServeHTTP(w2, r2)
+	if w2.Code != 200 || !strings.Contains(w2.Body.String(), `"rpId":"chat.example.test"`) {
+		t.Fatalf("expected rpId chat.example.test via X-Forwarded-Host, got %d: %s", w2.Code, w2.Body.String())
+	}
+
+	// Bare IP origin without a domain must fail cleanly instead of issuing an invalid rpId.
+	r3 := httptest.NewRequest("POST", "/auth/passkey/login/options", strings.NewReader("{}"))
+	r3.Host = "192.168.1.230"
+	r3.Header.Set("Content-Type", "application/json")
+	r3.Header.Set("Origin", "https://localhost")
+	w3 := httptest.NewRecorder()
+	s.routes().ServeHTTP(w3, r3)
+	if w3.Code != 400 || !strings.Contains(w3.Body.String(), "PASSKEY_IP_NOT_ALLOWED") {
+		t.Fatalf("expected 400 PASSKEY_IP_NOT_ALLOWED, got %d: %s", w3.Code, w3.Body.String())
+	}
+}
