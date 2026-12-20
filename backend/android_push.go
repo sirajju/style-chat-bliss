@@ -39,7 +39,7 @@ CREATE INDEX IF NOT EXISTS android_push_due ON android_push_jobs(retry,expires);
 
 var (
 	fcmProjectPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{4,62}$`)
-	fcmTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_:.~-]{20,4096}$`)
+	fcmTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_:.~-]+$`)
 	pushBindingPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 )
 
@@ -126,7 +126,7 @@ func(s *server) androidPushSettings(w http.ResponseWriter,r *http.Request,u user
 		if s.fcm==nil{fail(w,503,"ANDROID_PUSH_UNAVAILABLE");return}
 		var x struct{Token string `json:"token"`;Binding string `json:"binding"`;Refresh bool `json:"refresh"`}
 		if !decode(w,r,&x){return}
-		if !fcmTokenPattern.MatchString(x.Token)||!pushBindingPattern.MatchString(x.Binding){fail(w,400,"INVALID_SUBSCRIPTION");return}
+		if len(x.Token)<20||len(x.Token)>4096||!fcmTokenPattern.MatchString(x.Token)||!pushBindingPattern.MatchString(x.Binding){fail(w,400,"INVALID_SUBSCRIPTION");return}
 		tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{fail(w,500,"PUSH_FAILED");return};defer tx.Rollback()
 		if x.Refresh {
             result,err:=tx.ExecContext(ctx,"UPDATE android_push_devices SET token=? WHERE session=? AND binding=?",x.Token,session,x.Binding)

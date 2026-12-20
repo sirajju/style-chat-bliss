@@ -367,3 +367,9 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 ## A1 native Android background alerts
 - Optional, session-bound FCM HTTP v1 transport with expiring/coalesced generic alert jobs, existing mute/archive/block checks, native Android notification channels, runtime permission, Settings opt-in, token reconciliation, logout/server-switch cleanup and call refresh on resume. Browser Web Push remains independent. No plaintext, identity or encryption keys sent to Google.
 - Both the APK and Go server need operator-supplied Firebase configuration; neither is enabled by default. No local tests/build or deployment requested. See [configuration and acceptance](ANDROID.md#a1-optional-native-background-notifications-december-20-2026). Next A1 increment: native camera/gallery/share handling and physical-device QA before A2/A3 trust changes; groups remain deferred.
+
+
+## A1 native camera/gallery integration
+- Native system gallery, full-size photo capture, bounded private transient staging, consented preview/caption flow and status support without changing server chat/privacy/encryption semantics. Old APK/browser input path preserved. See [Android implementation and outstanding QA](ANDROID.md#a1-native-camera-and-gallery-december-20-2026).
+- Also fix the previous Ubuntu CI startup panic in FCM registration-token validation: Go regexp rejects repeat bounds above 1000; retain 20–4096 byte validation separately from the character whitelist.
+- No local tests/build per request. Next: native Android share-to-Bliss and file/download integration. Android-only view-once trust remains pending; group work deferred.

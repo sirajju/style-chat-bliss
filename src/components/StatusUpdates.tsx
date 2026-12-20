@@ -1,6 +1,6 @@
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import { useEffect, useRef, useState } from "react";
-import { CircleDashed, ImagePlus, LockKeyhole, X } from "lucide-react";
+import { Camera, CircleDashed, ImagePlus, LockKeyhole, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
@@ -12,6 +12,7 @@ import { activePeerStatusCount, activeStatus } from "@/lib/status-indicator";
 import { publishStatus, STATUS_MEDIA_TYPES, validStatusFile, validStatusText, type StatusContent, type StatusStage } from "@/lib/status-media";
 import { chunkedVideoEnabled } from "@/lib/video-chunks";
 import { formatSize } from "@/lib/media";
+import { nativeMediaAvailable, pickNativeMedia } from "@/lib/android-media-picker";
 import { StatusMediaViewer } from "./StatusMediaViewer";
 
 type Update = { author: string; name: string; chat: string; envelope: Envelope; created: number; own: boolean; media?: string };
@@ -56,10 +57,32 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
   const [revision, setRevision] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const mutation = useRef<AbortController | null>(null);
+  const picker = useRef<AbortController | null>(null);
+  const [picking, setPicking] = useState(false);
+  const mounted = useRef(true);
+  const nativeMedia = nativeMediaAvailable();
   const { fetch } = useAxios();
   const contacts = chats.filter(c => !c.group && !c.self && !c.blocked);
-  const busy = stage !== null;
-  useEffect(() => () => mutation.current?.abort(), []);
+  const busy = stage !== null || picking;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; mutation.current?.abort(); picker.current?.abort(); }; }, []);
+  const chooseMedia = async (source: "gallery" | "camera") => {
+    if (!nativeMedia) { input.current?.click(); return; }
+    if (picker.current || mutation.current) return;
+    const controller = new AbortController();
+    picker.current = controller;
+    setPicking(true); setError("");
+    try {
+      const result = await pickNativeMedia(source, false, controller.signal);
+      if (controller.signal.aborted || document.querySelector("[data-bliss-app-locked]")) return;
+      const selected = result.files[0];
+      if (selected && validStatusFile(selected)) setFile(selected);
+      else if (selected || result.skipped) setError("Choose a supported photo or video up to 25 MiB.");
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not import media.");
+    } finally {
+      if (picker.current === controller) { picker.current = null; if (mounted.current) setPicking(false); }
+    }
+  };
   useEffect(() => {
     let live = true;
     let request: AbortController | null = null;
@@ -111,7 +134,7 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
   }, [open, revision, fetch]);
 
   async function update(remove: boolean) {
-    if (mutation.current) return;
+    if (mutation.current || picker.current) return;
     if (!remove && audience.some(id => !contacts.some(c => c.id === id))) {
       setAudience(previous => previous.filter(id => contacts.some(c => c.id === id)));
       setError("A selected contact is no longer available. Review your audience.");
@@ -156,6 +179,7 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
   return (
     <Dialog open={open} onOpenChange={show => {
       if (!show && mutation.current) return;
+      if (!show) picker.current?.abort();
       setOpen(show);
       setError("");
       setList([]);
@@ -187,9 +211,13 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
             if (!validStatusFile(selected)) { setError("Choose a supported photo or video up to 25 MiB."); return; }
             setFile(selected);setError("");
           }} />
-          {!file && <Button type="button" variant="outline" disabled={busy} onClick={() => input.current?.click()} className="h-12 w-full justify-start gap-2 rounded-xl">
-            <ImagePlus className="h-5 w-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Add photo or video
-          </Button>}
+          {!file && <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void chooseMedia("gallery")} className="h-12 min-w-0 flex-1 justify-start gap-2 rounded-xl">
+              <ImagePlus className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Add photo or video
+            </Button>
+            {nativeMedia && <Button type="button" variant="outline" disabled={busy} onClick={() => void chooseMedia("camera")} className="h-12 gap-2 rounded-xl"><Camera className="h-5 w-5" aria-hidden="true" /> Camera</Button>}
+          </div>}
+          {picking && <div className="flex items-center gap-2 text-sm" role="status"><span className="flex-1">Preparing selected media…</span><Button variant="ghost" size="sm" onClick={() => picker.current?.abort()}>Cancel import</Button></div>}
           {file && <StatusPreview file={file} disabled={busy} onRemove={() => setFile(null)} />}
           <label htmlFor="status-text" className="block text-sm font-medium">{file ? "Caption (optional)" : "Text update"}</label>
           <Textarea id="status-text" placeholder={file ? "Add a caption…" : "What’s on your mind?"} maxLength={500} value={text} disabled={busy} onChange={e => setText(e.target.value)} className="min-h-20 resize-y" />
@@ -209,7 +237,7 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
             <p>{phaseLabel(stage)}</p>
             {stage.phase === "uploading" && <progress className="w-full accent-emerald-600" value={stage.percent ?? 0} max={100} aria-label="Status upload progress" />}
             {stage.phase !== "committing" && <Button size="sm" variant="outline" onClick={() => mutation.current?.abort()}>Cancel sharing</Button>}
-          </div> : <Button className="w-full" disabled={!canShare || !audience.length} onClick={() => void update(false)}><LockKeyhole className="h-4 w-4" aria-hidden="true" /> Share status</Button>}
+          </div> : <Button className="w-full" disabled={busy || !canShare || !audience.length} onClick={() => void update(false)}><LockKeyhole className="h-4 w-4" aria-hidden="true" /> Share status</Button>}
           {error && <p role="alert" className="rounded-lg bg-muted p-2 text-sm text-foreground">{error}</p>}
         </div>
         <section aria-label="Active updates" className="space-y-3 border-t border-border pt-4">

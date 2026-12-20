@@ -1,7 +1,7 @@
 import { isAndroidDialogEscape } from "@/lib/android-back";
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
-import { Send, Paperclip, Mic, Image, FileText, Eye, Bold, Italic, Strikethrough, Code, X, type LucideIcon } from 'lucide-react';
+import { Send, Paperclip, Mic, Image, Camera, FileText, Eye, Bold, Italic, Strikethrough, Code, X, type LucideIcon } from 'lucide-react';
 import { MessageFxPicker } from './MessageFxPicker';
 import { effectInfo, styleLabel, type MessageFx } from '@/lib/message-fx';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
 import { AttachmentPreviewDialog, type AttachmentSender } from './AttachmentPreviewDialog';
 import { isVisualFile, MAX_ATTACHMENT_BATCH, validAttachment } from '@/lib/attachment-drafts';
+import { nativeMediaAvailable, pickNativeMedia } from '@/lib/android-media-picker';
 import { useVoiceRecording } from '@/hooks/use-voice-recording';
 
 interface EnhancedMessageInputProps {
@@ -36,11 +37,15 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   const voiceBusy = voice.phase !== 'idle';
   const fileRef=useRef<HTMLInputElement>(null);
   const pickerMode=useRef<'visual'|'once'|'document'|'audio'>('document');
+  const nativePicker = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const [nativePicking, setNativePicking] = useState(false);
+  const nativeMedia = nativeMediaAvailable();
   const [preview, setPreview] = useState<{ files: File[]; viewOnce: boolean } | null>(null);
   const transfer=useRef<AbortController|null>(null);
   const [progress,setProgress]=useState<number|null>(null);
   const [batch,setBatch]=useState<{index:number;total:number}|null>(null);
-  useEffect(()=>()=>transfer.current?.abort(),[]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;transfer.current?.abort();nativePicker.current?.abort();};},[]);
   const upload=async(file:File,viewOnce=false)=>{
     if(!onAttachment || transfer.current || disabled)return false;
     if(!validAttachment(file)){toast({title:'Choose a nonempty file up to 25 MiB',variant:'destructive'});return false;}
@@ -69,6 +74,8 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
     onTyping?.(false);
     setPreview({ files, viewOnce: mode === 'once' });
   };
+  const latestPrepare = useRef(prepareAttachments);
+  latestPrepare.current = prepareAttachments;
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sending = useRef(false);
   const caret = useRef<{ text: string; position: number } | null>(null);
@@ -109,7 +116,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   };
 
   const handleSend = async () => {
-    if (!disabled && !voiceBusy && !transfer.current && !preview && !sending.current && message.trim()) {
+    if (!disabled && !voiceBusy && !transfer.current && !preview && !nativePicker.current && !sending.current && message.trim()) {
       sending.current = true;
       focusComposer();
       onTyping?.(false);
@@ -152,7 +159,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   };
 
   const handleEmojiSelect = (emoji: string) => {
-    if (disabled || voiceBusy || preview || sending.current) return false;
+    if (disabled || voiceBusy || preview || nativePicker.current || sending.current) return false;
     const input = inputRef.current;
     if (input) {
       const start = input.selectionStart || 0;
@@ -176,7 +183,30 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   const chooseAttachment = (label: string) => {
     setShowAttachments(false);
     if (!onAttachment) { toast({ title: "Attachments unavailable in preview" }); return; }
-    const visual = label === "Photos & Videos" || label === "View once";
+    if (disabled || voiceBusy || transfer.current || preview || nativePicker.current || sending.current) return;
+    const visual = label === "Photos & Videos" || label === "View once" || label === "Camera";
+    if (nativeMedia && visual) {
+      const controller = new AbortController();
+      nativePicker.current = controller;
+      setNativePicking(true);
+      onTyping?.(false);
+      void (async () => {
+        try {
+          const result = await pickNativeMedia(label === "Camera" ? "camera" : "gallery", label === "Photos & Videos", controller.signal);
+          if (controller.signal.aborted || document.querySelector("[data-bliss-app-locked]")) return;
+          if (result.skipped) toast({ title: "Some media could not be imported", description: "Use supported photos or videos up to 25 MiB each and 100 MiB total." });
+          if (result.files.length) latestPrepare.current(result.files, label === "View once" ? "once" : "visual");
+        } catch (err) {
+          if (!controller.signal.aborted) toast({ title: "Could not open or import media", description: err instanceof Error ? err.message : "Try again.", variant: "destructive" });
+        } finally {
+          if (nativePicker.current === controller) {
+            nativePicker.current = null;
+            if (mounted.current) setNativePicking(false);
+          }
+        }
+      })();
+      return;
+    }
     pickerMode.current = label === "View once" ? 'once' : label === "Photos & Videos" ? 'visual' : label === "Audio" ? 'audio' : 'document';
     if (fileRef.current) {
       fileRef.current.accept = visual ? "image/*,video/*" : label === "Audio" ? "audio/*" : "";
@@ -186,14 +216,16 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   };
   const attachmentOptions = [
     { icon: Image, label: 'Photos & Videos', color: 'bg-purple-500' },
+    ...(nativeMedia ? [{ icon: Camera, label: 'Camera', color: 'bg-teal-700' }] : []),
     { icon: FileText, label: 'Document', color: 'bg-blue-500' },
     { icon: Mic, label: 'Audio', color: 'bg-red-500' },
     { icon: Eye, label: 'View once', color: 'bg-teal-600' },
   ];
 
   return (
-    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments && !isAndroidDialogEscape(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || nativePicking || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments && !isAndroidDialogEscape(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';prepareAttachments(list,pickerMode.current);}} />
+      {nativePicking && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">Preparing selected media…</span><Button variant="ghost" size="sm" onClick={() => nativePicker.current?.abort()}>Cancel import</Button></div>}
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Style and effect chosen for the next message */}
       {fx && (fx.s || fx.e) && <div className="mb-2 flex items-center gap-2 text-xs" role="status">
@@ -218,7 +250,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             variant="ghost"
             size="icon"
             className={`h-9 w-9 transition-transform ${showAttachments ? 'rotate-45 bg-muted' : ''}`}
-            aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || progress!==null}
+            aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || nativePicking || progress!==null}
             onClick={() => setShowAttachments(!showAttachments)}
           >
             <Paperclip className="h-4 w-4" />
@@ -256,7 +288,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             onSelect={e => { const t = e.currentTarget; setSelected(t.selectionStart !== t.selectionEnd); }}
             onBlur={() => { onTyping?.(false); setSelected(false); }}
             onKeyDown={handleKeyPress}
-            onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && progress === null && !disabled) { e.preventDefault(); prepareAttachments(pasted, 'paste'); } }}
+            onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && !nativePicker.current && progress === null && !disabled) { e.preventDefault(); prepareAttachments(pasted, 'paste'); } }}
             placeholder="Type a message..."
             data-emoji-keep-open
             data-bliss-composer
@@ -281,7 +313,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             onClick={handleSend}
             data-emoji-keep-open
             aria-label="Send message"
-            disabled={disabled || progress!==null || !message.trim()}
+            disabled={disabled || nativePicking || progress!==null || !message.trim()}
             className="bg-teal-700 text-white hover:bg-teal-800 h-10 w-10 rounded-xl p-0 flex-shrink-0"
           >
             <Send className="h-4 w-4" />
@@ -291,7 +323,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             type="button"
             variant="ghost"
             size="icon"
-            className="h-9 w-9 flex-shrink-0" aria-label="Record voice message" disabled={disabled || progress!==null || !onAttachment}
+            className="h-9 w-9 flex-shrink-0" aria-label="Record voice message" disabled={disabled || nativePicking || progress!==null || !onAttachment}
             onClick={() => {setShowAttachments(false);void voice.start();}}
           >
             <Mic className="h-4 w-4" />

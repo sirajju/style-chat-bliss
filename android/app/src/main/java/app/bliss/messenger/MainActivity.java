@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BlissSecurityPlugin.class);
         registerPlugin(BlissNotificationsPlugin.class);
+        registerPlugin(BlissMediaPickerPlugin.class);
         super.onCreate(savedInstanceState);
         allowServerSessionCookie();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
