@@ -35,8 +35,30 @@ function cleanMeta(text: string, maxLen: number): string {
 async function inflate(data: Uint8Array, limit = MAX_IMAGE): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new Error("This browser can't open compressed sticker packs. Unzip it and pick the .webp files instead.");
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const out = new Uint8Array(await new Response(stream).arrayBuffer());
-  if (out.length > limit) throw new Error("A file in this pack is too large.");
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new Error("A file in this pack is too large.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return out;
 }
 

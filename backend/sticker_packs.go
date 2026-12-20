@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -450,9 +452,72 @@ func (s *server) addStickerToPack(ctx context.Context, uid, packID, stickerID st
 	return 201, nil
 }
 
+// addRawStickerToPack stores a cleaned PNG in user_stickers and links it into
+// packID inside one transaction, so a full or missing pack never consumes quota.
+func (s *server) addRawStickerToPack(ctx context.Context, uid, packID string, data []byte) (string, int, error) {
+	sum := sha256.Sum256(data)
+	key := hex.EncodeToString(sum[:])
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", 500, err
+	}
+	defer tx.Rollback()
+	var exists string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM sticker_packs WHERE id=? AND user_id=?", packID, uid).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", 404, errPackNotFound
+		}
+		return "", 500, err
+	}
+	var stickerID string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM user_stickers WHERE user_id=? AND sum=?", uid, key).Scan(&stickerID); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", 500, err
+		}
+		var n int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM user_stickers WHERE user_id=?", uid).Scan(&n); err != nil {
+			return "", 500, err
+		}
+		if n >= maxStickers {
+			return "", 409, errors.New("sticker limit")
+		}
+		stickerID = token()[:32]
+		if _, err := tx.ExecContext(ctx, "INSERT INTO user_stickers(id,user_id,sum,data,created) VALUES(?,?,?,?,?)", stickerID, uid, key, data, time.Now().UnixNano()); err != nil {
+			return "", 500, err
+		}
+	}
+	var already int
+	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM sticker_pack_items WHERE pack_id=? AND sticker_id=?", packID, stickerID).Scan(&already); err == nil {
+		if err := tx.Commit(); err != nil {
+			return "", 500, err
+		}
+		return stickerID, 200, nil
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sticker_pack_items WHERE pack_id=?", packID).Scan(&count); err != nil {
+		return "", 500, err
+	}
+	if count >= maxPackStickers {
+		return "", 409, errPackFull
+	}
+	var maxPos int
+	_ = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(position),-1) FROM sticker_pack_items WHERE pack_id=?", packID).Scan(&maxPos)
+	now := time.Now().UnixNano()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO sticker_pack_items(pack_id,sticker_id,position) VALUES(?,?,?)", packID, stickerID, maxPos+1); err != nil {
+		return "", 500, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sticker_packs SET updated=? WHERE id=? AND user_id=?", now, packID, uid); err != nil {
+		return "", 500, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", 500, err
+	}
+	return stickerID, 201, nil
+}
+
 // stickerPackAdd handles POST /sticker-packs/{id}/stickers.
 // Accepts JSON {"stickerId": "..."} to link an existing sticker, or raw PNG bytes
-// to clean, store in user_stickers, and add to the pack.
+// to clean, store in user_stickers, and add to the pack atomically.
 func (s *server) stickerPackAdd(w http.ResponseWriter, r *http.Request, u user) {
 	ctx := r.Context()
 	packID := r.PathValue("id")
@@ -460,8 +525,6 @@ func (s *server) stickerPackAdd(w http.ResponseWriter, r *http.Request, u user) 
 		fail(w, 404, "STICKER_PACK_NOT_FOUND")
 		return
 	}
-	var stickerID string
-	var createdStatus int
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		var x struct {
 			StickerID string `json:"stickerId"`
@@ -473,54 +536,51 @@ func (s *server) stickerPackAdd(w http.ResponseWriter, r *http.Request, u user) 
 			fail(w, 400, "INVALID_STICKER")
 			return
 		}
-		stickerID = x.StickerID
-		createdStatus = 200
-	} else {
-		// Verify pack ownership before doing expensive PNG decoding.
-		var exists string
-		if err := s.db.QueryRowContext(ctx, "SELECT id FROM sticker_packs WHERE id=? AND user_id=?", packID, u.ID).Scan(&exists); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				fail(w, 404, "STICKER_PACK_NOT_FOUND")
-			} else {
-				fail(w, 500, "STICKER_PACK_FAILED")
-			}
-			return
-		}
-		body, ok := readSticker(w, r)
-		if !ok {
-			return
-		}
-		clean, _, _, err := cleanSticker(body)
-		if err != nil {
-			fail(w, 400, "INVALID_STICKER")
-			return
-		}
-		id, status, err := s.addSticker(ctx, u.ID, clean)
+		status, err := s.addStickerToPack(ctx, u.ID, packID, x.StickerID)
 		switch {
-		case status == 409:
-			fail(w, 409, "STICKER_LIMIT")
-			return
+		case errors.Is(err, errPackNotFound):
+			fail(w, 404, "STICKER_PACK_NOT_FOUND")
+		case errors.Is(err, errBadPackItem):
+			fail(w, 404, "STICKER_NOT_FOUND")
+		case errors.Is(err, errPackFull):
+			fail(w, 409, "STICKER_PACK_FULL")
 		case err != nil:
-			fail(w, 500, "STICKER_FAILED")
-			return
+			fail(w, 500, "STICKER_PACK_FAILED")
+		default:
+			send(w, status, map[string]string{"id": x.StickerID, "packId": packID})
 		}
-		stickerID = id
-		createdStatus = status
+		return
 	}
-	status, err := s.addStickerToPack(ctx, u.ID, packID, stickerID)
+	// Verify pack ownership before doing expensive PNG decoding.
+	var exists string
+	if err := s.db.QueryRowContext(ctx, "SELECT id FROM sticker_packs WHERE id=? AND user_id=?", packID, u.ID).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 404, "STICKER_PACK_NOT_FOUND")
+		} else {
+			fail(w, 500, "STICKER_PACK_FAILED")
+		}
+		return
+	}
+	body, ok := readSticker(w, r)
+	if !ok {
+		return
+	}
+	clean, _, _, err := cleanSticker(body)
+	if err != nil {
+		fail(w, 400, "INVALID_STICKER")
+		return
+	}
+	stickerID, status, err := s.addRawStickerToPack(ctx, u.ID, packID, clean)
 	switch {
 	case errors.Is(err, errPackNotFound):
 		fail(w, 404, "STICKER_PACK_NOT_FOUND")
-	case errors.Is(err, errBadPackItem):
-		fail(w, 404, "STICKER_NOT_FOUND")
 	case errors.Is(err, errPackFull):
 		fail(w, 409, "STICKER_PACK_FULL")
+	case status == 409:
+		fail(w, 409, "STICKER_LIMIT")
 	case err != nil:
 		fail(w, 500, "STICKER_PACK_FAILED")
 	default:
-		if createdStatus == 201 {
-			status = 201
-		}
 		send(w, status, map[string]string{"id": stickerID, "packId": packID})
 	}
 }

@@ -137,17 +137,25 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     }
     if (!items.length) { toast({ title: "No stickers found", description: "Pick .webp stickers or a .wastickers pack.", variant: "destructive" }); return; }
     let targetPackId: string | null = selectedPack?.id ?? null;
-    if (!targetPackId && archiveMeta && packs.length < MAX_STICKER_PACKS) {
-      const check = validatePackMeta(archiveMeta);
-      if (check.ok && check.value) {
-        const cr = await fetch("/sticker-packs", { method: "POST", data: check.value });
-        if (cr.status === 201 && (cr.data as StickerPack)?.id) {
-          const created = cr.data as StickerPack;
-          setPacks(list => [created, ...list]);
-          setActivePack(created.id);
-          targetPackId = created.id;
-        }
+    if (!targetPackId && archiveMeta) {
+      if (packs.length >= MAX_STICKER_PACKS) {
+        toast({ title: "Couldn't create pack", description: `You can keep up to ${MAX_STICKER_PACKS} packs. Delete one before importing.`, variant: "destructive" });
+        return;
       }
+      const check = validatePackMeta(archiveMeta);
+      if (!check.ok || !check.value) {
+        toast({ title: "Couldn't import pack", description: check.error || "Invalid pack details.", variant: "destructive" });
+        return;
+      }
+      const cr = await fetch("/sticker-packs", { method: "POST", data: check.value });
+      if (cr.status !== 201 || !(cr.data as StickerPack)?.id) {
+        toast({ title: "Couldn't create pack", description: cr.status === 409 ? `You can keep up to ${MAX_STICKER_PACKS} packs.` : "Import stopped so attribution isn't lost.", variant: "destructive" });
+        return;
+      }
+      const created = cr.data as StickerPack;
+      setPacks(list => [created, ...list]);
+      setActivePack(created.id);
+      targetPackId = created.id;
     }
     setImporting({ done: 0, total: items.length });
     let added = 0, failed = 0, full = false;
@@ -282,11 +290,14 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     setExporting(true);
     try {
       const files: Uint8Array[] = [];
+      let missing = 0;
       for (const id of p.stickerIds) {
         const r = await fetch("/stickers/" + encodeURIComponent(id), { responseType: "blob", timeout: 60000 });
         if (r.status === 200 && r.data instanceof Blob) files.push(new Uint8Array(await r.data.arrayBuffer()));
+        else missing++;
       }
       if (!files.length) throw new Error("No stickers could be read.");
+      if (missing > 0) throw new Error(`${missing} sticker${missing === 1 ? "" : "s"} couldn't be downloaded. Export cancelled.`);
       const zip = exportStickerPackZip({ name: p.name, author: p.author, license: p.license }, files);
       const url = URL.createObjectURL(zip);
       const a = document.createElement("a");
@@ -295,8 +306,8 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast({ title: `Exported "${p.name}"`, description: "Share it in an encrypted chat as a file." });
-    } catch {
-      toast({ title: "Couldn't export pack", variant: "destructive" });
+    } catch (e) {
+      toast({ title: "Couldn't export pack", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
     } finally {
       setExporting(false);
     }
@@ -377,13 +388,13 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
               {managing && (
                 <>
                   <button type="button" onClick={() => void remove(id)} aria-label={selectedPack ? "Remove from pack" : "Remove sticker"}
-                    className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background shadow"><X className="h-3 w-3" /></button>
+                    className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-foreground text-background shadow"><X className="h-3.5 w-3.5" /></button>
                   {selectedPack && visibleIds.length > 1 && (
                     <div className="absolute inset-x-0 bottom-0 flex justify-between px-0.5">
                       <button type="button" disabled={idx === 0} onClick={() => void moveInPack(id, -1)} aria-label="Move sticker earlier"
-                        className="grid h-4 w-4 place-items-center rounded-full bg-background/90 text-foreground shadow disabled:opacity-30"><ArrowLeft className="h-2.5 w-2.5" /></button>
+                        className="grid h-6 w-6 place-items-center rounded-full bg-background/95 text-foreground shadow disabled:opacity-30"><ArrowLeft className="h-3 w-3" /></button>
                       <button type="button" disabled={idx === visibleIds.length - 1} onClick={() => void moveInPack(id, 1)} aria-label="Move sticker later"
-                        className="grid h-4 w-4 place-items-center rounded-full bg-background/90 text-foreground shadow disabled:opacity-30"><ArrowRight className="h-2.5 w-2.5" /></button>
+                        className="grid h-6 w-6 place-items-center rounded-full bg-background/95 text-foreground shadow disabled:opacity-30"><ArrowRight className="h-3 w-3" /></button>
                     </div>
                   )}
                 </>
