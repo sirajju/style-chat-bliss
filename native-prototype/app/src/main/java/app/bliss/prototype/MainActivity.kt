@@ -270,7 +270,14 @@ private fun PrototypeConversationScreen(
                 while (true) {
                     stage = "missing-expected-rows"
                     val visibleMsgs = visible()
-                    if (visibleMsgs == null) { withFrameNanos { }; continue }
+                    if (visibleMsgs == null || listState.canScrollForward) {
+                        // Media placeholders can change LazyColumn item heights after
+                        // the first jump. Readiness requires the actual bottom, not
+                        // merely a partially visible final message.
+                        if (listState.canScrollForward) listState.scrollToItem(messages.lastIndex)
+                        withFrameNanos { }
+                        continue
+                    }
                     val visibleMedia = visibleMsgs.mapNotNull { it.media }.distinct()
                     val visibleGlyphs = visibleMsgs.flatMap { msg ->
                         emojiStore.tokenize(msg.text, emojiPack).filterIsInstance<TextSegment.Emoji>().map { it.spec }
@@ -300,9 +307,9 @@ private fun PrototypeConversationScreen(
                     // Effects mark actual composed rows/decoded Image nodes,
                     // not just populated caches. Wait until a subsequent frame.
                     withFrameNanos { }
-                    if (visible()?.map { it.id } == visibleMsgs.map { it.id } && painted.containsAll(required)) {
+                    if (!listState.canScrollForward && visible()?.map { it.id } == visibleMsgs.map { it.id } && painted.containsAll(required)) {
                         withFrameNanos { }
-                        if (visible()?.map { it.id } != visibleMsgs.map { it.id } || !painted.containsAll(required)) continue
+                        if (listState.canScrollForward || visible()?.map { it.id } != visibleMsgs.map { it.id } || !painted.containsAll(required)) continue
                         terminal = true
                         val dataElapsed = (SystemClock.elapsedRealtimeNanos() - datasetStartNanos) / 1_000_000L
                         benchmarkReady = true

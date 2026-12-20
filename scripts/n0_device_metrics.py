@@ -72,10 +72,29 @@ def current_edge(logs,pid,since=0):
                 edge=timestamp,m[3],(m[4],m[5],m[6])
     return edge
 
+def focus_state(window,package):
+    """Return focused, other, or unavailable; never infer focus from resumed activity."""
+    records=[line.split("mCurrentFocus=",1)[1].strip()
+             for line in window.splitlines() if "mCurrentFocus=" in line]
+    if not records:
+        return "unavailable"
+    # Multiple conflicting display records, null focus, and unknown formats
+    # are not safe permission to inject input or capture screenshots.
+    target=re.compile(r"\bu\d+\s+"+re.escape(package)+r"/")
+    if all(target.search(record) for record in records):
+        return "focused"
+    return "other"
+
 def focused(window,package):
-    # Fail closed on notifications, keyguard, system dialogs, or unknown formats.
-    return any(re.search(r"\bu\d+\s+"+re.escape(package)+r"/",line)
-               for line in window.splitlines() if "mCurrentFocus=" in line)
+    return focus_state(window,package)=="focused"
+
+def device_focus(adb,package):
+    # Some OEM/Android versions omit mCurrentFocus from the windows subdump.
+    # Consult the full WindowManager dump only if the first has no focus field.
+    state=focus_state(adb("shell","dumpsys","window","windows"),package)
+    if state=="unavailable":
+        state=focus_state(adb("shell","dumpsys","window"),package)
+    return state
 
 def portrait_size(text):
     sizes=re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)",text)

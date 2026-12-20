@@ -5,7 +5,7 @@ import json
 import subprocess
 import time
 from pathlib import Path
-from n0_device_metrics import focused, portrait_size, current_edge
+from n0_device_metrics import device_focus, portrait_size, current_edge
 from n0_qa_metrics import app_nodes,by_label,bounds,ime_top,telemetry,retained,battery_snapshot
 
 CLIENTS={"capacitor":("app.bliss.messenger.benchmark","app.bliss.messenger.MainActivity"),
@@ -24,8 +24,9 @@ def main():
         result=subprocess.run(["adb","-s",args.serial,*argv],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=45)
         return result.stdout if binary else result.stdout.decode("utf-8",errors="replace")
     def guard(pkg):
-        if not focused(adb("shell","dumpsys","window","windows"),pkg):
-            raise RuntimeError("isolated benchmark not focused; refusing input or screenshot")
+        state=device_focus(adb,pkg)
+        if state!="focused":
+            raise RuntimeError(f"isolated benchmark not focused ({state}); refusing input or screenshot")
     args.out.mkdir(parents=True)
     if args.battery_stage:
         if not args.client: p.error("--client required for battery")
@@ -75,16 +76,23 @@ def main():
         try:
             adb("shell","am","force-stop",pkg)
             since=int(adb("shell","date","+%s").strip())
-            adb("shell","am","start","-W","-n",pkg+"/"+activity)
+            launch=adb("shell","am","start","-W","-n",pkg+"/"+activity,"--es","n0_fault","none")
+            result["launch"]=launch.strip()
             pid=adb("shell","pidof",pkg).strip()
             if not pid.isdigit(): raise RuntimeError("missing single benchmark PID")
             def logs():
                 return adb("logcat","-d","-v","epoch","--pid",pid,"BlissN0:I","BlissN0Bench:I","*:S")
-            for _ in range(25):
+            deadline=time.monotonic()+30
+            while True:
                 current=current_edge(logs(),pid,since)
                 if current and current[1]=="bottom": break
+                if time.monotonic()>=deadline:
+                    result["last_edge"]=current
+                    result["foreground"]=device_focus(adb,pkg)
+                    raise RuntimeError("benchmark readiness/bottom marker missing")
                 time.sleep(1)
-            else: raise RuntimeError("benchmark readiness/bottom marker missing")
+            result["initial_edge"]=current
+            guard(pkg)
             select(pkg,"N0 pack","twemoji",3)
             for theme in ("light","dark"):
                 select(pkg,"N0 theme",theme,2)

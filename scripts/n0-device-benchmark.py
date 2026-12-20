@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 from statistics import median
-from n0_device_metrics import parse_gfxinfo, gfx_delta, parse_pss, owned_processes, current_edge, focused, portrait_size
+from n0_device_metrics import parse_gfxinfo, gfx_delta, parse_pss, owned_processes, current_edge, device_focus, portrait_size
 
 CLIENTS = {
     "capacitor": ("app.bliss.messenger.benchmark", "app.bliss.messenger.MainActivity"),
@@ -94,8 +94,9 @@ def main():
             lines=adb("logcat","-d","-v","epoch","--pid",pid,"BlissN0Bench:I","BlissN0:I","*:S")
             return current_edge(lines,pid,since)
         def guard():
-            if not focused(adb("shell","dumpsys","window","windows"),package):
-                raise RuntimeError("benchmark is not the focused window; refusing to swipe")
+            state=device_focus(adb,package)
+            if state!="focused":
+                raise RuntimeError(f"benchmark not focused ({state}); refusing to swipe")
             if adb("shell","pidof",package).strip()!=pid:
                 raise RuntimeError("benchmark process changed")
         def traverse(target,after,sampler=None):
@@ -176,8 +177,10 @@ def main():
         if fault=="none" and passed:
             try:
                 time.sleep(5)
-                if not focused(adb("shell","dumpsys","window","windows"),package):
-                    raise RuntimeError("benchmark lost foreground")
+                state=device_focus(adb,package)
+                row["foreground_after_idle"]=state
+                if state!="focused":
+                    raise RuntimeError(f"benchmark lost foreground ({state})")
                 row["idle_memory"]=capture_memory(client,package,pid[0],label+"-idle")
                 if args.scroll:
                     row["scroll"]=scroll_run(client,package,pid[0],since,label)
@@ -189,7 +192,7 @@ def main():
             if args.scroll:
                 row["passed"]=row["passed"] and row.get("scroll",{}).get("passed",False)
         rows.append(row)
-        print(label, "PASS" if passed else "INVALID/FAIL", row, flush=True)
+        print(label, "PASS" if row["passed"] else "INVALID/FAIL", row, flush=True)
         (args.out/"runs.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
         adb("shell","am","force-stop",package)
         time.sleep(2)

@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from n0_device_metrics import (parse_gfxinfo,gfx_delta,parse_pss,owned_processes,current_edge,focused,portrait_size)
+from n0_device_metrics import (parse_gfxinfo,gfx_delta,parse_pss,owned_processes,current_edge,focused,focus_state,device_focus,portrait_size)
 
 PKG="app.bliss.messenger.benchmark"
 RENDER="com.google.android.webview:sandboxed_process0:"+PKG
@@ -30,6 +30,23 @@ class MeterTest(unittest.TestCase):
         self.assertEqual(set(found),{42,43})
         self.assertFalse(complete)
         self.assertEqual(owned_processes(ps,scoped,PKG,46,True),({},False))
+    def test_oem_focus_fallback(self):
+        calls=[]
+        def adb(*args):
+            calls.append(args)
+            return "Window list only" if args[-1]=="windows" else f"mCurrentFocus=Window{{xyz u0 {PKG}/.MainActivity}}"
+        self.assertEqual(device_focus(adb,PKG),"focused")
+        self.assertEqual(len(calls),2)
+        self.assertEqual(focus_state("mCurrentFocus=null",PKG),"other")
+        self.assertEqual(focus_state("no focus field",PKG),"unavailable")
+        conflicting=f"mCurrentFocus=Window{{xyz u0 {PKG}/.MainActivity}}\nmCurrentFocus=Window{{xyz u0 com.android.systemui/StatusBar}}"
+        self.assertFalse(focused(conflicting,PKG))
+        calls.clear()
+        def other(*args):
+            calls.append(args)
+            return "mCurrentFocus=Window{xyz u0 com.android.systemui/StatusBar}"
+        self.assertEqual(device_focus(other,PKG),"other")
+        self.assertEqual(len(calls),1)  # Never override explicit non-app focus.
     def test_edge_and_foreground(self):
         lines="100.0 42 7 I BlissN0: BLISS_N0_SCROLL_EDGE=bottom pack=twemoji theme=dark accent=emerald\n101.2 43 7 I BlissN0: BLISS_N0_SCROLL_EDGE=top pack=twemoji theme=dark accent=emerald\n102.3 42 7 I BlissN0: BLISS_N0_SCROLL_EDGE=top pack=twemoji theme=dark accent=emerald"
         self.assertEqual(current_edge(lines,42,100),(102.3,"top",("twemoji","dark","emerald")))
