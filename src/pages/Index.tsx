@@ -5,6 +5,7 @@ import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
 import { indexDecryptedMessages, removeChatFromSearchIndex } from "@/lib/local-search";
+import { AppLockGate } from "@/components/security/AppLockGate";
 import { e2ee } from "@/lib/e2ee-client";
 import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
 
@@ -938,6 +939,7 @@ const Index = () => {
         chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
+      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onSignOut={() => { void fetch("/auth/logout", { method: "POST" }).finally(() => { window.location.href = "/login"; }); }} />}
     </div>
     </EmojiHistoryProvider>
   );
