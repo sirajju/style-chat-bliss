@@ -1,6 +1,6 @@
 import type { BeginOutgoing, SendResult } from "@/lib/outgoing";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, ImagePlus, Loader2, Search, Sticker, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, FolderPlus, ImagePlus, Loader2, Pencil, Search, Sticker, Trash2, Upload, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,8 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { sendFile, type OutgoingFile } from "@/lib/e2ee-send";
 import { BUILTIN_STICKERS, builtinStickerPng, pictureToSticker, stickerUrl, svgDataUrl } from "@/lib/stickers";
-import { stickersFromFiles } from "@/lib/sticker-import";
+import { stickerPackFromArchive, stickersFromFiles } from "@/lib/sticker-import";
+import { exportStickerPackZip, formatPackAttribution, MAX_STICKER_PACKS, moveStickerInOrder, safePackFilename, validatePackMeta, type StickerPack } from "@/lib/sticker-packs";
 
 const API_BASE: string = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -91,87 +92,302 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
 }
 
 function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: boolean; busy: boolean; onSendBuiltin: (svg: string) => void; onSendSaved: (id: string) => void }) {
-  const { fetch } = useAxios<string[]>();
+  const { fetch } = useAxios();
   const { toast } = useToast();
   const [mine, setMine] = useState<string[]>([]);
+  const [packs, setPacks] = useState<StickerPack[]>([]);
+  const [activePack, setActivePack] = useState<string>("all");
   const [managing, setManaging] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
+  const [packForm, setPackForm] = useState<{ mode: "create" | "edit"; id?: string; name: string; author: string; license: string } | null>(null);
+  const [savingPack, setSavingPack] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const pack = useRef<HTMLInputElement>(null);
 
+  const selectedPack = activePack === "all" ? null : packs.find(p => p.id === activePack) ?? null;
+  const visibleIds = selectedPack ? selectedPack.stickerIds : mine;
+
+  const refreshPacks = useCallback(async () => {
+    const r = await fetch("/sticker-packs");
+    if (r.status === 200 && Array.isArray(r.data)) setPacks(r.data as StickerPack[]);
+  }, [fetch]);
+
   // WhatsApp stickers: single .webp files or whole .wastickers packs.
+  // A single archive auto-creates a named pack with its author/license metadata.
   const importStickers = async (picked: File[]) => {
     let items;
-    try { items = await stickersFromFiles(picked); } catch (e) {
+    let archiveMeta: { name: string; author: string; license: string } | null = null;
+    try {
+      if (picked.length === 1 && /\.(wastickers|zip)$/i.test(picked[0].name)) {
+        const parsed = await stickerPackFromArchive(picked[0]);
+        items = parsed.items;
+        archiveMeta = {
+          name: parsed.name || picked[0].name.replace(/\.(wastickers|zip)$/i, "").slice(0, 80) || "Imported pack",
+          author: parsed.author,
+          license: parsed.license,
+        };
+      } else {
+        items = await stickersFromFiles(picked);
+      }
+    } catch (e) {
       toast({ title: "Couldn't import stickers", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
       return;
     }
     if (!items.length) { toast({ title: "No stickers found", description: "Pick .webp stickers or a .wastickers pack.", variant: "destructive" }); return; }
+    let targetPackId: string | null = selectedPack?.id ?? null;
+    if (!targetPackId && archiveMeta && packs.length < MAX_STICKER_PACKS) {
+      const check = validatePackMeta(archiveMeta);
+      if (check.ok) {
+        const cr = await fetch("/sticker-packs", { method: "POST", data: check.value });
+        if (cr.status === 201 && (cr.data as StickerPack)?.id) {
+          const created = cr.data as StickerPack;
+          setPacks(list => [created, ...list]);
+          setActivePack(created.id);
+          targetPackId = created.id;
+        }
+      }
+    }
     setImporting({ done: 0, total: items.length });
     let added = 0, failed = 0, full = false;
+    const addedIds: string[] = [];
     for (const [i, item] of items.entries()) {
       try {
         const png = await pictureToSticker(item.file);
-        const r = await fetch("/stickers", { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
+        const endpoint = targetPackId ? `/sticker-packs/${encodeURIComponent(targetPackId)}/stickers` : "/stickers";
+        const r = await fetch(endpoint, { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
         const id = (r.data as unknown as { id?: string })?.id;
-        if ((r.status === 201 || r.status === 200) && id) { added++; setMine(list => [id, ...list.filter(x => x !== id)]); }
-        else if (r.status === 409) { full = true; break; }
+        if ((r.status === 201 || r.status === 200) && id) {
+          added++;
+          addedIds.push(id);
+          setMine(list => [id, ...list.filter(x => x !== id)]);
+        } else if (r.status === 409) { full = true; break; }
         else failed++;
       } catch { failed++; }
       setImporting({ done: i + 1, total: items.length });
     }
+    if (targetPackId && addedIds.length) {
+      await refreshPacks();
+    }
     setImporting(null);
     toast({
       title: added ? `Imported ${added} sticker${added === 1 ? "" : "s"}` : "No stickers imported",
-      description: full ? "You can keep up to 120 stickers. Remove some to import the rest." : failed ? `${failed} couldn't be read.` : undefined,
+      description: full ? "Sticker or pack limit reached. Remove some to import the rest." : failed ? `${failed} couldn't be read.` : undefined,
       variant: added ? undefined : "destructive",
     });
   };
 
   useEffect(() => {
     if (!signedIn) return;
-    void fetch("/stickers").then(r => { if (r.status === 200 && Array.isArray(r.data)) setMine(r.data); });
-  }, [fetch, signedIn]);
+    void fetch("/stickers").then(r => { if (r.status === 200 && Array.isArray(r.data)) setMine(r.data as string[]); });
+    void refreshPacks();
+  }, [fetch, signedIn, refreshPacks]);
 
   const create = async (picked: File) => {
     setCreating(true);
     try {
       const png = await pictureToSticker(picked);
-      const r = await fetch("/stickers", { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
+      const endpoint = selectedPack ? `/sticker-packs/${encodeURIComponent(selectedPack.id)}/stickers` : "/stickers";
+      const r = await fetch(endpoint, { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
       const id = (r.data as unknown as { id?: string })?.id;
-      if ((r.status === 201 || r.status === 200) && id) setMine(list => [id, ...list.filter(x => x !== id)]);
-      else toast({ title: "Sticker not saved", description: r.status === 409 ? "You can keep up to 120 stickers. Remove some first." : "Try a different picture.", variant: "destructive" });
+      if ((r.status === 201 || r.status === 200) && id) {
+        setMine(list => [id, ...list.filter(x => x !== id)]);
+        if (selectedPack) {
+          setPacks(list => list.map(p => p.id === selectedPack.id && !p.stickerIds.includes(id) ? { ...p, stickerIds: [...p.stickerIds, id] } : p));
+        }
+      } else {
+        const code = (r.data as { code?: string } | undefined)?.code;
+        toast({ title: "Sticker not saved", description: code === "STICKER_PACK_FULL" ? "This pack can hold up to 60 stickers." : r.status === 409 ? "You can keep up to 120 stickers. Remove some first." : "Try a different picture.", variant: "destructive" });
+      }
     } catch (e) {
       toast({ title: "Sticker not saved", description: e instanceof Error ? e.message : undefined, variant: "destructive" });
     } finally {
       setCreating(false);
     }
   };
+
   const remove = async (id: string) => {
+    if (selectedPack) {
+      const r = await fetch(`/sticker-packs/${encodeURIComponent(selectedPack.id)}/stickers/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (r.status === 200) setPacks(list => list.map(p => p.id === selectedPack.id ? { ...p, stickerIds: p.stickerIds.filter(x => x !== id) } : p));
+      return;
+    }
     const r = await fetch("/stickers/" + encodeURIComponent(id), { method: "DELETE" });
-    if (r.status === 200) setMine(list => list.filter(x => x !== id));
+    if (r.status === 200) {
+      setMine(list => list.filter(x => x !== id));
+      setPacks(list => list.map(p => ({ ...p, stickerIds: p.stickerIds.filter(x => x !== id) })));
+    }
+  };
+
+  const moveInPack = async (id: string, delta: -1 | 1) => {
+    if (!selectedPack) return;
+    const next = moveStickerInOrder(selectedPack.stickerIds, id, delta);
+    if (next === selectedPack.stickerIds) return;
+    setPacks(list => list.map(p => p.id === selectedPack.id ? { ...p, stickerIds: next } : p));
+    const r = await fetch(`/sticker-packs/${encodeURIComponent(selectedPack.id)}`, { method: "PATCH", data: { stickerIds: next } });
+    if (r.status === 200 && (r.data as StickerPack)?.id) {
+      const updated = r.data as StickerPack;
+      setPacks(list => list.map(p => p.id === updated.id ? updated : p));
+    } else {
+      await refreshPacks();
+    }
+  };
+
+  const savePackForm = async () => {
+    if (!packForm) return;
+    const checked = validatePackMeta(packForm);
+    if (!checked.ok) { toast({ title: checked.error, variant: "destructive" }); return; }
+    setSavingPack(true);
+    try {
+      if (packForm.mode === "create") {
+        const r = await fetch("/sticker-packs", { method: "POST", data: checked.value });
+        if (r.status === 201 && (r.data as StickerPack)?.id) {
+          const created = r.data as StickerPack;
+          setPacks(list => [created, ...list]);
+          setActivePack(created.id);
+          setPackForm(null);
+        } else {
+          toast({ title: "Couldn't create pack", description: r.status === 409 ? "You can keep up to 24 packs." : "Try again.", variant: "destructive" });
+        }
+      } else if (packForm.id) {
+        const r = await fetch(`/sticker-packs/${encodeURIComponent(packForm.id)}`, { method: "PATCH", data: checked.value });
+        if (r.status === 200 && (r.data as StickerPack)?.id) {
+          const updated = r.data as StickerPack;
+          setPacks(list => list.map(p => p.id === updated.id ? updated : p));
+          setPackForm(null);
+        } else {
+          toast({ title: "Couldn't update pack", variant: "destructive" });
+        }
+      }
+    } finally {
+      setSavingPack(false);
+    }
+  };
+
+  const deletePack = async (p: StickerPack) => {
+    const r = await fetch(`/sticker-packs/${encodeURIComponent(p.id)}`, { method: "DELETE" });
+    if (r.status === 200) {
+      setPacks(list => list.filter(x => x.id !== p.id));
+      if (activePack === p.id) setActivePack("all");
+      setManaging(false);
+      toast({ title: `Deleted "${p.name}"`, description: "Your stickers remain in All." });
+    } else {
+      toast({ title: "Couldn't delete pack", variant: "destructive" });
+    }
+  };
+
+  const exportPack = async (p: StickerPack) => {
+    if (!p.stickerIds.length) { toast({ title: "Pack is empty" }); return; }
+    setExporting(true);
+    try {
+      const files: Uint8Array[] = [];
+      for (const id of p.stickerIds) {
+        const r = await fetch("/stickers/" + encodeURIComponent(id), { responseType: "blob", timeout: 60000 });
+        if (r.status === 200 && r.data instanceof Blob) files.push(new Uint8Array(await r.data.arrayBuffer()));
+      }
+      if (!files.length) throw new Error("No stickers could be read.");
+      const zip = exportStickerPackZip({ name: p.name, author: p.author, license: p.license }, files);
+      const url = URL.createObjectURL(zip);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = safePackFilename(p.name);
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ title: `Exported "${p.name}"`, description: "Share it in an encrypted chat as a file." });
+    } catch {
+      toast({ title: "Couldn't export pack", variant: "destructive" });
+    } finally {
+      setExporting(false);
+    }
   };
 
   const cell = "relative grid aspect-square place-items-center rounded-lg p-1 hover:bg-muted focus-visible:outline focus-visible:outline-2 disabled:opacity-50";
+  const attribution = selectedPack ? formatPackAttribution(selectedPack) : "";
   return (
     <div className="h-full overflow-y-auto p-2">
       {signedIn && <>
-        <div className="mb-1 flex items-center justify-between px-1">
-          <h4 className="text-xs font-semibold text-muted-foreground">My stickers</h4>
-          {mine.length > 0 && <button type="button" className="text-xs text-emerald-700 hover:underline dark:text-emerald-300" onClick={() => setManaging(m => !m)}>{managing ? "Done" : "Edit"}</button>}
+        <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5">
+          <button type="button" onClick={() => { setActivePack("all"); setManaging(false); }}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${activePack === "all" ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+            All
+          </button>
+          {packs.map(p => (
+            <button key={p.id} type="button" onClick={() => { setActivePack(p.id); setManaging(false); }}
+              className={`max-w-[9rem] shrink-0 truncate rounded-full px-2.5 py-1 text-xs font-medium ${activePack === p.id ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+              title={p.name}>
+              {p.name}
+            </button>
+          ))}
+          {packs.length < MAX_STICKER_PACKS && (
+            <button type="button" onClick={() => setPackForm({ mode: "create", name: "", author: "", license: "" })}
+              aria-label="New sticker pack" title="New sticker pack"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-dashed border-border text-muted-foreground hover:bg-muted hover:text-foreground">
+              <FolderPlus className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        {packForm && (
+          <div className="mb-2 space-y-1.5 rounded-lg border border-border bg-muted/40 p-2">
+            <Input value={packForm.name} onChange={e => setPackForm(f => f ? { ...f, name: e.target.value } : f)} placeholder="Pack name" maxLength={80} className="h-8 text-xs" aria-label="Pack name" />
+            <Input value={packForm.author} onChange={e => setPackForm(f => f ? { ...f, author: e.target.value } : f)} placeholder="Author (optional)" maxLength={80} className="h-8 text-xs" aria-label="Pack author" />
+            <Input value={packForm.license} onChange={e => setPackForm(f => f ? { ...f, license: e.target.value } : f)} placeholder="License / source (optional)" maxLength={120} className="h-8 text-xs" aria-label="Pack license" />
+            <div className="flex justify-end gap-1.5">
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setPackForm(null)}>Cancel</Button>
+              <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={savingPack} onClick={() => void savePackForm()}>
+                {savingPack ? "Saving…" : packForm.mode === "create" ? "Create" : "Save"}
+              </Button>
+            </div>
+          </div>
+        )}
+        <div className="mb-1 flex items-center justify-between gap-2 px-1">
+          <div className="min-w-0">
+            <h4 className="truncate text-xs font-semibold text-muted-foreground">{selectedPack ? selectedPack.name : "My stickers"}</h4>
+            {attribution && <p className="truncate text-[10px] text-muted-foreground">{attribution}</p>}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {selectedPack && (
+              <>
+                <button type="button" disabled={exporting || !selectedPack.stickerIds.length} onClick={() => void exportPack(selectedPack)}
+                  aria-label="Export pack" title="Export pack (.zip)" className="text-muted-foreground hover:text-foreground disabled:opacity-40">
+                  {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                </button>
+                <button type="button" onClick={() => setPackForm({ mode: "edit", id: selectedPack.id, name: selectedPack.name, author: selectedPack.author, license: selectedPack.license })}
+                  aria-label="Edit pack details" title="Edit pack details" className="text-muted-foreground hover:text-foreground">
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button type="button" onClick={() => void deletePack(selectedPack)}
+                  aria-label="Delete pack" title="Delete pack (keeps stickers)" className="text-muted-foreground hover:text-destructive">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+            {visibleIds.length > 0 && <button type="button" className="text-xs text-emerald-700 hover:underline dark:text-emerald-300" onClick={() => setManaging(m => !m)}>{managing ? "Done" : "Edit"}</button>}
+          </div>
         </div>
         <div className="mb-3 grid grid-cols-4 gap-1">
           <button type="button" className={`${cell} border-2 border-dashed border-border text-muted-foreground`} disabled={creating} onClick={() => file.current?.click()} aria-label="Make a sticker from a picture" title="Make a sticker from a picture">
             {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
           </button>
-          {mine.map(id => (
+          {visibleIds.map((id, idx) => (
             <div key={id} className="relative">
               <button type="button" className={cell + " w-full"} disabled={busy || managing} onClick={() => onSendSaved(id)} aria-label="Send your sticker">
                 <img src={stickerUrl(id)} alt="" loading="lazy" className="h-full w-full object-contain" />
               </button>
-              {managing && <button type="button" onClick={() => void remove(id)} aria-label="Remove sticker"
-                className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background shadow"><X className="h-3 w-3" /></button>}
+              {managing && (
+                <>
+                  <button type="button" onClick={() => void remove(id)} aria-label={selectedPack ? "Remove from pack" : "Remove sticker"}
+                    className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background shadow"><X className="h-3 w-3" /></button>
+                  {selectedPack && visibleIds.length > 1 && (
+                    <div className="absolute inset-x-0 bottom-0 flex justify-between px-0.5">
+                      <button type="button" disabled={idx === 0} onClick={() => void moveInPack(id, -1)} aria-label="Move sticker earlier"
+                        className="grid h-4 w-4 place-items-center rounded-full bg-background/90 text-foreground shadow disabled:opacity-30"><ArrowLeft className="h-2.5 w-2.5" /></button>
+                      <button type="button" disabled={idx === visibleIds.length - 1} onClick={() => void moveInPack(id, 1)} aria-label="Move sticker later"
+                        className="grid h-4 w-4 place-items-center rounded-full bg-background/90 text-foreground shadow disabled:opacity-30"><ArrowRight className="h-2.5 w-2.5" /></button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           ))}
         </div>

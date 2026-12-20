@@ -7,23 +7,40 @@
 
 const MAX_ENTRIES = 200;
 const MAX_IMAGE = 5 * 1024 * 1024;
+const MAX_META = 4 * 1024;
 const MAX_ARCHIVE = 60 * 1024 * 1024;
 const IMAGE = /\.(webp|png)$/i;
 
 export type ImportItem = { name: string; file: File };
+export type ImportedStickerPack = {
+  name: string;
+  author: string;
+  license: string;
+  items: ImportItem[];
+};
 
 const mimeOf = (name: string) => /\.png$/i.test(name) ? "image/png" : "image/webp";
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+function cleanMeta(text: string, maxLen: number): string {
+  // Strip control characters and collapse whitespace for safe single-line metadata.
+  let out = "";
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code >= 0x20 && code !== 0x7f) out += ch;
+  }
+  return out.replace(/\s+/g, " ").trim().slice(0, maxLen);
+}
+
+async function inflate(data: Uint8Array, limit = MAX_IMAGE): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new Error("This browser can't open compressed sticker packs. Unzip it and pick the .webp files instead.");
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   const out = new Uint8Array(await new Response(stream).arrayBuffer());
-  if (out.length > MAX_IMAGE) throw new Error("A sticker in this pack is too large.");
+  if (out.length > limit) throw new Error("A file in this pack is too large.");
   return out;
 }
 
-/** The sticker images in a .wastickers / .zip pack (stored or deflated entries). */
-export async function stickersFromArchive(archive: Blob): Promise<ImportItem[]> {
+/** Reads stickers and optional title/author/license attribution from a .wastickers / .zip pack. */
+export async function stickerPackFromArchive(archive: Blob): Promise<ImportedStickerPack> {
   if (archive.size < 22 || archive.size > MAX_ARCHIVE) throw new Error("That isn't a sticker pack Bliss can read.");
   const buf = new Uint8Array(await archive.arrayBuffer());
   const view = new DataView(buf.buffer);
@@ -37,6 +54,7 @@ export async function stickersFromArchive(archive: Blob): Promise<ImportItem[]> 
   let pos = view.getUint32(end + 16, true);
   const items: ImportItem[] = [];
   const decoder = new TextDecoder();
+  let name = "", author = "", license = "";
   for (let i = 0; i < count && i < MAX_ENTRIES; i++) {
     if (pos + 46 > buf.length || view.getUint32(pos, true) !== 0x02014b50) throw new Error("This sticker pack is damaged.");
     const method = view.getUint16(pos + 10, true);
@@ -46,15 +64,31 @@ export async function stickersFromArchive(archive: Blob): Promise<ImportItem[]> 
     const extra = view.getUint16(pos + 30, true);
     const comment = view.getUint16(pos + 32, true);
     const local = view.getUint32(pos + 42, true);
-    const name = decoder.decode(buf.subarray(pos + 46, pos + 46 + nameLength));
+    const entryName = decoder.decode(buf.subarray(pos + 46, pos + 46 + nameLength));
     pos += 46 + nameLength + extra + comment;
-    const base = name.split("/").pop() || "";
-    // Skip folders, macOS metadata, the tray icon and anything that isn't a picture.
-    if (!IMAGE.test(base) || /^tray/i.test(base) || name.startsWith("__MACOSX") || base.startsWith(".")) continue;
-    if (size > MAX_IMAGE || compressed > MAX_IMAGE || local + 30 > buf.length || view.getUint32(local, true) !== 0x04034b50) continue;
+    const base = entryName.split("/").pop() || "";
+    if (entryName.startsWith("__MACOSX") || base.startsWith(".")) continue;
+    if (local + 30 > buf.length || view.getUint32(local, true) !== 0x04034b50) continue;
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     if (start + compressed > buf.length) continue;
     const raw = buf.subarray(start, start + compressed);
+    const lower = base.toLowerCase();
+    if (lower === "title.txt" || lower === "author.txt" || lower === "license.txt") {
+      if (size > MAX_META || compressed > MAX_META) continue;
+      let bytes: Uint8Array;
+      if (method === 0) bytes = raw.slice();
+      else if (method === 8) {
+        try { bytes = await inflate(raw, MAX_META); } catch { continue; }
+      } else continue;
+      const text = decoder.decode(bytes);
+      if (lower === "title.txt" && !name) name = cleanMeta(text, 80);
+      else if (lower === "author.txt" && !author) author = cleanMeta(text, 80);
+      else if (lower === "license.txt" && !license) license = cleanMeta(text, 120);
+      continue;
+    }
+    // Skip folders, the tray icon and anything that isn't a picture.
+    if (!IMAGE.test(base) || /^tray/i.test(base)) continue;
+    if (size > MAX_IMAGE || compressed > MAX_IMAGE) continue;
     let bytes: Uint8Array;
     if (method === 0) bytes = raw.slice();
     else if (method === 8) bytes = await inflate(raw);
@@ -62,7 +96,12 @@ export async function stickersFromArchive(archive: Blob): Promise<ImportItem[]> 
     items.push({ name: base, file: new File([bytes], base, { type: mimeOf(base) }) });
   }
   if (!items.length) throw new Error("No stickers found in that pack.");
-  return items;
+  return { name, author, license, items };
+}
+
+/** The sticker images in a .wastickers / .zip pack (stored or deflated entries). */
+export async function stickersFromArchive(archive: Blob): Promise<ImportItem[]> {
+  return (await stickerPackFromArchive(archive)).items;
 }
 
 /** Turns picked files (WebP/PNG stickers or .wastickers/.zip packs) into sticker images. */
