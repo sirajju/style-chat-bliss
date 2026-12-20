@@ -1,6 +1,6 @@
 # Bliss: project status
 
-> **Development update, December 20:** the requested chat-shell and modern emoji polish is implemented on `development` (see latest section). The running `.230` revision has not been inspected or changed in this pass; historical live notes below are not current deployment verification.
+> **Development update, December 20 (N0 Architecture Validation active, ref `226dfc4`):** Android native migration is gated behind **N0** ([ANDROID.md](ANDROID.md#n0-decision-gate--shared-specifications-first)) using **Option 3A** as the default architecture (shared versioned design tokens, API/SSE contracts, crypto test vectors, and platform-native crypto). **Option 3B** (Rust/WASM/JNI) stays experimental only. Web/Android passkeys (`7466f2c`), clickable sender/preview in-app notifications, and `/.well-known/assetlinks.json` are implemented on `development` (and `assetlinks.json` is live on `.230`). Until N0 clears its measured release-build decision gate: no full native UI rewrite, no production encryption changes, no Rust in production, no Capacitor removal, and no breaking backend changes. Group features remain on hold.
 
 Phase 8 (messaging polish) is the latest server deployment. It was built from `development`, so it also puts Phases 7g–7j and the device verification safeguards live.
 

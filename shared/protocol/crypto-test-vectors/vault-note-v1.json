@@ -1,0 +1,32 @@
+{
+  "spec": "bliss-vault-v1",
+  "sourceRef": "226dfc4",
+  "iterations": 300000,
+  "aad": "bliss-vault-v1:user-alice:vn_0102030405060708090a0b0c",
+  "ownerId": "user-alice",
+  "noteId": "vn_0102030405060708090a0b0c",
+  "passphrase": "correct horse battery staple",
+  "expectedTitle": "Vector title",
+  "expectedBody": "Vector body",
+  "encrypted": {
+    "id": "vn_0102030405060708090a0b0c",
+    "salt": "BzY6YS0ImeYvRcDjmIMI9g==",
+    "iterations": 300000,
+    "nonce": "7aGja+J7IMXN+LZU",
+    "ciphertext": "MC5RlVi3TMfUuMBl+yRTHZBeV/PiKtpezRiMDmLmQO6mRDs3XTc7lNpK6OT//WJaPf+tfM6JjCmiTIwylw=="
+  },
+  "negativeCases": [
+    {
+      "name": "wrong-owner-id",
+      "ownerId": "user-bob"
+    },
+    {
+      "name": "wrong-note-id",
+      "noteId": "vn_ffffffffffffffffffffffff"
+    },
+    {
+      "name": "wrong-passphrase",
+      "passphrase": "wrong passphrase!"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "spec": "bliss-e2ee-v1-media",
+  "sourceRef": "226dfc4",
+  "aad": "bliss-e2ee-v1 media",
+  "encoding": "standard-base64-padded",
+  "plaintextUtf8": "Bliss encrypted media test payload 12345",
+  "key": {
+    "k": "gX5FNXxvIT735EyX6WCRc0PCt5/J5/HiH3tKGXzOhRY=",
+    "iv": "cEi8ufQVaxaxv3pI"
+  },
+  "ciphertextB64": "OKGgM0KIuHH2XxCwohiF1ENhSYb5mNMYjlWgb2q2uYB2n5LG4IsX1DxNYVAwbpImnb3kEBsgYSg=",
+  "negativeCases": [
+    {
+      "name": "tampered-ciphertext",
+      "mutate": "flip-last-byte"
+    }
+  ]
+}

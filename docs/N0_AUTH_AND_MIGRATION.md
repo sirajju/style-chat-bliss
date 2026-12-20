@@ -1,0 +1,49 @@
+# N0 — Auth, Passkeys, Crypto Interop & Migration Contract
+
+> Reference commit: `226dfc4` (`development`). Architecture default: **Option 3A** (shared specs + platform-native crypto). No production encryption or backend behavior is changed in N0.
+
+## 1. Session, Cookie & CSRF Contract
+- **Web (same-origin `/api`)**: `HttpOnly; Secure; SameSite=Strict` cookie `bliss_session` (7-day TTL). `originPolicy` refuses `Sec-Fetch-Site: cross-site` and unlisted `Origin` headers.
+- **Capacitor Android (`https://localhost`)**: Opt-in via `BLISS_APP_ORIGINS=https://localhost`. Server responds with credentialed CORS for that exact origin and issues `HttpOnly; Secure; SameSite=None` cookies over TLS. `MainActivity` enables third-party cookies for its own WebView only and flushes `CookieManager` on pause.
+- **Future native Kotlin/Compose client (Option 3A)**:
+  - Does **not** depend on WebView third-party cookies.
+  - Preferred option to keep browser `SameSite=Strict` untouched: either an `OkHttp` cookie jar bound to the explicit server origin (strict HTTPS TLS validation, zero `Sec-Fetch-Site: cross-site` spoofing) **or** a separate opt-in native bearer/session header design approved before N1. Do **not** weaken browser CSRF rules or trust arbitrary `User-Agent` / custom app headers.
+
+## 2. Passkey & Digital Asset Links Contract
+- **Algorithm**: WebAuthn ES256 (ECDSA P-256, COSE `-7`), discoverable-friendly (`residentKey: "preferred"`), max 10 passkeys/user, 5-minute single-use challenges.
+- **`rpId` resolution** (`backend/passkeys.go`):
+  1. `BLISS_PASSKEY_RP_ID` (non-IP hostname or `localhost`)
+  2. Request `Origin` if allowed web origin (non-app)
+  3. `X-Forwarded-Host` / `Host` if strictly matching `BLISS_EXTRA_ORIGINS`
+  4. `BLISS_ORIGIN` hostname (rejected with `400 PASSKEY_IP_NOT_ALLOWED` if bare IP)
+- **WebAuthn Level 3 compatibility**: `decodePasskey()` allows extra response fields (`publicKey`, `publicKeyAlgorithm`, `authenticatorData`, etc.) while keeping `application/json`, 64 KiB max body, and single JSON document checks.
+- **Digital Asset Links (`GET /.well-known/assetlinks.json`)**:
+  - Exposed at **root** in `backend/standalone.go` (not only under `/api/`).
+  - Controlled by `BLISS_ANDROID_ASSETLINKS_SHA256` (comma-separated colon-hex SHA-256 fingerprints) and optional `BLISS_ANDROID_PACKAGE` (default `app.bliss.messenger`).
+  - **Live `.230` caveat**: `sirajju.tail7dc29c.ts.net` is currently **(tailnet only)** via `tailscale serve`. Google Play Services' remote Digital Asset Links verifier cannot fetch a tailnet-only host from the public internet; validate on-device Credential Manager behavior and document whether a public HTTPS domain (Funnel/tunnel) is required for production APKs.
+- **API-level fallback**: Credential Manager requires API 28+ (`minSdk 23` keeps email/password fallback on API 23–27 and unsupported devices).
+
+## 3. E2EE Interoperability Traps (Must Match in Kotlin N3)
+Generated vectors live in `shared/protocol/crypto-test-vectors/` and are verified against actual web code by `tests/n0-specs.test.mjs`:
+1. **ECDSA signature encoding mismatch**: WebCrypto (`src/lib/e2ee.ts`) emits/verifies **IEEE P1363 raw `r || s` (64 bytes)**. Android/JCA `Signature.getInstance("SHA256withECDSA")` emits/verifies **ASN.1 DER**. Kotlin N3 **must** convert strictly between DER and fixed 64-byte P1363 (zero-padding `r` and `s` to 32 bytes each) on every sign/verify.
+2. **Base64 dialect differences**:
+   - `e2ee.ts` (`b64`/`unb64`): **base64url without padding** (`-`, `_`, no `=`).
+   - `e2ee-files.ts` and `vault.ts`: **standard base64 with padding** (`+`, `/`, `=`).
+3. **Exact AAD & HKDF strings**:
+   - Message content AES-256-GCM AAD: `bliss-e2ee-v1|<chatId>|<senderDeviceId>`
+   - Key-wrap HKDF-SHA256: `salt = epkRaw65 || recipientEncPubRaw65`, `info = "bliss-e2ee-v1 wrap"`
+   - Key-wrap AES-256-GCM AAD: `<recipientDeviceId>`
+   - Signed input: `bliss-e2ee-v1|<chatId>|<s>|<epk>|<iv>|<ct>|<sorted d.iv.w joined by ,>`
+   - Recovery key sealing AAD: `bliss-e2ee-v1 recovery|<userId>` (PBKDF2-SHA256, 300,000 iterations, Crockford base32 normalized 24-char code)
+   - Media file AES-256-GCM AAD: `bliss-e2ee-v1 media`
+   - Bliss Vault AES-256-GCM AAD: `bliss-vault-v1:<ownerId>:<noteId>` (PBKDF2-SHA256, 300,000 iterations)
+4. **Safety numbers**: 1024 iterations of `SHA-512(h || utf8(userId))`, deterministic sorting of device `sig` public keys and `userId` ordering.
+
+## 4. Non-Exportable WebView Key Migration Threat Model
+- Existing Capacitor/WebView E2EE device keys are created non-extractable in IndexedDB (`bliss-e2ee` DB, `devices` store).
+- **No silent export exists or should be added.** Exporting private keys weakens browser key isolation.
+- **Approved migration path on upgrade from Capacitor → Native**:
+  1. New native install enrolls a **new** device key pair in Android Keystore (keeping distinct device ID; old WebView device stays visible in Linked Devices until user revokes it).
+  2. Historical encrypted messages are decrypted using the user's **existing Recovery Key** (`PUT/GET /e2ee/recovery`, 24-char Crockford code entered once by the user) — never transmitted in plaintext to the server.
+  3. Non-secret local UI prefs (`appearance`, `chat-accents`, `quick-reaction`, `emoji-pack`, `server-origin`) may be migrated explicitly if same package/signing key at N5 cutover; secrets/PIN verifiers are re-confirmed cleanly rather than scraped blindly.
+- **A2/A3 gates remain OFF**: Hardware attestation verification and native-only view-once enforcement stay disabled until server-side attestation chain verification is implemented and tested.
