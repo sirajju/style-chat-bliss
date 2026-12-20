@@ -38,6 +38,7 @@ import { BlockedContacts } from './BlockedContacts';
 import { LinkedDevices } from './LinkedDevices';
 import { RecoveryKeySetting } from './RecoveryKey';
 import { AppLockSettings } from './security/AppLockSettings';
+import { PrivacyDashboard } from './privacy/PrivacyDashboard';
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -336,7 +337,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           section === "Reactions" ? <QuickReactionSettings preference={quickReaction} onChange={onQuickReactionChange} /> :
           section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"><AppearanceSettings signedIn={!preview} /></div> :
           section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
-          section === "Privacy" ? <div className="space-y-4"><AppLockSettings accountId={accountId ? String(accountId) : null} disabled={preview} /><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
+          section === "Privacy" ? <div className="space-y-4"><PrivacyDashboard accountId={accountId ? String(accountId) : null} disabled={preview} /><AppLockSettings accountId={accountId ? String(accountId) : null} disabled={preview} /><PhotoPrivacySetting disabled={preview} /><InfoPrivacySetting disabled={preview} /><BlockedContacts disabled={preview} /><LinkedDevices disabled={preview} /><RecoveryKeySetting disabled={preview} /><p className="text-sm text-muted-foreground">Use Show connection status and Read receipts in Settings to manage visibility. Typing is separate. Turning read receipts back on does not immediately publish earlier reads, but later read receipts may imply them.</p></div> :
           section === "Help" || section === "About" ? <div className="space-y-2"><Button variant="outline" onClick={() => navigate("/privacy")}>Privacy Policy</Button><Button variant="outline" onClick={() => navigate("/terms")}>Terms of Service</Button></div> :
           <p className="text-sm text-muted-foreground">{section === "Language" ? "English is currently supported." : "These preferences are not available yet."}</p>}
         </DialogContent>
