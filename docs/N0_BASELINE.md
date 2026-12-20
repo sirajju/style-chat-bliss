@@ -1,5 +1,7 @@
 # N0 — Baseline Inventory, Parity Matrix & Benchmark Report
 
+> **Direction update (December 20, 2026):** This is a historical N0 reference, not an active performance gate. The user approved immediate native Kotlin/Compose development and paused benchmarking. Follow [ANDROID.md](ANDROID.md) for the binding N1-first implementation plan; retain the security/interoperability requirements. No full benchmark acceptance is claimed.
+
 > Reference commit: `226dfc4` (`development`). Device: Vivo/iQOO `I2219` (physical device, 1080×2408, Android WebView `159.0.8154.107`).
 > Default architecture: **Option 3A** (shared versioned specs + platform-native crypto). Option 3B (Rust/WASM/JNI) remains experimental only.
 

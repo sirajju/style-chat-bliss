@@ -1,5 +1,7 @@
 # N0 — Auth, Passkeys, Crypto Interop & Migration Contract
 
+> **Direction update (December 20, 2026):** This is a historical N0 reference, not an active performance gate. The user approved immediate native Kotlin/Compose development and paused benchmarking. Follow [ANDROID.md](ANDROID.md) for the binding N1-first implementation plan; retain the security/interoperability requirements. No full benchmark acceptance is claimed.
+
 > Reference commit: `226dfc4` (`development`). Architecture default: **Option 3A** (shared specs + platform-native crypto). No production encryption or backend behavior is changed in N0.
 
 ## 1. Session, Cookie & CSRF Contract

@@ -1,8 +1,8 @@
 # Bliss: project status
 
-> **Development update, December 20 (N0 Architecture Validation active, ref `226dfc4`):** Android native migration is gated behind **N0** ([ANDROID.md](ANDROID.md#n0-decision-gate--shared-specifications-first)) using **Option 3A** as the default architecture (shared versioned design tokens, API/SSE contracts, crypto test vectors, and platform-native crypto). **Option 3B** (Rust/WASM/JNI) stays experimental only. Web/Android passkeys (`7466f2c`), clickable sender/preview in-app notifications, and `/.well-known/assetlinks.json` are implemented on `development` (and `assetlinks.json` is live on `.230`). Until N0 clears its measured release-build decision gate: no full native UI rewrite, no production encryption changes, no Rust in production, no Capacitor removal, and no breaking backend changes. Group features remain on hold.
+> **Binding development direction — December 20, 2026:** The user has explicitly selected a real Kotlin/Jetpack Compose Android application. Native N1 implementation starts now, using shared Option 3A specifications and platform-native crypto. N0 benchmark completion is no longer a prerequisite for implementation; collection is paused, and results remain incomplete. This replaces the previous N0 architecture gate and legacy-client priority.
 
-> **December 20 — benchmark work paused by request.** Keep the measurements and isolated tooling, but do not spend further development cycles on N0 benchmark collection until explicitly resumed. Continue independent A2 security and existing-client feature work. The pause is not an N0 approval or permission to replace the production client, change its cryptography, or relax any media gate.
+> **Android status:** `native-prototype/` is an isolated experimental benchmark, not the actual messenger. `android/` is the old Capacitor client, retained for essential maintenance and rollback only. All new Android client features go into a dedicated production-intent native Gradle project (planned `native-android/`) with no WebView/React runtime or test dataset. First milestone: real native app shell, HTTPS server selection, session/authentication and chat list using the existing Go API. Preserve the React web/PWA, cryptography and existing server compatibility. No deployment or production-app replacement without verified parity and approval; native-only protected media remains disabled. See [ANDROID.md](ANDROID.md).
 
 Phase 8 (messaging polish) is the latest server deployment. It was built from `development`, so it also puts Phases 7g–7j and the device verification safeguards live.
 
@@ -13,6 +13,8 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 ---
 
 ## Where we are now
+
+- **Native Android:** production implementation is the active priority; only the isolated Compose prototype exists so far. Recent A2–A6 security API work is shared/reusable, not native UI parity. No real native messenger APK has shipped.
 
 - **Live:** everything on `development` through Phase 8 runs on `192.168.1.230:8090` and over Tailscale. Every phase PR through #24 is merged into `development`.
 - **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
