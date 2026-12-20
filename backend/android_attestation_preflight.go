@@ -12,6 +12,7 @@ import (
     "encoding/asn1"
     "encoding/json"
     "errors"
+    "io"
     "regexp"
     "time"
 )
@@ -42,21 +43,48 @@ func parseAndroidRevocationSnapshot(raw []byte, fetchedAt time.Time) (androidRev
     if len(raw) == 0 || len(raw) > androidMaxRevocationBytes || fetchedAt.IsZero() {
         return snapshot, errors.New("invalid Android revocation snapshot")
     }
-    var doc struct {
-        Entries map[string]struct { Status string `json:"status"` } `json:"entries"`
-    }
-    if err := json.Unmarshal(raw, &doc); err != nil || doc.Entries == nil {
-        return snapshot, errors.New("invalid Android revocation entries")
-    }
+    doc,err:=androidUniqueJSONObject(raw)
+    if err!=nil || len(doc)!=1 || doc["entries"]==nil {return snapshot,errors.New("invalid Android revocation entries")}
+    entries,err:=androidUniqueJSONObject(doc["entries"])
+    if err!=nil {return snapshot,errors.New("invalid Android revocation entries")}
     snapshot.fetchedAt = fetchedAt
-    snapshot.blocked = make(map[string]struct{}, len(doc.Entries))
-    for serial, entry := range doc.Entries {
-        if !androidSerialRE.MatchString(serial) || (entry.Status != "REVOKED" && entry.Status != "SUSPENDED") {
-            return androidRevocationSnapshot{}, errors.New("invalid Android revocation entry")
+    snapshot.blocked = make(map[string]struct{}, len(entries))
+    for serial, rawEntry := range entries {
+        entry,err:=androidUniqueJSONObject(rawEntry)
+        var status string
+        if err!=nil || !androidSerialRE.MatchString(serial) || json.Unmarshal(entry["status"],&status)!=nil ||
+            (status!="REVOKED" && status!="SUSPENDED") {
+            return androidRevocationSnapshot{},errors.New("invalid Android revocation entry")
+        }
+        for key:=range entry {
+            if key!="status" && key!="expires" && key!="reason" && key!="comment" {
+                return androidRevocationSnapshot{},errors.New("unknown Android revocation field")
+            }
         }
         snapshot.blocked[serial] = struct{}{}
     }
     return snapshot, nil
+}
+
+// Unlike json.Unmarshal into a map or struct, this rejects repeated keys
+// instead of silently replacing a previously listed revoked certificate.
+func androidUniqueJSONObject(raw []byte)(map[string]json.RawMessage,error) {
+    decoder:=json.NewDecoder(bytes.NewReader(raw))
+    token,err:=decoder.Token()
+    if err!=nil || token!=json.Delim('{') {return nil,errors.New("expected JSON object")}
+    fields:=make(map[string]json.RawMessage)
+    for decoder.More() {
+        token,err:=decoder.Token()
+        key,ok:=token.(string)
+        if err!=nil || !ok {return nil,errors.New("invalid JSON key")}
+        if _,exists:=fields[key];exists {return nil,errors.New("duplicate JSON key")}
+        var value json.RawMessage
+        if err:=decoder.Decode(&value);err!=nil {return nil,err}
+        fields[key]=value
+    }
+    if token,err=decoder.Token();err!=nil || token!=json.Delim('}') {return nil,errors.New("invalid JSON object")}
+    if _,err=decoder.Token();err!=io.EOF {return nil,errors.New("trailing JSON data")}
+    return fields,nil
 }
 
 type androidKeyDescription struct {

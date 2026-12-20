@@ -98,7 +98,7 @@ func TestAndroidAttestationPreflight(t *testing.T) {
 }
 
 func TestAndroidRevocationSnapshotInvalid(t *testing.T) {
-    for _,raw:=range []string{`{}`,`{"entries":null}`,`{"entries":{"0a":{"status":"REVOKED"}}}`,`{"entries":{"a":{"status":"UNKNOWN"}}}`,`{"entries":{"a":{}}}`,`{"entries":{}}{}`} {
+    for _,raw:=range []string{`{}`,`{"entries":null}`,`{"entries":{"0a":{"status":"REVOKED"}}}`,`{"entries":{"a":{"status":"UNKNOWN"}}}`,`{"entries":{"a":{}}}`,`{"entries":{}}{}`,`{"entries":{"a":{"status":"REVOKED"}},"entries":{}}`, `{"entries":{"a":{"status":"REVOKED"},"a":{"status":"SUSPENDED"}}}`,`{"entries":{"a":{"status":"REVOKED","status":"SUSPENDED"}}}`,`{"Entries":{}}`} {
         if _,err:=parseAndroidRevocationSnapshot([]byte(raw),time.Now());err==nil{t.Fatalf("accepted invalid snapshot %s",raw)}
     }
 }
