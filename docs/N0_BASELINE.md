@@ -1,6 +1,6 @@
 # N0 — Baseline Inventory, Parity Matrix & Benchmark Report
 
-> Reference commit: `226dfc4` (`development`). Device: Vivo/iQOO `I2219` (`10BE6E0T1J000B6`, 1080×2408, Android WebView `159.0.8154.107`).
+> Reference commit: `226dfc4` (`development`). Device: Vivo/iQOO `I2219` (physical device, 1080×2408, Android WebView `159.0.8154.107`).
 > Default architecture: **Option 3A** (shared versioned specs + platform-native crypto). Option 3B (Rust/WASM/JNI) remains experimental only.
 
 ## 1. Deliverables Produced in N0
@@ -36,18 +36,34 @@
 
 | Metric | N0 Target (Release vs Release) | Capacitor Baseline | Native Compose Prototype | Status |
 |---|---|---|---|---|
-| APK size (bytes) | Measure & justify | `13,838,795` B (`13.20 MiB`, debug, includes web/emoji/FCM/credentials/biometric) | `1,003,768` B (`0.96 MiB`, R8 release, UI-only — no network/crypto/WebRTC/FCM/emoji assets yet) | Measured (not apples-to-apples yet) |
-| Cold startup median (ms, 3 runs) | ≥25% faster | Pending device reconnect (`I2219` disconnected during Gradle build) | Pending device reconnect | Ready to run |
-| Idle total PSS (KB) | ≥20% lower | Pending device reconnect | Pending device reconnect | Ready to run |
-| 500-msg scroll jank (`gfxinfo` %) | `<5%` janky frames | Pending interactive run | Pending device reconnect | Ready to run |
-| Keyboard / IME focus & obstruction | No regression | Verified visually | Verify on device | Manual step required |
-| Visual parity (360/390 dp, light/dark, 6 accents) | Zero unapproved diffs | Reference screenshots pending | Side-by-side pending | Manual step required |
-| Crypto test vectors | 100% pass | 6/6 passed (`tests/n0-specs.test.mjs`) | Pending Kotlin N3 impl | Web baseline passed |
+| APK size (bytes) | Measure & justify | `13,838,795` B (`13.20 MiB`, debug, includes web/emoji/FCM/credentials/biometric) | `1,003,768` B (`0.96 MiB`, R8 release, UI-only — no network/crypto/WebRTC/FCM/emoji assets yet) | Measured (not apples-to-apples yet — Capacitor release APK pending) |
+| Cold startup median (ms, 3 runs) | ≥25% faster | Pending equivalent release APK + device | Pending device run | Pending |
+| Idle & peak total PSS (KB) | ≥20% lower | Pending equivalent release APK + device | Pending device run | Pending |
+| 500-msg scroll jank (`gfxinfo` %) | `<5%` janky frames | Pending real media + Bliss emoji workload | Pending real media + Bliss emoji workload | Pending |
+| Keyboard / IME focus & obstruction | No regression | Verified visually | Verify on device | Pending |
+| Gesture & navigation parity | No regression | Capacitor Back/inset plugins active | Verify on device | Pending |
+| Visual parity (360/390 dp, light/dark, 6 accents) | Zero unapproved diffs | Reference screenshots pending | Side-by-side pending | Pending |
+| Crypto test vectors | 100% pass (both clients) | 6/6 passed (`tests/n0-specs.test.mjs`) | Kotlin independent vector test required (N3) | Web baseline passed |
+| Historical recovery compatibility | Verified on real chats | Web recovery path live | Prove against real historical messages before cutover | Pending |
 | Battery consumption (equivalent workload) | No regression | Pending | Pending | Pending |
+| Native CI build reproduction | Reproducible in CI | Manual `android.yml` | `.github/workflows/native-prototype.yml` | Added |
 
 ## 4. Capacitor Remediation Notes (Check Before Rewriting)
 Before declaring a rewrite necessary, track whether the actual pain points are solvable directly in Capacitor:
 - Passkeys (`rpId`, `assetlinks.json`, WebAuthn Level 3 payload) — **already fixed in Capacitor + Go backend (`ff9857d`, `7466f2c`)**.
 - Rich clickable in-app notification previews — **already fixed in Capacitor + Go backend (`02b9a41`)**.
 - Biometrics, camera/photo/doc pickers, file save, ShareSheet, system bars, Back nav — **already implemented as native plugins in `android/`**.
-- Remaining genuine native advantages to measure: cold start, idle PSS, long-chat scroll latency, and future native WebRTC / A3 `FLAG_SECURE` viewer ergonomics.
+- Remaining genuine native advantages to measure: cold start, idle/peak PSS, long-chat scroll latency (with real decoded media and Bliss emoji packs, not placeholders/system emoji), and future native WebRTC / A3 `FLAG_SECURE` viewer ergonomics.
+
+## 5. Remaining N0 Acceptance Gates (0/11 Closed)
+- [ ] Equivalent Capacitor release APK (debug-key signed locally for benchmark parity)
+- [ ] Native and Capacitor cold-start measurements (3+ repeated runs, median + tail)
+- [ ] Idle and peak PSS measurements (identical dataset & workload)
+- [ ] 500-message scrolling and frame-jank comparison
+- [ ] Actual media decoding and Bliss emoji-pack workload in prototype
+- [ ] Keyboard and gesture navigation acceptance
+- [ ] Reference screenshots and visual parity review
+- [ ] Battery consumption comparison
+- [ ] Finalize native authentication contract *(selected in `docs/N0_AUTH_AND_MIGRATION.md` — confirm sign-off)*
+- [ ] Verify secure recovery and historical-message compatibility
+- [ ] Final Go/No-Go architecture approval

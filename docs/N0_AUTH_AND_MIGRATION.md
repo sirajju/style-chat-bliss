@@ -5,9 +5,11 @@
 ## 1. Session, Cookie & CSRF Contract
 - **Web (same-origin `/api`)**: `HttpOnly; Secure; SameSite=Strict` cookie `bliss_session` (7-day TTL). `originPolicy` refuses `Sec-Fetch-Site: cross-site` and unlisted `Origin` headers.
 - **Capacitor Android (`https://localhost`)**: Opt-in via `BLISS_APP_ORIGINS=https://localhost`. Server responds with credentialed CORS for that exact origin and issues `HttpOnly; Secure; SameSite=None` cookies over TLS. `MainActivity` enables third-party cookies for its own WebView only and flushes `CookieManager` on pause.
-- **Future native Kotlin/Compose client (Option 3A)**:
-  - Does **not** depend on WebView third-party cookies.
-  - Preferred option to keep browser `SameSite=Strict` untouched: either an `OkHttp` cookie jar bound to the explicit server origin (strict HTTPS TLS validation, zero `Sec-Fetch-Site: cross-site` spoofing) **or** a separate opt-in native bearer/session header design approved before N1. Do **not** weaken browser CSRF rules or trust arbitrary `User-Agent` / custom app headers.
+- **Future native Kotlin/Compose client (Option 3A) — SELECTED CONTRACT**:
+  - Use an **OkHttp `CookieJar` bound strictly to the user-selected HTTPS server origin**, reusing the existing `bliss_session` `HttpOnly; Secure` cookie contract over validated TLS (no `Sec-Fetch-Site: cross-site` header is sent by native OkHttp; do not spoof browser headers or trust arbitrary `User-Agent`/custom app headers).
+  - Persist cookies encrypted on disk using an Android Keystore AES-256-GCM key, scoped per server origin and cleared completely on logout, `401`, or server switch.
+  - **Explicitly rejected for N1**: introducing a parallel bearer-token/JWT session API. It duplicates session revocation, expiry, and security auditing without improving security over the existing server-validated `bliss_session` table.
+  - Browser `SameSite=Strict` and CSRF defenses remain completely untouched.
 
 ## 2. Passkey & Digital Asset Links Contract
 - **Algorithm**: WebAuthn ES256 (ECDSA P-256, COSE `-7`), discoverable-friendly (`residentKey: "preferred"`), max 10 passkeys/user, 5-minute single-use challenges.

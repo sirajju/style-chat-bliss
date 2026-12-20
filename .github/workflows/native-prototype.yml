@@ -1,0 +1,36 @@
+name: Native Compose prototype (N0)
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - "native-prototype/**"
+      - "shared/**"
+      - "scripts/generate-design-tokens.mjs"
+      - ".github/workflows/native-prototype.yml"
+  workflow_dispatch:
+
+jobs:
+  build-prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check design token sync
+        run: node scripts/generate-design-tokens.mjs --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Build N0 Compose prototype release APK
+        working-directory: native-prototype
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Upload prototype APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bliss-n0-compose-prototype-release-apk
+          path: native-prototype/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
