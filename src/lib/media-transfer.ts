@@ -1,6 +1,6 @@
 import { formatSize } from "./media.ts";
 
-export type TransferProgress = { phase: "downloading" | "decrypting" | "preparing"; loaded: number; total?: number };
+export type TransferProgress = { phase: "downloading" | "decrypting" | "preparing" | "choosing" | "saving"; loaded: number; total?: number };
 export type TransferListener = (progress: TransferProgress) => void;
 
 // The existing normal attachment limit plus the server's encrypted-blob overhead.
@@ -9,7 +9,7 @@ export const initialTransfer: TransferProgress = { phase: "downloading", loaded:
 
 export function transferPercent(progress: TransferProgress): number | undefined {
   const { phase, loaded, total } = progress;
-  if (phase !== "downloading" || !total || !Number.isFinite(total) || total <= 0 || !Number.isFinite(loaded) || loaded < 0 || loaded > total) return undefined;
+  if ((phase !== "downloading" && phase !== "saving") || !total || !Number.isFinite(total) || total <= 0 || !Number.isFinite(loaded) || loaded < 0 || loaded > total) return undefined;
   return Math.min(100, Math.floor(loaded / total * 100));
 }
 
@@ -75,6 +75,8 @@ export function transferLabel(progress: TransferProgress | null | undefined, fal
   if (!progress) return fallback;
   if (progress.phase === "decrypting") return "Decrypting…";
   if (progress.phase === "preparing") return "Preparing file…";
+  if (progress.phase === "choosing") return "Choose where to save…";
+  if (progress.phase === "saving") { const percent = transferPercent(progress); return percent === undefined ? "Saving file…" : `Saving ${percent}%`; }
   const percent = transferPercent(progress);
   return percent !== undefined ? `Downloading ${percent}%` : progress.loaded > 0 ? `Downloading · ${formatSize(progress.loaded)}` : "Downloading…";
 }

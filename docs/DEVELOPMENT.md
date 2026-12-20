@@ -379,3 +379,9 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 - Native share intent inbox, authenticated review/recipient choice, bounded transient file import, and explicit normal draft/attachment preview instead of auto-send. Text/links and single/multiple attachments supported; existing chat authorization and encryption paths unchanged. See [Android implementation and manual acceptance](ANDROID.md#a1-android-share-to-bliss-december-20-2026).
 - Previous camera/gallery commit bebb6de had successful Ubuntu CI; Android physical builds/QA remain outstanding. No local tests/build in this increment.
 - Next A1: native document picker and Android save/download handling. A2 hardware-backed trust and A3 native-only view-once still pending; group work remains deferred.
+
+
+## A1 native document and download/save integration
+- Native system Files document/audio picker plus explicit attachment preview, native system save dialog for ordinary message/media downloads and existing export consumers, bounded sequential chunks and real saving progress, cancellation/partial-destination cleanup, account boundary invalidation. No new backend dependencies or changes to existing E2EE/view-once authorization; web fallback retained.
+- Prior Android share-to-Bliss commit 5104639 passed Ubuntu CI. No local tests/build or deployment this increment; Android APK and physical acceptance pending. See [configuration and acceptance](ANDROID.md#a1-native-document-picker-and-user-selected-saves-december-20-2026).
+- Next: A2 native biometric authentication/app-lock integration, then hardware-backed device trust and A3 native-only secure view-once. Group work remains deferred.

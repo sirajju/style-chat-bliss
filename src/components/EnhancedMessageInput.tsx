@@ -10,6 +10,7 @@ import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
 import { AttachmentPreviewDialog, type AttachmentSender } from './AttachmentPreviewDialog';
 import { isVisualFile, MAX_ATTACHMENT_BATCH, validAttachment } from '@/lib/attachment-drafts';
+import { nativeFileSaveAvailable } from '@/lib/native-file-save';
 import { nativeMediaAvailable, pickNativeMedia } from '@/lib/android-media-picker';
 import { useVoiceRecording } from '@/hooks/use-voice-recording';
 
@@ -66,9 +67,9 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
     }
     setBatch(null);
   };
-  const prepareAttachments = (list: File[], mode: 'visual' | 'once' | 'document' | 'audio' | 'paste') => {
+  const prepareAttachments = (list: File[], mode: 'visual' | 'once' | 'document' | 'audio' | 'paste' | 'native') => {
     if (!onAttachment || disabled || voiceBusy || transfer.current || preview || sending.current || !list.length) return;
-    const visual = mode === 'visual' || mode === 'once' || list.some(isVisualFile);
+    const visual = mode === 'visual' || mode === 'once' || mode === 'native' || list.some(isVisualFile);
     if (!visual) { void uploadAll(list); return; }
     const available = list.filter(file => validAttachment(file) && (mode !== 'once' && mode !== 'visual' || isVisualFile(file)));
     const files = available.slice(0, mode === 'once' ? 1 : MAX_ATTACHMENT_BATCH);
@@ -205,17 +206,18 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
     if (!onAttachment) { toast({ title: "Attachments unavailable in preview" }); return; }
     if (disabled || voiceBusy || transfer.current || preview || nativePicker.current || sending.current) return;
     const visual = label === "Photos & Videos" || label === "View once" || label === "Camera";
-    if (nativeMedia && visual) {
+    const nativeDocument = nativeMedia && nativeFileSaveAvailable() && (label === "Document" || label === "Audio");
+    if (nativeMedia && (visual || nativeDocument)) {
       const controller = new AbortController();
       nativePicker.current = controller;
       setNativePicking(true);
       onTyping?.(false);
       void (async () => {
         try {
-          const result = await pickNativeMedia(label === "Camera" ? "camera" : "gallery", label === "Photos & Videos", controller.signal);
+          const result = await pickNativeMedia(label === "Camera" ? "camera" : label === "Document" ? "document" : label === "Audio" ? "audio" : "gallery", label === "Photos & Videos" || nativeDocument, controller.signal);
           if (controller.signal.aborted || document.querySelector("[data-bliss-app-locked]")) return;
-          if (result.skipped) toast({ title: "Some media could not be imported", description: "Use supported photos or videos up to 25 MiB each and 100 MiB total." });
-          if (result.files.length) latestPrepare.current(result.files, label === "View once" ? "once" : "visual");
+          if (result.skipped) toast({ title: "Some media could not be imported", description: "Choose supported files up to 25 MiB each and 100 MiB total." });
+          if (result.files.length) latestPrepare.current(result.files, label === "View once" ? "once" : nativeDocument ? "native" : "visual");
         } catch (err) {
           if (!controller.signal.aborted) toast({ title: "Could not open or import media", description: err instanceof Error ? err.message : "Try again.", variant: "destructive" });
         } finally {

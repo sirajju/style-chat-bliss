@@ -93,8 +93,25 @@ public class BlissMediaPickerPlugin extends Plugin {
         catch (RuntimeException error) { finish(); call.reject("Could not open photo picker."); }
     }
 
+    @PluginMethod
+    public void documents(PluginCall call) {
+        if (!begin(call)) return;
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType(Boolean.TRUE.equals(call.getBoolean("audio", false)) ? "audio/*" : "*/*");
+        pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, Boolean.TRUE.equals(call.getBoolean("multiple", false)));
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivityForResult(call, pick, "documentResult"); }
+        catch (RuntimeException error) { finish(); call.reject("Could not open Android Files."); }
+    }
+
     @ActivityCallback
-    private void galleryResult(PluginCall call, ActivityResult result) {
+    private void documentResult(PluginCall call, ActivityResult result) { collectResult(call, result, false); }
+
+    @ActivityCallback
+    private void galleryResult(PluginCall call, ActivityResult result) { collectResult(call, result, true); }
+
+    private void collectResult(PluginCall call, ActivityResult result, boolean visualOnly) {
         if (call == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null) { cancel(call); return; }
         Intent data = result.getData();
         LinkedHashSet<Uri> uris = new LinkedHashSet<>();
@@ -111,7 +128,7 @@ public class BlissMediaPickerPlugin extends Plugin {
         } else if (data.getData() != null && "content".equals(data.getData().getScheme())) uris.add(data.getData());
         else skipped++;
         final int rejected = skipped;
-        new Thread(() -> stage(call, uris, rejected, null, true, ""), "bliss-media-picker").start();
+        new Thread(() -> stage(call, uris, rejected, null, visualOnly, ""), "bliss-media-picker").start();
     }
 
     @PluginMethod

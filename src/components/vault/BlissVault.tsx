@@ -1,3 +1,4 @@
+import { saveLocalBlob } from "@/lib/native-file-save";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Lock, Plus, ShieldCheck, Trash2, Unlock, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -140,19 +141,19 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
     }
   };
 
-  const exportBackup = () => {
+  const exportBackup = async () => {
     if (!rows.length) {
       toast({ title: "Vault is empty" });
       return;
     }
     const blob = new Blob([serializeVaultBackup(rows)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "bliss-vault-backup.json";
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast({ title: "Encrypted backup exported", description: "Keep your vault passphrase safe to restore it later." });
+    setBusy(true);
+    try {
+      const result = await saveLocalBlob(blob, "bliss-vault-backup.json");
+      if (result !== "cancelled") toast({ title: "Encrypted backup exported", description: "Keep your vault passphrase safe to restore it later." });
+    } catch (err) {
+      toast({ title: "Backup save failed", description: err instanceof Error ? err.message : undefined, variant: "destructive" });
+    } finally { setBusy(false); }
   };
 
   const restoreBackup = async (file: File) => {

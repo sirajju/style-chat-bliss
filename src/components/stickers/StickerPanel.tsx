@@ -1,3 +1,4 @@
+import { saveLocalBlob } from "@/lib/native-file-save";
 import type { BeginOutgoing, SendResult } from "@/lib/outgoing";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ChevronLeft, Download, FolderPlus, ImagePlus, Loader2, Pencil, Search, Sticker, Trash2, Upload, X } from "lucide-react";
@@ -314,12 +315,8 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
       if (!files.length) throw new Error("No stickers could be read.");
       if (missing > 0) throw new Error(`${missing} sticker${missing === 1 ? "" : "s"} couldn't be downloaded. Export cancelled.`);
       const zip = exportStickerPackZip({ name: p.name, author: p.author, license: p.license }, files);
-      const url = URL.createObjectURL(zip);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = safePackFilename(p.name);
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const saved = await saveLocalBlob(zip, safePackFilename(p.name));
+      if (saved === "cancelled") return;
       toast({ title: `Exported "${p.name}"`, description: "Share it in an encrypted chat as a file." });
     } catch (e) {
       toast({ title: "Couldn't export pack", description: e instanceof Error ? e.message : undefined, variant: "destructive" });

@@ -29,8 +29,8 @@ export function DownloadProgressRow({ download, onCancel, darkSurface = false }:
         <span className="min-w-0 max-w-full truncate font-semibold" title={download.name}>{download.name}</span>
         <span className={darkSurface ? "text-white/80" : "text-muted-foreground"}>{transferLabel(download.progress)}</span>
       </div>
-      {download.progress.phase === "downloading" && <progress max={100} value={percent} aria-label={`Downloading ${download.name}`} className="block h-1.5 w-full accent-teal-500" />}
-      {download.progress.phase !== "downloading" && <span role="status" className="sr-only">{transferLabel(download.progress)}</span>}
+      {(download.progress.phase === "downloading" || download.progress.phase === "saving") && <progress max={100} value={percent} aria-label={`${download.progress.phase === "saving" ? "Saving" : "Downloading"} ${download.name}`} className="block h-1.5 w-full accent-teal-500" />}
+      {download.progress.phase !== "downloading" && download.progress.phase !== "saving" && <span role="status" className="sr-only">{transferLabel(download.progress)}</span>}
     </div>
     <button type="button" onClick={onCancel} className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 ${darkSurface ? "hover:bg-white/10" : "hover:bg-muted"}`}>Cancel</button>
   </div>;

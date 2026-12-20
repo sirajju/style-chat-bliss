@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BlissSecurityPlugin.class);
         registerPlugin(BlissNotificationsPlugin.class);
         registerPlugin(BlissMediaPickerPlugin.class);
+        registerPlugin(BlissFileSavePlugin.class);
         // Consume a share intent once, before the WebView starts. Do not replay on recreation.
         if (BlissShareInbox.isShare(getIntent())) {
             BlissShareInbox.capture(this, getIntent());

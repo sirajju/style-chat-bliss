@@ -1,3 +1,4 @@
+import { saveLocalBlob, IncompleteSaveError } from "@/lib/native-file-save";
 import type { BeginOutgoing, OutgoingMessage } from "@/lib/outgoing";
 import { jumpToMessage } from "./StarredMessages";
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
@@ -304,18 +305,22 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   const handleDownloadMessage = async (id: string) => {
     const m = find(id); if (!m) return;
     if (m.attachment?.viewOnce) { toast({title: "View once media can't be saved"}); return; }
-    if (m.attachment && selectedChat && !preview) {
-      if (downloadController.current || m.deleted || m.e2eeError) return;
-      const controller = new AbortController();
-      downloadController.current = controller;
-      const name = m.attachment.name;
-      const active = () => downloadController.current === controller && !controller.signal.aborted;
-      const progress = (snapshot: TransferProgress) => { if (active()) setDownload({ id, name, progress: snapshot }); };
-      progress(initialTransfer);
-      try {
-        let blob: Blob | null = null;
-        if (m.attachment.encrypted) {
-          blob = await decryptedMedia(selectedChat.id, id, m.attachment, false, { signal: controller.signal, progress });
+    if (downloadController.current || m.deleted || m.e2eeError) return;
+    const controller = new AbortController();
+    downloadController.current = controller;
+    const attachment = m.attachment && selectedChat && !preview ? m.attachment : undefined;
+    const name = attachment?.name ?? "message.txt";
+    const active = () => downloadController.current === controller && !controller.signal.aborted;
+    const progress = (snapshot: TransferProgress) => { if (active()) setDownload({ id, name, progress: snapshot }); };
+    let saved = false;
+    let cancelled = false;
+    let failed = false;
+    progress(initialTransfer);
+    try {
+      let blob: Blob | null = null;
+      if (attachment && selectedChat) {
+        if (attachment.encrypted) {
+          blob = await decryptedMedia(selectedChat.id, id, attachment, false, { signal: controller.signal, progress });
         } else {
           const result = await fetch("/chats/"+encodeURIComponent(selectedChat.id)+"/messages/"+encodeURIComponent(id)+"/attachment", {
             timeout:180000,responseType:"blob",signal:controller.signal,
@@ -323,27 +328,25 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           });
           if (result.status === 200 && result.data instanceof Blob) blob = result.data;
         }
-        if (!active()) return;
-        if (!blob) throw new Error("Download failed");
-        progress({ phase:"preparing", loaded:blob.size });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url; a.download = name; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        toast({title:"File ready to save"});
-      } catch {
-        if (active()) toast({title:"Download failed",description:"Try downloading this file again.",variant:"destructive"});
-      } finally {
-        if (downloadController.current === controller) {
-          downloadController.current = null;
-          setDownload(null);
-          if (controller.signal.aborted) toast({title:"Download cancelled"});
-        }
+      } else blob = new Blob([m.text], { type: "text/plain" });
+      if (!active()) return;
+      if (!blob) throw Error("Download failed");
+      progress({ phase:"preparing", loaded:blob.size });
+      if (attachment?.mime && blob.type !== attachment.mime) blob = new Blob([blob], { type: attachment.mime });
+      const result = await saveLocalBlob(blob, name, { signal: controller.signal, progress });
+      cancelled = result === "cancelled";
+      saved = !cancelled;
+      if (saved) toast({ title: result === "saved" ? "File saved" : "File ready to save" });
+    } catch (error) {
+      failed = error instanceof IncompleteSaveError || active();
+      if (failed) toast({title:"Save failed",description:error instanceof Error ? error.message : "Try downloading this file again.",variant:"destructive"});
+    } finally {
+      if (downloadController.current === controller) {
+        downloadController.current = null;
+        setDownload(null);
+        if (!saved && !failed && (cancelled || controller.signal.aborted)) toast({title:"Save cancelled"});
       }
-      return;
     }
-    const url = URL.createObjectURL(new Blob([m.text], {type: "text/plain"}));
-    const a = document.createElement("a"); a.href = url; a.download = "message.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const forwardOne = async (chatId: string, forward: Message) => {

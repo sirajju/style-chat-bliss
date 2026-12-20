@@ -1,3 +1,4 @@
+import { invalidateNativeSaves } from "./native-file-save.ts";
 import { detectPlatform } from "./platform.ts";
 import { MAX_ATTACHMENT_BATCH, MAX_ATTACHMENT_BYTES, isVisualFile } from "./attachment-drafts.ts";
 
@@ -8,6 +9,7 @@ export type NativeShareContent = { files: File[]; skipped: number; text: string 
 type MediaPlugin = {
   gallery(options: { multiple: boolean }): Promise<PickResult>;
   camera(): Promise<PickResult>;
+  documents(options: { audio: boolean; multiple: boolean }): Promise<PickResult>;
   release(options: { batch: string }): Promise<void>;
   shareStatus(): Promise<Partial<NativeShareSummary>>;
   importShare(options: { id: string }): Promise<PickResult>;
@@ -29,7 +31,7 @@ let importing = false;
 
 /** Only user-picked private cache paths are read, then released. No media is
  * sent through the native bridge as base64 or uploaded by this adapter. */
-async function readSelection(source: "gallery" | "camera" | "share", multiple: boolean, signal: AbortSignal, id?: string): Promise<NativeShareContent> {
+async function readSelection(source: "gallery" | "camera" | "share" | "document" | "audio", multiple: boolean, signal: AbortSignal, id?: string): Promise<NativeShareContent> {
   const native = bridge();
   const plugin = native?.Plugins?.BlissMediaPicker;
   if (!nativeMediaAvailable() || !native?.convertFileSrc || !plugin) throw Error("Native media picker is unavailable.");
@@ -38,10 +40,10 @@ async function readSelection(source: "gallery" | "camera" | "share", multiple: b
   let result: PickResult | undefined;
   try {
     if (signal.aborted) return { files: [], skipped: 0, text: "" };
-    result = source === "share" ? await plugin.importShare({ id: id ?? "" }) : source === "camera" ? await plugin.camera() : await plugin.gallery({ multiple });
+    result = source === "share" ? await plugin.importShare({ id: id ?? "" }) : source === "camera" ? await plugin.camera() : source === "document" || source === "audio" ? await plugin.documents({ audio: source === "audio", multiple }) : await plugin.gallery({ multiple });
     if (signal.aborted) return { files: [], skipped: 0, text: "" };
     if (!Array.isArray(result.files)) throw Error("Invalid media picker response.");
-    const limit = source === "share" || (multiple && source === "gallery") ? MAX_ATTACHMENT_BATCH : 1;
+    const limit = source === "share" || (multiple && source !== "camera") ? MAX_ATTACHMENT_BATCH : 1;
     const files: File[] = [];
     let total = 0;
     let skipped = Math.max(0, Number(result.skipped) || 0) + Math.max(0, result.files.length - limit);
@@ -49,7 +51,7 @@ async function readSelection(source: "gallery" | "camera" | "share", multiple: b
       if (signal.aborted) return { files: [], skipped: 0, text: "" };
       try {
         if (typeof item.uri !== "string" || !item.uri.startsWith("file:///") ||
-            typeof item.name !== "string" || typeof item.type !== "string" || (source !== "share" && !isVisualFile(item)) ||
+            typeof item.name !== "string" || typeof item.type !== "string" || ((source === "gallery" || source === "camera") && !isVisualFile(item)) || (source === "audio" && !item.type.startsWith("audio/")) ||
             !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > MAX_ATTACHMENT_BYTES ||
             total + item.size > MAX_BATCH_BYTES) throw Error("Invalid file");
         const url = new URL(native.convertFileSrc(item.uri));
@@ -82,7 +84,7 @@ async function readSelection(source: "gallery" | "camera" | "share", multiple: b
   }
 }
 
-export function pickNativeMedia(source: "gallery" | "camera", multiple: boolean, signal: AbortSignal) {
+export function pickNativeMedia(source: "gallery" | "camera" | "document" | "audio", multiple: boolean, signal: AbortSignal) {
   return readSelection(source, multiple, signal);
 }
 export function importNativeShare(id: string, signal: AbortSignal) {
@@ -101,6 +103,8 @@ export async function discardNativeShare(id: string) {
   try { await bridge()?.Plugins?.BlissMediaPicker?.discardShare({ id }); } catch { /* expires natively */ }
 }
 export async function clearNativeShares() {
+  // All existing callers are account/session/server boundaries; stop any active native save as well.
+  invalidateNativeSaves();
   if (!nativeMediaAvailable()) return;
   try { await bridge()?.Plugins?.BlissMediaPicker?.clearShares(); } catch { /* older APK */ }
 }

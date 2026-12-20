@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, FileArchive, Loader2, ShieldAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,8 @@ function describe(p: ExportProgress | null): string {
   const where = p.chat ? `${p.chat}: ` : "";
   if (p.stage === "messages") return `${where}loaded ${p.done} messages…`;
   if (p.stage === "media") return `${where}media ${Math.min(p.done + 1, p.total ?? 0)} of ${p.total}…`;
+  if (p.stage === "choosing") return "Choose where to save…";
+  if (p.stage === "saving") return p.total ? `Saving file · ${Math.floor(100 * p.done / p.total)}%` : "Saving file…";
   return "Building the file…";
 }
 
@@ -21,6 +23,7 @@ function useExport() {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [running, setRunning] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
 
   const run = async (work: (me: string, signal: AbortSignal, onProgress: (p: ExportProgress) => void) => Promise<{ messages: number; media: number; skipped: number }>) => {
     const controller = new AbortController();
@@ -36,7 +39,7 @@ function useExport() {
       });
       return true;
     } catch (e) {
-      if (!(e instanceof ExportCancelled)) toast({ title: "Export failed", description: "Check your connection and try again.", variant: "destructive" });
+      if (!(e instanceof ExportCancelled)) toast({ title: "Export failed", description: e instanceof Error ? e.message : "Check your connection and try again.", variant: "destructive" });
       return false;
     } finally {
       setRunning(false); abort.current = null;
@@ -45,7 +48,7 @@ function useExport() {
   return { run, running, progress, cancel: () => abort.current?.abort() };
 }
 
-const percent = (p: ExportProgress | null) => p?.stage === "media" && p.total ? Math.round(100 * p.done / p.total) : p?.stage === "zip" ? 100 : undefined;
+const percent = (p: ExportProgress | null) => (p?.stage === "media" || p?.stage === "saving") && p.total ? Math.round(100 * p.done / p.total) : p?.stage === "zip" ? 100 : undefined;
 
 function Warning() {
   return (

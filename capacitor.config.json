@@ -9,6 +9,7 @@
   "android": {
     "allowMixedContent": false,
     "captureInput": false,
-    "adjustMarginsForEdgeToEdge": "auto"
+    "adjustMarginsForEdgeToEdge": "auto",
+    "loggingBehavior": "none"
   }
 }
