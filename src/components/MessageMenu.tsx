@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { CheckSquare, MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Star, StarOff, Download, Sticker } from 'lucide-react';
+import { CheckSquare, MoreVertical, Edit, Trash2, Copy, Reply, Forward, Pin, Share2, Flag, Info, Star, StarOff, Download, Sticker, Bell } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,6 +37,7 @@ interface MessageMenuProps {
   onPin?: (messageId: string) => void;
   onShare?: (messageId: string) => void;
   onBookmark?: (messageId: string) => void;
+  onRemind?: (messageId: string, origin: HTMLElement | null) => void;
   onReport?: (messageId: string) => void;
   onInfo?: (messageId: string) => void;
   onDownload?: (messageId: string) => void;
@@ -65,6 +66,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   onPin,
   onShare,
   onBookmark,
+  onRemind,
   onReport,
   onInfo,
   onDownload,
@@ -79,6 +81,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
   const [anchor, setAnchor] = React.useState<Anchor | null>(null);
   const [fromPointer, setFromPointer] = React.useState(false);
   const button = React.useRef<HTMLButtonElement>(null);
+  const reminderOpening = React.useRef(false);
   React.useEffect(() => {
     if (!openAt) return;
     setAnchor({ left: openAt.x, top: openAt.y, width: 0, height: 0 });
@@ -114,7 +117,7 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
           <MoreVertical className="w-4 h-4 text-muted-foreground" />
         </button>
       <DropdownMenuContent align={fromPointer ? "start" : "center"} sideOffset={fromPointer ? 2 : 4} collisionPadding={8}
-        onCloseAutoFocus={e => { e.preventDefault(); if (!fromPointer) button.current?.focus(); }}
+        onCloseAutoFocus={e => { e.preventDefault(); if (!fromPointer && !reminderOpening.current) button.current?.focus(); reminderOpening.current = false; }}
         onInteractOutside={e => { if (e.target instanceof Node && button.current?.contains(e.target)) e.preventDefault(); }}
         className="w-56 bg-popover dark:bg-popover border-border dark:border-border">
         {onSelectMessage && <DropdownMenuItem onSelect={() => onSelectMessage(messageId)}>
@@ -153,6 +156,9 @@ const MessageMenu: React.FC<MessageMenuProps> = ({
           {bookmarked ? "Unstar" : "Star"}
         </DropdownMenuItem>
         
+        {onRemind && <DropdownMenuItem onSelect={() => { reminderOpening.current = true; onRemind(messageId, button.current); }}>
+          <Bell className="w-4 h-4 mr-2" aria-hidden="true" />Remind me
+        </DropdownMenuItem>}
         <DropdownMenuItem onClick={() => onDownload?.(messageId)} className="cursor-pointer hover:bg-accent dark:hover:bg-accent">
           <Download className="w-4 h-4 mr-2" />
           Save Message

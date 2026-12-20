@@ -1930,6 +1930,89 @@ async function quickReactionChecks(viewport, mode, touch) {
   }finally{release?.();await p.context().close();}
 }
 
+async function reminderChecks(viewport, mode) {
+  const user={id:"reminders-a",name:"Reminders fixture",email:"reminders@example.invalid"};
+  const chat={id:"reminders-ab",name:"Reminder contact",lastMessage:"Remember this",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const stamp=Math.floor(Date.now()/1000);
+  const messages=[
+    {id:"1",text:"Remember this",timestamp:stamp-120,isOwn:false,status:"read"},
+    {id:"2",text:"Disappearing",timestamp:stamp-60,isOwn:true,status:"sent",expiresAt:stamp+3600},
+    {id:"3",text:"",timestamp:stamp-30,isOwn:false,status:"read",attachment:{name:"view once.jpg",size:12,mime:"image/jpeg",viewOnce:true}},
+    {id:"4",text:"",timestamp:stamp-10,isOwn:true,status:"sent",deleted:true},
+  ];
+  let rows=[], fail=false, writes=[];
+  const p=await page(viewport,async(route,path)=>{
+    const method=route.request().method();
+    const send=(body,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(path==="/auth/get-session") return send(user);
+    if(path==="/chats") return send([chat]);
+    if(path==="/chats/"+chat.id+"/messages") return send(messages);
+    if(path==="/reminders") return fail?send({},503):send(rows);
+    if(path==="/chats/"+chat.id+"/messages/1/reminder"){
+      const body=route.request().postDataJSON();writes.push({method,...body});
+      if(method==="PUT")rows=[{chatId:chat.id,messageId:"1",due:body.due}];
+      if(method==="DELETE")rows=[];
+      return send(method==="PUT"?rows[0]:{ok:true});
+    }
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"none",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode});
+  const dialog=()=>p.getByRole("dialog",{name:"Message reminders",exact:true});
+  const action=async id=>{
+    const button=p.locator(`[data-message="${id}"]`).getByRole("button",{name:"Message actions",exact:true});
+    await button.focus();await p.keyboard.press("Enter");await p.getByRole("menu").waitFor();return button;
+  };
+  try{
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(chat.name,{exact:true}).click();
+    await p.locator('[data-message="4"]').waitFor();
+    for(const id of [2,3,4]){
+      await action(id);
+      assert.equal(await p.getByRole("menuitem",{name:"Remind me",exact:true}).count(),0);
+      await p.keyboard.press("Escape");
+    }
+    const trigger=await action(1);
+    await p.getByRole("menuitem",{name:"Remind me",exact:true}).click();
+    const editor=p.getByRole("dialog",{name:"Remind me",exact:true});
+    await editor.waitFor();await fits(editor,p);
+    await editor.getByRole("button",{name:"Tomorrow 9 AM",exact:true}).click();
+    assert.equal(writes.length,0);
+    await editor.getByRole("button",{name:"Cancel",exact:true}).click();
+    await editor.waitFor({state:"hidden"});await focusIs(trigger);
+    assert.equal(writes.length,0);
+    await action(1);await p.getByRole("menuitem",{name:"Remind me",exact:true}).click();
+    await editor.getByRole("button",{name:"Save reminder",exact:true}).click();
+    await dialog().getByText("Reminder saved.",{exact:true}).waitFor();
+    assert.equal(writes.length,1);assert.deepEqual(Object.keys(writes[0]).sort(),["due","method","previousDue"]);
+    assert.ok(writes[0].due>stamp);assert.equal(writes[0].previousDue,0);
+    assert.equal(await dialog().getByText("Remember this",{exact:true}).count(),0);
+    assert.equal(await dialog().getByRole("button",{name:"Enable",exact:true}).getAttribute("aria-pressed"),"false");
+    await fits(dialog(),p);await shot(p,`reminders-${viewport.width}-${mode}`);
+    rows=[{chatId:chat.id,messageId:"1",due:stamp-1}];
+    await dialog().getByRole("button",{name:"Refresh",exact:true}).click();
+    await dialog().getByRole("button",{name:"Snooze 10 min"}).click();
+    await dialog().getByText("Reminder snoozed.",{exact:true}).waitFor();
+    assert.equal(writes[1].previousDue,stamp-1);
+    assert.ok(writes[1].due>stamp+500);
+    fail=true;
+    await dialog().getByRole("button",{name:"Refresh",exact:true}).click();
+    await dialog().getByRole("alert").waitFor();
+    assert.ok(await dialog().getByRole("button",{name:"Open message",exact:true}).isDisabled());
+    fail=false;
+    await dialog().getByRole("button",{name:"Retry",exact:true}).click();
+    await dialog().getByRole("button",{name:"Open message",exact:true}).click();
+    await dialog().waitFor({state:"hidden"});
+    await p.locator('[data-message="1"]').waitFor();
+    if(viewport.width<768)await p.getByRole("button",{name:"Back to conversations"}).click();
+    await p.getByRole("button",{name:/^Reminders/}).click();
+    await dialog().getByRole("button",{name:"Cancel reminder",exact:true}).click();
+    await dialog().getByText("No reminders yet",{exact:true}).waitFor();
+    assert.equal(writes.length,3);assert.equal(writes[2].method,"DELETE");
+  }finally{await p.context().close();}
+}
+
 async function jumpLaneChecks(viewport, mode) {
   const user={id:"100",name:"Fixture User",email:"fixture@example.invalid",avatar:""};
   const chat={id:"2",name:"Scroll fixture",lastMessage:"Latest fixture",timestamp:1700000000,unreadCount:0,encrypted:false};
@@ -2264,6 +2347,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "outbox") {
     await outboxChecks({width:1024,height:576},"light");
     await outboxChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "reminders") {
+    await reminderChecks({width:1024,height:576},"light");
+    await reminderChecks({width:390,height:640},"dark");
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

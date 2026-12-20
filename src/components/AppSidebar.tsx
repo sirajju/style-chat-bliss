@@ -15,6 +15,7 @@ import { ChatList } from "./ChatList";
 import { ArrowLeft, Archive } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
+import { ReminderListButton } from "./MessageReminders";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 
 interface AppSidebarProps {
@@ -28,6 +29,8 @@ interface AppSidebarProps {
   onPanelChange: (panel: ActivePanel) => void;
   onChatPrefs?: (chat: Chat, change: PrefsChange) => unknown;
   onOpenStarred?: (chatId: string, messageId: string) => void;
+  onOpenReminders?: (origin: HTMLElement) => void;
+  remindersDue?: number;
 }
 
 export const mockChats: Chat[] = [
@@ -105,7 +108,7 @@ export const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred, onQuickSwitch }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred, onQuickSwitch, onOpenReminders, remindersDue = 0 }: AppSidebarProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
@@ -144,6 +147,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
       
       <SidebarContent className="p-2 overscroll-contain">
         {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
+        {onOpenReminders && !query && !archiveView && <ReminderListButton dueCount={remindersDue} onClick={onOpenReminders}/>}
         {archiveView && !query && (
           <div className="mb-1 flex items-center gap-2 px-1">
             <button type="button" onClick={() => setShowArchived(false)} aria-label="Back to chats"

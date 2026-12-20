@@ -13,6 +13,7 @@ import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
 import { MediaViewer } from "./media/MediaViewer";
 import MessageMenu from "./MessageMenu";
+import { reminderEligible } from "@/lib/reminders";
 import { attachmentCaption, canDeleteMessageForEveryone, isVisual } from "@/lib/media";
 import { attachmentOutcome, plainCaptionHeaders, validCaption } from "@/lib/attachment-drafts";
 import { describeMedia, metaParams } from "@/lib/media-meta";
@@ -71,10 +72,13 @@ interface ChatAreaProps {
   onPatchMessage?: (messageId: string, patch: Partial<Message>) => void;
   onOpenChat?: (chatId: string) => void;
   onQuickSwitch?: (origin: HTMLElement) => void;
+  onRemind?: (messageId: string, origin: HTMLElement | null) => void;
+  reminderJump?: {messageId: string; request: number};
+  onReminderJumpHandled?: (request: number) => void;
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch }: ChatAreaProps) {
+export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch, onRemind, reminderJump, onReminderJumpHandled }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -163,6 +167,25 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       else toast({ title: "Original message not found", description: onLoadEarlier ? "Load earlier messages and try again, or it may have been deleted." : "It may have been deleted or expired." });
     } finally { findingReply.current = false; }
   };
+  const handledReminder = useRef<number>();
+  useEffect(() => {
+    if (!reminderJump || handledReminder.current === reminderJump.request || historyLoad.pending) return;
+    handledReminder.current = reminderJump.request;
+    onReminderJumpHandled?.(reminderJump.request);
+    if (historyLoad.failed || !historyLoad.hasSnapshot) {
+      toast({title:"Could not open reminder",description:"Retry the conversation, then open the reminder again."});
+      return;
+    }
+    const m = find(reminderJump.messageId);
+    if (m && !reminderEligible(m)) {
+      toast({title:"Original message unavailable"});
+      return;
+    }
+    void jumpToReply(reminderJump.messageId);
+  // The request ID makes this one-shot; the current render supplies the
+  // authorized history, bounded older-message lookup and scoped DOM root.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reminderJump, historyLoad.pending, historyLoad.failed, historyLoad.hasSnapshot]);
   const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
   const handleSwipeReply = (id: string) => {
     const target = find(id);
@@ -427,6 +450,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         onPinMessage={handlePinMessage}
         onShareMessage={handleShareMessage}
         onBookmarkMessage={handleBookmarkMessage}
+        onRemindMessage={!preview && !selectedChat.group && !selection && !busy ? onRemind : undefined}
         onReportMessage={handleReportMessage}
         onMessageInfo={handleMessageInfo}
         onDownloadMessage={handleDownloadMessage}
@@ -506,6 +530,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         renderActions={m => <MessageMenu messageId={m.id} messageText={m.text} isOwn={m.isOwn} canDeleteForEveryone={canDeleteMessageForEveryone(m)}
           onDelete={(id, scope) => handleDeleteMessage(id, scope)} onReply={id => { setPreviewId(null); handleReplyMessage(id); }}
           onForward={id => { setPreviewId(null); handleForwardMessage(id); }} onPin={handlePinMessage} onBookmark={handleBookmarkMessage}
+          onRemind={!selectedChat.group && !busy && onRemind && reminderEligible(m) ? id => { setPreviewId(null); onRemind(id, previewFocus.current); } : undefined}
           onReport={id => { setPreviewId(null); handleReportMessage(id); }} onInfo={handleMessageInfo} onDownload={id => void handleDownloadMessage(id)}
           onCopy={handleCopyMessage} onShare={handleShareMessage} />} />}
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>

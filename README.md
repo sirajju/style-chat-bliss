@@ -25,14 +25,14 @@ Bliss is a personal messaging platform for people who want to run their own chat
 
 | Area | Capabilities |
 | --- | --- |
-| **Conversations** | Direct chats and basic groups, live updates, typing and presence, replies, edits, message reactions, bookmarks, search, archive, mute and pin |
+| **Conversations** | Direct chats and basic groups, live updates, typing and presence, replies, edits, message reactions, bookmarks, private message reminders, search, archive, mute and pin |
 | **Express yourself** | Emoji packs, favourite/recent emoji, quick reactions, rich text and Markdown, decorative text styles, send effects, stickers and sticker reactions |
 | **Share more** | Images, video, voice notes, files, media previews and albums, download progress, contact and location cards |
 | **Make it yours** | Light, dark and system themes, accent colours, chat wallpapers, responsive layouts and an installable app shell |
 | **Call and reconnect** | Direct audio/video calls using WebRTC, call history, optional TURN relay and browser-dependent Web Push |
 | **Privacy controls** | Blocking, disappearing messages, view-once media, encrypted direct-chat text and media flows, device verification and recovery keys |
 
-Availability depends on the browser, server configuration and feature gates. Scheduled sending and the encrypted offline direct-text queue are implemented behind release gates pending further validation. Group-call and extended group features, and native Android support, are roadmap items, not shipped features.
+Availability depends on the browser, server configuration and feature gates. Scheduled sending and the encrypted offline direct-text queue are implemented behind release gates pending further validation. Reminders notify while the authenticated app is open; closed-app reminder delivery is not supported. Group-call and extended group features, and native Android support, are roadmap items, not shipped features.
 
 ## Quick start
 

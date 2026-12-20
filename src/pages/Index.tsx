@@ -11,6 +11,9 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { QuickChatSwitcher } from "@/components/QuickChatSwitcher";
 import { useOutbox } from "@/hooks/use-outbox";
+import { useMessageReminders } from "@/hooks/use-message-reminders";
+import { MessageReminders, type ReminderView } from "@/components/MessageReminders";
+import { reminderEligible, type MessageReminder } from "@/lib/reminders";
 import { isQuickChatShortcut } from "@/lib/quick-chat-switcher";
 import GlobalLoader from "@/components/GlobalLoader";
 import { SettingsPanel } from "@/components/SettingsPanel";
@@ -133,6 +136,13 @@ const Index = () => {
   const navigate = useNavigate();
   const preview = import.meta.env.DEV && location.pathname === "/preview";
   const accountId = useContext(AccountIdContext);
+  const reminders = useMessageReminders(preview ? null : accountId);
+  const [reminderView, setReminderView] = useState<ReminderView | null>(null);
+  const reminderOrigin = useRef<HTMLElement | null>(null);
+  const reminderNavigation = useRef(false);
+  const reminderSequence = useRef(0);
+  const [reminderJump, setReminderJump] = useState<{chatId: string; messageId: string; request: number} | null>(null);
+
   const [quickReaction, setQuickReaction] = useState(() => readQuickReaction(accountId));
   const updateQuickReaction = (value: QuickReactionPreference) => { setQuickReaction(value); saveQuickReaction(accountId, value); };
   const {fetch} = useAxios();
@@ -681,6 +691,7 @@ const Index = () => {
     if (c) selectConversation(c); else { pendingOpen.current = id; void refreshChats(); }
   };
   const selectConversation = (contact: Chat | null) => {
+    setReminderJump(null);
     callReturn.current = null;
     const previousId = expanded.current?.chatId;
     if (previousId && previousId !== contact?.id) {
@@ -756,6 +767,42 @@ const Index = () => {
     (header ?? trigger)?.focus({ preventScroll: true });
   };
 
+  const showReminders = (origin: HTMLElement) => {
+    reminderOrigin.current = origin;
+    reminderNavigation.current = false;
+    setReminderView({kind:"list"});
+  };
+  const remindMessage = (messageId: string, origin: HTMLElement | null) => {
+    if (preview || !selectedChat || selectedChat.group || mutation.current) return;
+    const message = messages.find(m=>m.id===messageId);
+    if (!message || !reminderEligible(message)) return;
+    reminderOrigin.current = origin;
+    reminderNavigation.current = false;
+    setReminderView({kind:"edit",target:{chatId:selectedChat.id,messageId}});
+  };
+  const openReminderMessage = async (item: MessageReminder) => {
+    if (mutation.current || document.querySelector("[data-bliss-switch-blocked]")) return false;
+    const version = generation.current;
+    let chat = chats.find(c=>c.id===item.chatId);
+    if (!chat) chat = (await refreshChats())?.find(c=>c.id===item.chatId);
+    if (!alive.current || version!==generation.current || !chat || chat.group || mutation.current) return false;
+    reminderNavigation.current=true;
+    setEditProfile(false);
+    handleContactSelect(chat);
+    setReminderJump({chatId:chat.id,messageId:item.messageId,request:++reminderSequence.current});
+    return true;
+  };
+  const restoreReminderFocus = () => {
+    const origin = reminderOrigin.current;
+    const navigation = reminderNavigation.current;
+    reminderOrigin.current = null;
+    reminderNavigation.current = false;
+    requestAnimationFrame(()=>{
+      if (!alive.current) return;
+      if (!navigation && origin?.isConnected && origin.getClientRects().length) origin.focus({preventScroll:true});
+      else document.querySelector<HTMLElement>("[data-bliss-chat-focus]")?.focus({preventScroll:true});
+    });
+  };
   const alerts = useMessageAlerts(accountId, chats, visibleChat.current, handleContactSelect);
   const renderMainContent = () => {
     switch (activePanel) {
@@ -772,6 +819,9 @@ const Index = () => {
         return (
           <ChatArea onQuickSwitch={openQuickFromButton} quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
+            onRemind={preview ? undefined : remindMessage}
+            reminderJump={reminderJump?.chatId===selectedChat?.id ? reminderJump ?? undefined : undefined}
+            onReminderJumpHandled={request => setReminderJump(previous=>previous?.request===request?null:previous)}
             messages={messages}
             outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
             onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => void outbox.cancel(id)}
@@ -847,6 +897,8 @@ const Index = () => {
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onChatSelect={handleContactSelect}
             onQuickSwitch={openQuickFromButton}
+            onOpenReminders={preview ? undefined : showReminders}
+            remindersDue={reminders.dueCount}
             onChatPrefs={preview ? undefined : updatePrefs}
             onOpenStarred={preview ? undefined : (chatId, messageId) => {
               setEditProfile(false); setActivePanel('chat'); openChatById(chatId);
@@ -865,6 +917,8 @@ const Index = () => {
           </main>
         </div>
       </SidebarProvider>
+      {!preview && <MessageReminders view={reminderView} onViewChange={setReminderView} controller={reminders}
+        chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
     </div>

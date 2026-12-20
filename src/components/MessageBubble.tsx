@@ -15,6 +15,7 @@ import { AudioPlayer } from "./media/AudioPlayer";
 import { DocumentCard } from "./media/DocumentCard";
 import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
+import { reminderEligible } from "@/lib/reminders";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { GifTile, StickerImage } from "./media/GifTile";
 import { ViewOnceBubble } from "./media/ViewOnce";
@@ -37,6 +38,7 @@ interface MessageBubbleProps {
   onPin: (messageId: string) => void;
   onShare: (messageId: string) => void;
   onBookmark: (messageId: string) => void;
+  onRemind?: (messageId: string, origin: HTMLElement | null) => void;
   onReport: (messageId: string) => void;
   onInfo: (messageId: string) => void;
   onDownload: (messageId: string) => void;
@@ -85,7 +87,7 @@ export function MessageBubble({
   onForward, 
   onPin, 
   onShare, 
-  onBookmark, 
+  onBookmark, onRemind,
   onReport, 
   onInfo, 
   onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, favouriteReaction, quickReactionEnabled, onSaveSticker, onAuthor
@@ -132,6 +134,7 @@ export function MessageBubble({
       onPin={onPin}
       onShare={onShare}
       onBookmark={onBookmark}
+      onRemind={reminderEligible(message) ? onRemind : undefined}
       onReport={onReport}
       onInfo={onInfo}
       onDownload={onDownload}

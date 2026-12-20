@@ -41,6 +41,7 @@ interface MessagesAreaProps {
   onPinMessage: (messageId: string) => void;
   onShareMessage: (messageId: string) => void;
   onBookmarkMessage: (messageId: string) => void;
+  onRemindMessage?: (messageId: string, origin: HTMLElement | null) => void;
   onReportMessage: (messageId: string) => void;
   onMessageInfo: (messageId: string) => void;
   onDownloadMessage: (messageId: string) => void;
@@ -69,7 +70,7 @@ export function MessagesArea({
   onForwardMessage, 
   onPinMessage, 
   onShareMessage, 
-  onBookmarkMessage, 
+  onBookmarkMessage, onRemindMessage,
   onReportMessage, 
   onMessageInfo, 
   onDownloadMessage, onPreviewMessage, onReactMessage, onQuickReact, favouriteReaction, onSaveSticker, onAuthor 
@@ -288,6 +289,7 @@ export function MessagesArea({
           onPin={onPinMessage}
           onShare={onShareMessage}
           onBookmark={onBookmarkMessage}
+          onRemind={onRemindMessage}
           onReport={onReportMessage}
           onInfo={onMessageInfo}
           onDownload={onDownloadMessage}
