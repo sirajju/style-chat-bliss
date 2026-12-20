@@ -4,14 +4,7 @@ on:
     branches: [development]
   push:
     branches: [development]
-    paths:
-      - 'backend/**'
-      - 'src/**'
-      - 'public/**'
-      - 'package*.json'
-      - 'index.html'
-      - '*.config.*'
-      - '.github/workflows/ubuntu.yml'
+    # Every development revision needs an artifact for the exact-commit updater.
   workflow_dispatch:
 
 permissions:
