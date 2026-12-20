@@ -385,3 +385,9 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 - Native system Files document/audio picker plus explicit attachment preview, native system save dialog for ordinary message/media downloads and existing export consumers, bounded sequential chunks and real saving progress, cancellation/partial-destination cleanup, account boundary invalidation. No new backend dependencies or changes to existing E2EE/view-once authorization; web fallback retained.
 - Prior Android share-to-Bliss commit 5104639 passed Ubuntu CI. No local tests/build or deployment this increment; Android APK and physical acceptance pending. See [configuration and acceptance](ANDROID.md#a1-native-document-picker-and-user-selected-saves-december-20-2026).
 - Next: A2 native biometric authentication/app-lock integration, then hardware-backed device trust and A3 native-only secure view-once. Group work remains deferred.
+
+
+## A2 native biometric app lock
+- Native AndroidX strong-biometric prompt with per-use Android Keystore signature, locally scoped opt-in, current PIN confirmation for enrollment/removal, PIN fallback and existing lockout semantics. No server-side trust assertion, no E2EE changes. Lock-overlay focus isolation and resume timeout checks; forgotten PIN cannot erase gate on failed logout.
+- Previous A1 file-management commit 93624f1 passed Ubuntu CI. No local tests/build or deployment requested. See [Android implementation and acceptance](ANDROID.md#a2-optional-native-biometric-app-lock-december-20-2026).
+- Next: A2 hardware-backed device identity and server verification design/implementation (fresh challenge, verified attestation chain, session/device binding and revocation), before A3 Android-only view-once. Group work remains deferred.

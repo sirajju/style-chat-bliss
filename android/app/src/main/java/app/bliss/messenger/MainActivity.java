@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BlissSecurityPlugin.class);
+        registerPlugin(BlissBiometricPlugin.class);
         registerPlugin(BlissNotificationsPlugin.class);
         registerPlugin(BlissMediaPickerPlugin.class);
         registerPlugin(BlissFileSavePlugin.class);

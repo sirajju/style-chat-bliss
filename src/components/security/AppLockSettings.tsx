@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { BiometricLockSetting } from "./BiometricLockSetting";
+import { removeBiometric } from "@/lib/native-biometric";
 import { Lock, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,12 +82,14 @@ export function AppLockSettings({ accountId, disabled }: { accountId: string | n
         toast({ title: "Wrong PIN", variant: "destructive" });
         return;
       }
+      let keyRemoved = true;
+      try { await removeBiometric(accountId, config); } catch { keyRemoved = false; }
       clearAppLockConfig(accountId);
       setConfig(null);
       setDisablePin("");
       setShowDisable(false);
       notify();
-      toast({ title: "App lock turned off" });
+      toast({ title: "App lock turned off", description: keyRemoved ? undefined : "The old biometric key could not be removed, but a new PIN uses a different enrollment." });
     } finally {
       setBusy(false);
     }
@@ -98,7 +102,7 @@ export function AppLockSettings({ accountId, disabled }: { accountId: string | n
         <div className="min-w-0 flex-1">
           <h4 className="text-sm font-medium text-foreground">App lock (this device)</h4>
           <p className="text-xs text-muted-foreground">
-            Adds a casual-privacy PIN screen on this browser. It does not replace encryption or session sign-in.
+            Adds a local privacy screen on this device. It does not replace encryption or session sign-in.
           </p>
         </div>
       </div>
@@ -161,6 +165,7 @@ export function AppLockSettings({ accountId, disabled }: { accountId: string | n
               </Button>
             )}
           </div>
+          <BiometricLockSetting key={config.salt} account={accountId} config={config} disabled={busy || showDisable} />
           {showDisable && (
             <div className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2.5">
               <Input

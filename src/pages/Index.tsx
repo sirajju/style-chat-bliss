@@ -30,7 +30,7 @@ import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { EmojiHistoryProvider } from "@/contexts/EmojiHistoryContext";
-import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
+import { clearAccountDrafts, readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
@@ -990,7 +990,7 @@ const Index = () => {
         chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
-      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={() => { void Promise.all([clearNativePush(), clearNativeShares()]).finally(() => fetch("/auth/logout", { method: "POST" })).finally(() => { window.location.href = "/login"; }); }} />}
+      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={async () => { const result = await fetch("/auth/logout", { method: "POST" }); if (result.status !== 200 && result.status !== 401) return false; await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); return true; }} />}
     </div>
     </EmojiHistoryProvider>
   );
