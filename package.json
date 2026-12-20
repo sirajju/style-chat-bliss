@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:ubuntu": "VITE_API_BASE_URL=/api vite build --outDir backend/web && cd backend && export CGO_ENABLED=1 && go test -tags standalone ./... && go build -tags standalone -buildvcs=false -ldflags '-s -w' -o bliss .",
     "build:dev": "vite build --mode development",
+    "build:android": "vite build --mode android --outDir backend/web",
     "lint": "eslint .",
     "preview": "vite preview"
   },

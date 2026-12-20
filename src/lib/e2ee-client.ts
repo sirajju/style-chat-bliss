@@ -3,6 +3,7 @@ import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./
 import { parseFx } from "./message-fx";
 import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
 import axios from "axios";
+import { API_BASE } from "./api-base";
 import { isSelfChatId, validSelfRecipients } from "./self-chat";
 import { parseStatusContent, type StatusContent } from "./status-media";
 import {
@@ -23,7 +24,7 @@ export interface ChatKeys {
 
 type Device = Awaited<ReturnType<typeof localDevice>>;
 
-const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || "/api", withCredentials: true, timeout: 15000, validateStatus: () => true });
+const http = axios.create({ baseURL: API_BASE, withCredentials: true, timeout: 15000, validateStatus: () => true });
 
 const REASONS: Record<string, string> = {
   "not-for-device": "This message was sent before this browser was linked. Enter your recovery key in Settings › Privacy to read it here.",

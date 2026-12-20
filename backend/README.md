@@ -107,6 +107,10 @@ BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090 ./bliss --lan=192.168.1.20
 
 `tailscale serve` presents a trusted certificate, so tailnet browsers see no warning. The variable is read at start, so pass it again on `./bliss restart`.
 
+### Android app
+
+The Android app runs at the WebView origin `https://localhost`, a different site from the server. To allow it, set `BLISS_APP_ORIGINS=https://localhost`: exact origins, comma-separated, empty by default, and startup fails on an invalid entry. Only listed origins get credentialed CORS and a `SameSite=None; Secure; HttpOnly` session cookie. Browsers keep `SameSite=Strict` and the existing cross-site refusal. See `docs/ANDROID.md`.
+
 ### Start on boot
 
 With a systemd user unit (requires `loginctl enable-linger $USER` so it runs without a login session), `~/.config/systemd/user/bliss.service`:

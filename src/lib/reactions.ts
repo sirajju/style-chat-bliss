@@ -34,5 +34,5 @@ export const myReaction = (reactions?: Reaction[]) => reactions?.find(r => r.min
 /** Sticker reactions are stored as "sticker:<key>"; sending one uses "sticker:<your sticker id>". */
 export const STICKER_REACTION = "sticker:";
 export const isStickerReaction = (emoji: string) => emoji.startsWith(STICKER_REACTION);
-const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
+import { API_BASE } from "./api-base.ts";
 export const reactionStickerUrl = (emoji: string) => `${API_BASE}/reaction-stickers/${encodeURIComponent(emoji.slice(STICKER_REACTION.length))}`;

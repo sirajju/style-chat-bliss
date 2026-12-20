@@ -98,6 +98,7 @@ Database migrations only ever add things, but an older binary won't know about t
 ### Hosting (PR #5)
 - `BLISS_EXTRA_ORIGINS`: a comma-separated list of extra exact origins, so the app works behind a TLS reverse proxy such as `tailscale serve`.
 - Invalid entries stop startup (fail closed).
+- `BLISS_APP_ORIGINS` (December 20): exact native app origins, e.g. the Capacitor Android app `https://localhost`. These get credentialed CORS and `SameSite=None` session cookies; it is opt-in and fails closed. See `docs/ANDROID.md`.
 - The systemd user unit and Tailscale setup are documented in `backend/README.md`.
 
 ### Phase 0: foundation (PR #6)

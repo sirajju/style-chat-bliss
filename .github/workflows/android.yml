@@ -24,7 +24,6 @@ jobs:
       - name: Install Capacitor CLI and Android platform
         run: |
           npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
-          npx cap add android
           npx cap sync android
       - name: Build debug APK
         working-directory: android

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { API_BASE } from "@/lib/api-base";
 import { Ban, Check, ChevronRight, Copy, FileText, Link2, Lock, Mail, MapPin, MessageCircle, Phone, ShieldCheck, Timer, Users } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -303,7 +304,7 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle className="[overflow-wrap:anywhere]">{name}</DialogTitle></DialogHeader>
           {profile?.avatar && <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-muted">
-            <LoadingMediaImage src={profile.avatar.startsWith("/profile/photos/") ? (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "") + profile.avatar : profile.avatar} alt={`${name}'s profile photo`} />
+            <LoadingMediaImage src={profile.avatar.startsWith("/profile/photos/") ? API_BASE + profile.avatar : profile.avatar} alt={`${name}'s profile photo`} />
           </div>}
         </DialogContent>
       </Dialog>

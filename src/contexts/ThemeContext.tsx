@@ -23,7 +23,7 @@ export interface Appearance {
 
 const DEFAULTS: Appearance = { theme: 'system', accent: 'emerald', fontSize: 'medium', wallpaper: { kind: 'doodle', dim: 30 } };
 const STORAGE_KEY = 'bliss.appearance';
-const API_BASE: string = import.meta.env.VITE_API_BASE_URL || '/api';
+import { API_BASE } from '@/lib/api-base';
 
 type ThemeProviderProps = {
   children: React.ReactNode;

@@ -19,7 +19,7 @@ import {
   type StickerPack,
 } from "@/lib/sticker-packs";
 
-const API_BASE: string = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+import { API_BASE } from "@/lib/api-base";
 
 async function imageSize(blob: Blob): Promise<{ width?: number; height?: number }> {
   try {

@@ -1,4 +1,4 @@
-# Bliss Android — shared-source plan (not implemented)
+# Bliss Android — shared-source plan
 
 **Roadmap:** P3.7, requested December 19, 2026. Build an Android companion from the same Bliss source, extending rather than duplicating the UI. The web/PWA remains supported; do not change the current view-once behavior until the new trust and delivery model is implemented and verified.
 
@@ -28,4 +28,50 @@
 - Isolated Go authorization/atomicity tests: spoofed app/UA/headers, missing/expired/replayed/revoked proof, wrong user/device/conversation, simultaneous opens, denial before consumption, successful supported-device consumption and repeat rejection; no alternative media, export, envelope, history, recovery or cache bypass. Test legacy behavior and ordinary browser media unchanged.
 - Two accounts, multiple enrolled devices, web + native, self-hosted and offline/interrupted connections; independent security review and physical screenshot/recording tests. Document limitations clearly. Do not release or deploy automatically.
 
-No Android dependency, native app, capability gate or web restriction has been implemented by adding this plan.
+No Android dependency, native app, capability gate or web restriction has been implemented by adding this plan. (The Capacitor shell and its server connectivity have since been added; see below.)
+
+## Connecting the Android app to a server (December 20, 2026)
+
+The APK bundles the web app and runs it at the WebView origin `https://localhost`. Its Bliss server is a different site, so every API call is a cross-site, credentialed request.
+
+**Why login failed (confirmed).** The backend had no CORS support: the preflight `OPTIONS /api/auth/login` from `https://localhost` returned 403 with no `Access-Control-Allow-Origin`, and the POST itself returned `403 CROSS_SITE_REQUEST`. Axios only saw a network error, which the login page showed as "Something went wrong". Behind that, the session cookie was `SameSite=Strict`, which a WebView never stores or sends cross-site, and Android WebView blocks third-party cookies by default. Several modules also ignored the server picked on the device, and E2EE media used `credentials: "same-origin"`. `capacitor.config.json` forced `webContentsDebuggingEnabled: false`, which hid all of this, even in debug builds.
+
+**Design.** We keep HTTP-only cookie sessions. Tokens never go in `localStorage`, there is no native HTTP rewrite, and no remote code is loaded.
+
+- `BLISS_APP_ORIGINS` (backend) is a comma-separated list of exact native app origins. It is empty by default (opt-in), and an invalid entry stops startup. Only a listed origin gets:
+  - credentialed CORS for that exact origin (never `*`, never a reflected origin), with answered preflights;
+  - an exemption from the `Sec-Fetch-Site: cross-site` refusal;
+  - a session cookie with `Secure; HttpOnly; SameSite=None`, issued only over TLS.
+
+  Every other origin keeps the original rules: cross-site writes are refused, unlisted `Origin`s are refused, and browser sessions stay `SameSite=Strict`. The `Origin` header is set by the browser engine, so a web page cannot claim an app origin. A cookie replayed by another site is still refused for writes.
+- `MainActivity` accepts third-party cookies for the app's own WebView only, and calls `CookieManager.flush()` on pause so the session survives restarts.
+- `src/lib/api-base.ts` is the single API base for Axios, `fetch`, `EventSource` and media/avatar URLs. On Android it uses the server saved on the device (Login/Register → *Server*, or Settings → About), else the build-time `VITE_API_BASE_URL`.
+- Login and Register now show specific failures: unreachable server or certificate, timeout, origin not allowed, server error.
+- In dev and in debuggable APKs, `useAxios` writes `[bliss-api] METHOD /path -> status CODE` lines. These contain no bodies, query strings, cookies or secrets.
+- WebView remote debugging follows Capacitor's default: enabled for debug APKs only.
+
+**Server configuration** (systemd user unit, alongside `BLISS_EXTRA_ORIGINS`):
+
+```ini
+Environment="BLISS_APP_ORIGINS=https://localhost"
+```
+
+Then run `systemctl --user daemon-reload && systemctl --user restart bliss`.
+
+**Network.** The phone must reach the server name with a certificate it trusts. `tailscale serve` listens only on the tailnet address (100.x). If the phone's Tailscale VPN is off, the name can resolve to the LAN IP, where nothing listens on 443, and you get `ERR_CONNECTION_REFUSED`. Turn the phone's Tailscale on, or use an address the phone can reach with a trusted certificate.
+
+**Build and install (Windows PowerShell):**
+
+```powershell
+# .env.android.local (git-ignored):  VITE_API_BASE_URL=https://<your-server>/api
+npm ci
+npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+npm run build:android            # vite build --mode android --outDir backend/web
+npx cap sync android
+cd android; .\gradlew.bat assembleDebug; cd ..
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+**Debugging:** open `chrome://inspect/#devices` with the phone on USB (debug APK only), or run `adb logcat -s Capacitor/Console`.
+
+**Tests:** `backend/app_origins_test.go` (preflight, CSRF matrix, cookie attributes, logout invalidation) and `tests/android-connectivity.test.mjs` (API-base resolution, error messages, log redaction, no hardcoded bases or same-origin credentials, Capacitor/Activity settings).

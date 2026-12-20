@@ -349,3 +349,8 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 - Versioned 512 KiB authenticated chunks for ordinary chat/status video. Native byte range playback with page-owned keys and an ephemeral service worker relay; safe whole-file fallback. View-once and original encrypted file format unchanged.
 - Settings → Quick Settings → Progressive encrypted video (experimental), default off and scoped to the signed-in account/browser. Enable only when recipients run updated Bliss. No local tests/build per user request; CI and manual acceptance remain required.
 - See [P2.2 implementation and outstanding acceptance](PROJECT_STATUS.md#p22-progressive-encrypted-video--december-20-2026). Continue P2.3 custom sticker packs next, groups deferred.
+
+
+## Android API connectivity and authentication
+- Root cause of the generic Android login failure: no CORS for the Capacitor origin `https://localhost` (preflight 403, POST `CROSS_SITE_REQUEST`), `SameSite=Strict` cookies unusable cross-site, inconsistent API base, and WebView debugging forced off. On the test phone there was also a network cause: Tailscale was off, so the server name resolved to the LAN IP, where port 443 is closed.
+- Fix: opt-in `BLISS_APP_ORIGINS` (exact-origin credentialed CORS, `SameSite=None; Secure; HttpOnly` cookies only for listed app origins; browser CSRF rules unchanged), a single `src/lib/api-base.ts`, an Android server field on Login/Register, specific error messages, redacted debug diagnostics, third-party cookies for the app's own WebView, and debug-only remote debugging. Details, server config and the Windows build commands are in [ANDROID.md](ANDROID.md#connecting-the-android-app-to-a-server-december-20-2026).

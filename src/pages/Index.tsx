@@ -1,4 +1,5 @@
 import { useChatViewport } from "@/hooks/use-chat-viewport";
+import { API_BASE } from "@/lib/api-base";
 import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
@@ -178,7 +179,7 @@ const Index = () => {
   const eventStream = useRef<EventSource | null>(null);
   useEffect(() => {
     if (preview) return;
-    const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+    const base = API_BASE;
     const stream = new EventSource(base + "/events?v=2", { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };

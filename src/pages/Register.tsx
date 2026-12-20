@@ -9,6 +9,9 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp
 import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
 import { useAxios } from '@/hooks/use-axios';
 import { toast } from '@/hooks/use-toast';
+import { ServerAddressField } from '@/components/android/ServerAddressField';
+import { apiServerOrigin } from '@/lib/api-base';
+import { apiErrorMessage } from '@/lib/api-errors';
 
 const Register = () => {
   const {fetch} = useAxios();
@@ -78,7 +81,8 @@ const Register = () => {
       if(status===201) navigate("/chat");
       else if(status===202){
         setStep("otp");setChallenge(data.challenge);setOtp("");setTimeLeft(60);setCanResend(false);
-      } else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send email":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
+      } else if(status===0||status>=500||(status===403&&["CROSS_SITE_REQUEST","ORIGIN_NOT_ALLOWED"].includes(data?.code))) toast({title:"Couldn't create your account",description:apiErrorMessage({status,code:data?.code,detail:data?.detail},apiServerOrigin()),variant:"destructive"});
+      else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send email":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
     } finally {setIsLoading(false)}
   };
   const handleOTPSubmit = async (e:React.FormEvent) => {e.preventDefault();if(otp.length===6)await register(otp)};
@@ -334,6 +338,7 @@ const Register = () => {
           </Link>
         </div>
       </form>
+      <ServerAddressField />
     </AuthLayout>
   );
 };

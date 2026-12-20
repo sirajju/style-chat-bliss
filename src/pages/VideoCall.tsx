@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { API_BASE } from "@/lib/api-base";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Mic, MicOff, Video, VideoOff, Phone, PhoneOff, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
     // A different ID unmounts this keyed screen and owns an independent timer.
     window.clearTimeout(deferredAbandon.current);
     setView(initialCallView);
-    const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+    const base = API_BASE;
     const controller = createCallSession({
       id, uid, request: fetch,
       events: () => new EventSource(base + "/events", { withCredentials: true }),

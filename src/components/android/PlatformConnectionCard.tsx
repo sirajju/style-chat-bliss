@@ -47,7 +47,8 @@ export function PlatformConnectionCard() {
     const next = getSavedServerOrigin();
     setSaved(next);
     setOrigin(next || "");
-    toast({ title: "Server address saved", description: "Reload the app to connect to the new server." });
+    toast({ title: "Server address saved", description: "Reconnecting to the new server…" });
+    window.setTimeout(() => window.location.reload(), 600);
   };
 
   const reset = () => {
@@ -55,6 +56,7 @@ export function PlatformConnectionCard() {
     setSaved(null);
     setOrigin("");
     toast({ title: "Server address cleared" });
+    window.setTimeout(() => window.location.reload(), 600);
   };
 
   return (

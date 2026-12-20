@@ -1,4 +1,5 @@
 import axios from "axios";
+import { API_BASE } from "./api-base";
 import { e2ee } from "./e2ee-client";
 import { decryptedMedia } from "./e2ee-files";
 import { mapsUrl, type Card } from "./cards";
@@ -12,7 +13,7 @@ import type { Message } from "@/pages/Index";
  * and, optionally, the media. The file itself is not encrypted.
  */
 
-const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || "/api", withCredentials: true, timeout: 30000, validateStatus: () => true });
+const http = axios.create({ baseURL: API_BASE, withCredentials: true, timeout: 30000, validateStatus: () => true });
 
 export const MEDIA_LIMIT = 500 * 1024 * 1024; // per export, kept in memory
 const PAGE = 100;

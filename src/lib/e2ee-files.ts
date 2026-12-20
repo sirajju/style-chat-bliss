@@ -10,7 +10,7 @@ import { decryptChunkedVideo, CHUNKED_VIDEO_TYPES } from "./video-chunks.ts";
 import { openVideoStream } from "./video-stream.ts";
 import { initialTransfer, readMediaResponse, type TransferListener, type TransferProgress } from "./media-transfer.ts";
 
-const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
+import { API_BASE } from "./api-base.ts";
 const AAD = new TextEncoder().encode("bliss-e2ee-v1 media");
 
 export interface FileKey { k: string; iv: string; v?: 2 }
@@ -113,7 +113,7 @@ function rawUrl(chatId: string, messageId: string, thumb: boolean) {
 
 /** Downloads and decrypts; the Blob gets the real type only if it is displayable. */
 export async function fetchDecrypted(url: string, init: RequestInit, fk: FileKey, mime?: string, progress?: TransferListener, size?: number): Promise<Blob> {
-  const r = await fetch(url, { credentials: "same-origin", cache: "no-store", ...init });
+  const r = await fetch(url, { credentials: "include", cache: "no-store", ...init });
   const cipher = await readMediaResponse(r, progress);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   progress?.({ phase: "decrypting", loaded: cipher.byteLength });
@@ -220,7 +220,7 @@ export function useTrackedMediaSrc(chatId: string, messageId: string, att: E2EEA
     const controller = new AbortController();
     progress(initialTransfer);
     void (async () => {
-      const response = await fetch(rawUrl(chatId, messageId, thumb), { credentials: "same-origin", cache: "no-store", signal: controller.signal });
+      const response = await fetch(rawUrl(chatId, messageId, thumb), { credentials: "include", cache: "no-store", signal: controller.signal });
       const bytes = await readMediaResponse(response, progress);
       if (!live) return;
       const mime = thumb ? "image/jpeg" : att.mime;

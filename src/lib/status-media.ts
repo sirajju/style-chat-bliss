@@ -87,7 +87,7 @@ export async function publishStatus(api: Api, wrap: (chat: string, payload: Payl
   }
 }
 
-const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
+import { API_BASE } from "./api-base.ts";
 export const statusMediaUrl = (id: string) => `${API_BASE}/updates/media/${encodeURIComponent(id)}`;
 export async function downloadStatusMedia(media: StatusMedia, signal: AbortSignal, progress?: TransferListener): Promise<Blob> {
   const blob = await fetchDecrypted(statusMediaUrl(media.id), { signal, credentials: "include" }, media, media.mime, progress, media.size);

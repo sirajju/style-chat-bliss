@@ -1,5 +1,6 @@
 
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { API_BASE } from "@/lib/api-base";
 import { useOwnProfile } from "@/hooks/use-own-profile";
 import { useLocation } from "react-router-dom";
 import { Search, X, ArrowLeftRight, Settings, UserRound } from "lucide-react";
@@ -36,7 +37,7 @@ export const SidebarHeader = ({
   onQuickSwitch
 }: SidebarHeaderProps) => {
   const { profile } = useOwnProfile(useLocation().pathname === "/preview", true, activePanel === "chat");
-  const avatar = profile?.avatar.startsWith("/profile/photos/") ? (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "") + profile.avatar : profile?.avatar;
+  const avatar = profile?.avatar.startsWith("/profile/photos/") ? API_BASE + profile.avatar : profile?.avatar;
   const initials = profile?.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
   return (
     <div className="p-3 sm:p-4 border-b border-border bg-sidebar">

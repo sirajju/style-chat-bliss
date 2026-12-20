@@ -1,4 +1,5 @@
 import * as React from "react"
+import { API_BASE } from "@/lib/api-base";
 import * as AvatarPrimitive from "@radix-ui/react-avatar"
 
 import { UserRound } from "lucide-react"
@@ -20,7 +21,7 @@ const Avatar = React.forwardRef<
 ))
 Avatar.displayName = AvatarPrimitive.Root.displayName
 
-const api = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "")
+const api = API_BASE
 
 const AvatarImage = React.forwardRef<
   React.ElementRef<typeof AvatarPrimitive.Image>,

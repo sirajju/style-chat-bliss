@@ -14,6 +14,9 @@ import { toast } from "@/hooks/use-toast";
 import LoadingButton from "@/components/LoadingButton";
 import { useAxios } from "@/hooks/use-axios";
 import { useLoader } from "@/contexts/LoaderContext";
+import { ServerAddressField } from "@/components/android/ServerAddressField";
+import { apiServerOrigin } from "@/lib/api-base";
+import { apiErrorMessage } from "@/lib/api-errors";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -54,6 +57,10 @@ const Login = () => {
     if ([401, 404].includes(status)) {
       setLoading(false);
       return setError("Invalid email or password");
+    }
+    if (status === 0 || status >= 500 || (status === 403 && ["CROSS_SITE_REQUEST", "ORIGIN_NOT_ALLOWED"].includes(data?.code))) {
+      setLoading(false);
+      return setError(apiErrorMessage({ status, code: data?.code, detail: data?.detail }, apiServerOrigin()));
     }
     setError("");
     manageResponse(data?.code || data?.status || "UNKNOWN_ERROR");
@@ -345,6 +352,7 @@ const Login = () => {
           </Link>
         </div>
       </form>
+      <ServerAddressField />
     </AuthLayout>
   );
 };
