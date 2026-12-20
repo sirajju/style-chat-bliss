@@ -116,6 +116,7 @@ func (s *server) androidChallenge(w http.ResponseWriter, r *http.Request, u user
 		"viewOnceGate":    androidViewOnceEnabled(),
 		"attestationMode": "key_proof_only",
 		"certificateEvidenceAvailable": androidEvidencePreflightAvailable(),
+		"certificateEvidenceDiagnostic": androidEvidencePreflightAvailable() && s.androidEvidenceVerifier!=nil,
 	})
 }
 
@@ -224,20 +225,38 @@ func (s *server) androidEnroll(w http.ResponseWriter, r *http.Request, u user) {
 	cookie, err := r.Cookie("bliss_session")
 	if err != nil { fail(w,401,"UNAUTHORIZED"); return }
 	ctx := r.Context()
-	tx, err := s.db.BeginTx(ctx,nil)
-	if err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
-	defer tx.Rollback()
+	// Read and verify before taking the SQLite write transaction. Recheck
+	// the same session, challenge and expiry after any external diagnostic.
+	const challengeSQL = `SELECT c.challenge FROM android_challenges c JOIN android_challenge_sessions b ON b.challenge_id=c.id JOIN sessions s ON s.hash=b.session_hash
+WHERE c.id=? AND c.user_id=? AND b.session_hash=? AND s.user_id=? AND s.expires>? AND c.used=0 AND c.expires>?`
 	now := time.Now().Unix()
+	sessionHash := digest(cookie.Value)
 	var challenge string
-	err = tx.QueryRowContext(ctx,`SELECT c.challenge FROM android_challenges c JOIN android_challenge_sessions b ON b.challenge_id=c.id JOIN sessions s ON s.hash=b.session_hash
-WHERE c.id=? AND c.user_id=? AND b.session_hash=? AND s.user_id=? AND s.expires>? AND c.used=0 AND c.expires>?`,in.ChallengeID,u.ID,digest(cookie.Value),u.ID,now,now).Scan(&challenge)
+	err = s.db.QueryRowContext(ctx,challengeSQL,in.ChallengeID,u.ID,sessionHash,u.ID,now,now).Scan(&challenge)
 	if err == sql.ErrNoRows { fail(w,409,"ANDROID_CHALLENGE_EXPIRED"); return }
 	if err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
 	proof := sha256.Sum256([]byte("bliss.android.enroll.v1:" + in.ChallengeID + ":" + challenge))
 	if !ecdsa.VerifyASN1(key,proof[:],sig) { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	evidenceStatus:=""
 	if in.CertificateChain != nil {
 		if err:=validateAndroidEnrollmentEvidence(in.CertificateChain,der,challenge);err!=nil {fail(w,400,"INVALID_ANDROID_EVIDENCE");return}
+		evidenceStatus="received_unverified"
+		if s.androidEvidenceVerifier!=nil {
+			if err:=s.androidEvidenceVerifier.verify(ctx,in.CertificateChain,der,challenge);err!=nil {
+				fail(w,422,"ANDROID_ATTESTATION_PREFLIGHT_FAILED");return
+			}
+			evidenceStatus="policy_preflight_passed_unverified"
+		}
 	}
+	tx,err:=s.db.BeginTx(ctx,nil)
+	if err!=nil {fail(w,500,"ANDROID_ENROLL_FAILED");return}
+	defer tx.Rollback()
+	now=time.Now().Unix()
+	var currentChallenge string
+	err=tx.QueryRowContext(ctx,challengeSQL,in.ChallengeID,u.ID,sessionHash,u.ID,now,now).Scan(&currentChallenge)
+	if err==sql.ErrNoRows {fail(w,409,"ANDROID_CHALLENGE_EXPIRED");return}
+	if err!=nil {fail(w,500,"ANDROID_ENROLL_FAILED");return}
+	if currentChallenge!=challenge {fail(w,409,"ANDROID_CHALLENGE_EXPIRED");return}
 	var count int
 	if err := tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM android_devices WHERE user_id=? AND revoked=0 AND expires>?",u.ID,now).Scan(&count); err != nil {
 		fail(w,500,"ANDROID_ENROLL_FAILED"); return
@@ -252,6 +271,6 @@ WHERE c.id=? AND c.user_id=? AND b.session_hash=? AND s.user_id=? AND s.expires>
 	if _,err := tx.ExecContext(ctx,"INSERT INTO android_device_keys(device_id,public_key) VALUES(?,?)",id,der); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
 	if err := tx.Commit(); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
 	result:=androidDeviceRow{ID:id,Label:"Android enrollment (unverified)",CapabilityVersion:1,KeyProofVerified:true,Created:now,Expires:expires}
-	if in.CertificateChain!=nil {result.EvidenceStatus="received_unverified"}
+	result.EvidenceStatus=evidenceStatus
 	send(w,201,result)
 }

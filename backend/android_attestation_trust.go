@@ -1,7 +1,7 @@
 package main
 
-// A2 trust material, independent of enrolling devices. No production caller
-// is registered yet. The cache is in memory only and never grants trust.
+// A2 trust material for opt-in diagnostics. The cache is in memory only
+// and never grants device, media or session trust.
 
 import (
     "bytes"

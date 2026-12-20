@@ -23,30 +23,41 @@ func androidEvidencePreflightAvailable() bool {
 // Check input bounds, the leaf-to-root ordering of the presented signatures,
 // and key/challenge binding. A fabricated private CA can pass these checks:
 // only the reviewed full off-device verifier may later establish trust.
-func validateAndroidEnrollmentEvidence(encoded []string, expectedSPKI []byte, challengeHex string) error {
-    expectedChallenge,err:=hex.DecodeString(challengeHex)
-    if err!=nil || len(expectedChallenge)!=32 || len(encoded)<2 || len(encoded)>androidMaxAttestationCerts {
-        return errors.New("invalid Android enrollment evidence")
+func decodeAndroidEvidenceChain(encoded []string) ([][]byte, error) {
+    if len(encoded)<2 || len(encoded)>androidMaxAttestationCerts {
+        return nil, errors.New("invalid Android enrollment evidence")
     }
-    certs:=make([]*x509.Certificate,0,len(encoded))
+    chain:=make([][]byte,0,len(encoded))
     seen:=map[[32]byte]bool{}
     total:=0
     for _,value:=range encoded {
         if len(value)==0 || len(value)>base64.StdEncoding.EncodedLen(androidMaxAttestationCertBytes) {
-            return errors.New("invalid Android evidence certificate size")
+            return nil, errors.New("invalid Android evidence certificate size")
         }
         der,err:=base64.StdEncoding.Strict().DecodeString(value)
         if err!=nil || len(der)==0 || len(der)>androidMaxAttestationCertBytes ||
             base64.StdEncoding.EncodeToString(der)!=value {
-            return errors.New("invalid Android evidence encoding")
+            return nil, errors.New("invalid Android evidence encoding")
         }
         total+=len(der)
-        if total>androidEvidenceMaxDERBytes {return errors.New("Android evidence exceeds bound")}
+        if total>androidEvidenceMaxDERBytes {return nil, errors.New("Android evidence exceeds bound")}
         digest:=sha256.Sum256(der)
-        if seen[digest] {return errors.New("duplicate Android evidence certificate")}
+        if seen[digest] {return nil, errors.New("duplicate Android evidence certificate")}
         seen[digest]=true
+        chain=append(chain,der)
+    }
+    return chain,nil
+}
+
+func validateAndroidEnrollmentEvidence(encoded []string, expectedSPKI []byte, challengeHex string) error {
+    expectedChallenge,err:=hex.DecodeString(challengeHex)
+    if err!=nil || len(expectedChallenge)!=32 {return errors.New("invalid Android enrollment challenge")}
+    chain,err:=decodeAndroidEvidenceChain(encoded)
+    if err!=nil{return err}
+    certs:=make([]*x509.Certificate,0,len(chain))
+    for _,der:=range chain {
         cert,err:=x509.ParseCertificate(der)
-        if err!=nil {return errors.New("invalid Android evidence certificate")}
+        if err!=nil{return errors.New("invalid Android evidence certificate")}
         certs=append(certs,cert)
     }
     leaf:=certs[0]

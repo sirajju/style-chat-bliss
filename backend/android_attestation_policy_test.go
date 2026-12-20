@@ -2,6 +2,9 @@ package main
 
 import (
     "bytes"
+    "context"
+    "encoding/base64"
+    "encoding/hex"
     "encoding/asn1"
     "sort"
     "testing"
@@ -86,6 +89,19 @@ func TestAndroidAttestationPolicy(t *testing.T){
     verified,err:=preflightAndroidAttestation(fixture.chain,fixture.roots,snapshot,fixture.spki,fixture.challenge,fixture.now)
     if err!=nil{t.Fatal("synthetic certificate preflight:",err)}
     if err:=checkAndroidAttestationPolicy(verified,policy,fixture.now);err!=nil{t.Fatal("integrated policy:",err)}
+    diagnostic:=&androidDiagnosticVerifier{cache:&androidTrustMaterialCache{
+        now:func()time.Time{return fixture.now},roots:fixture.roots,revocation:snapshot,expiry:fixture.now.Add(time.Hour),
+    },policy:policy,slot:make(chan struct{},1)}
+    var encoded []string
+    for _,der:=range fixture.chain{encoded=append(encoded,base64.StdEncoding.EncodeToString(der))}
+    challengeHex:=hex.EncodeToString(fixture.challenge)
+    if err:=diagnostic.verify(context.Background(),encoded,fixture.spki,challengeHex);err!=nil{t.Fatal("diagnostic integration:",err)}
+    diagnostic.policy.minAppVersion=2
+    if err:=diagnostic.verify(context.Background(),encoded,fixture.spki,challengeHex);err==nil{t.Fatal("diagnostic accepted old app")}
+    diagnostic.policy=policy
+    diagnostic.slot<-struct{}{}
+    if err:=diagnostic.verify(context.Background(),encoded,fixture.spki,challengeHex);err==nil{t.Fatal("diagnostic queued behind busy verifier")}
+    <-diagnostic.slot
     strong:=policy;strong.requireStrongBox=true
     if err:=run(d,sw,hw,strong);err==nil{t.Fatal("TEE passed mandatory StrongBox")}
     d.AttestationSecurityLevel=2;d.KeymasterSecurityLevel=2

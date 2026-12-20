@@ -1,6 +1,9 @@
 package main
 
 import (
+    "context"
+    "errors"
+    "strings"
     "crypto/ecdsa"
     "crypto/elliptic"
     "crypto/rand"
@@ -123,4 +126,77 @@ func TestAndroidEnrollmentEvidenceOptIn(t *testing.T){
     w=request(t,s,"POST","/android/enroll","a",form(),201)
     row=androidDeviceRow{}
     if err:=json.Unmarshal(w.Body.Bytes(),&row);err!=nil || row.Attested || !row.KeyProofVerified || row.EvidenceStatus!=""{t.Fatalf("legacy enrollment changed: %+v %v",row,err)}
+}
+
+type androidEvidenceVerifyFunc func(context.Context,[]string,[]byte,string)error
+func(f androidEvidenceVerifyFunc)verify(ctx context.Context,chain []string,spki []byte,challenge string)error{
+    return f(ctx,chain,spki,challenge)
+}
+
+func TestAndroidDiagnosticEnrollment(t *testing.T){
+    s:=fixture(t)
+    t.Setenv("BLISS_ANDROID_EVIDENCE_PREFLIGHT","1")
+    calls:=0
+    reject:=true
+    invalidate:=false
+    var currentID string
+    s.androidEvidenceVerifier=androidEvidenceVerifyFunc(func(ctx context.Context,_ []string,_ []byte,_ string)error{
+        calls++
+        if reject{return errors.New("synthetic diagnostic rejection")}
+        if invalidate {
+            // A concurrent challenge invalidation must be possible during the
+            // diagnostic (the SQLite connection cannot be held by enrollment).
+            check,cancel:=context.WithTimeout(ctx,time.Second)
+            defer cancel()
+            if _,err:=s.db.ExecContext(check,"UPDATE android_challenges SET used=1 WHERE id=?",currentID);err!=nil{t.Fatal(err)}
+        }
+        return nil
+    })
+    payload:=func(withEvidence bool)string{
+        cw:=request(t,s,"POST","/android/challenge","a","",201)
+        var ch struct{ID string; Challenge string; Diagnostic bool `json:"certificateEvidenceDiagnostic"`}
+        if err:=json.Unmarshal(cw.Body.Bytes(),&ch);err!=nil || !ch.Diagnostic{t.Fatal("diagnostic not advertised",err)}
+        currentID=ch.ID
+        f:=generateAndroidEvidence(t,ch.Challenge,false)
+        hash:=sha256.Sum256([]byte("bliss.android.enroll.v1:"+ch.ID+":"+ch.Challenge))
+        sig,err:=ecdsa.SignASN1(rand.Reader,f.key,hash[:])
+        if err!=nil{t.Fatal(err)}
+        body:=map[string]any{"challengeId":ch.ID,"publicKey":base64.StdEncoding.EncodeToString(f.spki),"signature":base64.StdEncoding.EncodeToString(sig)}
+        if withEvidence{body["certificateChain"]=f.chain}
+        data,err:=json.Marshal(body);if err!=nil{t.Fatal(err)}
+        return string(data)
+    }
+    body:=payload(true)
+    w:=request(t,s,"POST","/android/enroll","a",body,422)
+    if !strings.Contains(w.Body.String(),"ANDROID_ATTESTATION_PREFLIGHT_FAILED"){t.Fatal(w.Body.String())}
+    reject=false
+    w=request(t,s,"POST","/android/enroll","a",body,201)
+    var row androidDeviceRow
+    if err:=json.Unmarshal(w.Body.Bytes(),&row);err!=nil || row.Attested || !row.KeyProofVerified || row.EvidenceStatus!="policy_preflight_passed_unverified"{t.Fatalf("unexpected diagnostic enrollment %+v %v",row,err)}
+    var attested int
+    if err:=s.db.QueryRow("SELECT attested FROM android_devices WHERE id=?",row.ID).Scan(&attested);err!=nil || attested!=0{t.Fatal("diagnostic conferred trust",err)}
+    invalidate=true
+    request(t,s,"POST","/android/enroll","a",payload(true),409)
+    if calls!=3{t.Fatal("unexpected diagnostic calls",calls)}
+    request(t,s,"POST","/android/enroll","a",payload(false),201)
+    if calls!=3 || androidViewOnceEnabled(){t.Fatal("key-only path or protected gate changed")}
+}
+
+func TestAndroidDiagnosticConfiguration(t *testing.T){
+    t.Setenv("BLISS_ANDROID_ATTESTATION_DIAGNOSTIC","")
+    if v,err:=newAndroidDiagnosticFromEnv();v!=nil || err!=nil{t.Fatal("default diagnostic enabled",err)}
+    t.Setenv("BLISS_ANDROID_ATTESTATION_DIAGNOSTIC","1")
+    t.Setenv("BLISS_ANDROID_EVIDENCE_PREFLIGHT","")
+    if _,err:=newAndroidDiagnosticFromEnv();err==nil{t.Fatal("missing evidence gate accepted")}
+    t.Setenv("BLISS_ANDROID_EVIDENCE_PREFLIGHT","1")
+    t.Setenv("BLISS_ANDROID_ATTESTATION_ROOT_SHA256","")
+    if _,err:=newAndroidDiagnosticFromEnv();err==nil{t.Fatal("missing root accepted")}
+    for key,value:=range map[string]string{
+        "ROOT_SHA256":strings.Repeat("a",64),"SIGNER_SHA256":strings.Repeat("b",64),
+        "MIN_APP_VERSION":"1","MIN_OS_VERSION":"100000","MIN_OS_PATCH":"202001",
+        "MIN_VENDOR_PATCH":"20200101","MIN_BOOT_PATCH":"20200101","REQUIRE_STRONGBOX":"0",
+    }{t.Setenv("BLISS_ANDROID_ATTESTATION_"+key,value)}
+    if v,err:=newAndroidDiagnosticFromEnv();err!=nil || v==nil{t.Fatal("valid opt-in rejected",err)}
+    t.Setenv("BLISS_ANDROID_ATTESTATION_MIN_BOOT_PATCH","20200231")
+    if _,err:=newAndroidDiagnosticFromEnv();err==nil{t.Fatal("invalid patch accepted")}
 }

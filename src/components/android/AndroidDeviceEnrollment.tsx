@@ -62,9 +62,12 @@ export function AndroidDeviceEnrollment() {
       if (result.status >= 400 && result.status < 500) {
         await native.removeDeviceProofKey({deviceId: "ad_" + challengeId.slice(3)}).catch(() => {});
       }
+      if (result.data?.code === "ANDROID_ATTESTATION_PREFLIGHT_FAILED") throw Error("Certificate diagnostic did not pass or was unavailable. Hardware trust remains unverified. You can still enroll with key proof only.");
       throw Error(result.data?.code === "ANDROID_DEVICE_LIMIT" ? "Enrollment limit reached. Revoke an old enrollment first." : "Enrollment could not be confirmed. Refresh before retrying.");
     }
-    setStatus(withEvidence && result.data?.evidenceStatus === "received_unverified"
+    setStatus(withEvidence && result.data?.evidenceStatus === "policy_preflight_passed_unverified"
+      ? "Certificate and policy diagnostic passed. Hardware trust is still unverified."
+      : withEvidence && result.data?.evidenceStatus === "received_unverified"
       ? "Certificate evidence received and checked for format and binding. Hardware trust is still unverified."
       : "Key possession verified. Hardware trust is still unverified.");
     await refresh();
@@ -89,7 +92,7 @@ export function AndroidDeviceEnrollment() {
         </>}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(refresh)}>Refresh enrollments</Button>
       </div>
-      {detectPlatform() === "android" && <p className="text-xs text-muted-foreground">Optional certificate evidence sends the new key’s public certificate chain, which may include device metadata, to your selected Bliss server for temporary format and binding checks. It requires server opt-in and does not grant hardware trust or protected media access.</p>}
+      {detectPlatform() === "android" && <p className="text-xs text-muted-foreground">Optional certificate evidence sends the new key’s public certificate chain, which may include device metadata, to your selected Bliss server for temporary format and binding checks (and optional server-configured certificate and policy diagnostics). It requires server opt-in and does not grant hardware trust or protected media access.</p>}
       {devices?.length === 0 && <p className="text-xs text-muted-foreground">No enrollments found.</p>}
       {devices?.map(d => (
         <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2">
