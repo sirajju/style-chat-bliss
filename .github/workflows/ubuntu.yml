@@ -27,6 +27,8 @@ jobs:
       - run: npx tsc --noEmit -p tsconfig.app.json
       - run: node --test tests/*.test.mjs
       - run: npm run build:ubuntu
+      - name: Verify N0 benchmark assets are excluded from production bundle
+        run: node scripts/verify-n0-bundle-isolation.mjs dist
       - run: go vet -tags standalone ./... && go test -race -tags standalone ./...
         working-directory: backend
       - uses: actions/upload-artifact@v4

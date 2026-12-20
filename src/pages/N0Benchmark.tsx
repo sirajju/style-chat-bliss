@@ -53,33 +53,43 @@ function parseSentAtSeconds(day: string, time: string, fallbackIndex: number): n
   return 1797584400 + fallbackIndex * 420;
 }
 
-function waitForImageReady(img: HTMLImageElement): Promise<void> {
-  const decode = () =>
-    typeof img.decode === "function"
-      ? img.decode().then(() => undefined, () => undefined)
-      : Promise.resolve();
-  if (img.complete && img.naturalWidth > 0) return decode();
-  return new Promise<void>(resolve => {
-    const done = () => {
+function waitForImageReady(img: HTMLImageElement, label: string): Promise<void> {
+  const verifyDecode = (): Promise<void> => {
+    if (img.naturalWidth <= 0) {
+      return Promise.reject(new Error(`Image failed to load (${label})`));
+    }
+    if (typeof img.decode !== "function") return Promise.resolve();
+    return img.decode().then(() => {
+      if (img.naturalWidth <= 0) throw new Error(`Image decoded empty (${label})`);
+    });
+  };
+  if (img.complete) return verifyDecode();
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
       img.removeEventListener("load", onLoad);
       img.removeEventListener("error", onError);
-      resolve();
     };
-    const onLoad = () => { void decode().then(done); };
-    const onError = () => done();
+    const onLoad = () => {
+      cleanup();
+      verifyDecode().then(resolve, reject);
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error(`Image error event (${label})`));
+    };
     img.addEventListener("load", onLoad, { once: true });
     img.addEventListener("error", onError, { once: true });
   });
 }
 
 function waitForSheetUrl(url: string): Promise<void> {
-  return new Promise<void>(resolve => {
-    const img = new Image();
-    img.decoding = "async";
-    img.src = url;
-    void waitForImageReady(img).then(resolve);
-  });
+  const img = new Image();
+  img.decoding = "async";
+  img.src = url;
+  return waitForImageReady(img, url);
 }
+
+const EXPECTED_MEDIA_TIMEOUT_MS = 10_000;
 
 function nextFrame(): Promise<void> {
   return new Promise(resolve => window.requestAnimationFrame(() => resolve()));
@@ -96,11 +106,14 @@ export default function N0Benchmark() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [ttfdMs, setTtfdMs] = useState<number | null>(null);
+  const [ttfdError, setTtfdError] = useState<string | null>(null);
   const mountTimeRef = useRef<number>(performance.now());
+  const datasetStartRef = useRef<number>(0);
   const reportedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    datasetStartRef.current = performance.now();
     void import("../../shared/protocol/benchmark-dataset-v1.json").then(mod => {
       if (!active) return;
       const dataset = (mod.default ?? mod) as BenchmarkDataset;
@@ -134,54 +147,111 @@ export default function N0Benchmark() {
     return () => { active = false; };
   }, []);
 
-  // Equivalent TTFD criteria to the native Compose prototype:
-  // fires only AFTER the 500-message list is rendered scrolled to bottom,
-  // visible images and visible Bliss emoji sprite sheets finish decoding,
-  // and a post-decode animation frame has presented. Never counts the loading screen.
+  // Strict TTFD criteria aligned with the native Compose prototype:
+  // 1) Wait for dataset render & scroll to bottom.
+  // 2) Verify ALL expected visible media messages actually mounted an <img> with src.
+  // 3) Require every expected visible image & emoji sprite sheet to decode cleanly
+  //    (errors/missing assets FAIL the measurement instead of reporting readiness).
+  // 4) Present one post-decode frame before emitting BLISS_TTFD_*.
   useEffect(() => {
     if (!messages.length || reportedRef.current) return;
     let cancelled = false;
+    const messageById = new Map(messages.map(m => [m.id, m]));
+
+    const fail = (reason: string, detail?: unknown) => {
+      if (cancelled || reportedRef.current) return;
+      reportedRef.current = true;
+      const msg = detail instanceof Error ? detail.message : String(detail ?? "");
+      setTtfdError(reason);
+      console.error(`BLISS_TTFD_FAILED reason=${reason}${msg ? ` detail=${msg}` : ""}`);
+    };
+
     void (async () => {
       await nextFrame();
       if (cancelled) return;
       const viewport = document.querySelector<HTMLElement>("[data-chat-history-viewport]");
-      if (viewport) {
-        viewport.scrollTop = viewport.scrollHeight;
+      if (!viewport) {
+        fail("missing-viewport");
+        return;
       }
+      viewport.scrollTop = viewport.scrollHeight;
       await nextFrame();
-      if (cancelled || !viewport) return;
+      if (cancelled) return;
 
-      const bounds = viewport.getBoundingClientRect();
-      const visibleImgs = Array.from(viewport.querySelectorAll<HTMLImageElement>("img")).filter(img => {
-        const r = img.getBoundingClientRect();
-        return r.bottom >= bounds.top && r.top <= bounds.bottom && !!img.getAttribute("src");
-      });
+      const deadline = performance.now() + EXPECTED_MEDIA_TIMEOUT_MS;
+      let expectedMediaImgs: { id: string; img: HTMLImageElement }[] = [];
+      let visibleRowsCount = 0;
+      let sheetUrls = new Set<string>();
 
-      const sheetUrls = new Set<string>();
-      const visibleGlyphs = Array.from(viewport.querySelectorAll<HTMLElement>("[data-emoji-glyph]")).filter(el => {
-        const r = el.getBoundingClientRect();
-        return r.bottom >= bounds.top && r.top <= bounds.bottom;
-      });
-      for (const el of visibleGlyphs) {
-        const bg = window.getComputedStyle(el).backgroundImage;
-        const match = bg.match(/url\(["']?([^"')]+)["']?\)/);
-        if (match?.[1]) sheetUrls.add(match[1]);
+      while (!cancelled) {
+        const bounds = viewport.getBoundingClientRect();
+        const visibleRows = Array.from(viewport.querySelectorAll<HTMLElement>("[data-message]")).filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.bottom >= bounds.top && r.top <= bounds.bottom;
+        });
+        visibleRowsCount = visibleRows.length;
+
+        const expectedMediaIds = visibleRows
+          .map(el => el.dataset.message ?? "")
+          .filter(id => !!messageById.get(id)?.attachment);
+
+        const resolved: { id: string; img: HTMLImageElement }[] = [];
+        const missingIds: string[] = [];
+        for (const id of expectedMediaIds) {
+          const row = viewport.querySelector<HTMLElement>(`[data-message="${id}"]`);
+          const img = row?.querySelector<HTMLImageElement>("img");
+          if (img && img.getAttribute("src")) {
+            resolved.push({ id, img });
+          } else {
+            missingIds.push(id);
+          }
+        }
+
+        sheetUrls = new Set<string>();
+        const visibleGlyphs = Array.from(viewport.querySelectorAll<HTMLElement>("[data-emoji-glyph]")).filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.bottom >= bounds.top && r.top <= bounds.bottom;
+        });
+        for (const el of visibleGlyphs) {
+          const bg = window.getComputedStyle(el).backgroundImage;
+          const match = bg.match(/url\(["']?([^"')]+)["']?\)/);
+          if (match?.[1]) sheetUrls.add(match[1]);
+        }
+
+        if (visibleRowsCount > 0 && missingIds.length === 0) {
+          expectedMediaImgs = resolved;
+          break;
+        }
+        if (performance.now() >= deadline) {
+          fail("missing-expected-media", missingIds.join(",") || "no-visible-rows");
+          return;
+        }
+        await nextFrame();
+      }
+      if (cancelled) return;
+
+      try {
+        await Promise.all([
+          ...expectedMediaImgs.map(({ id, img }) => waitForImageReady(img, `msg-${id}`)),
+          ...Array.from(sheetUrls).map(waitForSheetUrl),
+        ]);
+      } catch (err) {
+        fail("decode-failed", err);
+        return;
       }
 
-      await Promise.all([
-        ...visibleImgs.map(waitForImageReady),
-        ...Array.from(sheetUrls).map(waitForSheetUrl),
-      ]);
       await nextFrame();
       if (cancelled || reportedRef.current) return;
 
       reportedRef.current = true;
-      const fromNav = Math.round(performance.now());
-      const fromMount = Math.round(performance.now() - mountTimeRef.current);
+      const now = performance.now();
+      const fromNav = Math.round(now);
+      const fromMount = Math.round(now - mountTimeRef.current);
+      const fromDataset = Math.round(now - datasetStartRef.current);
       performance.mark("bliss-n0-ttfd");
       setTtfdMs(fromNav);
       console.info(
-        `BLISS_TTFD_MS=${fromNav} BLISS_TTFD_MOUNT_MS=${fromMount} media=${visibleImgs.length} emojiSheets=${sheetUrls.size}`,
+        `BLISS_TTFD_MS=${fromNav} BLISS_TTFD_MOUNT_MS=${fromMount} BLISS_TTFD_DATA_MS=${fromDataset} media=${expectedMediaImgs.length} emojiSheets=${sheetUrls.size}`,
       );
     })();
     return () => { cancelled = true; };
@@ -221,6 +291,7 @@ export default function N0Benchmark() {
     <div
       data-n0-benchmark
       data-n0-ttfd-ms={ttfdMs ?? undefined}
+      data-n0-ttfd-error={ttfdError ?? undefined}
       className="flex h-[100dvh] w-full flex-col bg-background text-foreground pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-2.5">

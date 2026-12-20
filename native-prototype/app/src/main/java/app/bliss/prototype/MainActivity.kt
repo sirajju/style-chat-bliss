@@ -128,13 +128,22 @@ class MainActivity : ComponentActivity() {
                     val values = EmojiPackMode.entries
                     emojiPack = values[(values.indexOf(emojiPack) + 1) % values.size]
                 },
-                onConversationReady = { mediaCount, glyphCount ->
+                onConversationReady = { dataElapsedMs, mediaCount, glyphCount ->
                     if (!fullyDrawnReported) {
                         fullyDrawnReported = true
                         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - launchStartNanos) / 1_000_000L
-                        Log.i("BlissN0Bench", "BLISS_TTFD_MS=$elapsedMs media=$mediaCount glyphs=$glyphCount")
+                        Log.i(
+                            "BlissN0Bench",
+                            "BLISS_TTFD_MS=$elapsedMs BLISS_TTFD_DATA_MS=$dataElapsedMs media=$mediaCount glyphs=$glyphCount",
+                        )
                         reportFullyDrawn()
                     }
+                },
+                onConversationFailed = { reason, failedMedia, failedGlyphs ->
+                    Log.e(
+                        "BlissN0Bench",
+                        "BLISS_TTFD_FAILED reason=$reason failedMedia=$failedMedia failedGlyphs=$failedGlyphs",
+                    )
                 },
             )
         }
@@ -149,7 +158,8 @@ private fun PrototypeConversationScreen(
     onCycleAccent: () -> Unit,
     emojiPack: EmojiPackMode,
     onCycleEmojiPack: () -> Unit,
-    onConversationReady: (mediaCount: Int, glyphCount: Int) -> Unit,
+    onConversationReady: (dataElapsedMs: Long, mediaCount: Int, glyphCount: Int) -> Unit,
+    onConversationFailed: (reason: String, failedMedia: Int, failedGlyphs: Int) -> Unit,
 ) {
     val context = LocalContext.current
     val emojiStore = remember(context) { BlissEmojiStore(context) }
@@ -163,8 +173,10 @@ private fun PrototypeConversationScreen(
 
     val messages = remember { mutableStateListOf<ProtoMessage>() }
     var assetsReady by remember { mutableStateOf(false) }
+    var datasetStartNanos by remember { mutableStateOf(0L) }
 
     LaunchedEffect(context) {
+        datasetStartNanos = SystemClock.elapsedRealtimeNanos()
         emojiStore.ensureLoaded()
         val loaded = loadBenchmarkMessages(context)
         messages.clear()
@@ -194,14 +206,18 @@ private fun PrototypeConversationScreen(
     val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * BlissTokens.BubbleGeometry.maxWidthFraction).dp
 
     // TTFD fires only AFTER the 500-message list is populated, scrolled to bottom,
-    // laid out with visible rows, initial visible media & emoji sprites decoded,
-    // and a frame presented. The loading placeholder is never counted.
+    // laid out with visible rows, ALL expected visible media & emoji sprites decode
+    // cleanly (non-null), and a post-decode frame is presented.
     LaunchedEffect(assetsReady) {
         if (!assetsReady || messages.isEmpty()) return@LaunchedEffect
         listState.scrollToItem(messages.lastIndex)
         withFrameNanos { }
         val visibleMsgs = listState.layoutInfo.visibleItemsInfo
             .mapNotNull { messages.getOrNull(it.index) }
+        if (visibleMsgs.isEmpty()) {
+            onConversationFailed("no-visible-messages", 0, 0)
+            return@LaunchedEffect
+        }
         val visibleMedia = visibleMsgs.mapNotNull { it.media }.distinct()
         val visibleGlyphs = if (emojiPack == EmojiPackMode.SYSTEM) {
             emptyList()
@@ -212,14 +228,24 @@ private fun PrototypeConversationScreen(
                     .map { it.spec }
             }.distinct()
         }
-        coroutineScope {
+        val (mediaResults, glyphResults) = coroutineScope {
             val mediaJobs = visibleMedia.map { name -> async { mediaStore.load(name, targetMaxPx = 640) } }
             val glyphJobs = visibleGlyphs.map { spec -> async { emojiStore.loadGlyph(spec) } }
-            mediaJobs.awaitAll()
-            glyphJobs.awaitAll()
+            mediaJobs.awaitAll() to glyphJobs.awaitAll()
+        }
+        val failedMedia = mediaResults.count { it == null }
+        val failedGlyphs = glyphResults.count { it == null }
+        if (failedMedia > 0 || failedGlyphs > 0) {
+            onConversationFailed("decode-failed", failedMedia, failedGlyphs)
+            return@LaunchedEffect
         }
         withFrameNanos { }
-        onConversationReady(visibleMedia.size, visibleGlyphs.size)
+        val dataElapsedMs = if (datasetStartNanos > 0L) {
+            (SystemClock.elapsedRealtimeNanos() - datasetStartNanos) / 1_000_000L
+        } else {
+            -1L
+        }
+        onConversationReady(dataElapsedMs, visibleMedia.size, visibleGlyphs.size)
     }
 
     val showLatest by remember {

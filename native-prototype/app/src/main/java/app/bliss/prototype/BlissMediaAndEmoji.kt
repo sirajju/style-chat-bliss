@@ -18,6 +18,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.max
@@ -39,13 +41,16 @@ private data class CachedImage(
 )
 
 /**
- * Reference-counted single-flight coordinator:
+ * Reference-counted single-flight coordinator with optional concurrency limiting:
  * - Concurrent callers for the same key share one decode (no duplicate work).
- * - Unrelated keys decode in parallel (no global decode lock).
+ * - Unrelated keys decode in parallel up to [maxConcurrency] permits (no global lock).
  * - If one waiter scrolls off-screen and cancels, shared work continues for remaining waiters.
  * - If ALL waiters cancel before completion, the underlying decode job is cancelled.
  */
-private class SingleFlight<T : Any>(private val scope: CoroutineScope) {
+private class SingleFlight<T : Any>(
+    private val scope: CoroutineScope,
+    private val concurrency: Semaphore? = null,
+) {
     private class Entry<T : Any>(
         val deferred: CompletableDeferred<T?>,
         var waiters: Int = 1,
@@ -70,7 +75,14 @@ private class SingleFlight<T : Any>(private val scope: CoroutineScope) {
                 created.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         currentCoroutineContext().ensureActive()
-                        val result = work()
+                        val result = if (concurrency != null) {
+                            concurrency.withPermit {
+                                currentCoroutineContext().ensureActive()
+                                work()
+                            }
+                        } else {
+                            work()
+                        }
                         created.deferred.complete(result)
                     } catch (ce: CancellationException) {
                         created.deferred.cancel(ce)
@@ -119,6 +131,8 @@ class BlissEmojiStore(private val context: Context) {
     companion object {
         const val SHEET_CACHE_MAX_BYTES = 16 * 1024 * 1024 // 16 MiB
         const val GLYPH_CACHE_MAX_BYTES = 8 * 1024 * 1024  // 8 MiB
+        const val SHEET_DECODE_CONCURRENCY = 2
+        const val GLYPH_DECODE_CONCURRENCY = 4
     }
 
     @Volatile
@@ -132,7 +146,9 @@ class BlissEmojiStore(private val context: Context) {
     private val glyphCache = object : LruCache<String, CachedImage>(GLYPH_CACHE_MAX_BYTES) {
         override fun sizeOf(key: String, value: CachedImage): Int = max(1, value.bytes)
     }
-    private val sheetFlight = SingleFlight<Bitmap>(decodeScope)
+    private val sheetFlight = SingleFlight<Bitmap>(decodeScope, Semaphore(SHEET_DECODE_CONCURRENCY))
+    // Glyph permit is acquired only after loadSheet returns to avoid nested-permit deadlocks.
+    private val glyphPermits = Semaphore(GLYPH_DECODE_CONCURRENCY)
     private val glyphFlight = SingleFlight<ImageBitmap>(decodeScope)
 
     val sheetCacheBytes: Int get() = sheetCache.size()
@@ -220,16 +236,18 @@ class BlissEmojiStore(private val context: Context) {
         return glyphFlight.run(key) {
             glyphCache.get(key)?.let { return@run it.image }
             val sheet = loadSheet(spec.assetPath) ?: return@run null
-            currentCoroutineContext().ensureActive()
-            val cellW = max(1, sheet.width / spec.columns)
-            val cellH = max(1, sheet.height / spec.rows)
-            val left = (spec.col * cellW).coerceIn(0, max(0, sheet.width - cellW))
-            val top = (spec.row * cellH).coerceIn(0, max(0, sheet.height - cellH))
-            val crop = Bitmap.createBitmap(sheet, left, top, cellW, cellH)
-            currentCoroutineContext().ensureActive()
-            val entry = CachedImage(crop, crop.asImageBitmap(), crop.allocationByteCount)
-            glyphCache.put(key, entry)
-            entry.image
+            glyphPermits.withPermit {
+                currentCoroutineContext().ensureActive()
+                val cellW = max(1, sheet.width / spec.columns)
+                val cellH = max(1, sheet.height / spec.rows)
+                val left = (spec.col * cellW).coerceIn(0, max(0, sheet.width - cellW))
+                val top = (spec.row * cellH).coerceIn(0, max(0, sheet.height - cellH))
+                val crop = Bitmap.createBitmap(sheet, left, top, cellW, cellH)
+                currentCoroutineContext().ensureActive()
+                val entry = CachedImage(crop, crop.asImageBitmap(), crop.allocationByteCount)
+                glyphCache.put(key, entry)
+                entry.image
+            }
         }
     }
 
@@ -243,13 +261,14 @@ class BlissEmojiStore(private val context: Context) {
 class BlissMediaStore(private val context: Context) {
     companion object {
         const val MEDIA_CACHE_MAX_BYTES = 16 * 1024 * 1024 // 16 MiB
+        const val MEDIA_DECODE_CONCURRENCY = 2
     }
 
     private val decodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cache = object : LruCache<String, CachedImage>(MEDIA_CACHE_MAX_BYTES) {
         override fun sizeOf(key: String, value: CachedImage): Int = max(1, value.bytes)
     }
-    private val flight = SingleFlight<ImageBitmap>(decodeScope)
+    private val flight = SingleFlight<ImageBitmap>(decodeScope, Semaphore(MEDIA_DECODE_CONCURRENCY))
 
     val mediaCacheBytes: Int get() = cache.size()
 
