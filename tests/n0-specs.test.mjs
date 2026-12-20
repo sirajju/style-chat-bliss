@@ -102,3 +102,14 @@ test("N0 benchmark-dataset-v1 contains 500 messages and valid PNG media assets",
     if (m.media !== null) assert.ok(mediaSet.has(m.media), `missing ${m.media}`);
   }
 });
+
+test("N0 real emoji atlases include ASCII-prefixed keycaps and variation-selector-less aliases", () => {
+  const modern = JSON.parse(readFileSync(resolve(root, "src/lib/emoji/modern-atlas.json"), "utf8"));
+  const expected = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "#", "*"];
+  for (const base of expected) {
+    const keycap = `${base}\uFE0F\u20E3`;
+    const alias = `${base}\u20E3`;
+    assert.ok(Array.isArray(modern.emojis[keycap]), `missing modern keycap for ${JSON.stringify(base)}`);
+    assert.equal(modern.aliases[alias], keycap, `missing alias for ${JSON.stringify(alias)}`);
+  }
+});

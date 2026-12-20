@@ -233,6 +233,10 @@ export function useTrackedMediaSrc(chatId: string, messageId: string, att: E2EEA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, tracked, encrypted, chatId, messageId, thumb, fk, request]);
   if (!allowed) return { src: "", progress: null };
+  if (import.meta.env.VITE_N0_BENCHMARK === "1" && !tracked) {
+    const benchmarkSrc = (att as { benchmarkSrc?: string }).benchmarkSrc;
+    if (benchmarkSrc) return { src: benchmarkSrc, progress: null };
+  }
   if (!tracked) return { src: rawUrl(chatId, messageId, thumb), progress: null };
   return resolved?.request === request ? resolved.value : { src: "", progress: initialTransfer };
 }

@@ -6,7 +6,18 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.max
@@ -21,66 +32,119 @@ data class ProtoMessage(
     val media: String? = null,
 )
 
-enum class EmojiPackMode(val id: String, val label: String) {
-    TWEMOJI("twemoji", "Twemoji"),
-    NOTO("noto", "Noto"),
-    SYSTEM("system", "System"),
+private data class CachedImage(
+    val bitmap: Bitmap,
+    val image: ImageBitmap,
+    val bytes: Int,
+)
+
+/**
+ * Reference-counted single-flight coordinator:
+ * - Concurrent callers for the same key share one decode (no duplicate work).
+ * - Unrelated keys decode in parallel (no global decode lock).
+ * - If one waiter scrolls off-screen and cancels, shared work continues for remaining waiters.
+ * - If ALL waiters cancel before completion, the underlying decode job is cancelled.
+ */
+private class SingleFlight<T : Any>(private val scope: CoroutineScope) {
+    private class Entry<T : Any>(
+        val deferred: CompletableDeferred<T?>,
+        var waiters: Int = 1,
+    ) {
+        lateinit var job: Job
+    }
+
+    private val lock = Any()
+    private val entries = HashMap<String, Entry<T>>()
+
+    suspend fun run(key: String, work: suspend () -> T?): T? {
+        currentCoroutineContext().ensureActive()
+        if (!scope.isActive) return null
+        var isOwner = false
+        val entry = synchronized(lock) {
+            val existing = entries[key]
+            if (existing != null) {
+                existing.waiters++
+                existing
+            } else {
+                val created = Entry<T>(CompletableDeferred())
+                created.job = scope.launch(start = CoroutineStart.LAZY) {
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        val result = work()
+                        created.deferred.complete(result)
+                    } catch (ce: CancellationException) {
+                        created.deferred.cancel(ce)
+                        throw ce
+                    } catch (_: Throwable) {
+                        created.deferred.complete(null)
+                    }
+                }
+                created.job.invokeOnCompletion {
+                    synchronized(lock) {
+                        if (entries[key] === created) entries.remove(key)
+                    }
+                }
+                entries[key] = created
+                isOwner = true
+                created
+            }
+        }
+        if (isOwner) entry.job.start()
+        try {
+            return entry.deferred.await()
+        } catch (ce: CancellationException) {
+            var cancelJob: Job? = null
+            synchronized(lock) {
+                entry.waiters--
+                if (entry.waiters <= 0 && !entry.deferred.isCompleted) {
+                    if (entries[key] === entry) entries.remove(key)
+                    cancelJob = entry.job
+                }
+            }
+            cancelJob?.cancel()
+            throw ce
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) { entries.clear() }
+    }
 }
 
-sealed interface TextSegment {
-    data class Plain(val text: String) : TextSegment
-    data class Emoji(val text: String, val spec: EmojiSpec) : TextSegment
-}
-
-data class EmojiSpec(
-    val assetPath: String,
-    val columns: Int,
-    val rows: Int,
-    val row: Int,
-    val col: Int,
-)
-
-private data class AtlasEntry(
-    val sheet: Int,
-    val row: Int,
-    val col: Int,
-    val hasTwemoji: Boolean,
-    val hasNoto: Boolean,
-)
-
-private data class ModernEntry(
-    val sheet: Int,
-    val row: Int,
-    val col: Int,
-)
-
+/**
+ * Byte-bounded bitmap caches with reference-counted single-flight decoding on Dispatchers.IO.
+ * Evicted bitmaps are never manually recycled, avoiding draw-time crashes while composed.
+ */
 class BlissEmojiStore(private val context: Context) {
+    companion object {
+        const val SHEET_CACHE_MAX_BYTES = 16 * 1024 * 1024 // 16 MiB
+        const val GLYPH_CACHE_MAX_BYTES = 8 * 1024 * 1024  // 8 MiB
+    }
+
     @Volatile
-    private var initialized = false
+    private var tokenizer: BlissEmojiTokenizer? = null
     private val initLock = Any()
 
-    private var atlasCols = 8
-    private var atlasRows = 6
-    private var modernCols = 16
-    private var modernRows = 16
+    private val decodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sheetCache = object : LruCache<String, Bitmap>(SHEET_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = max(1, value.allocationByteCount)
+    }
+    private val glyphCache = object : LruCache<String, CachedImage>(GLYPH_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: CachedImage): Int = max(1, value.bytes)
+    }
+    private val sheetFlight = SingleFlight<Bitmap>(decodeScope)
+    private val glyphFlight = SingleFlight<ImageBitmap>(decodeScope)
 
-    private val baseEntries = HashMap<String, AtlasEntry>()
-    private val modernEntries = HashMap<String, ModernEntry>()
-    private val aliases = HashMap<String, String>()
-    private var maxKeyLength = 1
-
-    private val sheetCache = object : LruCache<String, Bitmap>(8) {}
-    private val glyphCache = object : LruCache<String, ImageBitmap>(256) {}
-    private val decodeLock = Any()
+    val sheetCacheBytes: Int get() = sheetCache.size()
+    val glyphCacheBytes: Int get() = glyphCache.size()
 
     suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
-        if (initialized) return@withContext
+        if (tokenizer != null) return@withContext
         synchronized(initLock) {
-            if (initialized) return@withContext
+            if (tokenizer != null) return@withContext
             val atlasJson = context.assets.open("emoji/atlas.json").bufferedReader().use { it.readText() }
             val atlas = JSONObject(atlasJson)
-            atlasCols = atlas.getInt("columns")
-            atlasRows = atlas.getInt("rows")
+            val baseEntries = HashMap<String, AtlasEntry>()
             val emojis = atlas.getJSONObject("emojis")
             val eKeys = emojis.keys()
             while (eKeys.hasNext()) {
@@ -93,155 +157,115 @@ class BlissEmojiStore(private val context: Context) {
                     hasTwemoji = obj.optBoolean("twemoji", false),
                     hasNoto = obj.optBoolean("noto", false),
                 )
-                if (key.length > maxKeyLength) maxKeyLength = key.length
             }
 
             val modernJson = context.assets.open("emoji/modern-atlas.json").bufferedReader().use { it.readText() }
             val modern = JSONObject(modernJson)
-            modernCols = modern.getInt("columns")
-            modernRows = modern.getInt("rows")
+            val modernEntries = HashMap<String, ModernEntry>()
             val mEmojis = modern.getJSONObject("emojis")
             val mKeys = mEmojis.keys()
             while (mKeys.hasNext()) {
                 val key = mKeys.next()
                 val arr = mEmojis.getJSONArray(key)
                 modernEntries[key] = ModernEntry(arr.getInt(0), arr.getInt(1), arr.getInt(2))
-                if (key.length > maxKeyLength) maxKeyLength = key.length
             }
+            val aliases = HashMap<String, String>()
             if (modern.has("aliases")) {
                 val aObj = modern.getJSONObject("aliases")
                 val aKeys = aObj.keys()
                 while (aKeys.hasNext()) {
                     val key = aKeys.next()
                     aliases[key] = aObj.getString(key)
-                    if (key.length > maxKeyLength) maxKeyLength = key.length
                 }
             }
-            initialized = true
+            tokenizer = BlissEmojiTokenizer(
+                atlasCols = atlas.getInt("columns"),
+                atlasRows = atlas.getInt("rows"),
+                baseEntries = baseEntries,
+                modernCols = modern.getInt("columns"),
+                modernRows = modern.getInt("rows"),
+                modernEntries = modernEntries,
+                aliases = aliases,
+            )
         }
     }
 
-    private fun resolveSpec(token: String, pack: EmojiPackMode): EmojiSpec? {
-        if (pack == EmojiPackMode.SYSTEM || token.contains('\uFE0E')) return null
-        val canonical = if (baseEntries.containsKey(token) || modernEntries.containsKey(token)) token else aliases[token] ?: return null
-        val base = baseEntries[canonical]
-        if (base != null) {
-            val supported = (pack == EmojiPackMode.TWEMOJI && base.hasTwemoji) || (pack == EmojiPackMode.NOTO && base.hasNoto)
-            if (supported) {
-                return EmojiSpec(
-                    assetPath = "emoji/${pack.id}-${base.sheet}.webp",
-                    columns = atlasCols,
-                    rows = atlasRows,
-                    row = base.row,
-                    col = base.col,
-                )
+    fun tokenize(text: String, pack: EmojiPackMode): List<TextSegment> =
+        tokenizer?.tokenize(text, pack) ?: listOf(TextSegment.Plain(text))
+
+    fun isShortEmojiOnly(text: String): Boolean =
+        tokenizer?.isShortEmojiOnly(text) ?: false
+
+    fun cachedGlyph(spec: EmojiSpec): ImageBitmap? =
+        glyphCache.get("${spec.assetPath}:${spec.row}:${spec.col}")?.image
+
+    private suspend fun loadSheet(assetPath: String): Bitmap? {
+        sheetCache.get(assetPath)?.let { return it }
+        return sheetFlight.run(assetPath) {
+            sheetCache.get(assetPath)?.let { return@run it }
+            currentCoroutineContext().ensureActive()
+            val decoded = context.assets.open(assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream)
             }
+            currentCoroutineContext().ensureActive()
+            if (decoded != null) sheetCache.put(assetPath, decoded)
+            decoded
         }
-        val fallback = modernEntries[canonical] ?: return null
-        return EmojiSpec(
-            assetPath = "emoji/modern-${fallback.sheet}.webp",
-            columns = modernCols,
-            rows = modernRows,
-            row = fallback.row,
-            col = fallback.col,
-        )
     }
 
-    /** Longest-match tokenizer keeping ZWJ, flag, and skin-tone sequences intact on API 23+. */
-    fun tokenize(text: String, pack: EmojiPackMode): List<TextSegment> {
-        if (!initialized || pack == EmojiPackMode.SYSTEM || text.all { it.code < 128 }) {
-            return listOf(TextSegment.Plain(text))
-        }
-        val out = ArrayList<TextSegment>()
-        val plain = StringBuilder()
-        var i = 0
-        while (i < text.length) {
-            val ch = text[i]
-            if (ch.code < 128) {
-                plain.append(ch)
-                i++
-                continue
-            }
-            var matchedLen = 0
-            var matchedSpec: EmojiSpec? = null
-            val limit = minOf(text.length, i + maxKeyLength)
-            for (end in limit downTo i + 1) {
-                val candidate = text.substring(i, end)
-                val spec = resolveSpec(candidate, pack)
-                if (spec != null) {
-                    matchedLen = end - i
-                    matchedSpec = spec
-                    break
-                }
-            }
-            if (matchedSpec != null && matchedLen > 0) {
-                if (plain.isNotEmpty()) {
-                    out.add(TextSegment.Plain(plain.toString()))
-                    plain.setLength(0)
-                }
-                out.add(TextSegment.Emoji(text.substring(i, i + matchedLen), matchedSpec))
-                i += matchedLen
-            } else {
-                plain.append(ch)
-                i++
-            }
-        }
-        if (plain.isNotEmpty()) out.add(TextSegment.Plain(plain.toString()))
-        return out
-    }
-
-    fun isEmojiOnly(segments: List<TextSegment>): Boolean {
-        var count = 0
-        for (seg in segments) {
-            when (seg) {
-                is TextSegment.Emoji -> count++
-                is TextSegment.Plain -> if (seg.text.isNotBlank()) return false
-            }
-        }
-        return count in 1..3
-    }
-
-    fun cachedGlyph(spec: EmojiSpec): ImageBitmap? {
+    suspend fun loadGlyph(spec: EmojiSpec): ImageBitmap? {
+        currentCoroutineContext().ensureActive()
         val key = "${spec.assetPath}:${spec.row}:${spec.col}"
-        return glyphCache.get(key)
-    }
-
-    suspend fun loadGlyph(spec: EmojiSpec): ImageBitmap? = withContext(Dispatchers.IO) {
-        val key = "${spec.assetPath}:${spec.row}:${spec.col}"
-        glyphCache.get(key)?.let { return@withContext it }
-        synchronized(decodeLock) {
-            glyphCache.get(key)?.let { return@withContext it }
-            val sheet = sheetCache.get(spec.assetPath) ?: run {
-                val decoded = context.assets.open(spec.assetPath).use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                } ?: return@withContext null
-                sheetCache.put(spec.assetPath, decoded)
-                decoded
-            }
+        glyphCache.get(key)?.let { return it.image }
+        return glyphFlight.run(key) {
+            glyphCache.get(key)?.let { return@run it.image }
+            val sheet = loadSheet(spec.assetPath) ?: return@run null
+            currentCoroutineContext().ensureActive()
             val cellW = max(1, sheet.width / spec.columns)
             val cellH = max(1, sheet.height / spec.rows)
             val left = (spec.col * cellW).coerceIn(0, max(0, sheet.width - cellW))
             val top = (spec.row * cellH).coerceIn(0, max(0, sheet.height - cellH))
-            val crop = Bitmap.createBitmap(sheet, left, top, cellW, cellH).asImageBitmap()
-            glyphCache.put(key, crop)
-            crop
+            val crop = Bitmap.createBitmap(sheet, left, top, cellW, cellH)
+            currentCoroutineContext().ensureActive()
+            val entry = CachedImage(crop, crop.asImageBitmap(), crop.allocationByteCount)
+            glyphCache.put(key, entry)
+            entry.image
         }
+    }
+
+    fun close() {
+        sheetFlight.clear()
+        glyphFlight.clear()
+        decodeScope.cancel()
     }
 }
 
 class BlissMediaStore(private val context: Context) {
-    private val cache = object : LruCache<String, ImageBitmap>(12) {}
-    private val lock = Any()
+    companion object {
+        const val MEDIA_CACHE_MAX_BYTES = 16 * 1024 * 1024 // 16 MiB
+    }
 
-    fun cached(name: String): ImageBitmap? = cache.get(name)
+    private val decodeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = object : LruCache<String, CachedImage>(MEDIA_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: CachedImage): Int = max(1, value.bytes)
+    }
+    private val flight = SingleFlight<ImageBitmap>(decodeScope)
 
-    suspend fun load(name: String, targetMaxPx: Int = 640): ImageBitmap? = withContext(Dispatchers.IO) {
-        cache.get(name)?.let { return@withContext it }
-        synchronized(lock) {
-            cache.get(name)?.let { return@withContext it }
+    val mediaCacheBytes: Int get() = cache.size()
+
+    fun cached(name: String, targetMaxPx: Int = 640): ImageBitmap? = cache.get("$name@$targetMaxPx")?.image
+
+    suspend fun load(name: String, targetMaxPx: Int = 640): ImageBitmap? {
+        currentCoroutineContext().ensureActive()
+        val key = "$name@$targetMaxPx"
+        cache.get(key)?.let { return it.image }
+        return flight.run(key) {
+            cache.get(key)?.let { return@run it.image }
+            currentCoroutineContext().ensureActive()
             val path = "media/$name"
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
+            currentCoroutineContext().ensureActive()
             var sample = 1
             while (max(bounds.outWidth, bounds.outHeight) / sample > targetMaxPx) {
                 sample *= 2
@@ -251,11 +275,20 @@ class BlissMediaStore(private val context: Context) {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val decoded = context.assets.open(path).use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: return@withContext null
-            val image = decoded.asImageBitmap()
-            cache.put(name, image)
-            image
+            currentCoroutineContext().ensureActive()
+            if (decoded != null) {
+                val entry = CachedImage(decoded, decoded.asImageBitmap(), decoded.allocationByteCount)
+                cache.put(key, entry)
+                entry.image
+            } else {
+                null
+            }
         }
+    }
+
+    fun close() {
+        flight.clear()
+        decodeScope.cancel()
     }
 }
 

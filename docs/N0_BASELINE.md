@@ -11,9 +11,10 @@
 | API / SSE / plugin / storage contract | `shared/protocol/api-contract.json` | Complete |
 | Deterministic crypto test vectors (+ negative cases) | `shared/protocol/crypto-test-vectors/*.json` + `scripts/generate-crypto-vectors.mjs` | Complete, verified by `tests/n0-specs.test.mjs` |
 | Auth / passkey / migration threat model | `docs/N0_AUTH_AND_MIGRATION.md` | Complete |
-| Isolated Compose prototype | `native-prototype/` (`app.bliss.messenger.prototype`, consumes generated `BlissTokens.kt`, real Bliss Twemoji/Noto/Unicode-17 sprite atlases + licenses, 6 real 640×480 PNGs, shared 500-msg JSON dataset) | Built alongside `android/` |
+| Isolated Compose prototype | `native-prototype/` (`app.bliss.messenger.prototype`, consumes generated `BlissTokens.kt`, pure-Kotlin `BlissEmojiTokenizer` + JUnit tests, real Bliss Twemoji/Noto/Unicode-17 sprite atlases + licenses, byte-bounded `LruCache` + ref-counted `SingleFlight` decoding, 6 real 640×480 PNGs, shared 500-msg JSON dataset, `reportFullyDrawn()` / `BLISS_TTFD_MS`) | Locally tested (`testDebugUnitTest` + `assembleRelease`); CI workflow updated |
+| Capacitor benchmark harness | `src/pages/N0Benchmark.tsx` gated via `virtual:n0-benchmark` in `vite.config.ts` (`VITE_N0_BENCHMARK=1` only; zero prod bundle leak) + `src/lib/e2ee-files.ts` build-gated `benchmarkSrc` | Locally built & isolation-verified; Capacitor APK run pending USB device |
 | Shared benchmark dataset & test PNGs | `scripts/generate-benchmark-dataset.mjs` → `shared/protocol/benchmark-dataset-v1.json`, `shared/assets/benchmark-media/photo-0..5.png` | Complete, verified by `tests/n0-specs.test.mjs` |
-| Automated N0 verification tests | `tests/n0-specs.test.mjs` | 7/7 passing |
+| Automated N0 verification tests | `tests/n0-specs.test.mjs` + `tests/android-connectivity.test.mjs` + `BlissEmojiTokenizerTest.kt` | 14/14 Node + 3/3 JUnit passing locally |
 
 ## 2. Screen & Feature Parity Matrix
 | Area | Web / Capacitor Reference | N0 Prototype | Native Target Phase |
@@ -23,8 +24,8 @@
 | Conversation history, bubbles, grouped spacing, date pills | `src/components/{MessagesArea,MessageBubble}.tsx` | Implemented (500 msgs, 6 accents, light/dark) | N2 |
 | Compact right-aligned `Latest messages` pill | `src/components/MessagesArea.tsx` | Implemented (`44 dp`, `wrap_content`, right-aligned) | N2 |
 | Composer, keyboard/IME insets, live append | `src/components/EnhancedMessageInput.tsx`, `MainActivity.java` | Implemented (`imePadding` + `enableEdgeToEdge`) | N2 |
-| Media attachment decoding | `src/components/MessageBubble.tsx` | Real async `BitmapFactory` + `inSampleSize` + bounded `LruCache(12)` on 6 PNGs (71 rows) | N2 / N4 |
-| Emoji picker, sticker packs, message formatting/fx | `src/components/{EmojiPicker,stickers/StickerPanel}.tsx` | Real `atlas.json` + `modern-atlas.json` WebP sprite decoding (`Twemoji` / `Noto` / `System` switcher) + bounded `LruCache` | N2 |
+| Media attachment decoding | `src/components/MessageBubble.tsx` (`MediaTile` / `LoadingMediaImage`) | Real async `BitmapFactory` + `inSampleSize` + byte-bounded `LruCache` (`16 MiB` media via `allocationByteCount`) + ref-counted `SingleFlight` on 6 PNGs (71 rows) | N2 / N4 |
+| Emoji picker, sticker packs, message formatting/fx | `src/components/{EmojiPicker,stickers/StickerPanel}.tsx`, `PackedEmoji.tsx` | Pure-Kotlin `BlissEmojiTokenizer` (keycaps, flags, skin tones, ZWJ, `\uFE0E`/`\uFE0F` boundaries, pack-independent `isShortEmojiOnly`), real `atlas.json` + `modern-atlas.json` WebP decoding (`16 MiB` sheet / `8 MiB` glyph byte budgets) | N2 |
 | Profile, Settings, Privacy, Vault, Device Transfer, Server status | `src/components/{SettingsPanel,ProfilePanel,AccountSecurity,vault/,transfer/,server/}.tsx` | — | N2 / N3 |
 | E2EE text, media, recovery key, safety numbers | `src/lib/{e2ee,e2ee-client,e2ee-files,vault}.ts` | Vectors verified in Node; Kotlin impl pending | N3 |
 | Biometric app lock & PIN fallback | `BlissBiometricPlugin.java`, `src/components/security/AppLock*.tsx` | — | N3 |
@@ -32,15 +33,19 @@
 | WebRTC audio/video calling & history | `src/pages/VideoCall.tsx`, `src/lib/call-session.ts` | — | N4 |
 | Group features (mentions, polls, invite links, admin-only, sender keys) | Deferred by user request | Out of scope | Deferred |
 
-## 3. Benchmark Measurements (Measured vs. Targets)
+## 3. Benchmark Methodology & Measurements (Measured vs. Targets)
 > **Rule:** Never fabricate metrics. Debug vs. Release builds must not be mixed for Go/No-Go decisions; where only a debug Capacitor APK was installed locally, that is labeled explicitly below.
+> **TTID vs. TTFD criteria (equivalent on both clients):**
+> - **TTID** = Android OS `am start -W` `TotalTime` (first window frame). Never treated as conversation-ready by itself.
+> - **TTFD** = Time until the 500-message dataset has loaded, scrolled to the bottom, visible PNG media **and** visible Bliss emoji sprite sheets have finished decoding, **and** a post-decode frame has presented (`reportFullyDrawn()` + `BLISS_TTFD_MS` in Compose; `performance.mark("bliss-n0-ttfd")` + `BLISS_TTFD_MS` / `BLISS_TTFD_MOUNT_MS` in Capacitor `N0Benchmark.tsx`). Loading placeholders are never counted.
+> - **Capacitor harness isolation:** Built exclusively with `VITE_N0_BENCHMARK=1` via the `virtual:n0-benchmark` gate in `vite.config.ts`. Standard `vite build` output (`dist/`) verified free of `N0Benchmark`, `benchmark-dataset-v1`, `photo-*.png`, and `BLISS_TTFD_MS`.
 
 | Metric | N0 Target (Release vs Release) | Capacitor Baseline | Native Compose Prototype | Status |
 |---|---|---|---|---|
-| APK size (bytes) | Measure & justify | `9,903,135` B (`9.44 MiB`, release unsigned, `minifyEnabled false`, full app + emoji + FCM/biometric/credentials); debug: `13,838,795` B (`13.20 MiB`) | `9,794,462` B (`9.34 MiB`, R8 release, includes emoji + licenses + **4,009,006 B** of 6 bundled test PNGs; UI-only pre-assets was `1,003,768` B) | Measured — **caveat:** prototype bundles 4.0 MB test media a real app fetches over network, and lacks networking/crypto/WebRTC/FCM/credentials |
-| Cold startup median (ms, 3 runs) | ≥25% faster | Pending connected USB device | Pending connected USB device | Blocked (no USB device attached) |
-| Idle & peak total PSS (KB) | ≥20% lower | Pending connected USB device | Pending connected USB device | Blocked (no USB device attached) |
-| 500-msg scroll jank (`gfxinfo` %) | `<5%` janky frames | Pending equivalent Capacitor dataset harness + device | Real media + Bliss emoji workload ready in prototype; pending device run | Partially ready (blocked on USB + Capacitor harness) |
+| APK size (bytes) | Measure & justify | `9,903,135` B (`9.44 MiB`, release unsigned, `minifyEnabled false`, full app + emoji + FCM/biometric/credentials); debug: `13,838,795` B (`13.20 MiB`); benchmark harness adds `6,635` B JS + `71,312` B dataset + `4,009,006` B PNGs in `VITE_N0_BENCHMARK=1` builds only | `9,810,847` B (`9.36 MiB`, R8 release, includes emoji + licenses + **4,009,006 B** of 6 bundled test PNGs; UI-only pre-assets was `1,003,768` B) | Measured — **caveat:** prototype bundles 4.0 MB test media a real app fetches over network, and lacks networking/crypto/WebRTC/FCM/credentials |
+| Cold startup median (TTID + TTFD, ms, 3+ runs) | ≥25% faster | Harness implemented (`VITE_N0_BENCHMARK=1`); pending connected USB device | `reportFullyDrawn()` + `BLISS_TTFD_MS` implemented; pending connected USB device | Blocked (no USB device attached) |
+| Idle & peak total PSS (KB) | ≥20% lower | Pending connected USB device | Byte-bounded caches (`16 MiB` sheet, `8 MiB` glyph, `16 MiB` media); pending connected USB device | Blocked (no USB device attached) |
+| 500-msg scroll jank (`gfxinfo` %) | `<5%` janky frames | Equivalent `MessagesArea` harness implemented (`VITE_N0_BENCHMARK=1`); pending device run | Real media + Bliss emoji workload ready in prototype; pending device run | Partially ready (blocked on USB device) |
 | Keyboard / IME focus & obstruction | No regression | Verified visually | Verify on device | Pending |
 | Gesture & navigation parity | No regression | Capacitor Back/inset plugins active | Verify on device | Pending |
 | Visual parity (360/390 dp, light/dark, 6 accents) | Zero unapproved diffs | Reference screenshots pending | Side-by-side pending | Pending |
@@ -56,12 +61,12 @@ Before declaring a rewrite necessary, track whether the actual pain points are s
 - Biometrics, camera/photo/doc pickers, file save, ShareSheet, system bars, Back nav — **already implemented as native plugins in `android/`**.
 - Remaining genuine native advantages to measure: cold start, idle/peak PSS, long-chat scroll latency (with real decoded media and Bliss emoji packs, not placeholders/system emoji), and future native WebRTC / A3 `FLAG_SECURE` viewer ergonomics.
 
-## 5. Remaining N0 Acceptance Gates (2/11 Closed, 1 Partial)
+## 5. Remaining N0 Acceptance Gates (2/11 Closed, 2 Partial)
 - [x] Equivalent Capacitor release APK *(unsigned `app-release-unsigned.apk` built cleanly: `9,903,135` B; debug-key signing locally only if installing side-by-side)*
-- [ ] Native and Capacitor cold-start measurements (3+ repeated runs, median + tail) — *blocked on USB device*
+- [ ] Native and Capacitor cold-start measurements (TTID + TTFD, 3+ repeated runs, median + tail) — *instrumentation implemented on both; blocked on USB device*
 - [ ] Idle and peak PSS measurements (identical dataset & workload) — *blocked on USB device*
-- [ ] 500-message scrolling and frame-jank comparison — *prototype workload ready; Capacitor equivalent harness + USB device pending*
-- [~] Actual media decoding and Bliss emoji-pack workload in prototype — *implemented & local release-build verified; CI & physical scroll/visual check pending*
+- [~] 500-message scrolling and frame-jank comparison — *both Compose prototype and `VITE_N0_BENCHMARK=1` Capacitor harness implemented & locally build-verified; physical `gfxinfo` runs blocked on USB device*
+- [~] Actual media decoding and Bliss emoji-pack workload in prototype — *implemented, JUnit-tested (`3/3`), clean-sync release-built locally; CI verification of this commit & physical scroll/visual checks pending*
 - [ ] Keyboard and gesture navigation acceptance — *blocked on USB device*
 - [ ] Reference screenshots and visual parity review — *blocked on USB device*
 - [ ] Battery consumption comparison — *blocked on USB device*

@@ -34,6 +34,9 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Run N0 Kotlin unit tests
+        working-directory: native-prototype
+        run: ./gradlew testDebugUnitTest --no-daemon
       - name: Build N0 Compose prototype release APK
         working-directory: native-prototype
         run: ./gradlew assembleRelease --no-daemon

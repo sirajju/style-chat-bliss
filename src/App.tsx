@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -24,6 +25,10 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usesAppEntry } from "@/lib/platform";
 import { useAndroidBack, useAndroidBackReceiver } from "@/hooks/use-android-back";
 import { androidBackRoute } from "@/lib/android-back";
+
+const N0Benchmark = import.meta.env.VITE_N0_BENCHMARK === "1"
+  ? lazy(() => import("virtual:n0-benchmark"))
+  : null;
 
 const AppContent = () => {
   const { isLoading } = useLoader();
@@ -59,7 +64,13 @@ const AppContent = () => {
         />
       )}
       <Routes>
-        <Route path="/" element={appEntry ? <Navigate to="/login" replace /> : <Landing />} />
+        {N0Benchmark && (
+          <>
+            <Route path="/" element={<Suspense fallback={null}><N0Benchmark /></Suspense>} />
+            <Route path="/n0-benchmark" element={<Suspense fallback={null}><N0Benchmark /></Suspense>} />
+          </>
+        )}
+        {!N0Benchmark && <Route path="/" element={appEntry ? <Navigate to="/login" replace /> : <Landing />} />}
         {import.meta.env.DEV && <Route path="/preview" element={<Index />} />}
         <Route
           path="/chat"

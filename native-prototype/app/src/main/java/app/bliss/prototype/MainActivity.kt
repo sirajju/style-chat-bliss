@@ -1,6 +1,8 @@
 package app.bliss.prototype
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -39,6 +41,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -49,6 +52,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +72,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bliss.prototype.design.BlissTokens
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+
+// Matches shared/design/typography.json (not yet emitted into BlissTokens.kt).
+private const val EMOJI_ONLY_SCALE = 2.45f
+private const val INLINE_EMOJI_SCALE = 1.5f
 
 private val ACCENT_NAMES = listOf("Emerald", "Blue", "Violet", "Rose", "Amber", "Slate")
 
@@ -82,7 +93,11 @@ private fun bubblePalette(dark: Boolean, accentIndex: Int): BlissTokens.BubblePa
 }
 
 class MainActivity : ComponentActivity() {
+    private var launchStartNanos = 0L
+    private var fullyDrawnReported = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        launchStartNanos = SystemClock.elapsedRealtimeNanos()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.WHITE, android.graphics.Color.parseColor("#0c1318")),
@@ -113,6 +128,14 @@ class MainActivity : ComponentActivity() {
                     val values = EmojiPackMode.entries
                     emojiPack = values[(values.indexOf(emojiPack) + 1) % values.size]
                 },
+                onConversationReady = { mediaCount, glyphCount ->
+                    if (!fullyDrawnReported) {
+                        fullyDrawnReported = true
+                        val elapsedMs = (SystemClock.elapsedRealtimeNanos() - launchStartNanos) / 1_000_000L
+                        Log.i("BlissN0Bench", "BLISS_TTFD_MS=$elapsedMs media=$mediaCount glyphs=$glyphCount")
+                        reportFullyDrawn()
+                    }
+                },
             )
         }
     }
@@ -126,10 +149,18 @@ private fun PrototypeConversationScreen(
     onCycleAccent: () -> Unit,
     emojiPack: EmojiPackMode,
     onCycleEmojiPack: () -> Unit,
+    onConversationReady: (mediaCount: Int, glyphCount: Int) -> Unit,
 ) {
     val context = LocalContext.current
     val emojiStore = remember(context) { BlissEmojiStore(context) }
     val mediaStore = remember(context) { BlissMediaStore(context) }
+    DisposableEffect(emojiStore, mediaStore) {
+        onDispose {
+            emojiStore.close()
+            mediaStore.close()
+        }
+    }
+
     val messages = remember { mutableStateListOf<ProtoMessage>() }
     var assetsReady by remember { mutableStateOf(false) }
 
@@ -162,10 +193,33 @@ private fun PrototypeConversationScreen(
     val scope = rememberCoroutineScope()
     val maxBubbleWidth = (LocalConfiguration.current.screenWidthDp * BlissTokens.BubbleGeometry.maxWidthFraction).dp
 
+    // TTFD fires only AFTER the 500-message list is populated, scrolled to bottom,
+    // laid out with visible rows, initial visible media & emoji sprites decoded,
+    // and a frame presented. The loading placeholder is never counted.
     LaunchedEffect(assetsReady) {
-        if (assetsReady && messages.isNotEmpty()) {
-            listState.scrollToItem(messages.lastIndex)
+        if (!assetsReady || messages.isEmpty()) return@LaunchedEffect
+        listState.scrollToItem(messages.lastIndex)
+        withFrameNanos { }
+        val visibleMsgs = listState.layoutInfo.visibleItemsInfo
+            .mapNotNull { messages.getOrNull(it.index) }
+        val visibleMedia = visibleMsgs.mapNotNull { it.media }.distinct()
+        val visibleGlyphs = if (emojiPack == EmojiPackMode.SYSTEM) {
+            emptyList()
+        } else {
+            visibleMsgs.flatMap { msg ->
+                emojiStore.tokenize(msg.text, emojiPack)
+                    .filterIsInstance<TextSegment.Emoji>()
+                    .map { it.spec }
+            }.distinct()
         }
+        coroutineScope {
+            val mediaJobs = visibleMedia.map { name -> async { mediaStore.load(name, targetMaxPx = 640) } }
+            val glyphJobs = visibleGlyphs.map { spec -> async { emojiStore.loadGlyph(spec) } }
+            mediaJobs.awaitAll()
+            glyphJobs.awaitAll()
+        }
+        withFrameNanos { }
+        onConversationReady(visibleMedia.size, visibleGlyphs.size)
     }
 
     val showLatest by remember {
@@ -475,7 +529,7 @@ private fun DecodedMediaPreview(
     dark: Boolean,
     mutedFg: Color,
 ) {
-    val bitmap by produceState<ImageBitmap?>(initialValue = mediaStore.cached(mediaName), key1 = mediaName) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = mediaStore.cached(mediaName, 640), key1 = mediaName) {
         if (value == null) value = mediaStore.load(mediaName, targetMaxPx = 640)
     }
     Box(
@@ -508,11 +562,25 @@ private fun BlissPackedText(
     emojiStore: BlissEmojiStore,
     color: Color,
 ) {
+    // Emoji-only sizing is intentionally independent of the active display pack
+    // so Twemoji, Noto, and System keep identical message geometry.
+    val emojiOnly = remember(text) { emojiStore.isShortEmojiOnly(text) }
     val segments = remember(text, emojiPack) { emojiStore.tokenize(text, emojiPack) }
-    val emojiOnly = remember(segments) { emojiStore.isEmojiOnly(segments) }
-    val fontSize = if (emojiOnly) (BlissTokens.Typography.chatTextDefaultSp * 2.1f).sp else BlissTokens.Typography.chatTextDefaultSp.sp
-    val lineHeight = if (emojiOnly) 36.sp else (BlissTokens.Typography.chatTextDefaultSp * BlissTokens.Typography.chatLineHeightMultiplier).sp
-    val glyphSize = if (emojiOnly) 34.sp else 21.sp
+    val fontSize = if (emojiOnly) {
+        (BlissTokens.Typography.chatTextDefaultSp * EMOJI_ONLY_SCALE).sp
+    } else {
+        BlissTokens.Typography.chatTextDefaultSp.sp
+    }
+    val lineHeight = if (emojiOnly) {
+        (BlissTokens.Typography.chatTextDefaultSp * EMOJI_ONLY_SCALE * 1.1f).sp
+    } else {
+        (BlissTokens.Typography.chatTextDefaultSp * BlissTokens.Typography.chatLineHeightMultiplier).sp
+    }
+    val glyphSize = if (emojiOnly) {
+        (BlissTokens.Typography.chatTextDefaultSp * EMOJI_ONLY_SCALE).sp
+    } else {
+        (BlissTokens.Typography.chatTextDefaultSp * INLINE_EMOJI_SCALE).sp
+    }
 
     val inlineContent = remember(segments, glyphSize) {
         val map = LinkedHashMap<String, InlineTextContent>()
