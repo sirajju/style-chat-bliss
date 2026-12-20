@@ -1,4 +1,4 @@
-import { makeZip } from "./zip";
+import { makeZip } from "./zip.ts";
 
 export const MAX_STICKER_PACKS = 24;
 export const MAX_PACK_STICKERS = 60;
