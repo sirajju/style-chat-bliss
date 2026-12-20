@@ -1,6 +1,8 @@
 
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { Search, Plus, X, ArrowLeftRight } from "lucide-react";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { useOwnProfile } from "@/hooks/use-own-profile";
+import { useLocation } from "react-router-dom";
+import { Search, X, ArrowLeftRight, Settings, UserRound } from "lucide-react";
 import { BlissMark } from "./BlissLogo";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -33,31 +35,36 @@ export const SidebarHeader = ({
   actions,
   onQuickSwitch
 }: SidebarHeaderProps) => {
+  const { profile } = useOwnProfile(useLocation().pathname === "/preview", true, activePanel === "chat");
+  const avatar = profile?.avatar.startsWith("/profile/photos/") ? (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "") + profile.avatar : profile?.avatar;
+  const initials = profile?.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
   return (
     <div className="p-3 sm:p-4 border-b border-border bg-sidebar">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex min-w-0 items-center gap-2">
           <BlissMark className="h-10 w-10 shrink-0" />
-          <div>
+          <div className="min-w-0">
             <h1 className="font-semibold text-xl text-foreground tracking-tight">Bliss</h1>
-            <p className="text-sm text-muted-foreground font-medium">{chatCount === null ? (chatLoad.pending && !chatLoad.failed ? 'Loading chats…' : 'Chats unavailable') : searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}{chatLoad.failed && chatCount !== null && <span className="block text-xs">Couldn’t refresh</span>}</p>
+            <p className="truncate text-xs text-muted-foreground font-medium">{chatCount === null ? (chatLoad.pending && !chatLoad.failed ? 'Loading chats…' : 'Chats unavailable') : searching ? `${chatCount} ${chatCount === 1 ? 'match' : 'matches'}` : chatCount ? `${chatCount} ${chatCount === 1 ? 'chat' : 'chats'}` : 'Welcome'}{chatLoad.failed && chatCount !== null && <span className="block text-xs">Couldn’t refresh</span>}</p>
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          <Button 
-            size="icon" aria-label="New conversation" 
-            variant="ghost" 
-            className={`h-10 w-10 rounded-lg transition-all duration-200 ${
-              activePanel === 'new-chat' 
-                ? 'bg-emerald-200/80 text-emerald-700' 
-                : 'hover:bg-accent text-muted-foreground'
-            }`}
-            onClick={() => onPanelChange('new-chat')}
-          >
-            <Plus className="h-4 w-4" />
-          </Button>
+        <div className="flex shrink-0 items-center gap-0.5">
           {actions}
-          <ThemeToggle />
+          <Button type="button" size="icon" variant="ghost" aria-label="Settings" title="Settings"
+            aria-pressed={activePanel === "settings"}
+            className={`h-10 w-10 rounded-xl ${activePanel === "settings" ? "bg-sidebar-accent text-foreground" : "text-muted-foreground"}`}
+            onClick={() => onPanelChange("settings")}><Settings className="!h-5 !w-5" /></Button>
+          <Button type="button" size="icon" variant="ghost" aria-label="Profile" title="Profile"
+            aria-pressed={activePanel === "profile"}
+            className={`h-11 w-11 rounded-full p-1 ${activePanel === "profile" ? "bg-sidebar-accent ring-1 ring-ring" : ""}`}
+            onClick={() => onPanelChange("profile")}>
+            <Avatar className="h-9 w-9">
+              <AvatarImage src={avatar || undefined} alt="" />
+              <AvatarFallback className="bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)] text-xs font-semibold">
+                {initials || <UserRound className="h-5 w-5" aria-hidden="true" />}
+              </AvatarFallback>
+            </Avatar>
+          </Button>
         </div>
       </div>
       
@@ -66,7 +73,7 @@ export const SidebarHeader = ({
         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
         <Input
           aria-label="Search conversations"
-          placeholder="Search names or latest messages"
+          placeholder="Search conversations"
           onKeyDown={event => {
             if (event.key === "Escape") onSearchChange("");
           }}

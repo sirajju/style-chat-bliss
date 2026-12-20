@@ -112,7 +112,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
   }, [selectedChat.id, selectedChat.group, preview, fetchPresence]);
   const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
   const groupLine = memberLine?.chatId === selectedChat.id && memberLine.text ? memberLine.text : "Group";
-  const statusText = selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "tap for info" : preview ? "last seen recently" : "";
+  const statusText = selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "Tap for info" : preview ? "last seen recently" : "";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -155,10 +155,13 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
                   className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 focus-visible:outline focus-visible:outline-2 dark:bg-amber-950/60 dark:text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Changed</button>
               )}
             </h3>
-            <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
-              {typing ? "Typing…" : statusText}
-              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1.5 inline-flex items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
-            </p>
+            <div role="status" className={typing ? "flex min-w-0 items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400" : "flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground"}>
+              {!selectedChat.group && onContactInfo ? <button type="button" onClick={onContactInfo}
+                className="block max-w-full truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Open contact details">
+                {typing ? "Typing…" : statusText}
+              </button> : <span className="block truncate">{typing ? "Typing…" : statusText}</span>}
+              {!typing && timerLabel(selectedChat.disappearing) && <span className="inline-flex shrink-0 items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
+            </div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">

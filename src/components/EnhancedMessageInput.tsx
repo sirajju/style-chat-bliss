@@ -190,7 +190,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   ];
 
   return (
-    <div data-bliss-switch-blocked={voiceBusy || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';prepareAttachments(list,pickerMode.current);}} />
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Style and effect chosen for the next message */}
@@ -244,7 +244,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
         {!voiceBusy && extraAction}
 
         {/* Message Input Container */}
-        <div className="flex-1 relative">
+        <div className="bliss-composer-field relative min-w-0 flex-1 rounded-xl bg-background">
           <textarea
             ref={inputRef}
             rows={1}
@@ -259,7 +259,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
             data-emoji-keep-open
             data-bliss-composer
             disabled={voiceBusy}
-            className="block max-h-[168px] min-h-10 w-full resize-none overflow-y-auto rounded-xl border border-[var(--bliss-control-border)] bg-background py-2 pl-3 pr-[4.5rem] text-base leading-6 transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
+            className="block max-h-[168px] min-h-10 w-full resize-none overflow-y-auto rounded-xl border-0 bg-transparent py-2 pl-3 pr-[4.5rem] text-base leading-6 transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
           />
 
           {/* Style/effect and emoji pickers */}

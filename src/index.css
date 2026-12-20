@@ -647,3 +647,13 @@
 [data-fx-sample]:not([data-fx-selected]) [data-message-content]::after {
   animation: none !important;
 }
+
+/* The composer remains visibly focused without a boxed text input. */
+.bliss-composer-field:has(textarea:focus-visible) {
+  background-color: hsl(var(--muted));
+  box-shadow: inset 0 -2px 0 var(--bliss-focus);
+}
+[data-keyboard-open="true"] [data-chat-composer] {
+  padding-top: .375rem;
+  padding-bottom: .25rem;
+}

@@ -1,6 +1,6 @@
 import catalog from "./emoji/catalog.json" with { type: "json" };
 
-export type EmojiItem = { emoji: string; name: string };
+export type EmojiItem = { emoji: string; name: string; aliases?: string };
 export type EmojiGroup = { label: string; items: EmojiItem[] };
 export type EmojiHistory = { recent: string[]; favourites: string[] };
 export const MAX_RECENT_EMOJI = 32;
@@ -82,12 +82,14 @@ export function searchEmoji(query: string, history: EmojiHistory): EmojiGroup[] 
   const term = searchText(query);
   if (!query.trim()) return catalog;
   const raw = query.trim();
+  const exact = catalogItems.get(raw);
+  if (exact) return [{ label: "Emoji", items: [exact] }];
   const words=term.split(/\s+/).filter(Boolean);
   const match=(item:EmojiItem,group="")=>item.emoji.includes(raw) ||
-    (words.length>0 && (words.every(word=>searchText(item.name).includes(word)) ||
+    (words.length>0 && (words.every(word=>searchText(item.name + " " + (item.aliases ?? "")).includes(word)) ||
       words.every(word=>searchText(group).includes(word))));
-  const groups = catalog.map(group=>({...group,items:group.items.filter(item=>match(item,group.label))})).filter(group=>group.items.length);
-  // Newer emoji can be pasted into search even if a local pack has no sprite.
+  const groups: EmojiGroup[] = catalog.map(group=>({...group,items:group.items.filter(item=>match(item,group.label))})).filter(group=>group.items.length);
+  // Unknown future emoji can be pasted into search even if a local pack has no sprite.
   // Persisted native-only choices stay searchable without importing a third party.
   const native = [...new Set([...(validPickerEmoji(raw)?[raw]:[]),...history.favourites,...history.recent])]
     .filter(e=>!catalogItems.has(e)&&validPickerEmoji(e)).map(emojiItem).filter(item=>match(item));

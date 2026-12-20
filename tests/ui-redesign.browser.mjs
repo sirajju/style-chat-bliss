@@ -48,9 +48,24 @@ async function focusIs(locator) {
     if (document.activeElement !== e) throw Error("Focus did not return to " + e.getAttribute("aria-label"));
   });
 }
+async function openTheme(p) {
+  const settings=p.getByRole("button",{name:"Settings",exact:true});
+  if(!await settings.isVisible())await p.getByRole("button",{name:"Back to conversations"}).click();
+  await settings.click();
+  await p.getByRole("button",{name:/Theme Mode, colour/}).click();
+  const appearance=p.getByRole("dialog",{name:"Theme",exact:true});
+  await appearance.waitFor();
+  return appearance;
+}
 async function theme(p, label) {
-  await p.getByRole("button", { name: /^Theme:/ }).click();
-  await p.getByRole("menuitemradio", { name: label, exact: true }).click();
+  const profile=p.getByRole("button",{name:"Profile",exact:true});
+  const restoreProfile=await profile.isVisible() && await profile.getAttribute("aria-pressed")==="true";
+  const appearance=await openTheme(p);
+  const choice=appearance.getByRole("group",{name:"Mode"}).getByRole("radio",{name:label,exact:true});
+  await choice.focus();await p.keyboard.press("Space");assert.equal(await choice.isChecked(),true);
+  await p.keyboard.press("Escape");await appearance.waitFor({state:"hidden"});
+  await p.getByRole("button",{name:"Back",exact:true}).click();
+  if(restoreProfile)await profile.click();
 }
 const menu = p => p.getByRole("button", { name: "Chat options" });
 const item = (p, name) => p.getByRole("menuitem", { name });
@@ -73,25 +88,18 @@ async function page(viewport, fixture, options = {}) {
 async function preview(viewport) {
   const p = await page(viewport);
   await p.goto(new URL("/preview", base).href);
-  const toggle = p.getByRole("button", { name: "Theme: System" });
-  await toggle.focus(); await p.keyboard.press("Enter");
-  assert.equal(await p.getByRole("menuitemradio", { name: "System" }).getAttribute("aria-checked"), "true");
-  await p.keyboard.press("Escape"); await focusIs(toggle);
-  await toggle.focus(); await p.keyboard.press("ArrowDown");
-  await p.getByRole("menuitemradio",{name:"Light"}).waitFor();
-  await p.waitForTimeout(180);
-  await p.keyboard.press("ArrowDown"); await p.waitForTimeout(180);
-  await focusIs(p.getByRole("menuitemradio",{name:"Dark"}));
-  await p.keyboard.press("Enter");
-  await p.getByRole("button",{name:"Theme: Dark"}).waitFor();
+  assert.equal(await p.getByRole("button",{name:/^Theme:/}).count(),0);
+  const initialAppearance=await openTheme(p);
+  const initialModes=initialAppearance.getByRole("group",{name:"Mode"});
+  const initialSystem=initialModes.getByRole("radio",{name:"System"});
+  assert.equal(await initialSystem.isChecked(),true);
+  await initialSystem.focus();await p.keyboard.press("ArrowLeft");
+  assert.equal(await initialModes.getByRole("radio",{name:"Dark"}).isChecked(),true);
+  await p.keyboard.press("Escape");await initialAppearance.waitFor({state:"hidden"});
+  await p.getByRole("button",{name:"Back",exact:true}).click();
   for (const mode of ["Dark", "Light"]) {
     await theme(p, mode);
     await wait(p, () => document.documentElement.classList.contains("dark") === (JSON.parse(localStorage.getItem("bliss.appearance")).theme === "dark"));
-    await p.getByRole("button", { name: "Theme: " + mode }).click();
-    const chosen = p.getByRole("menuitemradio", { name: mode, exact: true });
-    assert.equal(await chosen.getAttribute("aria-checked"), "true");
-    await measure(chosen);
-    await p.keyboard.press("Escape");
     await p.getByText("Sarah Johnson",{exact:true}).first().click();
     await menu(p).focus(); await p.keyboard.press("Enter");
     await p.getByRole("menu").waitFor(); await p.waitForTimeout(200);
@@ -150,7 +158,7 @@ async function preview(viewport) {
   if(viewport.width<768) await p.getByRole("button",{name:"Back",exact:true}).click();
   // On mobile Back returns to the selected chat; return to the list if needed.
   if(viewport.width<768 && await p.getByRole("button",{name:"Back to conversations"}).isVisible()) await p.getByRole("button",{name:"Back to conversations"}).click();
-  await p.getByRole("button",{name:"Theme: Light"}).waitFor();
+  assert.equal(await p.getByRole("button",{name:/^Theme:/}).count(),0);
   const actual = await p.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio}));
   assert.deepEqual([actual.width,actual.height],[viewport.width,viewport.height]); console.log("Measured viewport",actual);
   await p.context().close();
@@ -569,13 +577,13 @@ async function emojiChecks(viewport, mode) {
   await visibleMessageText(p,message);
   await focusIs(composer);
   const body = p.locator("[data-message-body]").filter({hasText:"👍🏼"}).last();
-  assert.equal(await body.locator("[data-emoji-glyph]").count(),2);
-  assert.equal(await body.locator("[data-emoji-pack=noto]").count(),2);
+  assert.equal(await body.locator("[data-emoji-glyph]").count(),5);
+  assert.equal(await body.locator("[data-emoji-pack=noto]").count(),5);
   const mixed = await body.locator("[data-emoji-glyph]").first().evaluate(e => ({
     width: e.getBoundingClientRect().width, text: parseFloat(getComputedStyle(e.closest("[data-message-body]")).fontSize)
   }));
   assert.ok(mixed.width >= mixed.text * 1.59, JSON.stringify(mixed));
-  assert.equal(await body.locator("[data-emoji-native]").count(),3);
+  assert.equal(await body.locator("[data-emoji-native]").count(),0);
   await measure(body.locator("[data-message-time]"));
   await measure(body.locator("[data-message-content]").first());
   if (viewport.width >= 768) {
@@ -611,7 +619,7 @@ async function emojiChecks(viewport, mode) {
   assert.equal(await body.locator("[data-emoji-native]").count(),5);
   assert.equal(await large.locator("[data-emoji-native]").count(),3);
   await pack.selectOption("twemoji");
-  assert.equal(await body.locator("[data-emoji-pack=twemoji]").count(),2);
+  assert.equal(await body.locator("[data-emoji-pack=twemoji]").count(),5);
   await search.fill("heart");
   await p.waitForTimeout(300); await fits(picker,p); await shot(p,`emoji-${viewport.width}-${mode}`);
   await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"}); await focusIs(trigger);
@@ -1728,6 +1736,71 @@ async function quickSwitcherChecks(viewport, mode, touch=false) {
   } finally {await p.context().close();}
 }
 
+async function requestedPolishChecks(viewport, mode, touch=false) {
+  const user={id:"qa-polish",name:"Fixture Account",email:"fixture@example.invalid",avatar:"data:image/png;base64,"+brightPng.toString("base64"),about:"",phone:"",location:""};
+  const contact={id:"2",name:"Polish contact",avatar:"",email:"contact@example.invalid",about:"Fixture",blocked:false,commonGroups:[]};
+  const chat={id:"2",name:contact.name,avatar:"",lastMessage:"Emoji",timestamp:1700000000,unreadCount:0,encrypted:false};
+  const peerStatus={author:"peer",name:"Polish contact",chat:"2",created:Date.now()/1000-1,own:false,envelope:{}};
+  let posts=0;
+  const p=await page(viewport,async(route,path)=>{
+    const send=(body,status=200)=>route.fulfill({status,json:body});
+    if(route.request().method()!=="GET"){if(path==="/updates" || path==="/profile" || path.endsWith("/messages"))posts++;return send({},503);}
+    if(path==="/auth/get-session"||path==="/profile")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/chats/2/messages")return send([{id:"1",text:"🫢",timestamp:1700000000,isOwn:false,status:"read"}]);
+    if(path==="/chats/2/profile")return send(contact);
+    if(path==="/updates")return send([peerStatus,{...peerStatus,author:user.id,own:true}]);
+    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode,hasTouch:touch,isMobile:touch});
+  try {
+    await p.goto(new URL("/chat",base).href);
+    const profile=p.getByRole("button",{name:"Profile",exact:true});
+    await profile.locator("img").waitFor();
+    await p.getByRole("button",{name:"Settings",exact:true}).waitFor();
+    assert.equal(await p.getByRole("button",{name:/^Theme:/}).count(),0);
+    const fab=p.getByRole("button",{name:"New conversation",exact:true});await fits(fab,p);
+    assert.ok(await fab.evaluate(el=>el.hasAttribute("data-new-conversation-fab")));
+    await p.locator("[data-status-indicator]").filter({hasText:"1 active"}).waitFor();
+    await p.getByText(chat.name,{exact:true}).click();
+    const body=p.locator("[data-message-body]").filter({hasText:"🫢"});
+    await body.locator("[data-emoji-glyph]").waitFor();
+    assert.match(await body.locator("[data-emoji-glyph]").evaluate(e=>getComputedStyle(e).backgroundImage),/modern-/);
+    await p.getByRole("button",{name:"Tap for info",exact:true}).click();
+    const info=p.getByRole("dialog",{name:"Contact info"});
+    await info.getByRole("heading",{name:contact.name,exact:true}).waitFor();
+    await p.keyboard.press("Escape");await info.waitFor({state:"hidden"});
+    const composer=p.locator("[data-bliss-composer]");
+    await composer.focus();
+    assert.equal(await composer.evaluate(e=>getComputedStyle(e).borderTopWidth),"0px");
+    if(touch) {
+      // Simulate the browser's overlay-keyboard visualViewport without live devices.
+      await p.evaluate(()=>{
+        Object.defineProperty(window.visualViewport,"height",{configurable:true,value:innerHeight-250});
+        window.visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await p.locator('[data-keyboard-open="true"]').waitFor();
+      const box=await p.locator("[data-chat-composer]").boundingBox();
+      assert.ok(box && box.y+box.height<=viewport.height-249 && box.y+box.height>=viewport.height-255);
+      await focusIs(composer);
+      await p.evaluate(()=>{delete window.visualViewport.height;window.visualViewport.dispatchEvent(new Event("resize"));});
+      await p.locator("[data-keyboard-open]").waitFor({state:"hidden"});
+    }
+    await p.getByRole("button",{name:"Choose emoji"}).click();
+    const picker=p.getByRole("dialog",{name:"Emoji picker"});
+    await picker.waitFor();
+    await picker.getByRole("textbox",{name:"Search emoji"}).fill("🫢");
+    const tile=picker.getByRole("button",{name:/Insert face with open eyes and hand over mouth/});
+    await tile.locator("[data-emoji-glyph]").waitFor();
+    await tile.click();
+    assert.equal(await composer.inputValue(),"🫢");
+    await focusIs(composer);assert.ok(await picker.isVisible());
+    assert.equal(posts,0,"polish navigation and emoji insertion must not write");
+  }finally{await p.context().close();}
+}
+
 async function emojiHistoryChecks(viewport, mode, touch=false) {
   let account="emoji-history-a";
   let sends=0;
@@ -1780,28 +1853,28 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
     assert.equal(await composer.inputValue(),"a❤️b");
     assert.equal(await picker.getByRole("button",{name:"Remove red heart ❤️ from favourites"}).getAttribute("aria-pressed"),"true");
     await search.fill("👍🏼");
-    const addNative=picker.getByRole("button",{name:"Add native emoji 👍🏼 to favourites"});
-    assert.equal(await addNative.locator("[data-emoji-glyph]").count(),0,"native fallback should preserve system artwork");
+    const addNative=picker.getByRole("button",{name:"Add thumbs up: medium-light skin tone 👍🏼 to favourites"});
+    assert.equal(await addNative.locator("[data-emoji-glyph]").count(),1,"expanded pack supplies a local modern glyph");
     await addNative.click();
     await done.click();await favourites.click();
-    assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     const pack=picker.getByRole("combobox",{name:"Emoji pack"});
     await pack.selectOption("noto");
     assert.equal(await heart.locator("[data-emoji-pack=noto]").count(),1);
     await pack.selectOption("system");
     assert.equal(await heart.locator("[data-emoji-glyph]").count(),0);
     await pack.selectOption("twemoji");
-    const nativeTile=picker.getByRole("button",{name:"Insert native emoji 👍🏼",exact:true});
+    const nativeTile=picker.getByRole("button",{name:"Insert thumbs up: medium-light skin tone 👍🏼",exact:true});
     await nativeTile.focus();await p.keyboard.press("ArrowRight");await focusIs(heart);
     await p.keyboard.press("ArrowLeft");await focusIs(nativeTile);
     await p.keyboard.press("Enter");
     assert.equal(await composer.inputValue(),"a❤️👍🏼b");await focusIs(composer);
     await heart.click();assert.equal(await composer.inputValue(),"a❤️👍🏼❤️b");await focusIs(composer);
-    await recent.click();assert.deepEqual(await labels(),["Insert red heart ❤️","Insert native emoji 👍🏼"]);
+    await recent.click();assert.deepEqual(await labels(),["Insert red heart ❤️","Insert thumbs up: medium-light skin tone 👍🏼"]);
     await picker.getByRole("button",{name:"Clear recent",exact:true}).click();
     await picker.getByText("No recent emojis yet.").waitFor();await focusIs(recent);
     await favourites.click();
-    assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     await picker.getByRole("button",{name:"Close emoji picker"}).click();
     await picker.waitFor({state:"hidden"});await focusIs(composer);
     assert.equal(await composer.inputValue(),"a❤️👍🏼❤️b");
@@ -1810,12 +1883,12 @@ async function emojiHistoryChecks(viewport, mode, touch=false) {
     await p.getByText(chats[1].name,{exact:true}).click();
     await trigger.click();await picker.waitFor();
     assert.equal(await favourites.getAttribute("aria-pressed"),"true");
-    assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     assert.equal(await composer.inputValue(),"");
     // Reload retains favourites, clearing recents does not alter them.
-    await open(chats[1].name);assert.deepEqual(await labels(),["Insert native emoji 👍🏼","Insert red heart ❤️"]);
+    await open(chats[1].name);assert.deepEqual(await labels(),["Insert thumbs up: medium-light skin tone 👍🏼","Insert red heart ❤️"]);
     await edit.click();
-    const remove=picker.getByRole("button",{name:"Remove native emoji 👍🏼 from favourites"});
+    const remove=picker.getByRole("button",{name:"Remove thumbs up: medium-light skin tone 👍🏼 from favourites"});
     await remove.focus();await p.keyboard.press("Enter");await focusIs(done);
     await done.click();assert.deepEqual(await labels(),["Insert red heart ❤️"]);
     await recent.click();await picker.getByText("No recent emojis yet.").waitFor();
@@ -2046,10 +2119,10 @@ async function jumpLaneChecks(viewport, mode) {
       const h=history.getBoundingClientRect(),l=e.getBoundingClientRect(),b=button.getBoundingClientRect();
       const c=document.querySelector("[data-bliss-composer]").getBoundingClientRect();
       return {outside:h.bottom<=l.top+1&&h.bottom<=b.top+1,laneBeforeComposer:l.bottom<=c.top+1,
-        width:b.width,height:b.height,viewportHeight:h.height,
+        width:b.width,laneWidth:l.width,laneBackground:getComputedStyle(e).backgroundColor,height:b.height,viewportHeight:h.height,
         pointerTarget:button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))};
     });
-    assert.ok(layout.outside&&layout.laneBeforeComposer&&layout.pointerTarget&&layout.width>=44&&layout.height>=44&&layout.viewportHeight>0,JSON.stringify(layout));
+    assert.ok(layout.outside&&layout.laneBeforeComposer&&layout.pointerTarget&&layout.width>=44&&layout.height>=44&&layout.viewportHeight>0&&layout.width<layout.laneWidth&&layout.laneBackground==="rgba(0, 0, 0, 0)",JSON.stringify(layout));
     await measure(jump);
   };
   try {
@@ -2351,6 +2424,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "reminders") {
     await reminderChecks({width:1024,height:576},"light");
     await reminderChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "polish") {
+    await requestedPolishChecks({width:1024,height:576},"light");
+    await requestedPolishChecks({width:390,height:640},"dark",true);
   }
   assert.deepEqual(errors,[]);
   console.log("Bliss UI browser checks passed");

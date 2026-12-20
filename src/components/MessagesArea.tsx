@@ -307,9 +307,9 @@ export function MessagesArea({
         <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground shadow-md">{chatDateLabel(floatingDay)}</span>
       </div>}
       </div>
-      {showLatest && <div ref={latestLane} data-chat-latest-lane className="relative flex shrink-0 justify-end border-t border-border bg-background px-3 py-0.5 sm:px-6">
+      {showLatest && <div ref={latestLane} data-chat-latest-lane className="relative flex shrink-0 justify-end bg-transparent px-3 py-1 sm:px-6">
         <Button type="button" variant="outline" aria-label="Jump to latest message" onClick={jump}
-          className="h-11 rounded-full px-3 border-border bg-card text-[var(--bliss-selected-text)] hover:bg-[var(--bliss-selected)] hover:text-[var(--bliss-selected-text)]">
+          className="h-11 w-fit max-w-full shrink-0 rounded-full px-3 border-border bg-card shadow-sm text-[var(--bliss-selected-text)] hover:bg-[var(--bliss-selected)] hover:text-[var(--bliss-selected-text)]">
           <ArrowDown className="h-5 w-5" aria-hidden="true"/>Latest messages
         </Button>
       </div>}

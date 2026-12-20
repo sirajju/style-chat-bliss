@@ -1,3 +1,4 @@
+import { useChatViewport } from "@/hooks/use-chat-viewport";
 import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
@@ -881,13 +882,17 @@ const Index = () => {
     }
   };
 
+  const keyboardViewport = useChatViewport();
+
   // Continue the same screen that covered the initial auth/JS preparation,
   // until the first chat list is decrypted or a failure needs user attention.
   if (!preview && activePanel === "chat" && needsPreparation(chatLoad)) return <GlobalLoader />;
 
   return (
     <EmojiHistoryProvider account={accountId}>
-    <div className="h-[100dvh] overflow-hidden bg-background">
+    <div data-bliss-chat-shell data-keyboard-open={keyboardViewport ? true : undefined}
+      style={keyboardViewport ? { position: "fixed", top: keyboardViewport.top, left: 0, right: 0, height: keyboardViewport.height } : undefined}
+      className="h-[100dvh] overflow-hidden bg-background">
       <EffectLayer />
       <SidebarProvider className="!min-h-0 h-full overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">

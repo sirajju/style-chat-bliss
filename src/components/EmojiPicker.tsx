@@ -17,6 +17,7 @@ interface EmojiPickerProps {
 }
 type Collection = 'recent' | 'favourites' | 'all';
 
+const PAGE_SIZE = 120;
 const collections: {id:Collection;label:string}[]=[
   {id:'recent',label:'Recent'},{id:'favourites',label:'Favourites'},{id:'all',label:'All'},
 ];
@@ -26,6 +27,8 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
   const [query, setQuery] = useState('');
   const [collection,setCollection]=useState<Collection>('all');
   const [editing,setEditing]=useState(false);
+  const [category,setCategory]=useState<string>('Smileys & Emotion');
+  const [pageSizes,setPageSizes]=useState<Record<string, number>>({});
   const {history,record,toggleFavourite,clearRecent}=useEmojiHistory();
   const explicitClose = useRef(false);
   const openedFromComposer=useRef(false);
@@ -62,12 +65,13 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
     const items=history[collection].map(emojiItem);
     return items.length?[{label:collection==='recent'?'Recently used':'Favourites',items}]:[];
   },[query,searching,collection,history]);
+  const visibleGroups = activeCollection === 'all' && !searching ? groups.filter(group=>group.label===category) : groups;
   const browse=(next:Collection)=>{
-    setCollection(next);setQuery('');
+    setCollection(next);setQuery('');setPageSizes({});
     if(scrollRef.current)scrollRef.current.scrollTop=0;
   };
   const changeQuery=(value:string)=>{
-    setQuery(value);
+    setQuery(value);setPageSizes({});
     if(scrollRef.current)scrollRef.current.scrollTop=0;
   };
   const pick=(emoji:string,button:HTMLButtonElement)=>{
@@ -109,7 +113,7 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
     <Popover open={open && !disabled} onOpenChange={value => {
       setOpen(value);
       if (value) {
-        setQuery('');setEditing(false);setCollection(history.recent.length?'recent':history.favourites.length?'favourites':'all');
+        setQuery('');setPageSizes({});setEditing(false);setCollection(history.recent.length?'recent':history.favourites.length?'favourites':'all');
         explicitClose.current = false;
       }else openedFromComposer.current=false;
     }}>
@@ -166,6 +170,11 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
               <Star aria-hidden="true" className={editing?'fill-current':''}/>{editing?'Done':'Edit'}
             </Button>
           </div>
+          {!searching && activeCollection==='all' && <select aria-label="Emoji category" value={category}
+            onChange={event=>{setCategory(event.target.value);setPageSizes({});if(scrollRef.current)scrollRef.current.scrollTop=0;}}
+            className="min-h-10 w-full rounded-lg border border-input bg-background px-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+            {groups.map(group=><option key={group.label} value={group.label}>{group.label} ({group.items.length})</option>)}
+          </select>}
         </div>
         <div ref={scrollRef} onKeyDown={navigateGrid} className="min-h-[5rem] flex-1 overflow-y-auto overscroll-contain px-2 py-1.5">
           {editing && <p className="px-1 py-2 text-xs leading-relaxed text-muted-foreground" role="status">
@@ -176,11 +185,11 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
               recentRef.current?.focus({preventScroll:true});clearRecent();
             }}>Clear recent</Button>
           </div>}
-          {groups.map(group => (
+          {visibleGroups.map(group => (
             <section key={group.label} aria-label={group.label} className="mb-1">
               <h4 className="px-1 py-1.5 text-xs font-semibold text-muted-foreground">{group.label}</h4>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-0.5">
-                {group.items.map(({ emoji, name }) => {
+                {group.items.slice(0,pageSizes[group.label]??PAGE_SIZE).map(({ emoji, name }) => {
                   const favourite=favourites.has(emoji);
                   return <button key={emoji} type="button" data-emoji-tile aria-label={editing?`${favourite?'Remove':'Add'} ${name} ${emoji} ${favourite?'from':'to'} favourites`:`Insert ${name} ${emoji}`}
                     aria-pressed={editing?favourite:undefined} title={editing?(favourite?'Remove favourite':'Add favourite'):name}
@@ -194,9 +203,17 @@ export const EmojiPicker = ({ onEmojiSelect, disabled, insertionDisabled, onFocu
                   </button>;
                 })}
               </div>
+              {group.items.length > (pageSizes[group.label]??PAGE_SIZE) && <Button type="button" variant="ghost" className="mt-1 h-11 w-full text-xs"
+                onClick={event=>{
+                  const previouslyVisible=pageSizes[group.label]??PAGE_SIZE;
+                  setPageSizes(old=>({...old,[group.label]:previouslyVisible+PAGE_SIZE}));
+                  // The last page removes this control; focus the first new tile.
+                  const section=event.currentTarget.closest("section");
+                  requestAnimationFrame(()=>section?.querySelectorAll<HTMLButtonElement>('[data-emoji-tile]')[previouslyVisible]?.focus({preventScroll:true}));
+                }}>Show more ({group.items.length-(pageSizes[group.label]??PAGE_SIZE)} remaining)</Button>}
             </section>
           ))}
-          {!groups.length && <div className="flex flex-col items-center gap-2 px-2 py-5 text-center text-sm text-muted-foreground">
+          {!visibleGroups.length && <div className="flex flex-col items-center gap-2 px-2 py-5 text-center text-sm text-muted-foreground">
             <div role="status" className="flex flex-col items-center gap-2">{activeCollection==='recent'? <><Clock3 className="h-5 w-5" aria-hidden="true"/>No recent emojis yet.</>:
               activeCollection==='favourites'? <><Star className="h-5 w-5" aria-hidden="true"/>No favourite emojis yet.</> : 'No matching emoji.'}</div>
             {!searching && activeCollection!=='all' && <Button type="button" variant="outline" className="h-11" onClick={()=>{browse('all');if(activeCollection==='favourites'){setEditing(true);editRef.current?.focus({preventScroll:true});}else allRef.current?.focus({preventScroll:true});}}>

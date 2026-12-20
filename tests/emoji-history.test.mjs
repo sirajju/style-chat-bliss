@@ -71,13 +71,15 @@ test("search matches names case-insensitively, reordered words, category or exac
   assert.deepEqual(results("heart red").map(e=>e.emoji),["❤️"]);
   assert.ok(results("animals").some(e=>e.emoji==="🐶"));
   assert.equal(results("nonsensicalzz").length,0);
-  assert.deepEqual(results("👍🏼"),[{emoji:"👍🏼",name:"native emoji"}]);
-  assert.deepEqual(results("🇮🇳"),[{emoji:"🇮🇳",name:"India"}]);
+  assert.deepEqual(results("👍🏼"),[{emoji:"👍🏼",name:"thumbs up: medium-light skin tone"}]);
+  assert.deepEqual(results("🇮🇳"),[{emoji:"🇮🇳",name:"India",aliases:"flag: India"}]);
   assert.ok(results("❤").some(e=>e.emoji==="❤️"));
-  assert.deepEqual(emojiItem("😀"),{emoji:"😀",name:"grinning"});
+  assert.deepEqual(emojiItem("😀"),{emoji:"😀",name:"grinning",aliases:"grinning face"});
   const history={recent:["👍🏼"],favourites:["👍🏼","👨‍👩‍👧‍👦"]};
-  assert.deepEqual(searchEmoji("👍🏼",history).flatMap(g=>g.items),[{emoji:"👍🏼",name:"native emoji"}]);
-  assert.deepEqual(searchEmoji("native emoji",history).flatMap(g=>g.items).map(i=>i.emoji),["👍🏼","👨‍👩‍👧‍👦"]);
+  assert.deepEqual(searchEmoji("👍🏼",history).flatMap(g=>g.items),[{emoji:"👍🏼",name:"thumbs up: medium-light skin tone"}]);
+  assert.deepEqual(searchEmoji("native emoji",history).flatMap(g=>g.items),[]);
+  assert.ok(results("hand over mouth").some(e=>e.emoji==="🫢"));
+  assert.ok(results("medium-dark skin tone astronaut").some(e=>e.emoji==="👩🏾‍🚀"));
 });
 
 test("actual React provider renders only the selected account's persisted history",async t=>{

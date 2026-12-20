@@ -3,16 +3,14 @@ import {
   Sidebar,
   SidebarContent,
   SidebarHeader,
-  SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
 import { StatusUpdates } from "./StatusUpdates";
 import { useState } from "react";
-import { QuickActions } from "./QuickActions";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
-import { ArrowLeft, Archive } from "lucide-react";
+import { ArrowLeft, Archive, Plus } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
 import { ReminderListButton } from "./MessageReminders";
@@ -145,7 +143,8 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         />
       </SidebarHeader>
       
-      <SidebarContent className="p-2 overscroll-contain">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <SidebarContent className={`p-2 overscroll-contain ${activePanel === "chat" ? "pb-24" : ""}`}>
         {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
         {onOpenReminders && !query && !archiveView && <ReminderListButton dueCount={remindersDue} onClick={onOpenReminders}/>}
         {archiveView && !query && (
@@ -183,12 +182,13 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         />
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <QuickActions 
-          activePanel={activePanel}
-          onPanelChange={change}
-        />
-      </SidebarFooter>
+      {activePanel === "chat" && <button type="button" aria-label="New conversation" title="New conversation or group"
+        data-new-conversation-fab
+        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-10 grid h-14 w-14 place-items-center rounded-2xl bg-[var(--bliss-focus)] text-background dark:text-slate-950 shadow-lg transition-colors hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onClick={() => change("new-chat")}>
+        <Plus className="h-6 w-6" aria-hidden="true" />
+      </button>}
+      </div>
     </Sidebar>
   );
 }

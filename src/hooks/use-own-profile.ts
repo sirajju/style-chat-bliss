@@ -5,7 +5,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { createProfileLoader, initialProfileLoad, type OwnProfile, type ProfileLoadState } from "@/lib/own-profile";
 
 /** Panel-scoped profile data with a fresh request on entry; no client-side private cache. */
-export function useOwnProfile<T extends HTMLElement = HTMLDivElement>(preview: boolean) {
+export function useOwnProfile<T extends HTMLElement = HTMLDivElement>(preview: boolean, observeSaved = false, loadOnMount = true) {
   const accountId = useContext(AccountIdContext);
   const { fetch } = useAxios<unknown>();
   const scope = preview ? null : accountId;
@@ -17,9 +17,12 @@ export function useOwnProfile<T extends HTMLElement = HTMLDivElement>(preview: b
   const state = scope && snapshot?.account === scope ? snapshot.state : initialProfileLoad;
 
   useEffect(() => {
-    if (!scope) return;
+    if (!scope || !loadOnMount) return;
     const current = createProfileLoader(signal => fetch("/profile", { signal }),
-      state => setSnapshot({ account: scope, state }));
+      state => {
+        setSnapshot(previous => observeSaved && previous?.account === scope && previous.state.phase === "ready" && state.phase !== "ready" ? previous : { account: scope, state });
+        if (!observeSaved && state.phase === "ready") window.dispatchEvent(new CustomEvent("bliss:profile-saved", { detail: { account: scope, profile: state.profile } }));
+      });
     loader.current = current;
     void current.load();
     return () => {
@@ -27,7 +30,7 @@ export function useOwnProfile<T extends HTMLElement = HTMLDivElement>(preview: b
       if (loader.current === current) loader.current = null;
       retryButton.current = null;
     };
-  }, [fetch, scope]);
+  }, [fetch, scope, loadOnMount, observeSaved]);
 
   const retry = (event: MouseEvent<HTMLButtonElement>) => {
     if (state.phase !== "error") return;
@@ -45,9 +48,23 @@ export function useOwnProfile<T extends HTMLElement = HTMLDivElement>(preview: b
     }
   }, [state.phase]);
 
+  useEffect(() => {
+    if (!scope || !observeSaved) return;
+    const onSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ account: string; profile: OwnProfile }>).detail;
+      if (detail?.account !== scope) return;
+      // A confirmed save takes precedence over any old in-flight GET.
+      loader.current?.dispose();
+      setSnapshot({ account: scope, state: { phase: "ready", profile: detail.profile } });
+    };
+    window.addEventListener("bliss:profile-saved", onSaved);
+    return () => window.removeEventListener("bliss:profile-saved", onSaved);
+  }, [scope, observeSaved]);
+
   const acceptSaved = (profile: OwnProfile) => {
     if (scope) setSnapshot(previous => previous?.account === scope
       ? { account: scope, state: { phase: "ready", profile } } : previous);
+    if (scope) window.dispatchEvent(new CustomEvent("bliss:profile-saved", { detail: { account: scope, profile } }));
   };
   return { state, signedIn: !!scope, profile: state.phase === "ready" ? state.profile : null, retry, readyFocus, acceptSaved };
 }
