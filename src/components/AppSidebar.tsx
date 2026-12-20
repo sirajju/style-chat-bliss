@@ -120,7 +120,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
   // A search covers every chat; otherwise the archive is its own list.
   const filteredChats = chats.filter(chat =>
     (query ? true : !!chat.archived === archiveView) &&
-    (chat.name.toLowerCase().includes(query) || chat.lastMessage?.toLowerCase().includes(query))
+    (chat.name.toLowerCase().includes(query) || (chat.self && "message yourself you".includes(query)) || chat.lastMessage?.toLowerCase().includes(query))
   );
   const showList = activePanel === 'chat' && !selectedChat;
 
@@ -184,7 +184,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
 
       {activePanel === "chat" && <button type="button" aria-label="New conversation" title="New conversation or group"
         data-new-conversation-fab
-        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-10 grid h-14 w-14 place-items-center rounded-2xl bg-[var(--bliss-focus)] text-background dark:text-slate-950 shadow-lg transition-colors hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-10 grid h-14 w-14 place-items-center rounded-2xl bg-teal-700 text-white shadow-lg transition-colors hover:bg-teal-800 dark:bg-teal-300 dark:text-slate-950 dark:hover:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-300"
         onClick={() => change("new-chat")}>
         <Plus className="h-6 w-6" aria-hidden="true" />
       </button>}

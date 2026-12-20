@@ -35,7 +35,7 @@ func TestPrivateSelfChat(t *testing.T) {
 	}
 	var rows []map[string]any
 	w := request(t, s, "GET", "/chats", "a", "", 200)
-	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 3 || rows[0]["id"] != id || rows[0]["self"] != true || rows[0]["encrypted"] != true || rows[0]["group"] != false || rows[0]["name"] != "Message yourself" {
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 3 || rows[0]["id"] != id || rows[0]["self"] != true || rows[0]["encrypted"] != true || rows[0]["group"] != false || rows[0]["name"] != "a" {
 		t.Fatalf("chat list %s %v", w.Body, err)
 	}
 	if strings.Contains(request(t, s, "GET", "/chats", "b", "", 200).Body.String(), id) {

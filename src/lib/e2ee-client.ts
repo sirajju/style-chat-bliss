@@ -4,6 +4,7 @@ import { parseFx } from "./message-fx";
 import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
 import axios from "axios";
 import { isSelfChatId, validSelfRecipients } from "./self-chat";
+import { parseStatusContent, type StatusContent } from "./status-media";
 import {
   createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
   normalizeRecoveryCode, openRecovery, publicKeys, safetyNumber, saveRecovery, setDeviceId,
@@ -219,23 +220,34 @@ class E2EEClient {
     return encryptPayload(chatId, me!, keys.devices, payload);
   }
 
-  async encryptStatus(chatId: string, text: string) {
+  async encryptStatus(chatId: string, payload: Payload) {
     const me = await this.me();
     const keys = await this.chatKeys(chatId, true);
-    if (!me?.deviceId || !keys || this.missing(keys).length) throw Error("Missing device");
+    if (!me?.deviceId || !keys || keys.self || keys.members.length !== 2 ||
+        new Set(keys.members.map(m => m.userId)).size !== 2 ||
+        keys.devices.some(d => !keys.members.some(m => m.userId === d.userId)) ||
+        this.missing(keys).length) throw Error("Missing device or invalid status audience");
     await this.checkRecipients(chatId, keys);
-    return encryptPayload("status:" + chatId, me, keys.devices, {t: text});
+    return encryptPayload("status:" + chatId, me, keys.devices, payload);
   }
 
-  async openStatus(chatId: string, author:string, envelope:Envelope) {
+  async openStatus(chatId: string, author: string, envelope: Envelope, mediaId?: unknown): Promise<StatusContent | null> {
+    if (!envelope || typeof envelope.s !== "string") return null;
     const me = await this.me();
-    const keys = await this.chatKeys(chatId);
-    const devices = new Map(keys?.devices.map(d=>[d.id,d]));
-    if (me && devices.get(envelope.s)?.userId === author) {
-      const result = await decryptEnvelope("status:" + chatId, me, envelope, devices);
-      if (result.ok && typeof result.payload.t==="string") return result.payload.t;
+    let keys = await this.chatKeys(chatId);
+    let devices = new Map(keys?.devices.map(d => [d.id, d]));
+    if (!devices.has(envelope.s)) {
+      keys = await this.chatKeys(chatId, true);
+      devices = new Map(keys?.devices.map(d => [d.id, d]));
     }
-    return "This device can't decrypt this update.";
+    if (!me || devices.get(envelope.s)?.userId !== author) return null;
+    let result = await decryptEnvelope("status:" + chatId, me, envelope, devices);
+    if (!result.ok && (result as {reason: string}).reason === "not-for-device") {
+      const rec = await this.recovery;
+      if (rec && envelope.k?.some(k => k.d === rec.deviceId))
+        result = await decryptWithRecovery("status:" + chatId, this.userId, rec, envelope, devices);
+    }
+    return result.ok ? parseStatusContent(result.payload, mediaId) : null;
   }
 
   private async open(chatId: string, env: Envelope): Promise<{ ok: boolean; text: string; payload?: Payload }> {

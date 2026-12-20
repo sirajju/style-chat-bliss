@@ -1,5 +1,5 @@
 // Search only existing conversation identity, never message text or remote contacts.
-type Conversation = { id: string; name: string; archived?: boolean };
+type Conversation = { id: string; name: string; archived?: boolean; self?: boolean };
 
 export function normalizeChatName(value: string) {
   return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
@@ -9,7 +9,7 @@ export function findQuickChats<T extends Conversation>(chats: readonly T[], quer
   const needle = normalizeChatName(query);
   const words = needle.split(" ").filter(Boolean);
   return chats.flatMap((chat, index) => {
-    const name = normalizeChatName(chat.name);
+    const name = normalizeChatName(chat.name + (chat.self ? " message yourself you" : ""));
     if (!words.every(word => name.includes(word))) return [];
     const rank = !needle || name === needle ? 0 : name.startsWith(needle) ? 1 : name.includes(needle) ? 2 : 3;
     return [{ chat, index, rank }];

@@ -1,3 +1,4 @@
+import { SelfChatBadge } from "./SelfChatBadge";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Archive, Check, Pin, Search } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -87,7 +88,7 @@ function QuickChatResults({ search, chats, load, selectedId, onSelect }: Pick<Pr
               <AvatarFallback>{chat.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{chat.name}</p>
+              <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold"><span className="truncate">{chat.name}</span>{chat.self && <SelfChatBadge />}</div>
               <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 {chat.archived && <span className="inline-flex items-center gap-1"><Archive aria-hidden="true" className="h-3 w-3" />Archived</span>}
                 {chat.pinned && <span className="inline-flex items-center gap-1"><Pin aria-hidden="true" className="h-3 w-3" />Pinned</span>}

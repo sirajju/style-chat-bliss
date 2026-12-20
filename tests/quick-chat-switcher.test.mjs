@@ -46,3 +46,10 @@ test("shortcut supports Ctrl and Command but respects other modifiers, repeat, I
   for(const extra of [{ctrlKey:false},{key:"x"},{altKey:true},{shiftKey:true},{repeat:true},{isComposing:true},{defaultPrevented:true}])
     assert.equal(isQuickChatShortcut({...event,...extra}),false);
 });
+
+test("self-chat is searchable by profile name and You / Message yourself aliases", () => {
+  const rows = [{id:"self-1",name:"Own profile",self:true},{id:"2",name:"Other contact"}];
+  for (const query of ["own profile","you","message yourself"]) {
+    assert.deepEqual(findQuickChats(rows,query).map(row=>row.id),["self-1"]);
+  }
+});

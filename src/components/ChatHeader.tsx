@@ -15,6 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ConversationSearch } from "./ConversationSearch";
 import { Chat, Message } from "@/pages/Index";
 
+import { SelfChatBadge } from "./SelfChatBadge";
 import { GroupSettings } from "./GroupSettings";
 interface ChatHeaderProps {
   onSelectMessages: () => void;
@@ -146,6 +147,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
               {!selectedChat.group && onContactInfo
                 ? <button type="button" onClick={onContactInfo} className="truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Contact info">{selectedChat.name}</button>
                 : <span className="truncate">{selectedChat.name}</span>}
+              {selectedChat.self && <SelfChatBadge />}
               {verification === "verified" && (
                 <button type="button" onClick={onVerify} title="Safety number verified" aria-label="Safety number verified. Show encryption details"
                   className="shrink-0 rounded-full text-emerald-600 focus-visible:outline focus-visible:outline-2 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" /></button>

@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from "@/hooks/use-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SelfChatBadge } from "./SelfChatBadge";
 import { Chat } from '@/pages/Index';
 
 interface Contact {
@@ -133,7 +134,7 @@ export const NewChatPanel = ({ onContactSelect, onBack, preview=true, busy=false
         {!preview && onOpenSelf && <div className="p-4 border-b border-border">
           <button type="button" disabled={busy} onClick={() => void onOpenSelf()} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
             <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200"><NotebookPen className="h-5 w-5" aria-hidden="true" /></span>
-            <span className="min-w-0"><span className="block font-semibold text-foreground">Message yourself</span><span className="block text-sm text-muted-foreground">Private notes, links and files</span></span>
+            <span className="min-w-0"><span className="flex items-center gap-1.5 font-semibold text-foreground">Message yourself <SelfChatBadge /></span><span className="block text-sm text-muted-foreground">Private notes, links and files</span></span>
           </button>
         </div>}
         {!preview && (

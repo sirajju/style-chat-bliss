@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
+import { SelfChatBadge } from "./SelfChatBadge";
 import { ChatPrefsItems, isMuted, type PrefsChange } from "./ChatPrefsMenu";
 
 interface ChatItemProps {
@@ -56,10 +57,10 @@ export const ChatItem = ({ chat, isSelected, activePanel, onClick, onPrefs }: Ch
 
           <div className="flex-1 min-w-0">
             <div className="flex justify-between items-start mb-1">
-              <h3 className={`font-semibold text-[15px] truncate ${
+              <h3 className={`flex min-w-0 items-center gap-1.5 font-semibold text-[15px] ${
                 isActiveChat ? 'bliss-selected-chat-text' : 'text-gray-900 dark:text-foreground'
               }`}>
-                {chat.name}
+                <span className="truncate">{chat.name}</span>{chat.self && <SelfChatBadge />}
               </h3>
               <span className={`text-[13px] tabular-nums font-medium ml-2 flex-shrink-0 ${
                 isActiveChat ? 'bliss-selected-chat-muted' : (chat.unreadCount || dot) && !muted ? 'text-teal-700 dark:text-teal-400' : 'text-gray-500 dark:text-muted-foreground'

@@ -2003,9 +2003,78 @@ async function quickReactionChecks(viewport, mode, touch) {
   }finally{release?.();await p.context().close();}
 }
 
+async function statusMediaChecks(viewport, mode, video) {
+  const user={id:"status-a",name:"Status owner",email:"status@example.invalid"};
+  const peer={id:"status-b",name:"Status contact"};
+  const gen=async name=>{
+    const pair=await crypto.subtle.generateKey({name,namedCurve:"P-256"},true,name==="ECDH"?["deriveBits"]:["sign","verify"]);
+    return Buffer.from(await crypto.subtle.exportKey("raw",pair.publicKey)).toString("base64url");
+  };
+  const peerDevice={id:"status-peer-device",userId:peer.id,enc:await gen("ECDH"),sig:await gen("ECDSA")};
+  const chat={id:"status-direct",name:peer.name,avatar:"",lastMessage:"Fixture",timestamp:1700000000,unreadCount:0,encrypted:true};
+  const id="ab".repeat(16);
+  let own,rows=[],cipher,downloads=0;
+  const writes=[];
+  const p=await page(viewport,async(route,path)=>{
+    const method=route.request().method();
+    const send=(json,status=200)=>route.fulfill({status,json});
+    if(path==="/auth/get-session"||path==="/profile")return send(user);
+    if(path==="/chats")return send([chat]);
+    if(path==="/devices"&&method==="POST"){own={...route.request().postDataJSON(),id:"status-own-device",userId:user.id};return send({id:own.id},201);}
+    if(path==="/chats/status-direct/devices")return send({encrypted:true,members:[{userId:user.id,name:user.name,me:true},{userId:peer.id,name:peer.name,me:false}],devices:[...(own?[own]:[]),peerDevice]});
+    if(path==="/updates/blob"&&method==="POST"){
+      writes.push("upload");cipher=route.request().postDataBuffer();
+      assert.ok(cipher?.length>0);assert.notDeepEqual(cipher,video?fixtureVideo:brightPng);
+      return send({id},201);
+    }
+    if(path==="/updates"&&method==="POST"){
+      writes.push("publish");const data=route.request().postDataJSON();
+      assert.equal(data.media,id);assert.equal(data.entries.length,1);assert.equal(data.entries[0].chat,chat.id);
+      assert.ok(data.entries[0].envelope.ct);assert.ok(!JSON.stringify(data).includes("Fixture caption"));
+      rows=[{author:user.id,name:user.name,chat:chat.id,envelope:data.entries[0].envelope,media:id,created:Math.floor(Date.now()/1000),own:true}];
+      return send(true,201);
+    }
+    if(path==="/updates"&&method==="DELETE"){writes.push("delete");rows=[];return send(true);}
+    if(path==="/updates")return send(rows);
+    if(path==="/updates/media/"+id){downloads++;return route.fulfill({status:200,contentType:"application/octet-stream",body:cipher});}
+    if(path==="/appearance")return send({theme:mode,accent:"violet",fontSize:"medium",wallpaper:{kind:"none",dim:30}});
+    if(path==="/events")return route.abort();
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status"||path==="/reminders")return send([]);
+    return send({},404);
+  },{colorScheme:mode});
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByRole("button",{name:/Status updates/}).click();
+    const dialog=p.getByRole("dialog",{name:"Status updates",exact:true});
+    await dialog.waitFor();
+    await dialog.locator('input[type="file"]').setInputFiles({name:video?"fixture.webm":"fixture.png",mimeType:video?"video/webm":"image/png",buffer:video?fixtureVideo:brightPng});
+    await dialog.getByLabel("Caption (optional)").fill("Fixture caption");
+    assert.deepEqual(writes,[]);
+    assert.equal(await dialog.getByRole("button",{name:"Share status",exact:true}).isEnabled(),false);
+    await dialog.getByRole("checkbox",{name:peer.name}).check();
+    await dialog.getByRole("button",{name:"Share status",exact:true}).click();
+    const view=dialog.getByRole("button",{name:/View My status's (photo|video) status/});
+    await view.waitFor();
+    assert.deepEqual(writes,["upload","publish"]);assert.equal(downloads,0);
+    await view.click();
+    const viewer=p.getByRole("dialog",{name:"My status",exact:true});
+    await viewer.waitFor();
+    await viewer.getByText("Fixture caption",{exact:true}).waitFor();
+    if(video)await viewer.locator("video[src]").waitFor();
+    else await viewer.locator("img").evaluate(img=>img.decode());
+    assert.equal(downloads,1);
+    await fits(viewer,p);
+    await p.keyboard.press("Escape");await viewer.waitFor({state:"hidden"});
+    await dialog.getByRole("button",{name:"Delete status",exact:true}).click();
+    await dialog.getByText("No active updates.",{exact:true}).waitFor();
+    assert.deepEqual(writes,["upload","publish","delete"]);
+    await p.keyboard.press("Escape");
+  } finally {await p.context().close();}
+}
+
 async function selfChatChecks(viewport, mode) {
   const user={id:"notes-owner",name:"Notes fixture",email:"notes@example.invalid"};
-  const self={id:"self-notes-fixture",name:"Message yourself",self:true,group:false,encrypted:true,lastMessage:"",timestamp:0,unreadCount:0};
+  const self={id:"self-notes-fixture",name:user.name,self:true,group:false,encrypted:true,lastMessage:"",timestamp:0,unreadCount:0};
   let created=false, opens=0;
   const unsupported=[];
   const p=await page(viewport, async(route,path)=>{
@@ -2016,7 +2085,7 @@ async function selfChatChecks(viewport, mode) {
     if(path==="/chats")return send(created?[self]:[]);
     if(path==="/chats/"+self.id+"/messages")return send([]);
     if(path==="/chats/"+self.id+"/devices")return send({self:true,encrypted:true,members:[{userId:user.id,name:user.name,me:true}],devices:[]});
-    if(path==="/appearance")return send({theme:mode,accent:"emerald",fontSize:"medium",wallpaper:{kind:"none",dim:30}});
+    if(path==="/appearance")return send({theme:mode,accent:mode==="dark"?"rose":"blue",fontSize:"medium",wallpaper:{kind:"none",dim:30}});
     if(path==="/events")return route.abort();
     if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status"||path==="/reminders")return send([]);
     if(path.startsWith("/chats/"+self.id+"/"))unsupported.push(path);
@@ -2024,16 +2093,24 @@ async function selfChatChecks(viewport, mode) {
   },{colorScheme:mode});
   try {
     await p.goto(new URL("/chat",base).href);
-    await p.getByRole("button",{name:"New conversation",exact:true}).click();
+    const fab=p.getByRole("button",{name:"New conversation",exact:true});
+    await p.waitForFunction(mode=>document.documentElement.dataset.accent===(mode==="dark"?"rose":"blue"),mode);
+    const colors=await fab.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el).color}));
+    assert.equal(colors.bg,mode==="dark"?"rgb(249, 168, 212)":"rgb(3, 105, 161)");
+    assert.ok(contrast(colors.bg,colors.fg)>=4.5);
+    await fab.click();
     const entry=p.getByRole("button",{name:/Message yourself/});
     await entry.focus();await p.keyboard.press("Enter");
     await p.getByText("Your private space",{exact:true}).waitFor();
+    const header=p.getByRole("group",{name:"Conversation with "+user.name});
+    await header.locator("[data-self-chat-badge]").waitFor();
+    assert.equal(await header.locator("[data-self-chat-badge]").textContent(),"You");
     assert.equal(opens,1);
     assert.equal(await p.getByRole("button",{name:"Audio call",exact:true}).count(),0);
     assert.equal(await p.getByRole("button",{name:"Video call",exact:true}).count(),0);
     await menu(p).click();
     await p.getByRole("menuitem",{name:"Archive chat",exact:true}).waitFor();
-    assert.equal(await p.getByRole("menuitem",{name:/Block Message yourself|Mute notifications|Scheduled messages/}).count(),0);
+    assert.equal(await p.getByRole("menuitem",{name:/Block Notes fixture|Mute notifications|Scheduled messages/}).count(),0);
     await p.keyboard.press("Escape");
     await p.getByRole("button",{name:"Attach file",exact:true}).click();
     await p.getByRole("button",{name:"Photos & Videos",exact:true}).waitFor();
@@ -2464,6 +2541,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "reminders") {
     await reminderChecks({width:1024,height:576},"light");
     await reminderChecks({width:390,height:640},"dark");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "status-media") {
+    await statusMediaChecks({width:1024,height:650},"light",true);
+    await statusMediaChecks({width:390,height:640},"dark",false);
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "self-chat") {
     await selfChatChecks({width:1024,height:650},"light");
