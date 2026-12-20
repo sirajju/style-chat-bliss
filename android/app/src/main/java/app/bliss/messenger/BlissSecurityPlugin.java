@@ -193,6 +193,40 @@ public class BlissSecurityPlugin extends Plugin {
         }
     }
 
+    // Only sign the typed session proof using an existing enrollment alias.
+    // No arbitrary payload, key generation, export, or trust elevation.
+    @PluginMethod
+    public synchronized void signSessionProof(PluginCall call) {
+        String deviceId = call.getString("deviceId");
+        String challengeId = call.getString("challengeId");
+        String challenge = call.getString("challenge");
+        if (deviceId == null || !deviceId.matches("ad_[0-9a-f]{20}") ||
+                challengeId == null || !challengeId.matches("ap_[0-9a-f]{20}") ||
+                challenge == null || !challenge.matches("[0-9a-f]{64}")) {
+            call.reject("Invalid session proof challenge.");
+            return;
+        }
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            String alias = "bliss_device_enroll_v2_" + deviceId.substring(3);
+            java.security.Key key = ks.getKey(alias, null);
+            if (!(key instanceof PrivateKey)) {
+                call.reject("Enrollment key is not available on this phone.");
+                return;
+            }
+            Signature signature = Signature.getInstance("SHA256withECDSA");
+            signature.initSign((PrivateKey) key);
+            signature.update(("bliss.android.session-proof.v1:" + deviceId + ":" + challengeId + ":" + challenge)
+                .getBytes(StandardCharsets.UTF_8));
+            JSObject out = new JSObject();
+            out.put("signature", Base64.encodeToString(signature.sign(), Base64.NO_WRAP));
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Could not sign the session proof on this phone.");
+        }
+    }
+
     @PluginMethod
     public synchronized void removeDeviceProofKey(PluginCall call) {
         String id = call.getString("deviceId");

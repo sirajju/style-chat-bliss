@@ -66,7 +66,18 @@ CREATE TABLE IF NOT EXISTS android_challenge_sessions(
 CREATE TABLE IF NOT EXISTS android_device_keys(
  device_id TEXT PRIMARY KEY REFERENCES android_devices(id) ON DELETE CASCADE,
  public_key BLOB NOT NULL
-);`)
+);
+CREATE TABLE IF NOT EXISTS android_session_proof_challenges(
+ id TEXT PRIMARY KEY,
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ device_id TEXT NOT NULL REFERENCES android_devices(id) ON DELETE CASCADE,
+ session_hash TEXT NOT NULL REFERENCES sessions(hash) ON DELETE CASCADE,
+ challenge TEXT NOT NULL,
+ expires INTEGER NOT NULL,
+ used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS android_session_proof_user ON android_session_proof_challenges(user_id,expires);
+CREATE INDEX IF NOT EXISTS android_session_proof_expiry ON android_session_proof_challenges(expires);`)
 	return err
 }
 
@@ -148,6 +159,7 @@ func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	send(w, 200, map[string]any{
 		"devices":      out,
+		"sessionProofAvailable": androidSessionProofAvailable(),
 		"viewOnceGate": androidViewOnceEnabled(),
 	})
 }

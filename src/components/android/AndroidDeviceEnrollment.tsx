@@ -6,6 +6,7 @@ import { detectPlatform } from "@/lib/platform";
 type Device = { id: string; label: string; keyProofVerified: boolean; revoked: boolean; expires: number };
 type Bridge = {
   createDeviceProof(input: { challengeId: string; challenge: string; includeCertificateEvidence?: boolean }): Promise<{publicKey: string; signature: string; certificateChain?: string[]}>;
+  signSessionProof(input: { deviceId: string; challengeId: string; challenge: string }): Promise<{signature: string}>;
   removeDeviceProofKey(input: { deviceId: string }): Promise<void>;
 };
 const bridge = (): Bridge | undefined => detectPlatform() === "android"
@@ -16,12 +17,14 @@ const bridge = (): Bridge | undefined => detectPlatform() === "android"
 export function AndroidDeviceEnrollment() {
   const { fetch } = useAxios();
   const [devices, setDevices] = useState<Device[] | null>(null);
+  const [sessionProofAvailable, setSessionProofAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const refresh = async () => {
     const r = await fetch("/android/devices");
     if (r.status !== 200 || !Array.isArray(r.data?.devices)) throw Error("Could not load Android enrollments.");
     setDevices(r.data.devices);
+    setSessionProofAvailable(r.data?.sessionProofAvailable === true);
   };
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -73,6 +76,31 @@ export function AndroidDeviceEnrollment() {
     await refresh();
   });
 
+  const verifySession = (deviceId: string) => run(async () => {
+    const native = bridge();
+    if (!native?.signSessionProof) throw Error("Install the latest Android app to verify this key.");
+    const r = await fetch("/android/session-proof/challenge", {method: "POST", data: {deviceId}});
+    const challengeId = r.data?.id;
+    const challenge = r.data?.challenge;
+    if (r.status === 429) throw Error("Too many verification attempts. Wait two minutes and retry.");
+    if (r.status !== 201 || r.data?.deviceId !== deviceId
+      || typeof challengeId !== "string" || !/^ap_[0-9a-f]{20}$/.test(challengeId)
+      || typeof challenge !== "string" || !/^[0-9a-f]{64}$/.test(challenge)) {
+      throw Error("Could not obtain a fresh session proof challenge.");
+    }
+    const proof = await native.signSessionProof({deviceId, challengeId, challenge});
+    if (typeof proof?.signature !== "string" || !proof.signature || proof.signature.length > 256) {
+      throw Error("No valid session proof signature was returned.");
+    }
+    const result = await fetch("/android/session-proof/verify", {method: "POST", data: {
+      deviceId, challengeId, signature: proof.signature,
+    }});
+    if (result.status !== 200 || result.data?.deviceId !== deviceId || result.data?.sessionKeyProofVerified !== true) {
+      throw Error("Session key verification failed or expired. Try again with a fresh challenge.");
+    }
+    setStatus("Key possession confirmed for this login session. Hardware trust and protected media remain unverified.");
+  });
+
   const revoke = (id: string) => run(async () => {
     const r = await fetch("/android/devices/" + encodeURIComponent(id), {method: "DELETE"});
     if (r.status !== 200) throw Error("Could not revoke this enrollment.");
@@ -100,7 +128,10 @@ export function AndroidDeviceEnrollment() {
             <p className="text-sm font-medium break-words">{d.label}</p>
             <p className="text-xs text-muted-foreground">{d.revoked ? "Revoked" : d.expires <= Date.now() / 1000 ? "Expired" : d.keyProofVerified ? "Key proof verified · hardware unverified" : "Unverified"} · {d.id.slice(-8)}</p>
           </div>
-          {!d.revoked && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void revoke(d.id)}>Revoke enrollment</Button>}
+          <div className="flex flex-wrap gap-2">
+            {sessionProofAvailable && detectPlatform() === "android" && d.keyProofVerified && !d.revoked && d.expires > Date.now() / 1000 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void verifySession(d.id)}>Verify on this phone</Button>}
+            {!d.revoked && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void revoke(d.id)}>Revoke enrollment</Button>}
+          </div>
         </div>
       ))}
       <p role="status" className="text-xs text-muted-foreground">{busy ? "Working…" : status}</p>
