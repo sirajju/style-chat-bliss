@@ -21,7 +21,24 @@ function Invoke-Checked {
 function Get-Runs {
     param([string]$Workflow)
     $raw = Invoke-Checked -Exe 'gh' -Arguments @('run','list','-R',$repo,'-w',$Workflow,'-b','development','--limit','50','--json','databaseId,headSha,status,conclusion,createdAt')
-    return @($raw | Out-String | ConvertFrom-Json)
+    # Windows PowerShell 5.1 can emit a JSON array as one pipeline object.
+    # Parse first, then explicitly enumerate individual run records.
+    $json = ($raw -join "`n").Trim()
+    if (-not $json.StartsWith('[') -or -not $json.EndsWith(']')) {
+        throw "Expected a JSON run array from gh for $Workflow."
+    }
+    $parsed = ConvertFrom-Json -InputObject $json
+    foreach ($row in $parsed) {
+        if ($null -eq $row -or -not $row.PSObject.Properties['headSha'] -or
+            -not $row.PSObject.Properties['databaseId'] -or
+            -not $row.PSObject.Properties['status'] -or
+            -not $row.PSObject.Properties['conclusion'] -or
+            -not $row.PSObject.Properties['createdAt'] -or
+            [string]$row.headSha -notmatch '^[a-fA-F0-9]{40}$') {
+            throw "Invalid workflow run record from gh for $Workflow."
+        }
+        Write-Output $row
+    }
 }
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw 'Install GitHub CLI on this Windows computer: winget install --id GitHub.cli' }
 Invoke-Checked -Exe 'gh' -Arguments @('auth','status','-h','github.com')
@@ -32,9 +49,14 @@ do {
     $capRuns = @(Get-Runs $clients[0].Workflow)
     $composeRuns = @(Get-Runs $clients[1].Workflow)
     if ($Revision) {
-        $matches = @((@($capRuns) + @($composeRuns)) | Where-Object { $_.headSha.StartsWith($Revision,[StringComparison]::OrdinalIgnoreCase) } | Select-Object -ExpandProperty headSha -Unique)
-        if ($matches.Count -gt 1) { throw 'Ambiguous SHA; use the complete revision.' }
-        $sha = if ($matches.Count -eq 1) { $matches[0] } else { $null }
+        $revisionShas = @(
+            foreach ($row in ($capRuns + $composeRuns)) {
+                if ([string]$row.headSha -like "$Revision*") { [string]$row.headSha }
+            }
+        ) | Sort-Object -Unique
+        $revisionShas = @($revisionShas)
+        if ($revisionShas.Count -gt 1) { throw 'Ambiguous SHA; use the complete revision.' }
+        $sha = if ($revisionShas.Count -eq 1) { $revisionShas[0] } else { $null }
         $cap = $capRuns | Where-Object { $_.headSha -eq $sha } | Sort-Object createdAt -Descending | Select-Object -First 1
         $compose = $composeRuns | Where-Object { $_.headSha -eq $sha } | Sort-Object createdAt -Descending | Select-Object -First 1
         if ($cap -and $cap.status -eq 'completed' -and $cap.conclusion -ne 'success') { throw "Capacitor CI $($cap.databaseId) ended: $($cap.conclusion)" }
