@@ -26,31 +26,30 @@ export function useDoubleTapReaction(onReact?: (id: string) => void) {
     cancel();
     if(!enabled) return;
     const secondary=(event: globalThis.PointerEvent)=> {
-      if(event.pointerType!=="touch" || !event.isPrimary || !(event.target instanceof Element) ||
+      if(!event.isPrimary || !(event.target instanceof Element) ||
         !event.target.closest("[data-quick-reaction-message]") || event.target.closest(interactive)) cancel();
     };
     const selection=()=>{if(selectionActive()) cancel();};
     window.addEventListener("pointerdown",secondary,true);
-    document.addEventListener("selectionchange",selection);
     window.addEventListener("blur",cancel);
     document.addEventListener("visibilitychange",cancel);
     return ()=>{
       cancel();
       window.removeEventListener("pointerdown",secondary,true);
-      document.removeEventListener("selectionchange",selection);
       window.removeEventListener("blur",cancel);
       document.removeEventListener("visibilitychange",cancel);
     };
   },[enabled,cancel]);
 
-  const allow=(e:PointerEvent<HTMLDivElement>)=>callback.current && e.pointerType==="touch" && e.isPrimary &&
-    !selectionActive() && !document.querySelector(overlay);
+  const allow=(e:PointerEvent<HTMLDivElement>)=>!!callback.current &&
+    (e.pointerType==="touch" || e.pointerType==="pen" || e.pointerType==="mouse") &&
+    e.isPrimary && (e.pointerType==="mouse" || !selectionActive()) && !document.querySelector(overlay);
   return {
     cancel,
     handlers:{
       onPointerDownCapture(e: PointerEvent<HTMLDivElement>){
         const surface=surfaceFor(e);
-        if(!surface || !allow(e) || e.button!==0){cancel();return;}
+        if(!surface || !allow(e) || (e.pointerType==="mouse" && e.button!==0)){cancel();return;}
         if(frame.current!==undefined) { window.cancelAnimationFrame(frame.current);frame.current=undefined; }
         recognizer.current.down({message:surface.dataset.quickReactionMessage!,pointer:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now()});
       },
@@ -60,11 +59,15 @@ export function useDoubleTapReaction(onReact?: (id: string) => void) {
         if(!surface || !allow(e)){cancel();return;}
         const id=recognizer.current.up({message:surface.dataset.quickReactionMessage!,pointer:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now()});
         if(!id) return;
-        // Give native selection and cancellation a chance to win. Never
-        // preventDefault, synthesize a click, or clear the user's selection.
+        // For touch, wait one animation frame so native scroll/selection can win.
+        // For mouse double-click, react immediately (a single word selection shouldn't block it).
+        if(e.pointerType==="mouse"){
+          if(surface.isConnected && surface.dataset.quickReactionMessage===id && !document.querySelector(overlay)) callback.current?.(id);
+          return;
+        }
         frame.current=window.requestAnimationFrame(()=>{
           frame.current=undefined;
-          if(surface.isConnected && surface.dataset.quickReactionMessage===id && !selectionActive() && !document.querySelector(overlay)) callback.current?.(id);
+          if(surface.isConnected && surface.dataset.quickReactionMessage===id && !document.querySelector(overlay)) callback.current?.(id);
         });
       },
       onPointerCancelCapture:cancel,

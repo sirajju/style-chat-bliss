@@ -43,7 +43,7 @@ export class DoubleTapReaction {
   cancel() { this.first = null; this.press = null; }
   down(press: Press) {
     if (this.press) this.cancel();
-    if (this.first && (this.first.message !== press.message || press.time - this.first.time > 320 ||
+    if (this.first && (this.first.message !== press.message || press.time - this.first.time > 350 ||
       press.time < this.first.time || delta(this.first,press)>24)) this.first = null;
     this.press = press;
   }
@@ -54,11 +54,11 @@ export class DoubleTapReaction {
     const start=this.press;
     this.press=null;
     if (!start || start.pointer!==press.pointer || start.message!==press.message ||
-      press.time<start.time || press.time-start.time>220 || delta(start,press)>10) {
+      press.time<start.time || press.time-start.time>260 || delta(start,press)>12) {
       this.cancel(); return null;
     }
     const prior=this.first;
-    if(prior && prior.message===press.message && press.time>=prior.time && press.time-prior.time<=320 && delta(prior,press)<=24) {
+    if(prior && prior.message===press.message && press.time>=prior.time && press.time-prior.time<=400 && delta(prior,press)<=28) {
       this.cancel(); return press.message;
     }
     this.first=press;
