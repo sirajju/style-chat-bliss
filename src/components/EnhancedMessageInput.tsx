@@ -1,3 +1,4 @@
+import type { SharedAttachments } from './android/NativeShareTray';
 import { isAndroidDialogEscape } from "@/lib/android-back";
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
@@ -14,6 +15,9 @@ import { useVoiceRecording } from '@/hooks/use-voice-recording';
 
 interface EnhancedMessageInputProps {
   message: string;
+  appLocked?: boolean;
+  sharedAttachments?: SharedAttachments;
+  onSharedAttachmentsConsumed?: (id: string) => void;
   setMessage: (text: string) => void;
   onSendMessage: (text: string, fx?: MessageFx) => boolean | Promise<boolean> | void;
   disabled?: boolean;
@@ -27,7 +31,7 @@ interface EnhancedMessageInputProps {
   extraAttachments?: { label: string; icon: LucideIcon; color: string; onSelect: () => void }[];
 }
 
-export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disabled, onAttachment, attachmentRecipient, allowViewOnce = true, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
+export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, onSharedAttachmentsConsumed, setMessage, onSendMessage, disabled, onAttachment, attachmentRecipient, allowViewOnce = true, onTyping, extraAction, extraAttachments = [] }: EnhancedMessageInputProps) => {
   const { toast } = useToast();
   const [showAttachments, setShowAttachments] = useState(false);
   const [fx, setFx] = useState<MessageFx | undefined>();
@@ -41,7 +45,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   const mounted = useRef(true);
   const [nativePicking, setNativePicking] = useState(false);
   const nativeMedia = nativeMediaAvailable();
-  const [preview, setPreview] = useState<{ files: File[]; viewOnce: boolean } | null>(null);
+  const [preview, setPreview] = useState<{ files: File[]; viewOnce: boolean; externalShare?: boolean } | null>(null);
   const transfer=useRef<AbortController|null>(null);
   const [progress,setProgress]=useState<number|null>(null);
   const [batch,setBatch]=useState<{index:number;total:number}|null>(null);
@@ -76,6 +80,22 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
   };
   const latestPrepare = useRef(prepareAttachments);
   latestPrepare.current = prepareAttachments;
+  const consumedShare = useRef("");
+  useEffect(() => {
+    if (!sharedAttachments || consumedShare.current === sharedAttachments.id || appLocked || document.querySelector("[data-bliss-app-locked]") ||
+        !onAttachment || disabled || voiceBusy || transfer.current || preview || nativePicker.current || sending.current) return;
+    consumedShare.current = sharedAttachments.id;
+    const files = sharedAttachments.files.filter(validAttachment).slice(0, MAX_ATTACHMENT_BATCH);
+    onSharedAttachmentsConsumed?.(sharedAttachments.id);
+    if (files.length) {
+      setShowAttachments(false); onTyping?.(false);
+      // Even non-visual shares must go through explicit preview and confirmation.
+      setPreview({ files, viewOnce: false, externalShare: true });
+    }
+  }, [sharedAttachments, appLocked, onAttachment, disabled, voiceBusy, preview, onSharedAttachmentsConsumed, onTyping]);
+  useEffect(() => {
+    if (appLocked && preview?.externalShare) setPreview(null);
+  }, [appLocked, preview]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sending = useRef(false);
   const caret = useRef<{ text: string; position: number } | null>(null);
@@ -332,7 +352,7 @@ export const EnhancedMessageInput = ({ message, setMessage, onSendMessage, disab
       </div>
 
       {preview && onAttachment && <AttachmentPreviewDialog files={preview.files} viewOnce={preview.viewOnce} recipientName={attachmentRecipient}
-        disabled={disabled} onSend={onAttachment} onClose={() => { setPreview(null); requestAnimationFrame(restorePreviewFocus); }}
+        disabled={disabled || (preview.externalShare && !!appLocked)} onSend={onAttachment} onClose={() => { setPreview(null); requestAnimationFrame(restorePreviewFocus); }}
         onRestoreFocus={restorePreviewFocus} />}
       {/* Recording Indicator */}
       {voice.error && <p role="alert" className="mt-2 text-xs text-destructive">{voice.error}</p>}

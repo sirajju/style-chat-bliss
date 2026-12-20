@@ -8,6 +8,9 @@ import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
 import { indexDecryptedMessages, removeChatFromSearchIndex } from "@/lib/local-search";
+import { NativeShareTray, type SharedAttachments } from "@/components/android/NativeShareTray";
+import { clearNativeShares, type NativeShareContent } from "@/lib/android-media-picker";
+import { getAppLockConfig } from "@/lib/app-lock";
 import { AppLockGate } from "@/components/security/AppLockGate";
 import { e2ee } from "@/lib/e2ee-client";
 import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
@@ -143,6 +146,8 @@ const Index = () => {
   const navigate = useNavigate();
   const preview = import.meta.env.DEV && location.pathname === "/preview";
   const accountId = useContext(AccountIdContext);
+  const [appLocked, setAppLocked] = useState(() => !!getAppLockConfig(accountId));
+  const [incomingShare, setIncomingShare] = useState<(SharedAttachments & { chatId: string }) | null>(null);
   const reminders = useMessageReminders(preview ? null : accountId);
   const [reminderView, setReminderView] = useState<ReminderView | null>(null);
   const reminderOrigin = useRef<HTMLElement | null>(null);
@@ -732,6 +737,26 @@ const Index = () => {
       : [{...contact, unreadCount: 0}, ...prev]);
   };
 
+  const acceptNativeShare = (contact: Chat, content: NativeShareContent): string | undefined => {
+    const target = chats.find(c => c.id === contact.id && !c.blocked);
+    if (!target || preview || !accountId || appLocked || document.querySelector("[data-bliss-app-locked]")) return "This conversation is unavailable.";
+    if (mutation.current || document.querySelector("[data-bliss-switch-blocked]")) return "Finish the current action first.";
+    const existing = drafts.get(target.id);
+    const text = content.text.trim();
+    const combined = text ? [existing?.text, text].filter(Boolean).join("\n") : existing?.text ?? "";
+    if (text && new TextEncoder().encode(combined).length > 16000) return "This would exceed the message limit. Shorten the existing draft or choose another conversation.";
+    if (text) setDrafts(previous => {
+      const next = new Map(previous);
+      next.set(target.id, { ...previous.get(target.id), text: combined });
+      return next;
+    });
+    if (content.files.length) setIncomingShare({ chatId: target.id, id: crypto.randomUUID(), files: content.files });
+    handleContactSelect(target);
+  };
+  useEffect(() => {
+    if (incomingShare && (appLocked || activePanel !== "chat" || selectedChat?.id !== incomingShare.chatId)) setIncomingShare(null);
+  }, [incomingShare, appLocked, activePanel, selectedChat?.id]);
+
   // Do not replace a modal, selection, recording, upload, download or pending
   // destructive operation. The normal chat selection path still owns read receipts.
   const openQuickSwitcher = (origin: HTMLElement | null) => {
@@ -836,6 +861,9 @@ const Index = () => {
         return (
           <ChatArea onQuickSwitch={openQuickFromButton} quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
+            appLocked={appLocked}
+            sharedAttachments={incomingShare?.chatId === selectedChat?.id ? incomingShare ?? undefined : undefined}
+            onSharedAttachmentsConsumed={id => setIncomingShare(previous => previous?.id === id ? null : previous)}
             onRemind={preview ? undefined : remindMessage}
             reminderJump={reminderJump?.chatId===selectedChat?.id ? reminderJump ?? undefined : undefined}
             onReminderJumpHandled={request => setReminderJump(previous=>previous?.request===request?null:previous)}
@@ -927,9 +955,10 @@ const Index = () => {
     <EmojiHistoryProvider account={accountId}>
     <div data-bliss-chat-shell data-keyboard-open={keyboardViewport ? true : undefined}
       style={keyboardViewport ? { position: "fixed", top: keyboardViewport.top, left: 0, right: 0, height: keyboardViewport.height } : undefined}
-      className="h-[100dvh] overflow-hidden bg-background">
+      className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background">
       <EffectLayer />
-      <SidebarProvider className="!min-h-0 h-full overflow-hidden">
+      {!preview && <NativeShareTray chats={chats} locked={appLocked} canReview={activePanel === "chat"} onAccept={acceptNativeShare} />}
+      <SidebarProvider className="!min-h-0 flex-1 overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
             selectedChat={selectedChat}
@@ -961,7 +990,7 @@ const Index = () => {
         chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
-      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onSignOut={() => { void clearNativePush().finally(() => fetch("/auth/logout", { method: "POST" })).finally(() => { window.location.href = "/login"; }); }} />}
+      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={() => { void Promise.all([clearNativePush(), clearNativeShares()]).finally(() => fetch("/auth/logout", { method: "POST" })).finally(() => { window.location.href = "/login"; }); }} />}
     </div>
     </EmojiHistoryProvider>
   );

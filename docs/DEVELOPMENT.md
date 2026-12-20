@@ -373,3 +373,9 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 - Native system gallery, full-size photo capture, bounded private transient staging, consented preview/caption flow and status support without changing server chat/privacy/encryption semantics. Old APK/browser input path preserved. See [Android implementation and outstanding QA](ANDROID.md#a1-native-camera-and-gallery-december-20-2026).
 - Also fix the previous Ubuntu CI startup panic in FCM registration-token validation: Go regexp rejects repeat bounds above 1000; retain 20–4096 byte validation separately from the character whitelist.
 - No local tests/build per request. Next: native Android share-to-Bliss and file/download integration. Android-only view-once trust remains pending; group work deferred.
+
+
+## A1 Android share-to-Bliss
+- Native share intent inbox, authenticated review/recipient choice, bounded transient file import, and explicit normal draft/attachment preview instead of auto-send. Text/links and single/multiple attachments supported; existing chat authorization and encryption paths unchanged. See [Android implementation and manual acceptance](ANDROID.md#a1-android-share-to-bliss-december-20-2026).
+- Previous camera/gallery commit bebb6de had successful Ubuntu CI; Android physical builds/QA remain outstanding. No local tests/build in this increment.
+- Next A1: native document picker and Android save/download handling. A2 hardware-backed trust and A3 native-only view-once still pending; group work remains deferred.

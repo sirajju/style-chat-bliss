@@ -1,6 +1,7 @@
 package app.bliss.messenger;
 
 import android.os.Bundle;
+import android.content.Intent;
 import android.net.Uri;
 import androidx.activity.OnBackPressedCallback;
 import android.webkit.CookieManager;
@@ -15,6 +16,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BlissSecurityPlugin.class);
         registerPlugin(BlissNotificationsPlugin.class);
         registerPlugin(BlissMediaPickerPlugin.class);
+        // Consume a share intent once, before the WebView starts. Do not replay on recreation.
+        if (BlissShareInbox.isShare(getIntent())) {
+            BlissShareInbox.capture(this, getIntent());
+            setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+        }
         super.onCreate(savedInstanceState);
         allowServerSessionCookie();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -23,6 +29,27 @@ public class MainActivity extends BridgeActivity {
                 dispatchBlissBack();
             }
         });
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        if (BlissShareInbox.isShare(intent)) {
+            BlissShareInbox.capture(this, intent);
+            Intent clean = new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN);
+            setIntent(clean);
+            super.onNewIntent(clean);
+            notifyShare();
+        } else super.onNewIntent(intent);
+    }
+
+    private void notifyShare() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        WebView webView = getBridge().getWebView();
+        Uri url = webView.getUrl() == null ? null : Uri.parse(webView.getUrl());
+        if (url != null && "https".equals(url.getScheme()) && "localhost".equals(url.getHost())
+                && (url.getPort() == -1 || url.getPort() == 443)) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('bliss:android-share'))", null);
+        }
     }
 
     /**

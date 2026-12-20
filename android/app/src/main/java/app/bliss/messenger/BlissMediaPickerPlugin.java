@@ -111,7 +111,7 @@ public class BlissMediaPickerPlugin extends Plugin {
         } else if (data.getData() != null && "content".equals(data.getData().getScheme())) uris.add(data.getData());
         else skipped++;
         final int rejected = skipped;
-        new Thread(() -> stage(call, uris, rejected, null), "bliss-media-picker").start();
+        new Thread(() -> stage(call, uris, rejected, null, true, ""), "bliss-media-picker").start();
     }
 
     @PluginMethod
@@ -161,10 +161,10 @@ public class BlissMediaPickerPlugin extends Plugin {
         if (call == null || result.getResultCode() != Activity.RESULT_OK || file == null) {
             delete(file); cancel(call); return;
         }
-        new Thread(() -> stage(call, new LinkedHashSet<>(), 0, file), "bliss-camera-import").start();
+        new Thread(() -> stage(call, new LinkedHashSet<>(), 0, file, true, ""), "bliss-camera-import").start();
     }
 
-    private void stage(PluginCall call, LinkedHashSet<Uri> uris, int skipped, File captured) {
+    private void stage(PluginCall call, LinkedHashSet<Uri> uris, int skipped, File captured, boolean visualOnly, String sharedText) {
         File dir = new File(root(), UUID.randomUUID().toString());
         JSArray files = new JSArray();
         long total = 0;
@@ -180,8 +180,10 @@ public class BlissMediaPickerPlugin extends Plugin {
             } else for (Uri uri : uris) {
                 File dest = new File(dir, UUID.randomUUID().toString());
                 try {
+                    if (!visualOnly && !BlissShareInbox.readable(getContext(), uri)) { skipped++; continue; }
                     String mime = getContext().getContentResolver().getType(uri);
-                    if (mime == null || !mime.matches("(?i)(image|video)/[a-z0-9.+_-]+")) { skipped++; continue; }
+                    if (mime == null || !mime.matches("(?i)[a-z0-9.+_-]+/[a-z0-9.+_-]+")) mime = "application/octet-stream";
+                    if (visualOnly && !mime.matches("(?i)(image|video)/[a-z0-9.+_-]+")) { skipped++; continue; }
                     String name = displayName(uri, mime);
                     long size = 0;
                     try (InputStream in = getContext().getContentResolver().openInputStream(uri);
@@ -203,6 +205,7 @@ public class BlissMediaPickerPlugin extends Plugin {
             JSObject response = new JSObject();
             response.put("files", files);
             response.put("skipped", skipped);
+            response.put("text", sharedText);
             synchronized (this) {
                 if (files.length() > 0) {
                     batch = dir; batchId = dir.getName();
@@ -221,7 +224,7 @@ public class BlissMediaPickerPlugin extends Plugin {
         try (Cursor cursor = getContext().getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
         } catch (Exception ignored) { }
-        if (name == null || name.trim().isEmpty()) name = mime.startsWith("video/") ? "video" : "photo";
+        if (name == null || name.trim().isEmpty()) name = mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "photo" : "attachment";
         name = name.replaceAll("[\\\\/\\p{Cntrl}]", "_").trim();
         return name.substring(0, Math.min(name.length(), 180));
     }
@@ -233,6 +236,46 @@ public class BlissMediaPickerPlugin extends Plugin {
         item.put("type", mime);
         item.put("size", file.length());
         return item;
+    }
+
+    @PluginMethod
+    public void shareStatus(PluginCall call) {
+        BlissShareInbox.Pending item = BlissShareInbox.peek();
+        JSObject out = new JSObject();
+        if (item != null) {
+            out.put("id", item.id);
+            out.put("count", item.uris.size());
+            out.put("hasText", !item.text.isEmpty());
+            out.put("skipped", item.skipped);
+        }
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void importShare(PluginCall call) {
+        if (!begin(call)) return;
+        BlissShareInbox.Pending item = BlissShareInbox.claim(call.getString("id", ""));
+        if (item == null) { finish(); call.reject("This share expired or was replaced. Share it again."); return; }
+        if (item.uris.isEmpty()) {
+            JSObject out = new JSObject();
+            out.put("files", new JSArray());
+            out.put("skipped", item.skipped);
+            out.put("text", item.text);
+            finish(); call.resolve(out); return;
+        }
+        new Thread(() -> stage(call, item.uris, item.skipped, null, false, item.text), "bliss-share-import").start();
+    }
+
+    @PluginMethod
+    public void discardShare(PluginCall call) {
+        BlissShareInbox.discard(call.getString("id", ""));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearShares(PluginCall call) {
+        BlissShareInbox.clear();
+        call.resolve();
     }
 
     @PluginMethod

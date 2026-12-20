@@ -5,6 +5,7 @@ import {ReportDialog} from "./MessageReports";
 
 import type { ChatDraft } from "@/lib/chat-drafts";
 import { Chat, Message, ActivePanel, DeleteScope } from "@/pages/Index";
+import type { SharedAttachments } from "./android/NativeShareTray";
 import { EnhancedMessageInput } from "./EnhancedMessageInput";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { isAndroidOverlayEscape } from "@/lib/android-back";
@@ -49,6 +50,9 @@ interface ChatAreaProps {
   onLoadEarlier?: () => Promise<void>;
   onFindOlderReply?: (id: string) => Promise<boolean>;
   draft?: ChatDraft;
+  appLocked?: boolean;
+  sharedAttachments?: SharedAttachments;
+  onSharedAttachmentsConsumed?: (id: string) => void;
   onDraftChange: (change: Partial<ChatDraft>) => void;
   selectedChat: Chat | null;
   messages: Message[];
@@ -82,7 +86,7 @@ interface ChatAreaProps {
   onSendCard?: (card: Card) => boolean | Promise<boolean>;
 }
 
-export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch, onRemind, reminderJump, onReminderJumpHandled }: ChatAreaProps) {
+export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, appLocked, sharedAttachments, onSharedAttachmentsConsumed, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch, onRemind, reminderJump, onReminderJumpHandled }: ChatAreaProps) {
   const [share, setShare] = useState<"location" | "contact" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -508,6 +512,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           <Button variant="link" className="h-auto p-0 font-semibold text-emerald-700 dark:text-emerald-400" onClick={() => void unblock()}>Unblock to send messages</Button>
         </div>
       ) : <EnhancedMessageInput
+        appLocked={appLocked} sharedAttachments={sharedAttachments} onSharedAttachmentsConsumed={onSharedAttachmentsConsumed}
         message={draft?.text ?? ""} attachmentRecipient={selectedChat.name} allowViewOnce={!selectedChat.self}
         setMessage={text => onDraftChange({ text })}
         onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} beginOutgoing={beginOutgoing} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {

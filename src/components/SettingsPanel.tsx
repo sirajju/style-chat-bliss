@@ -1,3 +1,4 @@
+import { clearNativeShares } from "@/lib/android-media-picker";
 import { ImportChats } from "./ImportChats";
 import { CallHistory } from "./CallHistory";
 import { Phone } from "lucide-react";
@@ -302,7 +303,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           <Button 
             variant="destructive" 
             className="bliss-danger-button w-full py-3"
-            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await clearNativePush(); clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
+            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>

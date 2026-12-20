@@ -1,3 +1,4 @@
+import { clearNativeShares } from "@/lib/android-media-picker";
 import GlobalLoader from "@/components/GlobalLoader";
 import { useAxios } from "@/hooks/use-axios";
 import { API } from "@/lib/api";
@@ -28,7 +29,7 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       const response=await fetch(API.GET_SESSION);
       if(!active || version!==sequence)return;
       const next:SessionState=response.status===200?"authenticated":response.status===401?"anonymous":response.status===403?"banned":"unavailable";
-      if (next === "anonymous" || next === "banned") { clearAccountDrafts(); void clearNativePush(); }
+      if (next === "anonymous" || next === "banned") { clearAccountDrafts(); void clearNativePush(); void clearNativeShares(); }
       const accountId = next === "authenticated" ? response.data?.id : undefined;
       if (next === "authenticated" && !accountId) {
         setResult({ path, state: "unavailable" });
@@ -37,7 +38,7 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       setResult({ path, state: next, accountId });
       if (next === "authenticated" && accountId) void reconcileNativePush(String(accountId), fetch);
     };
-    const expired=()=>{clearAccountDrafts();void clearNativePush();sequence++;setResult({path,state:"anonymous"});};
+    const expired=()=>{clearAccountDrafts();void clearNativePush(); void clearNativeShares();sequence++;setResult({path,state:"anonymous"});};
     const visible=()=>{if(!document.hidden && !isPublic)void check();};
     window.addEventListener("bliss:session-expired",expired);
     document.addEventListener("visibilitychange",visible);

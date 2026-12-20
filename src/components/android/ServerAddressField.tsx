@@ -1,3 +1,4 @@
+import { clearNativeShares } from "@/lib/android-media-picker";
 import { useState } from "react";
 import { Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ export function ServerAddressField() {
   const save = async () => {
     const result = saveServerOrigin(value);
     if (!result.ok) return setError(result.error || "Invalid server address.");
-    if (getSavedServerOrigin() !== current) await clearNativePush();
+    if (getSavedServerOrigin() !== current) await Promise.all([clearNativePush(), clearNativeShares()]);
     window.location.reload();
   };
 

@@ -16,7 +16,7 @@ import {
 import { APP_LOCK_CHANGED, APP_LOCK_NOW } from "./AppLockSettings";
 
 /** P3.4 — Full-screen PIN lock overlay covering the chat workspace when locked. */
-export function AppLockGate({ accountId, onSignOut }: { accountId: string | null; onSignOut: () => void }) {
+export function AppLockGate({ accountId, onSignOut, onLockChange }: { accountId: string | null; onSignOut: () => void; onLockChange?: (locked: boolean) => void }) {
   const [config, setConfig] = useState(() => getAppLockConfig(accountId));
   const [locked, setLocked] = useState(() => !!getAppLockConfig(accountId));
   const [pin, setPin] = useState("");
@@ -71,6 +71,8 @@ export function AppLockGate({ accountId, onSignOut }: { accountId: string | null
       window.removeEventListener("keydown", touch);
     };
   }, [config, locked]);
+
+  useEffect(() => { onLockChange?.(!!config && locked && !!accountId); }, [config, locked, accountId, onLockChange]);
 
   if (!config || !locked || !accountId) return null;
 

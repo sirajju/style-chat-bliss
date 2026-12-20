@@ -1,3 +1,4 @@
+import { clearNativeShares } from "@/lib/android-media-picker";
 import { useState } from "react";
 import { RefreshCw, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
@@ -46,7 +47,7 @@ export function PlatformConnectionCard() {
       return;
     }
     const next = getSavedServerOrigin();
-    if (next !== saved) { await clearNativePush(); await fetch("/android/push", { method: "DELETE", timeout: 3000 }); }
+    if (next !== saved) { await Promise.all([clearNativePush(), clearNativeShares()]); await fetch("/android/push", { method: "DELETE", timeout: 3000 }); }
     setSaved(next);
     setOrigin(next || "");
     toast({ title: "Server address saved", description: "Reconnecting to the new server…" });
@@ -54,7 +55,7 @@ export function PlatformConnectionCard() {
   };
 
   const reset = async () => {
-    await clearNativePush();
+    await Promise.all([clearNativePush(), clearNativeShares()]);
     await fetch("/android/push", { method: "DELETE", timeout: 3000 });
     clearServerOrigin();
     setSaved(null);
