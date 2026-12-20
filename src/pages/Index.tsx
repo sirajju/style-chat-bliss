@@ -4,6 +4,7 @@ import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
+import { indexDecryptedMessages, removeChatFromSearchIndex } from "@/lib/local-search";
 import { e2ee } from "@/lib/e2ee-client";
 import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
 
@@ -309,19 +310,21 @@ const Index = () => {
       if (status === 403 || status === 404) return { kind: "denied" };
       if (status !== 200 || !Array.isArray(data)) return { kind: "error" };
       const messages = await e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) }))) as Message[];
+      if (!preview && accountId) void indexDecryptedMessages(String(accountId), id, messages);
       return { kind: "ok", messages };
     } catch { return { kind: "error" }; }
-  }, [fetch]);
+  }, [fetch, preview, accountId]);
 
   const forgetHistory = useCallback((id: string) => {
     requests.current.cancel("history:" + id);
+    if (!preview && accountId) void removeChatFromSearchIndex(String(accountId), id);
     setHistories(prev=>{const next={...prev};delete next[id];return next});
     setHistoryLoads(prev=>{const next={...prev};delete next[id];return next});
     setHistoryStart(prev=>{const next={...prev};delete next[id];return next});
     if (expanded.current?.chatId === id) expanded.current = null;
     setSelectedChat(prev => prev?.id === id ? null : prev);
     if (visibleChat.current === id) toast({title:"You no longer have access to this conversation"});
-  }, [toast]);
+  }, [toast, preview, accountId]);
 
   const loadEarlier = async () => {
     if (!selectedChat || !messages.length) return;

@@ -4,6 +4,7 @@ import { Phone } from "lucide-react";
 import { InstallBliss } from "./InstallBliss";
 import { PushSettings } from "./PushSettings";
 import { BlissVault } from "./vault/BlissVault";
+import { LocalSearchPanel } from "./search/LocalSearchPanel";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
@@ -22,6 +23,7 @@ import {
   Edit,
   FileArchive,
   Lock,
+  Search,
   SmilePlus,
 } from 'lucide-react';
 import { ChatBackupSetting } from './ExportChat';
@@ -146,6 +148,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       title: 'Chats',
       items: [
         { icon: SmilePlus, label: 'Reactions', description: 'Double-tap and favourite emoji' },
+        { icon: Search, label: 'Local search', description: 'Search your encrypted message index' },
         { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
         { icon: FileArchive, label: 'Chat backup', description: 'Export or import a Bliss ZIP' },
       ]
@@ -305,6 +308,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           <DialogHeader className={`shrink-0 pr-12 text-left ${section === "Theme" ? "border-b border-border px-5 py-4 sm:px-6" : ""}`}><DialogTitle>{section}</DialogTitle>{section === "Theme" && <DialogDescription>Personalize your chat. Changes appear instantly.</DialogDescription>}{section === "Reactions" && <DialogDescription className="sr-only">Customize the direct-chat reaction shortcut.</DialogDescription>}</DialogHeader>
           {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) :
          section === "Bliss Vault" ? (preview || !accountId ? <p className="text-sm text-muted-foreground">Sign in to use Bliss Vault.</p> : <BlissVault ownerId={accountId} />) :
+         section === "Local search" ? (preview || !accountId ? <p className="text-sm text-muted-foreground">Sign in to search your encrypted index.</p> : <LocalSearchPanel ownerId={String(accountId)} onNavigate={() => setSection(null)} />) :
          section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 py-3">
               <span>Message alerts</span>

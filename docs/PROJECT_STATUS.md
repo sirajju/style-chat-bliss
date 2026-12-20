@@ -547,8 +547,8 @@ The following three product priorities replace the old product ordering. Work in
 
 | Order | Feature | Status and acceptance |
 |---:|---|---|
-| P3.1 | Bliss Vault | Implemented in development; zero-knowledge AES-256-GCM notes (PBKDF2-SHA256 300k, AAD-bound to owner+noteId), encrypted backup export, wipe & Go/Node tests. Settings mount & browser acceptance pending. |
-| P3.2 | Local encrypted search | Pending; full-history on-device encrypted index, rebuild/clear and account isolation, no plaintext server search for E2EE. Existing loaded-message search remains. |
+| P3.1 | Bliss Vault | Implemented in development (`9f1b678` / `377c08c`, CI green); zero-knowledge AES-256-GCM notes in Settings → Account → Bliss Vault with encrypted backup export/restore & inline wipe confirm. Browser/physical acceptance pending. |
+| P3.2 | Local encrypted search | Implemented in development; on-device AES-256-GCM IndexedDB index (owner/chat/message AAD), passive indexing of decrypted history, Settings → Chats → Local search, clear index & revocation cleanup. Browser/physical acceptance pending. |
 | P3.3 | Device-to-device chat transfer | Pending; authenticated pairing, encrypted transfer, integrity, revocation and conflicts; never import into live data automatically. |
 | P3.4 | App lock | Pending; optional PIN or supported platform authentication, timeout, fallback/recovery, no claim that locking replaces encryption or session auth. |
 | P3.5 | Privacy dashboard | Pending; connected devices, sessions, encryption verification and notification controls, safe revocation and clear explanations. Reuse existing privacy/security capabilities. |
