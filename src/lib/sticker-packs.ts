@@ -33,7 +33,7 @@ export function sanitizePackText(input: string): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
-export function validatePackMeta(meta: StickerPackMeta): { ok: true; value: StickerPackMeta } | { ok: false; error: string } {
+export function validatePackMeta(meta: StickerPackMeta): { ok: boolean; value?: StickerPackMeta; error?: string } {
   const name = sanitizePackText(meta.name);
   const author = sanitizePackText(meta.author);
   const license = sanitizePackText(meta.license);

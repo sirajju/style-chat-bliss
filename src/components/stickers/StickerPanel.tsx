@@ -139,7 +139,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     let targetPackId: string | null = selectedPack?.id ?? null;
     if (!targetPackId && archiveMeta && packs.length < MAX_STICKER_PACKS) {
       const check = validatePackMeta(archiveMeta);
-      if (check.ok) {
+      if (check.ok && check.value) {
         const cr = await fetch("/sticker-packs", { method: "POST", data: check.value });
         if (cr.status === 201 && (cr.data as StickerPack)?.id) {
           const created = cr.data as StickerPack;
@@ -237,7 +237,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
   const savePackForm = async () => {
     if (!packForm) return;
     const checked = validatePackMeta(packForm);
-    if (!checked.ok) { toast({ title: checked.error, variant: "destructive" }); return; }
+    if (!checked.ok || !checked.value) { toast({ title: checked.error || "Invalid pack details.", variant: "destructive" }); return; }
     setSavingPack(true);
     try {
       if (packForm.mode === "create") {
