@@ -20,7 +20,7 @@ type androidPreflightFixture struct {
     now time.Time
 }
 
-func generateAndroidPreflightFixture(t *testing.T, security asn1.Enumerated, upperDescription bool) androidPreflightFixture {
+func generateAndroidPreflightFixture(t *testing.T, security asn1.Enumerated, upperDescription bool, optionalDescription ...androidKeyDescription) androidPreflightFixture {
     t.Helper()
     f := androidPreflightFixture{now:time.Date(2026,12,20,0,0,0,0,time.UTC),challenge:bytes.Repeat([]byte{0x37},32)}
     newKey := func() *ecdsa.PrivateKey {
@@ -39,8 +39,10 @@ func generateAndroidPreflightFixture(t *testing.T, security asn1.Enumerated, upp
         cert,err:=x509.ParseCertificate(raw); if err!=nil {t.Fatal(err)}
         return cert
     }
-    desc,err:=asn1.Marshal(androidKeyDescription{AttestationVersion:4,AttestationSecurityLevel:security,KeymasterVersion:4,KeymasterSecurityLevel:security,Challenge:f.challenge,
-        SoftwareEnforced:asn1.RawValue{FullBytes:[]byte{0x30,0}},HardwareEnforced:asn1.RawValue{FullBytes:[]byte{0x30,0}}})
+    descriptionFields:=androidKeyDescription{AttestationVersion:4,AttestationSecurityLevel:security,KeymasterVersion:41,KeymasterSecurityLevel:security,Challenge:f.challenge,
+        SoftwareEnforced:asn1.RawValue{FullBytes:[]byte{0x30,0}},HardwareEnforced:asn1.RawValue{FullBytes:[]byte{0x30,0}}}
+    if len(optionalDescription)>0 {descriptionFields=optionalDescription[0]}
+    desc,err:=asn1.Marshal(descriptionFields)
     if err!=nil { t.Fatal(err) }
     description:=pkix.Extension{Id:androidKeyDescriptionOID,Value:desc}
     rootKey,caKey,leafKey:=newKey(),newKey(),newKey()

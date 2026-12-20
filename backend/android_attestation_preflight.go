@@ -180,6 +180,12 @@ func preflightAndroidAttestation(chainDER [][]byte, roots []*x509.Certificate, r
     if keyIndex != 0 || (provisioningIndex != -1 && provisioningIndex != 1) {
         return result, errors.New("Android key description path mismatch")
     }
+    // Go's struct unmarshaler permits trailing fields within a sequence.
+    // Require the exact KeyDescription field count before interpreting it.
+    outer,err:=androidOneDER(descriptionDER)
+    if err!=nil {return result,err}
+    fields,err:=androidDERChildren(outer,asn1.TagSequence,8)
+    if err!=nil || len(fields)!=8 {return result,errors.New("invalid Android key description field count")}
     var description androidKeyDescription
     rest, err := asn1.Unmarshal(descriptionDER, &description)
     if err != nil || len(rest) != 0 || !bytes.Equal(description.Challenge, expectedChallenge) ||
