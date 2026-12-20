@@ -10,6 +10,14 @@
   - Persist cookies encrypted on disk using an Android Keystore AES-256-GCM key, scoped per server origin and cleared completely on logout, `401`, or server switch.
   - **Explicitly rejected for N1**: introducing a parallel bearer-token/JWT session API. It duplicates session revocation, expiry, and security auditing without improving security over the existing server-validated `bliss_session` table.
   - Browser `SameSite=Strict` and CSRF defenses remain completely untouched.
+  - **Mandatory N1 OkHttp + Keystore implementation checklist**:
+    - Never forward session cookies to another origin on redirects.
+    - Enforce cookie expiration, domain, and path restrictions strictly.
+    - Generate a unique AES-256-GCM nonce per encryption write.
+    - Exclude encrypted session storage from Android backups (`android:allowBackup="false"` / explicit backup exclusion rules).
+    - Clear both in-memory and persisted cookies on logout, `401`, or server switch.
+    - Handle Keystore key invalidation cleanly by requiring fresh authentication.
+    - Verify server-side session revocation after logout.
 
 ## 2. Passkey & Digital Asset Links Contract
 - **Algorithm**: WebAuthn ES256 (ECDSA P-256, COSE `-7`), discoverable-friendly (`residentKey: "preferred"`), max 10 passkeys/user, 5-minute single-use challenges.
