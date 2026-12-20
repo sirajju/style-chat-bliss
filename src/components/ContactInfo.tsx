@@ -8,6 +8,8 @@ import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { isVisual, LINK_PATTERN } from "@/lib/media";
 import { LoadingMediaImage } from "./media/LoadingMediaImage";
+import { MediaGalleryDialog } from "./media/MediaGalleryDialog";
+import { SoundPicker } from "./notifications/SoundPicker";
 import { galleryPreviewPlan } from "@/lib/media-presentation";
 import { useMediaSrc } from "@/lib/e2ee-files";
 import { timerLabel } from "@/lib/disappearing";
@@ -85,6 +87,7 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [bigPhoto, setBigPhoto] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const direct = !chat.group;
   const origin = useRef<HTMLElement | null>(null);
@@ -222,7 +225,14 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
           <section className={section}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-muted-foreground">Media, links and docs</h3>
-              <span className="text-sm text-muted-foreground">{shared.media.length + shared.docs + shared.links || "None"}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-muted-foreground">{shared.media.length + shared.docs + shared.links || "None"}</span>
+                {messages.some(m => m.attachment && !m.deleted && !m.attachment.viewOnce && !m.attachment.kind) && (
+                  <button type="button" onClick={() => setGalleryOpen(true)} className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300">
+                    View all
+                  </button>
+                )}
+              </div>
             </div>
             {shared.media.length > 0 && (
               <div className="grid grid-cols-4 gap-2 pt-3">
@@ -246,6 +256,11 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
                 </span>
                 <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
+            )}
+            {direct && (
+              <div className="py-3">
+                <SoundPicker chatId={chat.id} muted={!!chat.mutedUntil} />
+              </div>
             )}
             {direct && (
               <div className="flex items-center gap-3 py-3">
@@ -293,6 +308,13 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
           </div>}
         </DialogContent>
       </Dialog>
+      <MediaGalleryDialog
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        messages={messages}
+        title={name ? `${name} · Media` : "Media gallery"}
+        onSelectMessage={id => { handoff.current = true; onOpenChange(false); onOpenMedia(id); }}
+      />
     </Sheet>
   );
 }

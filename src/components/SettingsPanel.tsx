@@ -3,6 +3,7 @@ import { CallHistory } from "./CallHistory";
 import { Phone } from "lucide-react";
 import { InstallBliss } from "./InstallBliss";
 import { PushSettings } from "./PushSettings";
+import { BlissVault } from "./vault/BlissVault";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
@@ -248,6 +249,12 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           </div>
           {privacyError && <Button variant="outline" size="sm" onClick={() => setPrivacyRetry(n => n + 1)}>Retry</Button>}
         </div>
+
+        {!preview && accountId && (
+          <div className="p-4 border-b border-border">
+            <BlissVault ownerId={accountId} />
+          </div>
+        )}
 
         {/* Settings Sections */}
         <div className="pb-6">

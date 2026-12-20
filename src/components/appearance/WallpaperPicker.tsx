@@ -31,6 +31,7 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
     if (!chatId) return;
     setChatAccent(chatId, accent);
     setLocalChatAccent(accent);
+    window.dispatchEvent(new CustomEvent("bliss:chat-accent", { detail: { chatId, accent } }));
   };
 
   useEffect(() => {

@@ -11,6 +11,7 @@ import { ChatLoadFeedback } from "./ChatLoadFeedback";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 import { ChatHeader } from "./ChatHeader";
 import { MessagesArea } from "./MessagesArea";
+import { getChatAccent, type ChatAccent } from "@/lib/chat-appearance";
 import { MediaViewer } from "./media/MediaViewer";
 import MessageMenu from "./MessageMenu";
 import { reminderEligible } from "@/lib/reminders";
@@ -99,6 +100,20 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const clearThrough = useRef("");
   const root = useRef<HTMLDivElement>(null);
+  const [chatAccent, setChatAccent] = useState<ChatAccent | null>(() => getChatAccent(selectedChat?.id));
+
+  useEffect(() => {
+    setChatAccent(getChatAccent(selectedChat?.id));
+  }, [selectedChat?.id]);
+
+  useEffect(() => {
+    const onAccent = (e: Event) => {
+      const detail = (e as CustomEvent<{ chatId?: string; accent?: ChatAccent | null }>).detail;
+      if (detail?.chatId && detail.chatId === selectedChat?.id) setChatAccent(detail.accent ?? null);
+    };
+    window.addEventListener("bliss:chat-accent", onAccent);
+    return () => window.removeEventListener("bliss:chat-accent", onAccent);
+  }, [selectedChat?.id]);
   const confirmTrigger = useRef<HTMLButtonElement | null>(null);
   const [confirm, setConfirm] = useState<"clear" | "delete" | null>(null);
   const [forward, setForward] = useState<string[] | null>(null);
@@ -384,7 +399,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   }
 
   return (
-    <div ref={root} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+    <div ref={root} data-accent={chatAccent || undefined} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
