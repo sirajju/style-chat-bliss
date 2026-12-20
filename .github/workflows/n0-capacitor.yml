@@ -5,11 +5,30 @@ on:
     branches: [development]
     paths:
       - '.github/workflows/n0-capacitor.yml'
+      - '.github/workflows/native-prototype.yml'
+      - 'native-prototype/**'
+      - 'android/**'
+      - 'shared/**'
       - 'src/pages/N0Benchmark.tsx'
       - 'src/lib/n0-readiness.ts'
+      - 'src/lib/emoji/**'
+      - 'src/lib/e2ee.ts'
+      - 'src/lib/e2ee-files.ts'
+      - 'src/assets/emoji/**'
+      - 'src/components/MessagesArea.tsx'
+      - 'src/components/MessageBubble.tsx'
+      - 'src/components/FormattedText.tsx'
+      - 'src/components/media/**'
+      - 'src/components/emoji/**'
+      - 'src/contexts/ThemeContext.tsx'
+      - 'public/emoji-licenses/**'
+      - 'scripts/generate-design-tokens.mjs'
+      - 'scripts/generate-historical-recovery-fixture.mjs'
+      - 'tests/n0-historical-recovery.test.mjs'
       - 'tests/n0-faults.browser.mjs'
-      - 'android/app/src/main/java/app/bliss/messenger/BlissN0BenchmarkPlugin.java'
-      - 'android/app/build.gradle'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
 
 permissions:
   contents: read
@@ -49,10 +68,19 @@ jobs:
           node scripts/verify-n0-bundle-isolation.mjs "$RUNNER_TEMP/n0-apk/assets/public" --expect-bench
           stat -c '%s bytes' "$apk"
           sha256sum "$apk"
+      - name: Verify isolated package ID and write build provenance
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          package=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | awk -F"'" '/^package: name=/{print $2}')
+          test "$package" = "app.bliss.messenger.benchmark"
+          sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          printf '{"commit":"%s","package":"%s","sha256":"%s"}\n' "$GITHUB_SHA" "$package" "$sha" > "$(dirname "$apk")/n0-build.json"
       - uses: actions/upload-artifact@v4
         with:
           name: bliss-n0-capacitor-release-unsigned
-          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          path: |
+            android/app/build/outputs/apk/release/app-release-unsigned.apk
+            android/app/build/outputs/apk/release/n0-build.json
           if-no-files-found: error
 
   browser-faults:
@@ -68,3 +96,14 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.57.0
       - run: npx playwright install --with-deps chromium
       - run: node tests/n0-faults.browser.mjs dist-n0-bench
+
+  installer-syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse benchmark installer
+        shell: pwsh
+        run: |
+          $tokens=$null; $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/install-n0-apks.ps1),[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { $errors | Format-List | Out-String | Write-Error; exit 1 }
