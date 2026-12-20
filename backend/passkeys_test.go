@@ -204,9 +204,12 @@ func TestPasskeysWebAndAndroid(t *testing.T) {
 		"rawId":       credID,
 		"type":        "public-key",
 		"response": map[string]any{
-			"clientDataJSON":    cdB64,
-			"attestationObject": attB64,
-			"transports":        []string{"internal", "bogus"},
+			"clientDataJSON":     cdB64,
+			"attestationObject":  attB64,
+			"transports":         []string{"internal", "bogus"},
+			"authenticatorData":  "ignored-by-server",
+			"publicKey":          "ignored-by-server",
+			"publicKeyAlgorithm": -7,
 		},
 	})
 	regW := passkeyReq(t, s, "POST", "/auth/passkey/register/verify", "a", webOrigin, string(regBody), 201)

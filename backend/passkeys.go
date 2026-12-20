@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"math/big"
 	"net"
@@ -661,6 +662,19 @@ func (s *server) passkeyRegisterOptions(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
+func decodePasskey(w http.ResponseWriter, r *http.Request, v any) bool {
+	if !strings.EqualFold(strings.TrimSpace(strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]), "application/json") {
+		fail(w, 415, "JSON_REQUIRED")
+		return false
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	if d.Decode(v) != nil || d.Decode(&struct{}{}) != io.EOF {
+		fail(w, 400, "INVALID_JSON")
+		return false
+	}
+	return true
+}
+
 func (s *server) passkeyRegisterVerify(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		ChallengeID string `json:"challengeId"`
@@ -674,7 +688,7 @@ func (s *server) passkeyRegisterVerify(w http.ResponseWriter, r *http.Request, u
 			Transports        []string `json:"transports"`
 		} `json:"response"`
 	}
-	if !decode(w, r, &req) {
+	if !decodePasskey(w, r, &req) {
 		return
 	}
 	if req.Type != "public-key" || req.ChallengeID == "" || req.Response.ClientDataJSON == "" || req.Response.AttestationObject == "" {
@@ -828,7 +842,7 @@ func (s *server) passkeyLoginVerify(w http.ResponseWriter, r *http.Request) {
 			UserHandle        string `json:"userHandle"`
 		} `json:"response"`
 	}
-	if !decode(w, r, &req) {
+	if !decodePasskey(w, r, &req) {
 		return
 	}
 	if req.Type != "public-key" || req.ChallengeID == "" || req.Response.ClientDataJSON == "" || req.Response.AuthenticatorData == "" || req.Response.Signature == "" {

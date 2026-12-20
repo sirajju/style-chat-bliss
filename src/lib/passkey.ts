@@ -167,7 +167,7 @@ function passkeyErrorMessage(code: string | undefined, fallback: string): string
     case "INVALID_ASSERTION":
       return "Could not verify the passkey signature.";
     default:
-      return fallback;
+      return code ? `${fallback} (${code})` : fallback;
   }
 }
 
@@ -255,6 +255,7 @@ export async function registerPasskey(
     }
   }
 
+  const rawRegResp = (credentialPayload.response || {}) as Record<string, unknown>;
   const verifyRes = await apiFetch("/auth/passkey/register/verify", {
     method: "POST",
     data: {
@@ -263,7 +264,11 @@ export async function registerPasskey(
       id: credentialPayload.id,
       rawId: credentialPayload.rawId,
       type: credentialPayload.type,
-      response: credentialPayload.response,
+      response: {
+        clientDataJSON: rawRegResp.clientDataJSON,
+        attestationObject: rawRegResp.attestationObject,
+        ...(Array.isArray(rawRegResp.transports) ? { transports: rawRegResp.transports } : {}),
+      },
     },
     withCredentials: true,
   });
@@ -347,6 +352,7 @@ export async function signInWithPasskey(
     }
   }
 
+  const rawAuthResp = (assertionPayload.response || {}) as Record<string, unknown>;
   const verifyRes = await apiFetch("/auth/passkey/login/verify", {
     method: "POST",
     data: {
@@ -354,7 +360,12 @@ export async function signInWithPasskey(
       id: assertionPayload.id,
       rawId: assertionPayload.rawId,
       type: assertionPayload.type,
-      response: assertionPayload.response,
+      response: {
+        clientDataJSON: rawAuthResp.clientDataJSON,
+        authenticatorData: rawAuthResp.authenticatorData,
+        signature: rawAuthResp.signature,
+        userHandle: typeof rawAuthResp.userHandle === "string" ? rawAuthResp.userHandle : "",
+      },
     },
     withCredentials: true,
   });
