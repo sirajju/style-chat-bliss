@@ -20,7 +20,7 @@ import (
  "golang.org/x/crypto/bcrypt"
 )
 
-type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub }
+type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub; fcm *fcmTransport }
 type user struct { ID string `json:"id"`; Name string `json:"name"`; Email string `json:"email"` }
 func token() string { b:=make([]byte,32); if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b) }
 func digest(s string) string { h:=sha256.Sum256([]byte(s));return hex.EncodeToString(h[:]) }
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS message_pins(message_id INTEGER PRIMARY KEY REFERENCE
 CREATE TABLE IF NOT EXISTS message_bookmarks(user_id TEXT NOT NULL REFERENCES users(id),message_id INTEGER NOT NULL REFERENCES messages(id),PRIMARY KEY(user_id,message_id));
 CREATE TABLE IF NOT EXISTS message_attachments(message_id INTEGER PRIMARY KEY REFERENCES messages(id),name TEXT NOT NULL,data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS message_replies(message_id INTEGER PRIMARY KEY REFERENCES messages(id), reply_id INTEGER NOT NULL REFERENCES messages(id));
-`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if err=migrateSelfChatSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema+callSchema+updateSchema);err!=nil{return err};if err=migrateMediaSchema(db);err!=nil{return err};if err=migrateMediaMetaSchema(db);err!=nil{return err};if err=migrateLinkPreviewSchema(db);err!=nil{return err};if err=migratePhotoSchema(db);err!=nil{return err};if err=migrateAppearanceSchema(db);err!=nil{return err};if err=migrateReactionSchema(db);err!=nil{return err};if err=migrateStickerSchema(db);err!=nil{return err};if err=migrateStickerPackSchema(db);err!=nil{return err};if err=migrateVaultSchema(db);err!=nil{return err};if err=migrateTransferSchema(db);err!=nil{return err};if err=migrateAndroidSchema(db);err!=nil{return err};if err=migrateBlockSchema(db);err!=nil{return err};if err=migrateViewOnceSchema(db);err!=nil{return err};if err=migrateDisappearSchema(db);err!=nil{return err};if err=migrateDeletionSchema(db);err!=nil{return err};if err=migrateE2EESchema(db);err!=nil{return err};if err=migrateRecoverySchema(db);err!=nil{return err};if err=migrateContactSchema(db);err!=nil{return err};if err=migrateChatPrefsSchema(db);err!=nil{return err};if err=migrateMsgInfoSchema(db);err!=nil{return err};if err=migrateCardsSchema(db);err!=nil{return err};if err=migrateStickerReactionSchema(db);err!=nil{return err};if err=migrateMessageStyleSchema(db);err!=nil{return err};_,err=db.Exec(callTimelineSchema+scheduledSchema+outboxSchema+reminderSchema);return err }
+`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if err=migrateSelfChatSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema+callSchema+updateSchema);err!=nil{return err};if err=migrateMediaSchema(db);err!=nil{return err};if err=migrateMediaMetaSchema(db);err!=nil{return err};if err=migrateLinkPreviewSchema(db);err!=nil{return err};if err=migratePhotoSchema(db);err!=nil{return err};if err=migrateAppearanceSchema(db);err!=nil{return err};if err=migrateReactionSchema(db);err!=nil{return err};if err=migrateStickerSchema(db);err!=nil{return err};if err=migrateStickerPackSchema(db);err!=nil{return err};if err=migrateVaultSchema(db);err!=nil{return err};if err=migrateTransferSchema(db);err!=nil{return err};if err=migrateAndroidSchema(db);err!=nil{return err};if err=migrateBlockSchema(db);err!=nil{return err};if err=migrateViewOnceSchema(db);err!=nil{return err};if err=migrateDisappearSchema(db);err!=nil{return err};if err=migrateDeletionSchema(db);err!=nil{return err};if err=migrateE2EESchema(db);err!=nil{return err};if err=migrateRecoverySchema(db);err!=nil{return err};if err=migrateContactSchema(db);err!=nil{return err};if err=migrateChatPrefsSchema(db);err!=nil{return err};if err=migrateMsgInfoSchema(db);err!=nil{return err};if err=migrateCardsSchema(db);err!=nil{return err};if err=migrateStickerReactionSchema(db);err!=nil{return err};if err=migrateMessageStyleSchema(db);err!=nil{return err};_,err=db.Exec(callTimelineSchema+scheduledSchema+outboxSchema+reminderSchema+androidPushSchema);return err }
 func(s *server) session(w http.ResponseWriter,r *http.Request,id string,hash []byte) bool{
  raw:=token(); expires:=time.Now().Add(7*24*time.Hour)
  var issued string
@@ -131,7 +131,7 @@ func(s *server) routes() http.Handler{
  for _,method:=range []string{"GET","POST","DELETE"}{m.HandleFunc(method+" /updates",s.authenticated(s.updates))};m.HandleFunc("POST /updates/blob",s.authenticated(s.uploadStatusBlob));m.HandleFunc("GET /updates/media/{media}",s.authenticated(s.statusMedia))
  m.HandleFunc("GET /call-history",s.authenticated(s.callHistory))
  m.HandleFunc("GET /ice-servers",s.authenticated(s.iceServers))
- for _,method:=range []string{"GET","PUT","DELETE"}{m.HandleFunc(method+" /push",s.authenticated(s.pushSettings))}
+ for _,method:=range []string{"GET","PUT","DELETE"}{m.HandleFunc(method+" /push",s.authenticated(s.pushSettings));m.HandleFunc(method+" /android/push",s.authenticated(s.androidPushSettings))}
  m.HandleFunc("GET /outbox/capability",s.authenticated(s.outboxCapability))
  for _,method:=range []string{"GET","POST","DELETE"}{m.HandleFunc(method+" /outbox/{owner}/{chat}/{operation}",s.authenticated(s.outboxRequest))}
  m.HandleFunc("GET /scheduled/capability",s.authenticated(s.scheduledCapability))
@@ -159,9 +159,11 @@ func serve(start func(*http.Server,*server) error){
  path:=os.Getenv("BLISS_DB");if path==""{path="bliss.db"};db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on&_secure_delete=on");if err!=nil{log.Fatal(err)};defer db.Close();db.SetMaxOpenConns(1);if err=schema(db);err!=nil{log.Fatal(err)}
  s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},2)}
  if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
+ fcm,err:=loadFCM(os.Getenv("BLISS_FCM_SERVICE_ACCOUNT_FILE"));if err!=nil{log.Fatal(err)};s.fcm=fcm
  go s.janitor()
  if scheduledEnabled(){go s.scheduledWorker()}
  go s.pushWorker()
+ if fcm!=nil{go s.androidPushWorker()}
  go func(){t:=time.NewTicker(time.Hour);defer t.Stop();for range t.C{_,_=db.Exec("DELETE FROM call_history WHERE started<unixepoch()-7776000;DELETE FROM challenges WHERE expires<=unixepoch();DELETE FROM auth_limits WHERE expires<=unixepoch()");_,_=db.Exec("DELETE FROM sessions WHERE expires<=?",time.Now().Unix())}}()
  addr:=os.Getenv("BLISS_ADDR");if addr==""{addr="127.0.0.1:8090"};log.Printf("bliss listening on %s",addr);if err:=start(&http.Server{Addr:addr,Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10},s);err!=nil{log.Fatal(err)}
 }

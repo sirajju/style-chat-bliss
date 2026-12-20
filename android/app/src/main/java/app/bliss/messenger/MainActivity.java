@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BlissSecurityPlugin.class);
+        registerPlugin(BlissNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
         allowServerSessionCookie();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -77,9 +78,24 @@ public class MainActivity extends BridgeActivity {
         cookies.setAcceptThirdPartyCookies(webView, true);
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        BlissNotifications.foreground = true;
+        BlissNotifications.cancelDisplayed(this);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            Uri current = webView.getUrl() == null ? null : Uri.parse(webView.getUrl());
+            if (current != null && "https".equals(current.getScheme()) && "localhost".equals(current.getHost()) && (current.getPort() == -1 || current.getPort() == 443)) {
+                webView.evaluateJavascript("window.dispatchEvent(new Event('bliss:android-resume'))", null);
+            }
+        }
+    }
+
     /** Persist the session cookie so sign-in survives the app being killed. */
     @Override
     public void onPause() {
+        BlissNotifications.foreground = false;
         backGeneration++;
         backInFlight = false;
         super.onPause();

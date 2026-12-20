@@ -3,6 +3,7 @@ import { useAndroidBack } from "@/hooks/use-android-back";
 import { API_BASE } from "@/lib/api-base";
 import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
+import { clearNativePush } from "@/lib/android-push";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
@@ -201,9 +202,9 @@ const Index = () => {
     const check=async()=>{if(stopped)return;if(busy){queued=true;return;}busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;if(queued&&!stopped){queued=false;void check();}}};
     const stream = eventStream.current;
     if (!stream) return;
-    stream.addEventListener("change",check);stream.addEventListener("open",check);
+    stream.addEventListener("change",check);stream.addEventListener("open",check);window.addEventListener("bliss:android-resume",check);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
-    void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
+    void check();return()=>{stopped=true;window.removeEventListener("bliss:android-resume",check);stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
   },[preview,fetch,navigate]);
   useEffect(() => {
     // Protected already confirmed this account. Avoid a redundant session
@@ -960,7 +961,7 @@ const Index = () => {
         chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
-      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onSignOut={() => { void fetch("/auth/logout", { method: "POST" }).finally(() => { window.location.href = "/login"; }); }} />}
+      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onSignOut={() => { void clearNativePush().finally(() => fetch("/auth/logout", { method: "POST" })).finally(() => { window.location.href = "/login"; }); }} />}
     </div>
     </EmojiHistoryProvider>
   );

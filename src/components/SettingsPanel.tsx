@@ -9,6 +9,8 @@ import { DeviceTransferPanel } from "./transfer/DeviceTransferPanel";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
+import { detectPlatform } from "@/lib/platform";
+import { clearNativePush } from "@/lib/android-push";
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import { 
@@ -67,6 +69,7 @@ interface SettingsPanelProps {
 
 export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = DEFAULT_QUICK_REACTION, onQuickReactionChange = () => {} }: SettingsPanelProps) => {
   const {theme, setTheme} = useTheme();
+  const native = detectPlatform() === "android";
   const accountId = useContext(AccountIdContext);
   const [chunkedVideo, setChunkedVideo] = useState(() => chunkedVideoEnabled(accountId));
   const {toast} = useToast();
@@ -147,7 +150,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
         { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
         { icon: Lock, label: 'Bliss Vault', description: 'Zero-knowledge encrypted private notes' },
         { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, devices, recovery key' },
-        { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
+        { icon: Bell, label: 'Notifications', description: native ? 'In-app alerts and Android notifications' : 'In-app alerts, browser alerts and Web Push' },
       ]
     },
     {
@@ -299,7 +302,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           <Button 
             variant="destructive" 
             className="bliss-danger-button w-full py-3"
-            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
+            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await clearNativePush(); clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>
@@ -323,15 +326,15 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
               <Switch className="bliss-settings-switch" aria-label="Message alerts" checked={alerts.mode !== "off"} disabled={!alerts.signedIn || alerts.pending}
                 onCheckedChange={on => alerts.change(on ? "app" : "off")} />
             </div>
-            <div className="flex items-center justify-between gap-3 py-3">
+            {!native && <div className="flex items-center justify-between gap-3 py-3">
               <span>Browser alerts</span>
               <Switch className="bliss-settings-switch" aria-label="Browser alerts" checked={alerts.mode === "desktop"}
                 disabled={!alerts.signedIn || !alerts.available || alerts.pending}
                 onCheckedChange={on => on ? void alerts.enableDesktop() : alerts.change("app")} />
-            </div>
+            </div>}
             {alerts.signedIn && <PushSettings onEnabled={()=>alerts.change("app")}/>}
             <p className="text-sm text-muted-foreground">
-              {!alerts.signedIn ? "Sign in to manage alerts." : !alerts.available ? "Browser alerts require a supported browser on HTTPS or localhost." :
+              {!alerts.signedIn ? "Sign in to manage alerts." : native ? "In-app alerts and Android background alerts can be managed separately. Muted or archived chats do not generate push alerts." : !alerts.available ? "Browser alerts require a supported browser on HTTPS or localhost." :
               "Browser alerts also enable in-app alerts. Keep Bliss open in a background tab to receive them. Sender names and message text stay hidden outside Bliss."}
             </p>
           </div> :

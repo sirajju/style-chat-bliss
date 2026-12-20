@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RefreshCw, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { isValidReleasePayload } from "@/lib/android-update";
+import { clearNativePush } from "@/lib/android-push";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -38,20 +39,23 @@ export function PlatformConnectionCard() {
     }
   };
 
-  const save = () => {
+  const save = async () => {
     const res = saveServerOrigin(origin);
     if (!res.ok) {
       toast({ title: res.error || "Invalid server address.", variant: "destructive" });
       return;
     }
     const next = getSavedServerOrigin();
+    if (next !== saved) { await clearNativePush(); await fetch("/android/push", { method: "DELETE", timeout: 3000 }); }
     setSaved(next);
     setOrigin(next || "");
     toast({ title: "Server address saved", description: "Reconnecting to the new server…" });
     window.setTimeout(() => window.location.reload(), 600);
   };
 
-  const reset = () => {
+  const reset = async () => {
+    await clearNativePush();
+    await fetch("/android/push", { method: "DELETE", timeout: 3000 });
     clearServerOrigin();
     setSaved(null);
     setOrigin("");

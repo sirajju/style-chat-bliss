@@ -3,7 +3,8 @@ import { Server } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiServerMissing, apiServerOrigin } from "@/lib/api-base";
-import { detectPlatform, saveServerOrigin } from "@/lib/platform";
+import { detectPlatform, saveServerOrigin, getSavedServerOrigin } from "@/lib/platform";
+import { clearNativePush } from "@/lib/android-push";
 
 /**
  * Android only: shows which Bliss server the app talks to and lets the user
@@ -19,9 +20,10 @@ export function ServerAddressField() {
   const [error, setError] = useState("");
   if (detectPlatform() !== "android") return null;
 
-  const save = () => {
+  const save = async () => {
     const result = saveServerOrigin(value);
     if (!result.ok) return setError(result.error || "Invalid server address.");
+    if (getSavedServerOrigin() !== current) await clearNativePush();
     window.location.reload();
   };
 

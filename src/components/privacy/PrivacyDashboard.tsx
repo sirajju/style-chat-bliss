@@ -1,3 +1,4 @@
+import { detectPlatform } from "@/lib/platform";
 import { useCallback, useEffect, useState } from "react";
 import { Ban, Bell, KeyRound, Lock, RefreshCw, Search, ShieldCheck, Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -71,7 +72,7 @@ export function PrivacyDashboard({ accountId, disabled }: { accountId: string | 
         fetch("/privacy"),
         fetch("/privacy/read-receipts"),
         fetch("/blocks"),
-        fetch("/push"),
+        fetch(detectPlatform() === "android" ? "/android/push" : "/push"),
         getSearchIndexCount(accountId),
       ]);
       const devList = devR.status === 200 && Array.isArray(devR.data) ? (devR.data as { recovery?: boolean }[]) : null;
@@ -166,7 +167,7 @@ export function PrivacyDashboard({ accountId, disabled }: { accountId: string | 
         />
         <StatTile
           icon={Bell}
-          label="Web Push"
+          label={detectPlatform() === "android" ? "Android push registration" : "Web Push"}
           value={snap.pushEnabled === null ? "Unavailable" : snap.pushEnabled ? "Enabled" : "Off"}
         />
         <StatTile

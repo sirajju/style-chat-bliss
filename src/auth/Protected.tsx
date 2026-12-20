@@ -7,6 +7,7 @@ import { createContext, useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
 import { detectPlatform } from "@/lib/platform";
+import { clearNativePush, reconcileNativePush } from "@/lib/android-push";
 
 export const AccountIdContext = createContext<string | null>(null);
 
@@ -27,21 +28,23 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       const response=await fetch(API.GET_SESSION);
       if(!active || version!==sequence)return;
       const next:SessionState=response.status===200?"authenticated":response.status===401?"anonymous":response.status===403?"banned":"unavailable";
-      if (next === "anonymous" || next === "banned") clearAccountDrafts();
+      if (next === "anonymous" || next === "banned") { clearAccountDrafts(); void clearNativePush(); }
       const accountId = next === "authenticated" ? response.data?.id : undefined;
       if (next === "authenticated" && !accountId) {
         setResult({ path, state: "unavailable" });
         return;
       }
       setResult({ path, state: next, accountId });
+      if (next === "authenticated" && accountId) void reconcileNativePush(String(accountId), fetch);
     };
-    const expired=()=>{clearAccountDrafts();sequence++;setResult({path,state:"anonymous"});};
+    const expired=()=>{clearAccountDrafts();void clearNativePush();sequence++;setResult({path,state:"anonymous"});};
     const visible=()=>{if(!document.hidden && !isPublic)void check();};
     window.addEventListener("bliss:session-expired",expired);
     document.addEventListener("visibilitychange",visible);
     window.addEventListener("online", check);
+    window.addEventListener("bliss:android-resume", check);
     void check();
-    return()=>{window.removeEventListener("online",check);active=false;window.removeEventListener("bliss:session-expired",expired);document.removeEventListener("visibilitychange",visible);};
+    return()=>{window.removeEventListener("bliss:android-resume",check);window.removeEventListener("online",check);active=false;window.removeEventListener("bliss:session-expired",expired);document.removeEventListener("visibilitychange",visible);};
   },[location.pathname,fetch,retry,isPublic]);
   if(state==="checking")return <GlobalLoader/>;
   if(state==="banned" && location.pathname!=="/banned")return <Navigate to="/banned" replace/>;

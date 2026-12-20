@@ -362,3 +362,8 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 
 ## A1 native Android Back navigation
 - Continue mobile quality before device trust or native-only view-once. Android system Back unwinds app state, preserves the session at the root and does not bypass locks or end active calls. See [ANDROID.md](ANDROID.md#a1-native-back-navigation-december-20-2026) for behavior and outstanding physical tests. Native APK rebuild required; Ubuntu CI alone is not an Android acceptance test.
+
+
+## A1 native Android background alerts
+- Optional, session-bound FCM HTTP v1 transport with expiring/coalesced generic alert jobs, existing mute/archive/block checks, native Android notification channels, runtime permission, Settings opt-in, token reconciliation, logout/server-switch cleanup and call refresh on resume. Browser Web Push remains independent. No plaintext, identity or encryption keys sent to Google.
+- Both the APK and Go server need operator-supplied Firebase configuration; neither is enabled by default. No local tests/build or deployment requested. See [configuration and acceptance](ANDROID.md#a1-optional-native-background-notifications-december-20-2026). Next A1 increment: native camera/gallery/share handling and physical-device QA before A2/A3 trust changes; groups remain deferred.

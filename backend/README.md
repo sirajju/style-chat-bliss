@@ -188,3 +188,8 @@ systemctl --user enable --now bliss-backup.timer
 ```
 
 For recovery, decrypt into a new private directory using `gpg --decrypt snapshot.tar.gpg | tar -xf - -C /path/to/empty-directory`. Verify the database with SQLite integrity_check. Preserve the old deployment before switching systemd to the recovered files with the service stopped. The snapshot includes the executable, database, media and optional mail settings. Service settings, TLS files and browser encryption keys are separate. Keep recovery keys offline. Restoring a snapshot can restore old sessions, deleted items and push subscriptions. Review them before exposing the restored server.
+
+
+## Optional Android background alerts
+
+Set `BLISS_FCM_SERVICE_ACCOUNT_FILE` to a private service-account JSON file from the same Firebase project as the APK to enable generic FCM v1 call/message alerts. Leave unset for LAN-only operation without Firebase. Never place the key in the repository, APK, or web root. See [Android configuration and privacy/QA limitations](../docs/ANDROID.md#a1-optional-native-background-notifications-december-20-2026).
