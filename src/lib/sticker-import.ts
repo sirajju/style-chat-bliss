@@ -22,11 +22,12 @@ export type ImportedStickerPack = {
 const mimeOf = (name: string) => /\.png$/i.test(name) ? "image/png" : "image/webp";
 
 function cleanMeta(text: string, maxLen: number): string {
-  // Strip control characters and collapse whitespace for safe single-line metadata.
+  // Strip control characters, turn newlines/tabs into spaces for safe single-line metadata.
   let out = "";
   for (const ch of text) {
     const code = ch.codePointAt(0) ?? 0;
     if (code >= 0x20 && code !== 0x7f) out += ch;
+    else if (ch === "\n" || ch === "\r" || ch === "\t") out += " ";
   }
   return out.replace(/\s+/g, " ").trim().slice(0, maxLen);
 }

@@ -29,6 +29,7 @@ export function sanitizePackText(input: string): string {
   for (const ch of input) {
     const code = ch.codePointAt(0) ?? 0;
     if (code >= 0x20 && code !== 0x7f) out += ch;
+    else if (ch === "\n" || ch === "\r" || ch === "\t") out += " ";
   }
   return out.replace(/\s+/g, " ").trim();
 }
