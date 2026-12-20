@@ -120,7 +120,8 @@ func TestAndroidPairingLifecycle(t *testing.T){
     ch:=issuePairing(t,s,device,e2ee)
     _,newEnc:=pairingTestKey(t)
     if _,err:=s.db.Exec("UPDATE user_devices SET enc=? WHERE id=?",newEnc,e2ee);err!=nil{t.Fatal(err)}
-    request(t,s,"POST",pairingVerifyPath,"a",signPairingTest(t,ch,native,signing),400)
+    // Lifecycle invalidation now removes the outstanding challenge atomically.
+    request(t,s,"POST",pairingVerifyPath,"a",signPairingTest(t,ch,native,signing),409)
     ch=issuePairing(t,s,device,e2ee)
     if _,err:=s.db.Exec("UPDATE android_pairing_challenges SET expires=0 WHERE id=?",ch.ID);err!=nil{t.Fatal(err)}
     request(t,s,"POST",pairingVerifyPath,"a",signPairingTest(t,ch,native,signing),409)

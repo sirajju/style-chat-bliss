@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"strconv"
 	"time"
 )
 
@@ -34,6 +35,7 @@ type androidDeviceRow struct {
 	Attested          bool   `json:"attested"`
 	EvidenceStatus string `json:"evidenceStatus,omitempty"`
 	Revoked           bool   `json:"revoked"`
+	Expired           bool   `json:"expired"`
 	Created           int64  `json:"created"`
 	Expires           int64  `json:"expires"`
 }
@@ -59,6 +61,7 @@ CREATE TABLE IF NOT EXISTS android_devices(
  expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS android_devices_user ON android_devices(user_id,revoked,created DESC);
+CREATE INDEX IF NOT EXISTS android_devices_history ON android_devices(user_id,created DESC,id DESC);
 CREATE TABLE IF NOT EXISTS android_challenge_sessions(
  challenge_id TEXT PRIMARY KEY REFERENCES android_challenges(id) ON DELETE CASCADE,
  session_hash TEXT NOT NULL REFERENCES sessions(hash) ON DELETE CASCADE
@@ -92,7 +95,55 @@ CREATE TABLE IF NOT EXISTS android_pairing_challenges(
  used INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS android_pairing_user ON android_pairing_challenges(user_id,expires);
-CREATE INDEX IF NOT EXISTS android_pairing_expiry ON android_pairing_challenges(expires);`)
+CREATE INDEX IF NOT EXISTS android_pairing_expiry ON android_pairing_challenges(expires);
+CREATE INDEX IF NOT EXISTS android_challenges_expiry ON android_challenges(expires);
+CREATE INDEX IF NOT EXISTS android_challenge_sessions_hash ON android_challenge_sessions(session_hash);
+CREATE INDEX IF NOT EXISTS android_session_proof_device ON android_session_proof_challenges(device_id);
+CREATE INDEX IF NOT EXISTS android_session_proof_session ON android_session_proof_challenges(session_hash);
+CREATE INDEX IF NOT EXISTS android_pairing_device ON android_pairing_challenges(device_id);
+CREATE INDEX IF NOT EXISTS android_pairing_e2ee ON android_pairing_challenges(e2ee_id);
+CREATE INDEX IF NOT EXISTS android_pairing_session ON android_pairing_challenges(session_hash);
+
+CREATE TRIGGER IF NOT EXISTS android_retire_device_proofs
+ AFTER UPDATE OF revoked,expires,user_id ON android_devices
+ WHEN NEW.revoked IS NOT OLD.revoked OR NEW.expires IS NOT OLD.expires OR NEW.user_id IS NOT OLD.user_id
+ BEGIN
+  DELETE FROM android_session_proof_challenges WHERE device_id=OLD.id;
+  DELETE FROM android_pairing_challenges WHERE device_id=OLD.id;
+ END;
+CREATE TRIGGER IF NOT EXISTS android_replace_key_proofs
+ AFTER UPDATE OF public_key,device_id ON android_device_keys
+ WHEN NEW.public_key IS NOT OLD.public_key OR NEW.device_id IS NOT OLD.device_id
+ BEGIN
+  DELETE FROM android_session_proof_challenges WHERE device_id IN (OLD.device_id,NEW.device_id);
+  DELETE FROM android_pairing_challenges WHERE device_id IN (OLD.device_id,NEW.device_id);
+ END;
+CREATE TRIGGER IF NOT EXISTS android_remove_key_proofs
+ AFTER DELETE ON android_device_keys
+ BEGIN
+  DELETE FROM android_session_proof_challenges WHERE device_id=OLD.device_id;
+  DELETE FROM android_pairing_challenges WHERE device_id=OLD.device_id;
+ END;
+CREATE TRIGGER IF NOT EXISTS android_retire_e2ee_pairing
+ AFTER UPDATE OF revoked,backup,enc,sig,user_id ON user_devices
+ WHEN NEW.revoked IS NOT OLD.revoked OR NEW.backup IS NOT OLD.backup OR NEW.enc IS NOT OLD.enc
+  OR NEW.sig IS NOT OLD.sig OR NEW.user_id IS NOT OLD.user_id
+ BEGIN
+  DELETE FROM android_pairing_challenges WHERE e2ee_id=OLD.id;
+ END;
+CREATE TRIGGER IF NOT EXISTS android_retire_session_proofs
+ AFTER UPDATE OF expires,user_id ON sessions
+ WHEN NEW.expires < OLD.expires OR NEW.user_id IS NOT OLD.user_id
+ BEGIN
+  DELETE FROM android_challenges WHERE id IN (SELECT challenge_id FROM android_challenge_sessions WHERE session_hash=OLD.hash);
+  DELETE FROM android_session_proof_challenges WHERE session_hash=OLD.hash;
+  DELETE FROM android_pairing_challenges WHERE session_hash=OLD.hash;
+ END;
+CREATE TRIGGER IF NOT EXISTS android_remove_session_enrollments
+ BEFORE DELETE ON sessions
+ BEGIN
+  DELETE FROM android_challenges WHERE id IN (SELECT challenge_id FROM android_challenge_sessions WHERE session_hash=OLD.hash);
+ END;`)
 	return err
 }
 
@@ -148,9 +199,32 @@ func (s *server) androidChallenge(w http.ResponseWriter, r *http.Request, u user
 
 // androidDevices handles GET /android/devices (list caller's enrolled devices).
 func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) {
-	rows, err := s.db.QueryContext(r.Context(),
-		"SELECT d.id,d.label,d.capability_version,d.attested,d.revoked,d.created,d.expires,EXISTS(SELECT 1 FROM android_device_keys k WHERE k.device_id=d.id) FROM android_devices d WHERE d.user_id=? ORDER BY CASE WHEN d.revoked=0 AND d.expires>unixepoch() THEN 0 ELSE 1 END,d.created DESC LIMIT ?",
-		u.ID, maxAndroidDevices)
+	// Backwards-compatible active-first listing, with an optional keyset
+	// paginated retired view for explicit local cleanup of older enrollments.
+	state:=r.URL.Query().Get("state")
+	beforeCreated,beforeID:=r.URL.Query().Get("beforeCreated"),r.URL.Query().Get("beforeId")
+	if (state!="" && state!="retired") || (state!="retired" && (beforeCreated!="" || beforeID!="")) {
+		fail(w,400,"INVALID_ANDROID_DEVICE_CURSOR");return
+	}
+	query:="SELECT d.id,d.label,d.capability_version,d.attested,d.revoked,d.created,d.expires,d.expires<=unixepoch(),EXISTS(SELECT 1 FROM android_device_keys k WHERE k.device_id=d.id) FROM android_devices d WHERE d.user_id=?"
+	args:=[]any{u.ID}
+	if state=="retired" {
+		query+=" AND (d.revoked<>0 OR d.expires<=unixepoch())"
+		if beforeCreated!="" || beforeID!="" {
+			created,err:=strconv.ParseInt(beforeCreated,10,64)
+			if err!=nil || created<0 || !userStickerID.MatchString(beforeID) {
+				fail(w,400,"INVALID_ANDROID_DEVICE_CURSOR");return
+			}
+			query+=" AND (d.created<? OR (d.created=? AND d.id<?))"
+			args=append(args,created,created,beforeID)
+		}
+		query+=" ORDER BY d.created DESC,d.id DESC LIMIT ?"
+		args=append(args,maxAndroidDevices+1)
+	} else {
+		query+=" ORDER BY CASE WHEN d.revoked=0 AND d.expires>unixepoch() THEN 0 ELSE 1 END,d.created DESC,d.id DESC LIMIT ?"
+		args=append(args,maxAndroidDevices)
+	}
+	rows,err:=s.db.QueryContext(r.Context(),query,args...)
 	if err != nil {
 		fail(w, 500, "ANDROID_DEVICES_FAILED")
 		return
@@ -160,7 +234,7 @@ func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) 
 	for rows.Next() {
 		var d androidDeviceRow
 		var attested, revoked int
-		if err := rows.Scan(&d.ID, &d.Label, &d.CapabilityVersion, &attested, &revoked, &d.Created, &d.Expires, &d.KeyProofVerified); err != nil {
+		if err := rows.Scan(&d.ID, &d.Label, &d.CapabilityVersion, &attested, &revoked, &d.Created, &d.Expires, &d.Expired, &d.KeyProofVerified); err != nil {
 			fail(w, 500, "ANDROID_DEVICES_FAILED"); return
 		}
 		// Legacy rows cannot assert hardware trust before a verifier exists.
@@ -172,12 +246,32 @@ func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) 
 		fail(w, 500, "ANDROID_DEVICES_FAILED")
 		return
 	}
+	var retiredNext any
+	if state=="retired" && len(out)>maxAndroidDevices {
+		out=out[:maxAndroidDevices]
+		last:=out[len(out)-1]
+		retiredNext=map[string]any{"created":last.Created,"id":last.ID}
+	}
 	send(w, 200, map[string]any{
 		"devices":      out,
+		"retiredView": state=="retired",
+		"retiredNext": retiredNext,
 		"sessionProofAvailable": androidSessionProofAvailable(),
 		"pairingProofAvailable": androidPairingOrigin()!="",
 		"viewOnceGate": androidViewOnceEnabled(),
 	})
+}
+
+// androidDeviceStatus is a read-only, owner-scoped confirmation before
+// explicitly deleting a retired local enrollment key.
+func(s *server) androidDeviceStatus(w http.ResponseWriter,r *http.Request,u user) {
+	id:=r.PathValue("id")
+	if !userStickerID.MatchString(id) {fail(w,404,"ANDROID_DEVICE_NOT_FOUND");return}
+	var revoked,expired bool
+	err:=s.db.QueryRowContext(r.Context(),"SELECT revoked<>0,expires<=unixepoch() FROM android_devices WHERE id=? AND user_id=?",id,u.ID).Scan(&revoked,&expired)
+	if err==sql.ErrNoRows {fail(w,404,"ANDROID_DEVICE_NOT_FOUND");return}
+	if err!=nil {fail(w,500,"ANDROID_DEVICE_FAILED");return}
+	send(w,200,map[string]any{"id":id,"revoked":revoked,"expired":expired,"retired":revoked||expired})
 }
 
 // androidDevice handles DELETE /android/devices/{id} (revoke caller's Android device).

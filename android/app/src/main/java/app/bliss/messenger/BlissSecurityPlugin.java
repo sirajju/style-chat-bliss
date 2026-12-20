@@ -275,6 +275,41 @@ public class BlissSecurityPlugin extends Plugin {
         }
     }
 
+    // Inspect only the caller's bounded server-listed enrollment IDs. Do
+    // not enumerate the Keystore or expose public/private key material.
+    @PluginMethod
+    public synchronized void getDeviceProofKeyStatus(PluginCall call) {
+        JSArray ids = call.getArray("deviceIds");
+        if (ids == null || ids.length() > 10) {
+            call.reject("Invalid enrollment list.");
+            return;
+        }
+        try {
+            java.util.LinkedHashSet<String> requested = new java.util.LinkedHashSet<>();
+            for (int i = 0; i < ids.length(); i++) {
+                String id = ids.getString(i);
+                if (!id.matches("ad_[0-9a-f]{20}") || !requested.add(id)) {
+                    call.reject("Invalid enrollment ID.");
+                    return;
+                }
+            }
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            JSArray present = new JSArray();
+            for (String id : requested) {
+                String alias = "bliss_device_enroll_v2_" + id.substring(3);
+                if (ks.containsAlias(alias)) {
+                    present.put(id);
+                }
+            }
+            JSObject out = new JSObject();
+            out.put("presentDeviceIds", present);
+            call.resolve(out);
+        } catch (Exception e) {
+            call.reject("Could not check local enrollment keys.");
+        }
+    }
+
     @PluginMethod
     public synchronized void removeDeviceProofKey(PluginCall call) {
         String id = call.getString("deviceId");
