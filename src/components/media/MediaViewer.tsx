@@ -57,7 +57,7 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
   });
 
   const video = !!current?.attachment && mediaKind(current.attachment) === "video";
-  const full = useTrackedMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, false, !!current?.attachment, !video);
+  const full = useTrackedMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, false, !!current?.attachment, !video, video);
   const posterSrc = useMediaSrc(chatId, current?.id ?? "", current?.attachment ?? NONE, true, !!current?.attachment?.thumb);
   if (!current?.attachment) return null;
   const fullSrc = full.src;
@@ -121,7 +121,7 @@ export function MediaViewer({ chatId, items, startId, onClose, onDownload, rende
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
             onDoubleClick={() => !video && setZoom(z => (z.scale > 1 ? { scale: 1, x: 0, y: 0 } : { scale: 2.5, x: 0, y: 0 }))}>
             {video ? (
-              <TrackedVideo key={current.id} src={fullSrc} poster={posterSrc || undefined} preview={current.attachment.placeholder} name={current.attachment.name} progress={full.progress} />
+              <TrackedVideo key={current.id} src={fullSrc} poster={posterSrc || undefined} preview={current.attachment.placeholder} name={current.attachment.name} progress={full.progress} onFailed={full.fallback} />
             ) : (
               <LoadingMediaImage key={current.id} src={fullSrc} preview={current.attachment.placeholder} poster={posterSrc || undefined} surface="viewer" alt={current.attachment.name} progress={full.progress}
                 style={{ transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`, transition: gesture.current ? "none" : undefined }} />

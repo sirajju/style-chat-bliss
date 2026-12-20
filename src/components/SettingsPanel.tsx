@@ -7,7 +7,7 @@ import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
 
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { 
   ArrowLeft, 
   User, 
@@ -38,6 +38,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useLocation, useNavigate } from "react-router-dom";
 import type { ActivePanel } from "@/pages/Index";
 
+import { AccountIdContext } from "@/auth/Protected";
+import { chunkedVideoEnabled, setChunkedVideoEnabled } from "@/lib/video-chunks";
 import { Switch } from "@/components/ui/switch";
 
 import { useOwnProfile } from '@/hooks/use-own-profile';
@@ -55,6 +57,8 @@ interface SettingsPanelProps {
 
 export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = DEFAULT_QUICK_REACTION, onQuickReactionChange = () => {} }: SettingsPanelProps) => {
   const {theme, setTheme} = useTheme();
+  const accountId = useContext(AccountIdContext);
+  const [chunkedVideo, setChunkedVideo] = useState(() => chunkedVideoEnabled(accountId));
   const {toast} = useToast();
   const {fetch: logout, loading: loggingOut} = useAxios();
   const navigate = useNavigate();
@@ -221,6 +225,16 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
               {receipts !== null && !preview ? <Switch className="bliss-settings-switch" aria-label="Read receipts" checked={receipts} disabled={receiptsLoading} onCheckedChange={saveReceipts} /> : <span role="status" className="text-sm text-muted-foreground">{preview ? 'Sign in to configure' : receiptsError ? 'Unavailable' : 'Loading…'}</span>}
             </div>
             {receiptsError && <Button variant="outline" size="sm" disabled={receiptsLoading} onClick={() => setReceiptsRetry(n => n + 1)}>Retry read receipts</Button>}
+            {!preview && accountId && <div className="flex items-center justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <p className="font-medium">Progressive encrypted video (experimental)</p>
+                <p className="text-sm text-muted-foreground">New encrypted videos can play and seek before downloading completely. Recipients must use an updated Bliss client. Applies on this device only.</p>
+              </div>
+              <Switch className="bliss-settings-switch" aria-label="Progressive encrypted video" checked={chunkedVideo} onCheckedChange={enabled => {
+                if (setChunkedVideoEnabled(accountId, enabled)) setChunkedVideo(enabled);
+                else toast({ title: "Video preference couldn't be saved", variant: "destructive" });
+              }} />
+            </div>}
           </div>
         </div>
 

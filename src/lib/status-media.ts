@@ -1,6 +1,7 @@
 import type { AxiosRequestConfig } from "axios";
 import type { Envelope, Payload } from "./e2ee.ts";
 import { encryptBytes, fetchDecrypted, type FileKey } from "./e2ee-files.ts";
+import { CHUNKED_VIDEO_TYPES, encryptChunkedVideo } from "./video-chunks.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachment-drafts.ts";
 import type { TransferListener } from "./media-transfer.ts";
 
@@ -34,8 +35,8 @@ export function parseStatusContent(payload: Payload, mediaId?: unknown): StatusC
   if (!file || !validStatusMediaId(mediaId) || file.id !== mediaId ||
       !keyLength(file.k, 32) || !keyLength(file.iv, 12) ||
       typeof file.mime !== "string" || typeof file.size !== "number" ||
-      !validStatusFile({ type: file.mime, size: file.size })) return null;
-  return { text, media: { id: mediaId, k: file.k, iv: file.iv, mime: file.mime, size: file.size } };
+      !validStatusFile({ type: file.mime, size: file.size }) || (file.v !== undefined && (file.v !== 2 || !CHUNKED_VIDEO_TYPES.has(file.mime)))) return null;
+  return { text, media: { id: mediaId, k: file.k, iv: file.iv, mime: file.mime, size: file.size, ...(file.v === 2 ? { v: 2 as const } : {}) } };
 }
 
 type Api = (url: string, config?: AxiosRequestConfig) => Promise<{status: number; data?: unknown}>;
@@ -44,7 +45,7 @@ type Api = (url: string, config?: AxiosRequestConfig) => Promise<{status: number
  * distinct signed envelope for each explicitly chosen direct conversation.
  * The final POST atomically replaces the old status. Never auto-retry it. */
 export async function publishStatus(api: Api, wrap: (chat: string, payload: Payload) => Promise<Envelope>, options: {
-  file?: File | null; text: string; audience: string[]; signal: AbortSignal; progress: (stage: StatusStage) => void;
+  file?: File | null; text: string; audience: string[]; chunkedVideo?: boolean; signal: AbortSignal; progress: (stage: StatusStage) => void;
 }): Promise<StatusOutcome> {
   const { file, text, audience, signal, progress } = options;
   if (!validStatusText(text) || (!file && !text.trim()) || (file && !validStatusFile(file)) ||
@@ -55,7 +56,7 @@ export async function publishStatus(api: Api, wrap: (chat: string, payload: Payl
     let media: StatusMedia | undefined;
     if (file) {
       progress({ phase: "preparing" });
-      const { cipher, key } = await encryptBytes(await file.arrayBuffer());
+      const { cipher, key } = options.chunkedVideo && CHUNKED_VIDEO_TYPES.has(file.type) ? await encryptChunkedVideo(file, signal) : await encryptBytes(await file.arrayBuffer());
       if (signal.aborted) return "cancelled";
       progress({ phase: "uploading", percent: 0 });
       const uploaded = await api("/updates/blob", {
@@ -87,8 +88,9 @@ export async function publishStatus(api: Api, wrap: (chat: string, payload: Payl
 }
 
 const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
+export const statusMediaUrl = (id: string) => `${API_BASE}/updates/media/${encodeURIComponent(id)}`;
 export async function downloadStatusMedia(media: StatusMedia, signal: AbortSignal, progress?: TransferListener): Promise<Blob> {
-  const blob = await fetchDecrypted(`${API_BASE}/updates/media/${encodeURIComponent(media.id)}`, { signal, credentials: "include" }, media, media.mime, progress);
+  const blob = await fetchDecrypted(statusMediaUrl(media.id), { signal, credentials: "include" }, media, media.mime, progress, media.size);
   if (blob.size !== media.size || blob.type !== media.mime) throw Error("Status media mismatch");
   return blob;
 }

@@ -6,12 +6,14 @@
  * them, and a swapped file fails authentication.
  */
 import { useEffect, useState } from "react";
+import { decryptChunkedVideo, CHUNKED_VIDEO_TYPES } from "./video-chunks.ts";
+import { openVideoStream } from "./video-stream.ts";
 import { initialTransfer, readMediaResponse, type TransferListener, type TransferProgress } from "./media-transfer.ts";
 
 const API_BASE: string = import.meta.env?.VITE_API_BASE_URL || "/api";
 const AAD = new TextEncoder().encode("bliss-e2ee-v1 media");
 
-export interface FileKey { k: string; iv: string }
+export interface FileKey { k: string; iv: string; v?: 2 }
 
 /** What the envelope says about an attached file. */
 export interface FileInfo extends FileKey {
@@ -57,7 +59,7 @@ const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0
 const fkey = (v: unknown): FileKey | undefined => {
   const o = v as Record<string, unknown> | null;
   const k = str(o?.k, 64), iv = str(o?.iv, 32);
-  return k && iv ? { k, iv } : undefined;
+  return k && iv && (o?.v === undefined || o.v === 2) ? { k, iv, ...(o?.v === 2 ? { v: 2 as const } : {}) } : undefined;
 };
 
 /** Validates the `f` part of a decrypted payload. */
@@ -68,6 +70,7 @@ export function parseFileInfo(v: unknown): FileInfo | undefined {
   const name = Array.from(str(o.n, 200) || "file", c => c === "/" || c === "\\" || c.charCodeAt(0) < 32 ? "_" : c).join("");
   const kind = o.kind === "sticker" || o.kind === "gif" ? o.kind : undefined;
   const p = str(o.p, 8000);
+  if (key.v === 2 && (!CHUNKED_VIDEO_TYPES.has(String(o.m)) || !Number.isSafeInteger(o.s) || Number(o.s) <= 0 || Number(o.s) > 25 * 1024 * 1024 || o.once === true || kind)) return undefined;
   return {
     ...key, n: name, m: (str(o.m, 100) || "application/octet-stream").toLowerCase(), s: num(o.s) || 0,
     w: num(o.w), h: num(o.h), d: num(o.d), p: p && /^[A-Za-z0-9+/=]+$/.test(p) ? p : undefined,
@@ -90,7 +93,7 @@ export function mergeFileInfo<A extends E2EEAttachment>(att: A, f: FileInfo): A 
     width: f.w, height: f.h, duration: f.d, waveform: f.wf,
     placeholder: f.p && !att.viewOnce ? "data:image/jpeg;base64," + f.p : undefined,
     thumb: !!f.th && !!att.thumb, kind: att.kind ?? f.kind,
-    e2ee: { file: { k: f.k, iv: f.iv }, thumb: att.thumb ? f.th : undefined, info: f },
+    e2ee: { file: { k: f.k, iv: f.iv, ...(f.v === 2 ? { v: 2 as const } : {}) }, thumb: att.thumb ? f.th : undefined, info: f },
   };
 }
 
@@ -109,12 +112,12 @@ function rawUrl(chatId: string, messageId: string, thumb: boolean) {
 }
 
 /** Downloads and decrypts; the Blob gets the real type only if it is displayable. */
-export async function fetchDecrypted(url: string, init: RequestInit, fk: FileKey, mime?: string, progress?: TransferListener): Promise<Blob> {
+export async function fetchDecrypted(url: string, init: RequestInit, fk: FileKey, mime?: string, progress?: TransferListener, size?: number): Promise<Blob> {
   const r = await fetch(url, { credentials: "same-origin", cache: "no-store", ...init });
   const cipher = await readMediaResponse(r, progress);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   progress?.({ phase: "decrypting", loaded: cipher.byteLength });
-  const plain = await decryptBytes(cipher, fk);
+  const plain = fk.v === 2 ? await decryptChunkedVideo(cipher, fk, size ?? 0, init.signal ?? undefined) : await decryptBytes(cipher, fk);
   if (init.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   return new Blob([plain], { type: mime && INLINE_TYPES.has(mime) ? mime : "application/octet-stream" });
 }
@@ -125,7 +128,7 @@ export function decryptedMedia(chatId: string, messageId: string, att: E2EEAttac
   if (att.viewOnce) return Promise.reject(new Error("view once media requires its dedicated route"));
   const fk = thumb ? att.e2ee?.thumb : att.e2ee?.file;
   if (!fk) return Promise.reject(new Error("not readable here"));
-  return fetchDecrypted(rawUrl(chatId, messageId, thumb), { signal: options.signal }, fk, thumb ? "image/jpeg" : att.mime, options.progress);
+  return fetchDecrypted(rawUrl(chatId, messageId, thumb), { signal: options.signal }, fk, thumb ? "image/jpeg" : att.mime, options.progress, thumb ? undefined : att.size);
 }
 
 type MediaEntry = { url: Promise<string>; big: boolean; progress: TransferProgress | null; listeners: Set<TransferListener> };
@@ -145,7 +148,7 @@ function remember(key: string, entry: MediaEntry) {
 
 function mediaEntry(chatId: string, messageId: string, att: E2EEAttachment, thumb: boolean): MediaEntry {
   const fileKey = thumb ? att.e2ee?.thumb : att.e2ee?.file;
-  const key = JSON.stringify([chatId, messageId, thumb, fileKey?.k, fileKey?.iv]);
+  const key = JSON.stringify([chatId, messageId, thumb, fileKey?.k, fileKey?.iv, fileKey?.v, att.size]);
   const hit = urls.get(key);
   if (hit) { urls.delete(key); urls.set(key, hit); return hit; }
   const entry: MediaEntry = { url: Promise.resolve(""), big: !thumb && att.size > 512 * 1024, progress: initialTransfer, listeners: new Set() };
@@ -166,18 +169,21 @@ export function decryptedUrl(chatId: string, messageId: string, att: E2EEAttachm
   return att.viewOnce ? Promise.reject(new Error("view once")) : mediaEntry(chatId, messageId, att, thumb).url;
 }
 
-type TrackedSource = { src: string | null; progress: TransferProgress | null };
+type TrackedSource = { src: string | null; progress: TransferProgress | null; fallback?: () => void };
 /** Native URLs for ordinary media preserve lazy image loads and streaming video.
  * The full-screen plain photo can opt into a single tracked, abortable fetch.
  * Only encrypted content uses the existing shared decrypted URL cache. */
-export function useTrackedMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true, trackPlain = false): TrackedSource {
+export function useTrackedMediaSrc(chatId: string, messageId: string, att: E2EEAttachment, thumb = false, enabled = true, trackPlain = false, streamVideo = false): TrackedSource {
   const encrypted = !!att.encrypted;
   const allowed = enabled && !att.viewOnce;
   const tracked = encrypted || trackPlain;
   const [resolved, setResolved] = useState<{ request: string; value: TrackedSource } | null>(null);
   const fileKey = thumb ? att.e2ee?.thumb : att.e2ee?.file;
   const fk = fileKey?.k;
-  const request = JSON.stringify([chatId, messageId, thumb, fk, fileKey?.iv, encrypted, trackPlain, allowed]);
+  const identity = JSON.stringify([chatId, messageId, thumb, fk, fileKey?.iv, fileKey?.v, att.size, att.mime, encrypted, trackPlain, allowed, streamVideo]);
+  const [fallbackFor, setFallbackFor] = useState("");
+  const streaming = streamVideo && !thumb && fileKey?.v === 2 && !!att.mime && CHUNKED_VIDEO_TYPES.has(att.mime) && fallbackFor !== identity;
+  const request = JSON.stringify([identity, streaming]);
   useEffect(() => {
     if (!allowed || !tracked) { setResolved(null); return; }
     let live = true;
@@ -187,6 +193,24 @@ export function useTrackedMediaSrc(chatId: string, messageId: string, att: E2EEA
     const failed = () => publish({ src: null, progress: null });
     if (encrypted) {
       if (!fk) { failed(); return; }
+      // Version 2 playback is scoped to this viewer; close cancels reads
+      // and releases its virtual URL. Full download remains a safe fallback.
+      if (!thumb && fileKey?.v === 2) {
+        const controller = new AbortController();
+        progress(initialTransfer);
+        void (async () => {
+          if (streaming && att.mime) {
+            const src = await openVideoStream({ url: rawUrl(chatId, messageId, false), key: fileKey, size: att.size, mime: att.mime }, controller.signal);
+            if (!live || controller.signal.aborted) return;
+            if (src) { publish({ src, progress: null, fallback: () => setFallbackFor(identity) }); return; }
+          }
+          const blob = await decryptedMedia(chatId, messageId, att, false, { signal: controller.signal, progress });
+          if (!live || controller.signal.aborted) return;
+          localUrl = URL.createObjectURL(blob);
+          publish({ src: localUrl, progress: null });
+        })().catch(failed);
+        return () => { live = false; controller.abort(); if (localUrl) URL.revokeObjectURL(localUrl); };
+      }
       const entry = mediaEntry(chatId, messageId, att, thumb);
       if (entry.progress) progress(entry.progress);
       entry.listeners.add(progress);

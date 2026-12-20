@@ -206,7 +206,7 @@ func (s *server) downloadAttachment(w http.ResponseWriter, r *http.Request, u us
 	defer releaseAttachment()
 	var name, mediaID string
 	var data []byte
-	if s.db.QueryRowContext(r.Context(), "SELECT a.name,COALESCE(a.media_id,''),a.data FROM message_attachments a JOIN messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND a.view_once=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?)", r.PathValue("message"), chat, u.ID).Scan(&name, &mediaID, &data) != nil {
+	if s.db.QueryRowContext(r.Context(), "SELECT a.name,COALESCE(a.media_id,''),a.data FROM message_attachments a JOIN messages m ON m.id=a.message_id WHERE m.id=? AND m.chat_id=? AND m.deleted=0 AND (m.expires_at IS NULL OR m.expires_at>unixepoch()) AND a.view_once=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.message_id=m.id AND h.user_id=?)", r.PathValue("message"), chat, u.ID).Scan(&name, &mediaID, &data) != nil {
 		fail(w, 404, "ATTACHMENT_NOT_FOUND")
 		return
 	}

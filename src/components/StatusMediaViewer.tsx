@@ -3,7 +3,8 @@ import { Image, Video, LoaderCircle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { PackedEmojiText } from "./emoji/PackedEmoji";
-import { downloadStatusMedia, type StatusMedia } from "@/lib/status-media";
+import { downloadStatusMedia, statusMediaUrl, type StatusMedia } from "@/lib/status-media";
+import { openVideoStream } from "@/lib/video-stream";
 import { initialTransfer, transferLabel, transferPercent, type TransferProgress } from "@/lib/media-transfer";
 
 export function StatusMediaViewer({ name, created, media, caption }: { name: string; created: number; media: StatusMedia; caption: string }) {
@@ -11,10 +12,11 @@ export function StatusMediaViewer({ name, created, media, caption }: { name: str
   const [retry, setRetry] = useState(0);
   const [source, setSource] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [fullDownload, setFullDownload] = useState(false);
   const [progress, setProgress] = useState<TransferProgress>(initialTransfer);
   const video = media.mime.startsWith("video/");
   const expiry = (created + 86400) * 1000;
-  const { id, mime, size, k, iv } = media;
+  const { id, mime, size, k, iv, v } = media;
 
   useEffect(() => {
     if (!open) return;
@@ -31,13 +33,19 @@ export function StatusMediaViewer({ name, created, media, caption }: { name: str
     setSource(null);
     setFailed(false);
     setProgress(initialTransfer);
-    void downloadStatusMedia({ id, mime, size, k, iv }, controller.signal, value => {
-      if (live && !controller.signal.aborted) setProgress(value);
-    }).then(blob => {
+    void (async () => {
+      if (v === 2 && video && !fullDownload) {
+        const stream = await openVideoStream({ url: statusMediaUrl(id), key: { k, iv, v }, size, mime }, controller.signal);
+        if (!live || controller.signal.aborted || Date.now() >= expiry) return;
+        if (stream) { setSource(stream); return; }
+      }
+      const blob = await downloadStatusMedia({ id, mime, size, k, iv, v }, controller.signal, value => {
+        if (live && !controller.signal.aborted) setProgress(value);
+      });
       if (!live || controller.signal.aborted || Date.now() >= expiry) return;
       objectUrl = URL.createObjectURL(blob);
       setSource(objectUrl);
-    }, () => {
+    })().catch(() => {
       if (live && !controller.signal.aborted) setFailed(true);
     });
     return () => {
@@ -47,14 +55,14 @@ export function StatusMediaViewer({ name, created, media, caption }: { name: str
       document.removeEventListener("visibilitychange", checkExpiry);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [open, retry, expiry, id, mime, size, k, iv]);
+  }, [open, retry, expiry, id, mime, size, k, iv, v, video, fullDownload]);
 
   const percent = transferPercent(progress);
   const Icon = video ? Video : Image;
   return <Dialog open={open} onOpenChange={value => {
     if (value && Date.now() >= expiry) return;
     setOpen(value);
-    if (!value) { setSource(null); setFailed(false); }
+    if (!value) { setSource(null); setFailed(false); setFullDownload(false); }
   }}>
     <DialogTrigger asChild>
       <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" aria-label={`View ${name}'s ${video ? "video" : "photo"} status`}>
@@ -75,7 +83,7 @@ export function StatusMediaViewer({ name, created, media, caption }: { name: str
           <LoaderCircle aria-hidden="true" className="h-7 w-7 animate-spin motion-reduce:animate-none" />
           <span>{transferLabel(progress)}</span>
           {percent !== undefined && <progress className="w-44 accent-emerald-500" value={percent} max={100} aria-label="Status download progress" />}
-        </div> : video ? <video src={source} controls playsInline preload="metadata" className="h-full w-full object-contain" aria-label="Video status" onError={() => setFailed(true)} /> :
+        </div> : video ? <video src={source} controls playsInline preload="metadata" className="h-full w-full object-contain" aria-label="Video status" onError={() => { if (source.startsWith("/bliss-video/") && !fullDownload) { setSource(null); setFullDownload(true); } else setFailed(true); }} /> :
           <img src={source} alt={caption || "Photo status"} className="h-full w-full object-contain" onError={() => setFailed(true)} />}
       </div>
       {caption && <p className="max-h-[24dvh] overflow-y-auto whitespace-pre-wrap break-words text-sm"><PackedEmojiText text={caption} /></p>}

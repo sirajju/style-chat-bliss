@@ -10,6 +10,7 @@ import type { Envelope } from "@/lib/e2ee";
 import type { Chat } from "@/pages/Index";
 import { activePeerStatusCount, activeStatus } from "@/lib/status-indicator";
 import { publishStatus, STATUS_MEDIA_TYPES, validStatusFile, validStatusText, type StatusContent, type StatusStage } from "@/lib/status-media";
+import { chunkedVideoEnabled } from "@/lib/video-chunks";
 import { formatSize } from "@/lib/media";
 import { StatusMediaViewer } from "./StatusMediaViewer";
 
@@ -130,7 +131,7 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
         }
       } else {
         const outcome = await publishStatus(fetch, (id, payload) => e2ee.encryptStatus(id, payload), {
-          file, text, audience, signal: controller.signal, progress: setStage,
+          file, text, audience, chunkedVideo: chunkedVideoEnabled(e2ee.currentUser()), signal: controller.signal, progress: setStage,
         });
         if (outcome !== "sent") {
           if (outcome === "uncertain") {

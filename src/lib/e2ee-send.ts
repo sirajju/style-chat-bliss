@@ -2,6 +2,7 @@ import type { AxiosRequestConfig } from "axios";
 import { e2ee } from "./e2ee-client";
 import { encryptBytes, type FileInfo, type FileKey } from "./e2ee-files";
 import type { MediaMeta } from "./media-meta";
+import { CHUNKED_VIDEO_TYPES, chunkedVideoEnabled, encryptChunkedVideo } from "./video-chunks";
 import { MAX_ATTACHMENT_BYTES, validCaption } from "./attachment-drafts";
 
 type Api = (url: string, config?: AxiosRequestConfig) => Promise<{ status: number; data: any }>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -42,8 +43,11 @@ async function uploadBlob(api: Api, chatId: string, data: Uint8Array, opts: Opti
 async function sendEncrypted(api: Api, chatId: string, file: OutgoingFile, opts: Options): Promise<SendResult> {
   if (opts.signal?.aborted) return aborted();
   if (!validCaption(file.caption || "") || (file.viewOnce && !!file.caption?.trim())) return { status: 400, data: { code: "INVALID_CAPTION" } };
-  const plain = new Uint8Array(await file.data.arrayBuffer());
-  const { cipher, key } = await encryptBytes(plain);
+  const mime = (file.mime || file.data.type || "application/octet-stream").split(";")[0].toLowerCase();
+  const chunked = !file.viewOnce && !file.kind && CHUNKED_VIDEO_TYPES.has(mime) && chunkedVideoEnabled(e2ee.currentUser());
+  const { cipher, key } = chunked
+    ? await encryptChunkedVideo(file.data.slice(0, file.data.size, mime), opts.signal)
+    : await encryptBytes(await file.data.arrayBuffer());
   if (opts.signal?.aborted) return aborted();
   let thumbId: string | undefined, thumbKey: FileKey | undefined;
   if (file.meta?.thumb && !file.viewOnce) {
@@ -58,7 +62,7 @@ async function sendEncrypted(api: Api, chatId: string, file: OutgoingFile, opts:
   if (opts.signal?.aborted) return aborted();
   const meta = file.viewOnce ? {} : file.meta || {};
   const info: FileInfo = {
-    ...key, n: file.name, m: (file.mime || file.data.type || "application/octet-stream").split(";")[0].toLowerCase(), s: plain.byteLength,
+    ...key, n: file.name, m: mime, s: file.data.size,
     w: meta.width ? Math.round(meta.width) : undefined, h: meta.height ? Math.round(meta.height) : undefined,
     d: meta.duration ? Math.round(meta.duration) : undefined, p: meta.placeholder, wf: meta.waveform,
     th: thumbKey, kind: file.kind, once: file.viewOnce || undefined,

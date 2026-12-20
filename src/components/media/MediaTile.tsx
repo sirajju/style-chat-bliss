@@ -26,7 +26,7 @@ export function MediaTile({ chatId, messageId, attachment, onOpen, box, overlay,
   // Photos without a thumbnail load the original (bounded by the 25 MB upload limit).
   const thumb = useTrackedMediaSrc(chatId, messageId, attachment, true, !!attachment.thumb);
   const full = useTrackedMediaSrc(chatId, messageId, attachment, false, !attachment.thumb && !video);
-  const videoTransfer = useTrackedMediaSrc(chatId, messageId, attachment, false, playing);
+  const videoTransfer = useTrackedMediaSrc(chatId, messageId, attachment, false, playing, false, true);
   const image = attachment.thumb ? thumb : full;
   const src = video && !attachment.thumb ? "" : image.src;
   const label = `${video ? "Video" : "Photo"}: ${attachment.name}`;
@@ -34,7 +34,7 @@ export function MediaTile({ chatId, messageId, attachment, onOpen, box, overlay,
   if (playing) {
     return (
       <div data-media-frame className="relative max-w-full overflow-hidden rounded-xl bg-muted" style={size}>
-        <TrackedVideo key={messageId} src={videoTransfer.src} poster={src || undefined} preview={attachment.viewOnce ? undefined : attachment.placeholder} name={label} progress={videoTransfer.progress} surface="theme" />
+        <TrackedVideo key={messageId} src={videoTransfer.src} poster={src || undefined} preview={attachment.viewOnce ? undefined : attachment.placeholder} name={label} progress={videoTransfer.progress} onFailed={videoTransfer.fallback} surface="theme" />
         <button type="button" aria-label="Open full screen" onClick={() => onOpen(messageId)}
           className="absolute right-2 top-2 z-20 grid h-11 w-11 place-items-center rounded-full bg-black/70 text-white hover:bg-black/75 focus-visible:outline focus-visible:outline-2">
           <Maximize2 className="h-4 w-4" />
