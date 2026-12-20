@@ -29,8 +29,8 @@ func TestVault(t *testing.T) {
 
 	// Validation: bad id, too few iterations, invalid base64.
 	request(t, s, "PUT", "/vault/bad", "a", payload, 400)
-	request(t, s, "PUT", "/vault/vn_0123456789abcdef", fmt.Sprintf(`{"salt":"%s","iterations":1000,"nonce":"%s","ciphertext":"%s"}`, salt, nonce, ct), 400)
-	request(t, s, "PUT", "/vault/vn_0123456789abcdef", `{"salt":"!!!","iterations":300000,"nonce":"`+nonce+`","ciphertext":"`+ct+`"}`, 400)
+	request(t, s, "PUT", "/vault/vn_0123456789abcdef", "a", fmt.Sprintf(`{"salt":"%s","iterations":1000,"nonce":"%s","ciphertext":"%s"}`, salt, nonce, ct), 400)
+	request(t, s, "PUT", "/vault/vn_0123456789abcdef", "a", `{"salt":"!!!","iterations":300000,"nonce":"`+nonce+`","ciphertext":"`+ct+`"}`, 400)
 
 	// Create encrypted note for user a.
 	request(t, s, "PUT", "/vault/vn_0123456789abcdef", "a", payload, 201)
