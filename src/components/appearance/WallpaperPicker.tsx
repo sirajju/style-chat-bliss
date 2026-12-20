@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ImagePlus, Loader2, X } from "lucide-react";
+import { Check, ImagePlus, Loader2, RotateCcw, X } from "lucide-react";
 import { useTheme, type Wallpaper } from "@/contexts/ThemeContext";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { GRADIENTS, WALLPAPER_COLORS, prepareWallpaper, wallpaperUrl } from "@/lib/appearance";
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import { ChatWallpaper, DoodlePattern } from "./ChatWallpaper";
+import { CHAT_ACCENTS, getChatAccent, setChatAccent, type ChatAccent } from "@/lib/chat-appearance";
 
 const same = (a?: Wallpaper, b?: Wallpaper) => !!a && !!b && a.kind === b.kind && (a.value || "") === (b.value || "");
 
@@ -20,6 +21,17 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
   const [uploading, setUploading] = useState(false);
   const override = chatId ? appearance.chatWallpapers?.[chatId] : undefined;
   const current = override ?? appearance.wallpaper;
+  const [chatAccent, setLocalChatAccent] = useState<ChatAccent | null>(() => getChatAccent(chatId));
+
+  useEffect(() => {
+    setLocalChatAccent(getChatAccent(chatId));
+  }, [chatId]);
+
+  const chooseChatAccent = (accent: ChatAccent | null) => {
+    if (!chatId) return;
+    setChatAccent(chatId, accent);
+    setLocalChatAccent(accent);
+  };
 
   useEffect(() => {
     if (!signedIn) return;
@@ -119,6 +131,40 @@ export function WallpaperPicker({ chatId, signedIn = true }: { chatId?: string; 
             onChange={e => choose({ ...current, dim: e.target.valueAsNumber })} />
           <span className="w-9 text-right tabular-nums text-muted-foreground">{current.dim}%</span>
         </label>
+      )}
+      {chatId && (
+        <div className="space-y-2 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">Bubble colour</p>
+              <p className="text-xs text-muted-foreground">Saved for this chat on this device.</p>
+            </div>
+            {chatAccent && (
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => chooseChatAccent(null)}>
+                <RotateCcw className="mr-1 h-3 w-3" /> Reset
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Chat bubble colour">
+            {CHAT_ACCENTS.map(a => {
+              const selected = (chatAccent ?? appearance.accent) === a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={a.label}
+                  title={a.label}
+                  onClick={() => chooseChatAccent(a.id)}
+                  className={`grid h-7 w-7 place-items-center rounded-full ${a.swatch} text-white ${selected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : "opacity-80 hover:opacity-100"}`}
+                >
+                  {selected && <Check className="h-3.5 w-3.5" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
     </div>
   );

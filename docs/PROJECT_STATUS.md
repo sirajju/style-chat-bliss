@@ -537,11 +537,11 @@ The following three product priorities replace the old product ordering. Work in
 |---:|---|---|
 | P2.1 | Photo and video stories | Implemented; single active encrypted text/photo/video, explicit audience, preview/caption, progress, authorized retrieval and expiry cleanup. Await exact CI and isolated browser/physical acceptance. |
 | P2.2 | Encrypted video streaming and seeking | Implemented experimentally; opt-in v2 chunk writes, authenticated range playback, full-download fallback. Test and physical acceptance pending; leave new writes off by default. |
-| P2.3 | Custom sticker packs | Implemented in development; owner-scoped packs with attribution, reorder, archive import/export and delete. Go CI, frontend tests, build and browser/physical acceptance pending. Save-received stickers already exist. |
-| P2.4 | Voice message transcription | Pending; optional local inference, accurate language/availability disclosure, no external transmission by default and consent before any remote service. |
-| P2.5 | Advanced media gallery | Pending; type/date/name filters, pagination, loading/error states, keyboard and touch, exclude private/expired/view-once items. |
-| P2.6 | Per-chat appearance | Pending; per-chat wallpapers and bubble colours, contrast and reset, device/account scope explicit. Preserve existing global/chat wallpaper choices. |
-| P2.7 | Custom notification sounds | Pending; per-conversation choices, consent/autoplay restrictions, muted and OS notification settings respected. |
+| P2.3 | Custom sticker packs | Implemented in development (`a8726bc`, CI green); owner-scoped packs with attribution, reorder, archive import/export, atomic add, streaming inflate cap and delete. Browser/physical acceptance pending. |
+| P2.4 | Voice message transcription | Implemented in development; opt-in browser speech engine disclosure, device-local storage, copy/delete, no external upload. Browser/physical acceptance pending. |
+| P2.5 | Advanced media gallery | Implemented in development; type/date/name filters, pagination, excludes deleted/errored/view-once/sticker items. Integration trigger & browser acceptance pending. |
+| P2.6 | Per-chat appearance | Implemented in development; per-chat bubble colour override alongside existing per-chat wallpapers, device-local scope with reset. Live bubble application & browser acceptance pending. |
+| P2.7 | Custom notification sounds | Implemented in development; 5 locally synthesized Web Audio chimes + silent, global & per-chat overrides, respects mute & autoplay. Browser/physical acceptance pending. |
 
 ### P3 — Distinctive Bliss features
 

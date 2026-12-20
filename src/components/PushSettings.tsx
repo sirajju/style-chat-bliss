@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAxios } from "@/hooks/use-axios";
 import { Switch } from "./ui/switch";
+import { SoundPicker } from "./notifications/SoundPicker";
 
 export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
   const { fetch } = useAxios();
@@ -96,6 +97,9 @@ export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
           {error}
         </p>
       )}
+      <div className="pt-2">
+        <SoundPicker />
+      </div>
     </div>
   );
 }

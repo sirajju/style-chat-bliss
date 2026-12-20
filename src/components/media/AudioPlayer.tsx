@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Mic, Pause, Play, Music } from "lucide-react";
+import { Captions, Copy, Mic, Pause, Play, Music, Trash2 } from "lucide-react";
 import { Attachment, decodeWaveform, formatDuration, markPlayed, wasPlayed } from "@/lib/media";
 import { useMediaSrc } from "@/lib/e2ee-files";
 import type { Message } from "@/pages/Index";
 import { MessageMetadata } from "../MessageMetadata";
+import { getLocalSpeechSupport, getSavedTranscript, removeTranscript, saveTranscript } from "@/lib/voice-transcript";
 
 const SPEEDS = [1, 1.5, 2];
 const PLAY_EVENT = "bliss:audio-play";
@@ -26,7 +27,74 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
   const [speed, setSpeed] = useState(1);
   const [played, setPlayed] = useState(() => wasPlayed(messageId));
   const [error, setError] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [transcript, setTranscript] = useState<string>(() => getSavedTranscript(messageId)?.text || "");
+  const [listening, setListening] = useState(false);
+  const [transcriptNotice, setTranscriptNotice] = useState("");
   const voice = /^voice-/.test(attachment.name) || !!attachment.waveform;
+
+  const startLocalTranscript = () => {
+    setShowTranscript(true);
+    const support = getLocalSpeechSupport();
+    if (!support.available) {
+      setTranscriptNotice(support.reason);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setTranscriptNotice(support.reason);
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = navigator.language || "en-US";
+      rec.interimResults = false;
+      rec.continuous = false;
+      setListening(true);
+      setTranscriptNotice("Listening via browser speech engine… play the voice note or speak clearly.");
+      rec.onresult = e => {
+        const parts: string[] = [];
+        for (let i = 0; i < e.results.length; i++) {
+          const t = e.results[i]?.[0]?.transcript;
+          if (t) parts.push(t);
+        }
+        const saved = saveTranscript(messageId, parts.join(" "), rec.lang);
+        if (saved) setTranscript(saved.text);
+        setTranscriptNotice("Saved on this device only.");
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setTranscriptNotice("Couldn't transcribe right now. Check microphone permission or browser support.");
+      };
+      rec.onend = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
+      setTranscriptNotice("Couldn't start browser speech recognition.");
+    }
+  };
   const bars = useMemo(() => {
     const w = decodeWaveform(attachment.waveform);
     return w.length ? w : Array.from({ length: 40 }, (_, i) => 0.25 + 0.2 * Math.abs(Math.sin(i * 1.7)));
@@ -94,6 +162,46 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
         </span>
         <MessageMetadata message={message} className="ml-auto" />
       </div>
+      {voice && (
+        <div className="col-span-3 mt-1 border-t border-current/10 pt-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => (showTranscript ? setShowTranscript(false) : startLocalTranscript())}
+              className="inline-flex items-center gap-1 text-[11px] font-medium opacity-80 hover:opacity-100 focus-visible:outline focus-visible:outline-2"
+            >
+              <Captions className="h-3 w-3" />
+              {listening ? "Listening…" : showTranscript ? "Hide transcript" : transcript ? "Show transcript" : "Transcribe"}
+            </button>
+            {showTranscript && transcript && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Copy transcript"
+                  onClick={() => { void navigator.clipboard?.writeText(transcript).catch(() => {}); }}
+                  className="inline-flex items-center text-[11px] opacity-75 hover:opacity-100"
+                >
+                  <Copy className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Delete transcript"
+                  onClick={() => { removeTranscript(messageId); setTranscript(""); setTranscriptNotice(""); }}
+                  className="inline-flex items-center text-[11px] opacity-75 hover:opacity-100"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              </>
+            )}
+          </div>
+          {showTranscript && (
+            <div className="mt-1 space-y-0.5 text-xs">
+              {transcript && <p className="whitespace-pre-wrap break-words opacity-95">{transcript}</p>}
+              {transcriptNotice && <p className="text-[11px] opacity-70">{transcriptNotice}</p>}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
