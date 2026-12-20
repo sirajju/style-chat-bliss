@@ -33,16 +33,16 @@ export function SoundPicker({ chatId, muted = false }: { chatId?: string; muted?
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-border p-3">
-      <div className="flex items-center justify-between gap-2">
+    <div className="space-y-2.5">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <h4 className="text-sm font-medium">{chatId ? "Chat notification sound" : "Notification sound"}</h4>
+          <h4 className="text-sm font-medium text-foreground">{chatId ? "Notification sound" : "Default notification sound"}</h4>
           <p className="text-xs text-muted-foreground">
-            Saved on this device. {muted ? "This chat is currently muted." : "Plays softly when allowed by your browser."}
+            Saved on this device. {muted ? "This chat is muted." : "Synthesized locally — no external audio files."}
           </p>
         </div>
         {chatId && selected !== null && (
-          <Button type="button" variant="ghost" size="sm" onClick={reset} className="h-7 px-2 text-xs">
+          <Button type="button" variant="ghost" size="sm" onClick={reset} className="min-h-8 shrink-0 px-2 text-xs">
             <RotateCcw className="mr-1 h-3 w-3" /> Default
           </Button>
         )}
@@ -57,7 +57,7 @@ export function SoundPicker({ chatId, muted = false }: { chatId?: string; muted?
               role="radio"
               aria-checked={active}
               onClick={() => choose(s.id)}
-              className={`flex items-center justify-between gap-1 rounded-md border px-2.5 py-2 text-xs font-medium ${active ? "border-emerald-600 bg-emerald-600/10 text-foreground" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+              className={`bliss-row-focus flex min-h-10 items-center justify-between gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${active ? "border-[var(--bliss-focus)] bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]" : "border-border text-muted-foreground hover:bg-muted hover:text-foreground"}`}
             >
               <span className="truncate">{s.label}</span>
               {s.id === "mute" ? <VolumeX className="h-3.5 w-3.5 shrink-0" /> : <Volume2 className="h-3.5 w-3.5 shrink-0" />}
@@ -65,7 +65,6 @@ export function SoundPicker({ chatId, muted = false }: { chatId?: string; muted?
           );
         })}
       </div>
-      <p className="text-[11px] text-muted-foreground">Generated locally with Web Audio — no external sound files are downloaded.</p>
     </div>
   );
 }

@@ -399,7 +399,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   }
 
   return (
-    <div ref={root} data-accent={chatAccent || undefined} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+    <div ref={root} data-chat-accent={chatAccent || undefined} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}

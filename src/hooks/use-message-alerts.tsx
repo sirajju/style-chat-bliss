@@ -3,6 +3,7 @@ import { isMuted } from "@/components/ChatPrefsMenu";
 import type { Chat } from "@/pages/Index";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
+import { playNotificationSound } from "@/lib/notification-sounds";
 
 type Mode = "off" | "app" | "desktop";
 const supported = () => window.isSecureContext && "Notification" in window;
@@ -86,6 +87,7 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
       if (id <= (previous.current.get(chat.id) ?? 0n)) continue;
       previous.current.set(chat.id, id);
       if (!ready.current || !chat.unreadCount || mode === "off" || chat.archived || isMuted(chat)) continue;
+      playNotificationSound(chat.id, { muted: isMuted(chat) });
       if (document.hidden) {
         if (mode !== "desktop") continue;
         try {

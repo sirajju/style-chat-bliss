@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Download, Lock, Plus, ShieldCheck, Trash2, Unlock } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Download, Lock, Plus, ShieldCheck, Trash2, Unlock, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,31 +11,40 @@ import {
   makeVaultNoteId,
   MAX_VAULT_BODY_CHARS,
   MAX_VAULT_TITLE_CHARS,
+  parseVaultBackup,
   serializeVaultBackup,
   validateVaultPassphrase,
   type VaultEncryptedNote,
   type VaultNotePlain,
 } from "@/lib/vault";
 
-/** P3.1 — Bliss Vault UI: passphrase-locked private notes with encrypted backup & wipe. */
+/** P3.1 — Bliss Vault: passphrase-locked encrypted notes inside the Settings Vault dialog. */
 export function BlissVault({ ownerId }: { ownerId: string }) {
   const { fetch } = useAxios();
   const { toast } = useToast();
+  const restoreInput = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<VaultEncryptedNote[]>([]);
   const [notes, setNotes] = useState<VaultNotePlain[]>([]);
   const [passphrase, setPassphrase] = useState("");
   const [unlockedKey, setUnlockedKey] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirmWipe, setConfirmWipe] = useState(false);
   const [editing, setEditing] = useState<{ id: string; title: string; body: string } | null>(null);
 
   const loadEncrypted = useCallback(async () => {
-    const r = await fetch("/vault");
-    if (r.status === 200 && Array.isArray(r.data)) {
-      const list = r.data as VaultEncryptedNote[];
-      setRows(list);
-      return list;
+    setLoading(true);
+    try {
+      const r = await fetch("/vault");
+      if (r.status === 200 && Array.isArray(r.data)) {
+        const list = r.data as VaultEncryptedNote[];
+        setRows(list);
+        return list;
+      }
+      return [] as VaultEncryptedNote[];
+    } finally {
+      setLoading(false);
     }
-    return [] as VaultEncryptedNote[];
   }, [fetch]);
 
   useEffect(() => {
@@ -79,6 +88,7 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
     setUnlockedKey(null);
     setNotes([]);
     setEditing(null);
+    setConfirmWipe(false);
   };
 
   const saveNote = async () => {
@@ -95,7 +105,7 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
           ...list.filter(x => x.id !== editing.id),
         ]);
         setEditing(null);
-        toast({ title: "Saved to Vault" });
+        toast({ title: "Saved to Bliss Vault" });
       } else {
         toast({ title: r.status === 409 ? "Vault is full (200 notes)" : "Couldn't save note", variant: "destructive" });
       }
@@ -137,9 +147,39 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
     toast({ title: "Encrypted backup exported", description: "Keep your vault passphrase safe to restore it later." });
   };
 
+  const restoreBackup = async (file: File) => {
+    setBusy(true);
+    try {
+      const text = await file.text();
+      const parsed = parseVaultBackup(text);
+      if (!parsed.ok || !parsed.value) {
+        toast({ title: "Couldn't restore backup", description: parsed.error || "Invalid backup file.", variant: "destructive" });
+        return;
+      }
+      let ok = 0, failed = 0;
+      for (const note of parsed.value.notes) {
+        const r = await fetch(`/vault/${encodeURIComponent(note.id)}`, {
+          method: "PUT",
+          data: { salt: note.salt, iterations: note.iterations, nonce: note.nonce, ciphertext: note.ciphertext },
+        });
+        if (r.status === 200 || r.status === 201) ok++;
+        else failed++;
+      }
+      await loadEncrypted();
+      lock();
+      toast({
+        title: ok ? `Restored ${ok} encrypted note${ok === 1 ? "" : "s"}` : "No notes restored",
+        description: failed ? `${failed} couldn't be imported. Unlock to view restored notes.` : "Unlock with the backup's passphrase to read them.",
+        variant: ok ? undefined : "destructive",
+      });
+    } catch {
+      toast({ title: "Couldn't read backup file", variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const wipeVault = async () => {
-    if (!rows.length) return;
-    if (!window.confirm("Permanently delete all encrypted notes in your Bliss Vault? This cannot be undone.")) return;
     setBusy(true);
     try {
       const r = await fetch("/vault", { method: "DELETE" });
@@ -147,6 +187,7 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
         setRows([]);
         setNotes([]);
         setEditing(null);
+        setConfirmWipe(false);
         toast({ title: "Vault wiped" });
       } else {
         toast({ title: "Couldn't wipe vault", variant: "destructive" });
@@ -157,65 +198,69 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
   };
 
   return (
-    <div className="space-y-4 rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2">
-          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
-          <div>
-            <h3 className="text-sm font-semibold">Bliss Vault</h3>
-            <p className="text-xs text-muted-foreground">
-              Zero-knowledge encrypted notes. Encrypted in your browser with AES-256-GCM before upload.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button type="button" variant="outline" size="sm" onClick={exportBackup} disabled={!rows.length}>
-            <Download className="mr-1 h-3.5 w-3.5" /> Backup
-          </Button>
-          {unlockedKey && (
-            <Button type="button" variant="ghost" size="sm" onClick={lock}>
-              <Lock className="mr-1 h-3.5 w-3.5" /> Lock
-            </Button>
-          )}
+    <div className="space-y-4">
+      <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-3">
+        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--bliss-selected-text)]" />
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-medium text-foreground">Zero-knowledge encryption</p>
+          <p className="text-xs text-muted-foreground">
+            Notes are encrypted in your browser with AES-256-GCM before upload. If you lose your passphrase, Bliss cannot recover them.
+          </p>
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" size="sm" className="min-h-10" onClick={exportBackup} disabled={!rows.length || busy}>
+          <Download className="mr-1.5 h-4 w-4" /> Export backup
+        </Button>
+        <Button type="button" variant="outline" size="sm" className="min-h-10" onClick={() => restoreInput.current?.click()} disabled={busy}>
+          <Upload className="mr-1.5 h-4 w-4" /> Restore backup
+        </Button>
+        <input ref={restoreInput} type="file" hidden accept=".json,application/json" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void restoreBackup(f); }} />
+        {unlockedKey && (
+          <Button type="button" variant="ghost" size="sm" className="ml-auto min-h-10" onClick={lock}>
+            <Lock className="mr-1.5 h-4 w-4" /> Lock
+          </Button>
+        )}
+      </div>
+
       {!unlockedKey ? (
-        <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-          <p className="text-xs text-muted-foreground">
-            {rows.length} encrypted note{rows.length === 1 ? "" : "s"} stored. If you forget your passphrase, Bliss cannot recover them.
+        <div className="space-y-3 border-t border-border pt-4">
+          <p className="text-sm text-muted-foreground">
+            {loading ? "Loading vault…" : `${rows.length} encrypted note${rows.length === 1 ? "" : "s"} stored.`}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               type="password"
               value={passphrase}
               onChange={e => setPassphrase(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") void unlock(); }}
-              placeholder="Vault passphrase (min 8 chars)"
+              placeholder={rows.length ? "Enter vault passphrase" : "Choose a passphrase (min 8 chars)"}
               aria-label="Vault passphrase"
-              className="h-9"
+              className="h-11 flex-1"
             />
-            <Button type="button" disabled={busy} onClick={() => void unlock()}>
-              <Unlock className="mr-1 h-4 w-4" /> Unlock
+            <Button type="button" className="h-11" disabled={busy || loading} onClick={() => void unlock()}>
+              <Unlock className="mr-1.5 h-4 w-4" /> {rows.length ? "Unlock" : "Open vault"}
             </Button>
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 border-t border-border pt-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">{notes.length} note{notes.length === 1 ? "" : "s"} unlocked in memory</span>
-            <Button type="button" size="sm" onClick={() => setEditing({ id: makeVaultNoteId(), title: "", body: "" })}>
-              <Plus className="mr-1 h-3.5 w-3.5" /> New note
+            <span className="text-sm text-muted-foreground">{notes.length} note{notes.length === 1 ? "" : "s"} unlocked in memory</span>
+            <Button type="button" size="sm" className="min-h-10" onClick={() => setEditing({ id: makeVaultNoteId(), title: "", body: "" })}>
+              <Plus className="mr-1.5 h-4 w-4" /> New note
             </Button>
           </div>
           {editing && (
-            <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+            <div className="space-y-2.5 rounded-xl border border-border bg-muted/30 p-3">
               <Input
                 value={editing.title}
                 onChange={e => setEditing(prev => prev ? { ...prev, title: e.target.value } : prev)}
                 placeholder="Note title"
                 maxLength={MAX_VAULT_TITLE_CHARS}
                 aria-label="Note title"
+                className="h-10"
               />
               <Textarea
                 value={editing.body}
@@ -226,23 +271,23 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
                 aria-label="Note content"
               />
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
-                <Button type="button" size="sm" disabled={busy} onClick={() => void saveNote()}>Save encrypted</Button>
+                <Button type="button" variant="ghost" size="sm" className="min-h-10" onClick={() => setEditing(null)}>Cancel</Button>
+                <Button type="button" size="sm" className="min-h-10" disabled={busy} onClick={() => void saveNote()}>Save encrypted</Button>
               </div>
             </div>
           )}
           {notes.length === 0 && !editing ? (
-            <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+            <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
               Your vault is empty. Add your first encrypted note above.
             </p>
           ) : (
-            <div className="divide-y divide-border rounded-lg border border-border">
+            <div className="divide-y divide-border rounded-xl border border-border">
               {notes.map(n => (
-                <div key={n.id} className="flex items-start justify-between gap-3 p-3">
+                <div key={n.id} className="flex items-start justify-between gap-2 p-3">
                   <button
                     type="button"
                     onClick={() => setEditing({ id: n.id, title: n.title, body: n.body })}
-                    className="min-w-0 flex-1 text-left"
+                    className="bliss-row-focus min-w-0 flex-1 rounded-md p-1 text-left hover:bg-muted/60"
                   >
                     <p className="truncate text-sm font-medium">{n.title || "Untitled note"}</p>
                     <p className="line-clamp-2 text-xs text-muted-foreground">{n.body}</p>
@@ -252,7 +297,7 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
                     disabled={busy}
                     onClick={() => void removeNote(n.id)}
                     aria-label="Delete vault note"
-                    className="text-muted-foreground hover:text-destructive"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -261,10 +306,20 @@ export function BlissVault({ ownerId }: { ownerId: string }) {
             </div>
           )}
           {rows.length > 0 && (
-            <div className="flex justify-end pt-1">
-              <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => void wipeVault()}>
-                Wipe entire vault
-              </Button>
+            <div className="border-t border-border pt-3">
+              {!confirmWipe ? (
+                <Button type="button" variant="ghost" size="sm" className="min-h-10 text-destructive hover:text-destructive" disabled={busy} onClick={() => setConfirmWipe(true)}>
+                  Wipe entire vault
+                </Button>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3">
+                  <p className="text-sm text-foreground">Delete all {rows.length} encrypted note{rows.length === 1 ? "" : "s"}? This cannot be undone.</p>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" size="sm" className="min-h-10" onClick={() => setConfirmWipe(false)}>Cancel</Button>
+                    <Button type="button" variant="destructive" size="sm" className="bliss-danger-button min-h-10" disabled={busy} onClick={() => void wipeVault()}>Confirm wipe</Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

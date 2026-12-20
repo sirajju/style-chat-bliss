@@ -1,6 +1,6 @@
 import type { BeginOutgoing, SendResult } from "@/lib/outgoing";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Download, FolderPlus, ImagePlus, Loader2, Pencil, Search, Sticker, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronLeft, Download, FolderPlus, ImagePlus, Loader2, Pencil, Search, Sticker, Trash2, Upload, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,15 @@ import { useToast } from "@/hooks/use-toast";
 import { sendFile, type OutgoingFile } from "@/lib/e2ee-send";
 import { BUILTIN_STICKERS, builtinStickerPng, pictureToSticker, stickerUrl, svgDataUrl } from "@/lib/stickers";
 import { stickerPackFromArchive, stickersFromFiles } from "@/lib/sticker-import";
-import { exportStickerPackZip, formatPackAttribution, MAX_STICKER_PACKS, moveStickerInOrder, safePackFilename, validatePackMeta, type StickerPack } from "@/lib/sticker-packs";
+import {
+  exportStickerPackZip,
+  formatPackAttribution,
+  MAX_STICKER_PACKS,
+  moveStickerInOrder,
+  safePackFilename,
+  validatePackMeta,
+  type StickerPack,
+} from "@/lib/sticker-packs";
 
 const API_BASE: string = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
@@ -27,7 +35,7 @@ async function imageSize(blob: Blob): Promise<{ width?: number; height?: number 
 type Gif = { id: string; title: string; preview: string; width: number; height: number };
 type GifStatus = { enabled: boolean; provider?: string };
 
-/** Composer button: stickers (built-in and your own) and GIF search. */
+/** Composer button: stickers (built-in, your own, and custom packs) and GIF search. */
 export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: string; disabled?: boolean; beginOutgoing?: BeginOutgoing }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"stickers" | "gifs">("stickers");
@@ -35,7 +43,6 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
   const { toast } = useToast();
   const { fetch } = useAxios();
 
-  // Fetches a file for the encrypted path: the server never sees which one is sent where.
   const download = async (url: string, kind: "sticker" | "gif", name: string, mime: string): Promise<OutgoingFile> => {
     const r = await fetch(url, { responseType: "blob", timeout: 60000 });
     if (r.status !== 200 || !(r.data instanceof Blob)) throw { status: r.status, code: (r.data as { code?: string } | undefined)?.code };
@@ -70,18 +77,18 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
           <Sticker className="h-4 w-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-[min(22rem,calc(100vw-1.5rem))] p-0">
+      <PopoverContent side="top" align="start" className="w-[min(23rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl p-0">
         <div className="flex border-b border-border" role="tablist">
           {(["stickers", "gifs"] as const).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-              className={`flex-1 py-2.5 text-sm font-medium ${tab === t ? "border-b-2 border-emerald-600 text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+              className={`min-h-10 flex-1 text-sm font-medium transition-colors ${tab === t ? "border-b-2 border-[var(--bliss-focus)] text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {t === "stickers" ? "Stickers" : "GIFs"}
             </button>
           ))}
         </div>
-        <div className="relative h-80">
+        <div className="relative h-[23rem] max-h-[68vh]">
           {tab === "stickers"
-            ? <StickerTab signedIn={!!chatId} busy={sending} onSendBuiltin={async svg => { if (!chatId) return; const finish = beginOutgoing?.(chatId, "Sticker"); setSending(true); try { const png = await builtinStickerPng(svg); await post("/stickers", png, { "Content-Type": "image/png" }, async () => ({ data: png, name: "sticker.png", mime: "image/png", kind: "sticker", meta: await imageSize(png) }), finish); } catch { finish?.({status:0,data:{code:"FILE_UNAVAILABLE"}}); toast({ title: "Not sent", variant: "destructive" }); } finally { setSending(false); } }}
+            ? <StickerTab signedIn={!!chatId} busy={sending} onSendBuiltin={async svg => { if (!chatId) return; const finish = beginOutgoing?.(chatId, "Sticker"); setSending(true); try { const png = await builtinStickerPng(svg); await post("/stickers", png, { "Content-Type": "image/png" }, async () => ({ data: png, name: "sticker.png", mime: "image/png", kind: "sticker", meta: await imageSize(png) }), finish); } catch { finish?.({ status: 0, data: { code: "FILE_UNAVAILABLE" } }); toast({ title: "Not sent", variant: "destructive" }); } finally { setSending(false); } }}
                 onSendSaved={id => void post("/stickers?" + new URLSearchParams({ id }), undefined, undefined, () => download("/stickers/" + encodeURIComponent(id), "sticker", "sticker.png", "image/png"))} />
             : <GifTab signedIn={!!chatId} busy={sending} onSend={id => void post("/gifs", { id }, undefined, () => download("/gifs/file?" + new URLSearchParams({ id }), "gif", "gif.mp4", "video/mp4"))} />}
           {sending && <div className="absolute inset-0 grid place-items-center bg-background/60" role="status" aria-label="Sending"><Loader2 className="h-6 w-6 animate-spin" /></div>}
@@ -100,6 +107,8 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
   const [managing, setManaging] = useState(false);
   const [creating, setCreating] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [confirmDeletePack, setConfirmDeletePack] = useState<string | null>(null);
+  const [assignStickerId, setAssignStickerId] = useState<string | null>(null);
   const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
   const [packForm, setPackForm] = useState<{ mode: "create" | "edit"; id?: string; name: string; author: string; license: string } | null>(null);
   const [savingPack, setSavingPack] = useState(false);
@@ -114,8 +123,12 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     if (r.status === 200 && Array.isArray(r.data)) setPacks(r.data as StickerPack[]);
   }, [fetch]);
 
-  // WhatsApp stickers: single .webp files or whole .wastickers packs.
-  // A single archive auto-creates a named pack with its author/license metadata.
+  useEffect(() => {
+    if (!signedIn) return;
+    void fetch("/stickers").then(r => { if (r.status === 200 && Array.isArray(r.data)) setMine(r.data as string[]); });
+    void refreshPacks();
+  }, [fetch, signedIn, refreshPacks]);
+
   const importStickers = async (picked: File[]) => {
     let items;
     let archiveMeta: { name: string; author: string; license: string } | null = null;
@@ -159,7 +172,6 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     }
     setImporting({ done: 0, total: items.length });
     let added = 0, failed = 0, full = false;
-    const addedIds: string[] = [];
     for (const [i, item] of items.entries()) {
       try {
         const png = await pictureToSticker(item.file);
@@ -168,16 +180,13 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
         const id = (r.data as unknown as { id?: string })?.id;
         if ((r.status === 201 || r.status === 200) && id) {
           added++;
-          addedIds.push(id);
           setMine(list => [id, ...list.filter(x => x !== id)]);
         } else if (r.status === 409) { full = true; break; }
         else failed++;
       } catch { failed++; }
       setImporting({ done: i + 1, total: items.length });
     }
-    if (targetPackId && addedIds.length) {
-      await refreshPacks();
-    }
+    if (targetPackId) await refreshPacks();
     setImporting(null);
     toast({
       title: added ? `Imported ${added} sticker${added === 1 ? "" : "s"}` : "No stickers imported",
@@ -185,12 +194,6 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
       variant: added ? undefined : "destructive",
     });
   };
-
-  useEffect(() => {
-    if (!signedIn) return;
-    void fetch("/stickers").then(r => { if (r.status === 200 && Array.isArray(r.data)) setMine(r.data as string[]); });
-    void refreshPacks();
-  }, [fetch, signedIn, refreshPacks]);
 
   const create = async (picked: File) => {
     setCreating(true);
@@ -225,6 +228,17 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     if (r.status === 200) {
       setMine(list => list.filter(x => x !== id));
       setPacks(list => list.map(p => ({ ...p, stickerIds: p.stickerIds.filter(x => x !== id) })));
+    }
+  };
+
+  const addExistingToPack = async (packId: string, stickerId: string) => {
+    const r = await fetch(`/sticker-packs/${encodeURIComponent(packId)}/stickers`, { method: "POST", data: { stickerId } });
+    if (r.status === 200 || r.status === 201) {
+      setPacks(list => list.map(p => p.id === packId && !p.stickerIds.includes(stickerId) ? { ...p, stickerIds: [...p.stickerIds, stickerId] } : p));
+      toast({ title: "Added to pack" });
+      setAssignStickerId(null);
+    } else {
+      toast({ title: r.status === 409 ? "Pack is full (60 stickers)" : "Couldn't add to pack", variant: "destructive" });
     }
   };
 
@@ -279,6 +293,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
       setPacks(list => list.filter(x => x.id !== p.id));
       if (activePack === p.id) setActivePack("all");
       setManaging(false);
+      setConfirmDeletePack(null);
       toast({ title: `Deleted "${p.name}"`, description: "Your stickers remain in All." });
     } else {
       toast({ title: "Couldn't delete pack", variant: "destructive" });
@@ -313,19 +328,78 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     }
   };
 
+  // Dedicated full-panel subview for creating or editing a pack (no cramped inline inputs).
+  if (packForm) {
+    return (
+      <div className="flex h-full flex-col p-4">
+        <div className="mb-4 flex items-center gap-2">
+          <button type="button" onClick={() => setPackForm(null)} aria-label="Back to stickers"
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <h4 className="text-sm font-semibold">{packForm.mode === "create" ? "New sticker pack" : "Edit pack details"}</h4>
+        </div>
+        <div className="space-y-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">Pack name</span>
+            <Input value={packForm.name} onChange={e => setPackForm(f => f ? { ...f, name: e.target.value } : f)} placeholder="e.g. Daily Moods" maxLength={80} className="h-10" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">Author (optional)</span>
+            <Input value={packForm.author} onChange={e => setPackForm(f => f ? { ...f, author: e.target.value } : f)} placeholder="Creator name" maxLength={80} className="h-10" />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">License or source (optional)</span>
+            <Input value={packForm.license} onChange={e => setPackForm(f => f ? { ...f, license: e.target.value } : f)} placeholder="e.g. CC-BY-4.0" maxLength={120} className="h-10" />
+          </label>
+        </div>
+        <div className="mt-auto flex justify-end gap-2 pt-4">
+          <Button type="button" variant="ghost" className="min-h-10" onClick={() => setPackForm(null)}>Cancel</Button>
+          <Button type="button" className="min-h-10" disabled={savingPack} onClick={() => void savePackForm()}>
+            {savingPack ? "Saving…" : packForm.mode === "create" ? "Create pack" : "Save changes"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Dedicated full-panel picker for adding an existing saved sticker into a pack.
+  if (assignStickerId) {
+    return (
+      <div className="flex h-full flex-col p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <button type="button" onClick={() => setAssignStickerId(null)} aria-label="Back to stickers"
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <h4 className="text-sm font-semibold">Add sticker to pack</h4>
+        </div>
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+          {packs.map(p => (
+            <button key={p.id} type="button" onClick={() => void addExistingToPack(p.id, assignStickerId)}
+              className="bliss-row-focus flex min-h-11 w-full items-center justify-between rounded-lg border border-border px-3 text-left text-sm hover:bg-muted">
+              <span className="truncate font-medium">{p.name}</span>
+              <span className="text-xs text-muted-foreground">{p.stickerIds.length}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   const cell = "relative grid aspect-square place-items-center rounded-lg p-1 hover:bg-muted focus-visible:outline focus-visible:outline-2 disabled:opacity-50";
   const attribution = selectedPack ? formatPackAttribution(selectedPack) : "";
   return (
-    <div className="h-full overflow-y-auto p-2">
+    <div className="h-full overflow-y-auto p-3">
       {signedIn && <>
-        <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5">
-          <button type="button" onClick={() => { setActivePack("all"); setManaging(false); }}
-            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${activePack === "all" ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
+        <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button type="button" onClick={() => { setActivePack("all"); setManaging(false); setConfirmDeletePack(null); }}
+            className={`min-h-8 shrink-0 rounded-full px-3 text-xs font-medium transition-colors ${activePack === "all" ? "bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]" : "bg-muted text-muted-foreground hover:text-foreground"}`}>
             All
           </button>
           {packs.map(p => (
-            <button key={p.id} type="button" onClick={() => { setActivePack(p.id); setManaging(false); }}
-              className={`max-w-[9rem] shrink-0 truncate rounded-full px-2.5 py-1 text-xs font-medium ${activePack === p.id ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground hover:text-foreground"}`}
+            <button key={p.id} type="button" onClick={() => { setActivePack(p.id); setManaging(false); setConfirmDeletePack(null); }}
+              className={`min-h-8 max-w-[9rem] shrink-0 truncate rounded-full px-3 text-xs font-medium transition-colors ${activePack === p.id ? "bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]" : "bg-muted text-muted-foreground hover:text-foreground"}`}
               title={p.name}>
               {p.name}
             </button>
@@ -333,50 +407,50 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
           {packs.length < MAX_STICKER_PACKS && (
             <button type="button" onClick={() => setPackForm({ mode: "create", name: "", author: "", license: "" })}
               aria-label="New sticker pack" title="New sticker pack"
-              className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-dashed border-border text-muted-foreground hover:bg-muted hover:text-foreground">
-              <FolderPlus className="h-3.5 w-3.5" />
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-dashed border-border text-muted-foreground hover:bg-muted hover:text-foreground">
+              <FolderPlus className="h-4 w-4" />
             </button>
           )}
         </div>
-        {packForm && (
-          <div className="mb-2 space-y-1.5 rounded-lg border border-border bg-muted/40 p-2">
-            <Input value={packForm.name} onChange={e => setPackForm(f => f ? { ...f, name: e.target.value } : f)} placeholder="Pack name" maxLength={80} className="h-8 text-xs" aria-label="Pack name" />
-            <Input value={packForm.author} onChange={e => setPackForm(f => f ? { ...f, author: e.target.value } : f)} placeholder="Author (optional)" maxLength={80} className="h-8 text-xs" aria-label="Pack author" />
-            <Input value={packForm.license} onChange={e => setPackForm(f => f ? { ...f, license: e.target.value } : f)} placeholder="License / source (optional)" maxLength={120} className="h-8 text-xs" aria-label="Pack license" />
-            <div className="flex justify-end gap-1.5">
-              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setPackForm(null)}>Cancel</Button>
-              <Button type="button" size="sm" className="h-7 px-2 text-xs" disabled={savingPack} onClick={() => void savePackForm()}>
-                {savingPack ? "Saving…" : packForm.mode === "create" ? "Create" : "Save"}
-              </Button>
-            </div>
-          </div>
-        )}
-        <div className="mb-1 flex items-center justify-between gap-2 px-1">
+        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <h4 className="truncate text-xs font-semibold text-muted-foreground">{selectedPack ? selectedPack.name : "My stickers"}</h4>
-            {attribution && <p className="truncate text-[10px] text-muted-foreground">{attribution}</p>}
+            {attribution && <p className="truncate text-[11px] text-muted-foreground">{attribution}</p>}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1">
             {selectedPack && (
               <>
                 <button type="button" disabled={exporting || !selectedPack.stickerIds.length} onClick={() => void exportPack(selectedPack)}
-                  aria-label="Export pack" title="Export pack (.zip)" className="text-muted-foreground hover:text-foreground disabled:opacity-40">
-                  {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  aria-label="Export pack" title="Export pack (.zip)" className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40">
+                  {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
                 </button>
                 <button type="button" onClick={() => setPackForm({ mode: "edit", id: selectedPack.id, name: selectedPack.name, author: selectedPack.author, license: selectedPack.license })}
-                  aria-label="Edit pack details" title="Edit pack details" className="text-muted-foreground hover:text-foreground">
-                  <Pencil className="h-3.5 w-3.5" />
+                  aria-label="Edit pack details" title="Edit pack details" className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">
+                  <Pencil className="h-4 w-4" />
                 </button>
-                <button type="button" onClick={() => void deletePack(selectedPack)}
-                  aria-label="Delete pack" title="Delete pack (keeps stickers)" className="text-muted-foreground hover:text-destructive">
-                  <Trash2 className="h-3.5 w-3.5" />
+                <button type="button" onClick={() => setConfirmDeletePack(selectedPack.id)}
+                  aria-label="Delete pack" title="Delete pack (keeps stickers)" className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-destructive">
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </>
             )}
-            {visibleIds.length > 0 && <button type="button" className="text-xs text-emerald-700 hover:underline dark:text-emerald-300" onClick={() => setManaging(m => !m)}>{managing ? "Done" : "Edit"}</button>}
+            {visibleIds.length > 0 && (
+              <button type="button" className="min-h-8 rounded-lg px-2 text-xs font-medium text-[var(--bliss-selected-text)] hover:bg-muted" onClick={() => setManaging(m => !m)}>
+                {managing ? "Done" : "Edit"}
+              </button>
+            )}
           </div>
         </div>
-        <div className="mb-3 grid grid-cols-4 gap-1">
+        {selectedPack && confirmDeletePack === selectedPack.id && (
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-2.5 text-xs">
+            <span className="font-medium">Delete &ldquo;{selectedPack.name}&rdquo;? Stickers stay in All.</span>
+            <div className="flex gap-1.5">
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setConfirmDeletePack(null)}>Cancel</Button>
+              <Button type="button" variant="destructive" size="sm" className="bliss-danger-button h-7 px-2 text-xs" onClick={() => void deletePack(selectedPack)}>Delete</Button>
+            </div>
+          </div>
+        )}
+        <div className="mb-3 grid grid-cols-4 gap-1.5">
           <button type="button" className={`${cell} border-2 border-dashed border-border text-muted-foreground`} disabled={creating} onClick={() => file.current?.click()} aria-label="Make a sticker from a picture" title="Make a sticker from a picture">
             {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
           </button>
@@ -389,6 +463,10 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
                 <>
                   <button type="button" onClick={() => void remove(id)} aria-label={selectedPack ? "Remove from pack" : "Remove sticker"}
                     className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-foreground text-background shadow"><X className="h-3.5 w-3.5" /></button>
+                  {!selectedPack && packs.length > 0 && (
+                    <button type="button" onClick={() => setAssignStickerId(id)} aria-label="Add to pack" title="Add to pack"
+                      className="absolute -left-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)] shadow"><FolderPlus className="h-3.5 w-3.5" /></button>
+                  )}
                   {selectedPack && visibleIds.length > 1 && (
                     <div className="absolute inset-x-0 bottom-0 flex justify-between px-0.5">
                       <button type="button" disabled={idx === 0} onClick={() => void moveInPack(id, -1)} aria-label="Move sticker earlier"
@@ -403,18 +481,18 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
           ))}
         </div>
         <button type="button" disabled={!!importing} onClick={() => pack.current?.click()}
-          className="mb-3 flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-xs hover:bg-muted focus-visible:outline focus-visible:outline-2 disabled:opacity-60">
-          {importing ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-600" /> : <Download className="h-4 w-4 shrink-0 text-emerald-600" />}
+          className="mb-3 flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-border px-3 py-2 text-left text-xs hover:bg-muted focus-visible:outline focus-visible:outline-2 disabled:opacity-60">
+          {importing ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--bliss-selected-text)]" /> : <Download className="h-4 w-4 shrink-0 text-[var(--bliss-selected-text)]" />}
           <span className="min-w-0 flex-1">
-            <span className="block font-medium">{importing ? `Importing ${importing.done} of ${importing.total}…` : "Import from WhatsApp"}</span>
+            <span className="block font-medium text-foreground">{importing ? `Importing ${importing.done} of ${importing.total}…` : "Import from WhatsApp"}</span>
             {!importing && <span className="block text-muted-foreground">.webp stickers or a .wastickers pack</span>}
           </span>
         </button>
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void create(f); }} />
         <input ref={pack} type="file" hidden multiple accept=".webp,.png,.wastickers,.zip,image/webp,image/png,application/zip" onChange={e => { const fs = Array.from(e.target.files || []); e.target.value = ""; if (fs.length) void importStickers(fs); }} />
       </>}
-      <h4 className="mb-1 px-1 text-xs font-semibold text-muted-foreground">Blip</h4>
-      <div className="grid grid-cols-4 gap-1">
+      <h4 className="mb-1 px-0.5 text-xs font-semibold text-muted-foreground">Blip</h4>
+      <div className="grid grid-cols-4 gap-1.5">
         {BUILTIN_STICKERS.map(s => (
           <button key={s.id} type="button" className={cell} disabled={busy || !signedIn} onClick={() => onSendBuiltin(s.svg)} aria-label={`Send ${s.label} sticker`} title={s.label}>
             <img src={svgDataUrl(s.svg)} alt="" className="h-full w-full" />
@@ -463,7 +541,7 @@ function GifTab({ signedIn, busy, onSend }: { signedIn: boolean; busy: boolean; 
   if (!status) return <div className="grid h-full place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   if (!status.enabled) return (
     <div className="grid h-full place-items-center p-6 text-center">
-      <div><p className="text-sm font-medium">GIFs aren't switched on yet</p><p className="mt-1 text-xs text-muted-foreground">The server owner can enable them by adding a GIPHY or Tenor API key.</p></div>
+      <div><p className="text-sm font-medium">GIFs aren&apos;t switched on yet</p><p className="mt-1 text-xs text-muted-foreground">The server owner can enable them by adding a GIPHY or Tenor API key.</p></div>
     </div>
   );
   return (
@@ -473,7 +551,7 @@ function GifTab({ signedIn, busy, onSend }: { signedIn: boolean; busy: boolean; 
         <Input value={query} onChange={e => setQuery(e.target.value)} placeholder={`Search ${status.provider === "tenor" ? "Tenor" : "GIPHY"}`} aria-label="Search GIFs" className="pl-8" maxLength={100} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2">
-        {failed && <p className="p-4 text-center text-sm text-muted-foreground">GIFs couldn't load. <button type="button" className="underline" onClick={() => void load(query.trim(), "")}>Retry</button></p>}
+        {failed && <p className="p-4 text-center text-sm text-muted-foreground">GIFs couldn&apos;t load. <button type="button" className="underline" onClick={() => void load(query.trim(), "")}>Retry</button></p>}
         {!failed && !loading && items.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No GIFs found.</p>}
         <div className="columns-2 gap-1.5">
           {items.map(g => (

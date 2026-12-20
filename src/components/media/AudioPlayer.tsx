@@ -4,7 +4,7 @@ import { Attachment, decodeWaveform, formatDuration, markPlayed, wasPlayed } fro
 import { useMediaSrc } from "@/lib/e2ee-files";
 import type { Message } from "@/pages/Index";
 import { MessageMetadata } from "../MessageMetadata";
-import { getLocalSpeechSupport, getSavedTranscript, removeTranscript, saveTranscript } from "@/lib/voice-transcript";
+import { getSavedTranscript, removeTranscript, saveTranscript } from "@/lib/voice-transcript";
 
 const SPEEDS = [1, 1.5, 2];
 const PLAY_EVENT = "bliss:audio-play";
@@ -17,7 +17,7 @@ interface Props {
   message: Message;
 }
 
-/** Voice note or audio file: play/pause, waveform or bar seek, speed, played state. */
+/** Voice note or audio file: play/pause, waveform or bar seek, speed, played state, device-local transcript note. */
 export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: Props) {
   const audio = useRef<HTMLAudioElement>(null);
   const src = useMediaSrc(chatId, messageId, attachment);
@@ -29,72 +29,9 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
   const [error, setError] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
   const [transcript, setTranscript] = useState<string>(() => getSavedTranscript(messageId)?.text || "");
-  const [listening, setListening] = useState(false);
-  const [transcriptNotice, setTranscriptNotice] = useState("");
+  const [draft, setDraft] = useState("");
+  const [editingNote, setEditingNote] = useState(false);
   const voice = /^voice-/.test(attachment.name) || !!attachment.waveform;
-
-  const startLocalTranscript = () => {
-    setShowTranscript(true);
-    const support = getLocalSpeechSupport();
-    if (!support.available) {
-      setTranscriptNotice(support.reason);
-      return;
-    }
-    const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        interimResults: boolean;
-        continuous: boolean;
-        onresult: ((e: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Ctor) {
-      setTranscriptNotice(support.reason);
-      return;
-    }
-    try {
-      const rec = new Ctor();
-      rec.lang = navigator.language || "en-US";
-      rec.interimResults = false;
-      rec.continuous = false;
-      setListening(true);
-      setTranscriptNotice("Listening via browser speech engine… play the voice note or speak clearly.");
-      rec.onresult = e => {
-        const parts: string[] = [];
-        for (let i = 0; i < e.results.length; i++) {
-          const t = e.results[i]?.[0]?.transcript;
-          if (t) parts.push(t);
-        }
-        const saved = saveTranscript(messageId, parts.join(" "), rec.lang);
-        if (saved) setTranscript(saved.text);
-        setTranscriptNotice("Saved on this device only.");
-      };
-      rec.onerror = () => {
-        setListening(false);
-        setTranscriptNotice("Couldn't transcribe right now. Check microphone permission or browser support.");
-      };
-      rec.onend = () => setListening(false);
-      rec.start();
-    } catch {
-      setListening(false);
-      setTranscriptNotice("Couldn't start browser speech recognition.");
-    }
-  };
   const bars = useMemo(() => {
     const w = decodeWaveform(attachment.waveform);
     return w.length ? w : Array.from({ length: 40 }, (_, i) => 0.25 + 0.2 * Math.abs(Math.sin(i * 1.7)));
@@ -125,6 +62,13 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
     const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     setSpeed(next);
     if (audio.current) audio.current.playbackRate = next;
+  };
+  const saveNote = () => {
+    const saved = saveTranscript(messageId, draft, "manual");
+    if (saved) {
+      setTranscript(saved.text);
+      setEditingNote(false);
+    }
   };
   const progress = length ? position / length : 0;
   const accent = isOwn ? "bg-[var(--bliss-own-wave)]" : "bg-emerald-600 dark:bg-emerald-400";
@@ -163,41 +107,71 @@ export function AudioPlayer({ chatId, messageId, attachment, isOwn, message }: P
         <MessageMetadata message={message} className="ml-auto" />
       </div>
       {voice && (
-        <div className="col-span-3 mt-1 border-t border-current/10 pt-1">
-          <div className="flex items-center gap-2">
+        <div className="col-span-3 mt-1.5 border-t border-current/10 pt-1.5">
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => (showTranscript ? setShowTranscript(false) : startLocalTranscript())}
-              className="inline-flex items-center gap-1 text-[11px] font-medium opacity-80 hover:opacity-100 focus-visible:outline focus-visible:outline-2"
+              onClick={() => setShowTranscript(v => !v)}
+              className="inline-flex min-h-7 items-center gap-1 text-xs font-medium opacity-80 hover:opacity-100 focus-visible:outline focus-visible:outline-2"
             >
-              <Captions className="h-3 w-3" />
-              {listening ? "Listening…" : showTranscript ? "Hide transcript" : transcript ? "Show transcript" : "Transcribe"}
+              <Captions className="h-3.5 w-3.5" />
+              {showTranscript ? "Hide transcript" : transcript ? "Transcript" : "Transcript note"}
             </button>
-            {showTranscript && transcript && (
+            {showTranscript && transcript && !editingNote && (
               <>
+                <button
+                  type="button"
+                  aria-label="Edit transcript"
+                  onClick={() => { setDraft(transcript); setEditingNote(true); }}
+                  className="text-xs opacity-75 hover:underline hover:opacity-100"
+                >
+                  Edit
+                </button>
                 <button
                   type="button"
                   aria-label="Copy transcript"
                   onClick={() => { void navigator.clipboard?.writeText(transcript).catch(() => {}); }}
-                  className="inline-flex items-center text-[11px] opacity-75 hover:opacity-100"
+                  className="inline-flex items-center text-xs opacity-75 hover:opacity-100"
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className="h-3.5 w-3.5" />
                 </button>
                 <button
                   type="button"
                   aria-label="Delete transcript"
-                  onClick={() => { removeTranscript(messageId); setTranscript(""); setTranscriptNotice(""); }}
-                  className="inline-flex items-center text-[11px] opacity-75 hover:opacity-100"
+                  onClick={() => { removeTranscript(messageId); setTranscript(""); setDraft(""); setEditingNote(false); }}
+                  className="inline-flex items-center text-xs opacity-75 hover:opacity-100"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </>
             )}
           </div>
           {showTranscript && (
-            <div className="mt-1 space-y-0.5 text-xs">
-              {transcript && <p className="whitespace-pre-wrap break-words opacity-95">{transcript}</p>}
-              {transcriptNotice && <p className="text-[11px] opacity-70">{transcriptNotice}</p>}
+            <div className="mt-1.5 space-y-1.5 text-xs">
+              {transcript && !editingNote ? (
+                <p className="whitespace-pre-wrap break-words opacity-95">{transcript}</p>
+              ) : editingNote ? (
+                <div className="space-y-1.5">
+                  <textarea
+                    value={draft}
+                    onChange={e => setDraft(e.target.value)}
+                    rows={2}
+                    placeholder="Type a private transcript note (saved on this device only)"
+                    className="w-full rounded-md border border-current/20 bg-background/80 px-2 py-1.5 text-xs text-foreground focus-visible:outline focus-visible:outline-2"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingNote(false)} className="px-2 py-1 text-xs opacity-80 hover:opacity-100">Cancel</button>
+                    <button type="button" onClick={saveNote} className="rounded bg-foreground/90 px-2.5 py-1 text-xs font-medium text-background">Save</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1 opacity-80">
+                  <p>Automatic offline audio-file transcription isn&apos;t bundled in this browser, and Bliss never uploads voice notes to a transcription service.</p>
+                  <button type="button" onClick={() => { setDraft(""); setEditingNote(true); }} className="font-medium underline underline-offset-2 hover:opacity-100">
+                    Add a private note on this device
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -225,14 +225,7 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
           <section className={section}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-muted-foreground">Media, links and docs</h3>
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">{shared.media.length + shared.docs + shared.links || "None"}</span>
-                {messages.some(m => m.attachment && !m.deleted && !m.attachment.viewOnce && !m.attachment.kind) && (
-                  <button type="button" onClick={() => setGalleryOpen(true)} className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300">
-                    View all
-                  </button>
-                )}
-              </div>
+              <span className="text-sm text-muted-foreground">{shared.media.length + shared.docs + shared.links || "None"}</span>
             </div>
             {shared.media.length > 0 && (
               <div className="grid grid-cols-4 gap-2 pt-3">
@@ -244,6 +237,12 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
               <span className="flex items-center gap-1"><Link2 className="h-4 w-4" aria-hidden="true" />{shared.links} links</span>
               <span className="ml-auto">From loaded messages</span>
             </div>
+            {messages.some(m => m.attachment && !m.deleted && !m.attachment.viewOnce && !m.attachment.kind) && (
+              <Button type="button" variant="outline" className="mt-3 min-h-11 w-full justify-between" onClick={() => setGalleryOpen(true)}>
+                <span>Browse media gallery</span>
+                <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              </Button>
+            )}
           </section>
 
           <section className={section + " divide-y divide-border"}>
@@ -309,11 +308,12 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
         </DialogContent>
       </Dialog>
       <MediaGalleryDialog
+        chatId={chat.id}
         open={galleryOpen}
         onOpenChange={setGalleryOpen}
         messages={messages}
         title={name ? `${name} · Media` : "Media gallery"}
-        onSelectMessage={id => { handoff.current = true; onOpenChange(false); onOpenMedia(id); }}
+        onOpenVisual={id => { handoff.current = true; onOpenChange(false); onOpenMedia(id); }}
       />
     </Sheet>
   );

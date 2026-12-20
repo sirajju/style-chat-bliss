@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Edit,
   FileArchive,
+  Lock,
   SmilePlus,
 } from 'lucide-react';
 import { ChatBackupSetting } from './ExportChat';
@@ -136,6 +137,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       items: [
         { icon: User, label: 'Profile', description: 'Name, about, phone number' },
         { icon: Shield, label: 'Security', description: 'Verify email and save a recovery code' },
+        { icon: Lock, label: 'Bliss Vault', description: 'Zero-knowledge encrypted private notes' },
         { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, devices, recovery key' },
         { icon: Bell, label: 'Notifications', description: 'In-app alerts, browser alerts and Web Push' },
       ]
@@ -250,12 +252,6 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           {privacyError && <Button variant="outline" size="sm" onClick={() => setPrivacyRetry(n => n + 1)}>Retry</Button>}
         </div>
 
-        {!preview && accountId && (
-          <div className="p-4 border-b border-border">
-            <BlissVault ownerId={accountId} />
-          </div>
-        )}
-
         {/* Settings Sections */}
         <div className="pb-6">
           {settingSections.map((section, sectionIndex) => (
@@ -307,7 +303,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
         }} closeClassName={section === "Theme" ? "right-3 top-3 grid h-10 w-10 place-items-center rounded-lg opacity-100 hover:bg-muted" : undefined}
         className={`w-[calc(100%-1.5rem)] rounded-2xl ${section === "Theme" ? "max-h-[94dvh] flex max-w-[56rem] flex-col gap-0 overflow-hidden p-0" : "max-h-[90dvh] overflow-y-auto p-4 sm:p-6"}`}>
           <DialogHeader className={`shrink-0 pr-12 text-left ${section === "Theme" ? "border-b border-border px-5 py-4 sm:px-6" : ""}`}><DialogTitle>{section}</DialogTitle>{section === "Theme" && <DialogDescription>Personalize your chat. Changes appear instantly.</DialogDescription>}{section === "Reactions" && <DialogDescription className="sr-only">Customize the direct-chat reaction shortcut.</DialogDescription>}</DialogHeader>
-          {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) : section === "Notifications" ? <div className="space-y-5">
+          {section === "Security" ? (preview ? "Sign in to manage security" : <AccountSecurity/>) :
+         section === "Bliss Vault" ? (preview || !accountId ? <p className="text-sm text-muted-foreground">Sign in to use Bliss Vault.</p> : <BlissVault ownerId={accountId} />) :
+         section === "Notifications" ? <div className="space-y-5">
             <div className="flex items-center justify-between gap-3 py-3">
               <span>Message alerts</span>
               <Switch className="bliss-settings-switch" aria-label="Message alerts" checked={alerts.mode !== "off"} disabled={!alerts.signedIn || alerts.pending}
