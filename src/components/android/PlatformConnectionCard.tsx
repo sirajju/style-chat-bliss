@@ -1,3 +1,4 @@
+import { AndroidDeviceEnrollment } from "./AndroidDeviceEnrollment";
 import { clearNativeShares } from "@/lib/android-media-picker";
 import { useState } from "react";
 import { RefreshCw, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
@@ -91,6 +92,8 @@ export function PlatformConnectionCard() {
         </Button>
         {updateMsg && <span className="text-xs text-muted-foreground">{updateMsg}</span>}
       </div>
+
+      <AndroidDeviceEnrollment />
 
       {caps.serverSelectable && (
         <div className="space-y-2">

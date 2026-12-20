@@ -391,3 +391,9 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 - Native AndroidX strong-biometric prompt with per-use Android Keystore signature, locally scoped opt-in, current PIN confirmation for enrollment/removal, PIN fallback and existing lockout semantics. No server-side trust assertion, no E2EE changes. Lock-overlay focus isolation and resume timeout checks; forgotten PIN cannot erase gate on failed logout.
 - Previous A1 file-management commit 93624f1 passed Ubuntu CI. No local tests/build or deployment requested. See [Android implementation and acceptance](ANDROID.md#a2-optional-native-biometric-app-lock-december-20-2026).
 - Next: A2 hardware-backed device identity and server verification design/implementation (fresh challenge, verified attestation chain, session/device binding and revocation), before A3 Android-only view-once. Group work remains deferred.
+
+
+## A2 device identity — enrollment and possession proof
+- Added a session-bound, expiring challenge and transactionally consumed P-256 proof, bounded Android enrollment records, per-enrollment native Keystore keys, and Settings enrollment/list/revoke UI. Existing linked E2EE devices remain separate; no device receives hardware trust or new media authorization. Explicitly fail closed on the view-once gate.
+- See [protocol, limitations and acceptance](ANDROID.md#a2-android-device-key-enrollment-december-20-2026). No local tests/build/deployment requested.
+- Next: A2 independent server-side attestation verification (root rotation, chain/revocation, app signing and verified boot security policy), then fresh per-session/E2EE-device proof, before A3 protected Android-only view-once. Group work remains deferred.

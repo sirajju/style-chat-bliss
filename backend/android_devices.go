@@ -2,9 +2,13 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"net/http"
 	"os"
 	"regexp"
@@ -26,6 +30,7 @@ type androidDeviceRow struct {
 	ID                string `json:"id"`
 	Label             string `json:"label"`
 	CapabilityVersion int    `json:"capabilityVersion"`
+	KeyProofVerified  bool   `json:"keyProofVerified"`
 	Attested          bool   `json:"attested"`
 	Revoked           bool   `json:"revoked"`
 	Created           int64  `json:"created"`
@@ -52,12 +57,21 @@ CREATE TABLE IF NOT EXISTS android_devices(
  created INTEGER NOT NULL,
  expires INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS android_devices_user ON android_devices(user_id,revoked,created DESC);`)
+CREATE INDEX IF NOT EXISTS android_devices_user ON android_devices(user_id,revoked,created DESC);
+CREATE TABLE IF NOT EXISTS android_challenge_sessions(
+ challenge_id TEXT PRIMARY KEY REFERENCES android_challenges(id) ON DELETE CASCADE,
+ session_hash TEXT NOT NULL REFERENCES sessions(hash) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS android_device_keys(
+ device_id TEXT PRIMARY KEY REFERENCES android_devices(id) ON DELETE CASCADE,
+ public_key BLOB NOT NULL
+);`)
 	return err
 }
 
 func androidViewOnceEnabled() bool {
-	return os.Getenv("BLISS_ANDROID_VIEW_ONCE") == "1"
+	// No verified hardware attestation/authorization path exists yet.
+	return false
 }
 
 // androidChallenge handles POST /android/challenge.
@@ -74,25 +88,39 @@ func (s *server) androidChallenge(w http.ResponseWriter, r *http.Request, u user
 	challenge := hex.EncodeToString(raw)
 	now := time.Now().Unix()
 	expires := now + androidChallengeTTL
-	_, _ = s.db.ExecContext(ctx, "DELETE FROM android_challenges WHERE expires<=?", now)
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO android_challenges(id,user_id,challenge,created,expires,used) VALUES(?,?,?,?,?,0)",
+	cookie, err := r.Cookie("bliss_session")
+	if err != nil { fail(w, 401, "UNAUTHORIZED"); return }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil { fail(w, 500, "CHALLENGE_FAILED"); return }
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM android_challenges WHERE expires<=?", now); err != nil {
+		fail(w, 500, "CHALLENGE_FAILED"); return
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM android_challenges WHERE user_id=?", u.ID).Scan(&count); err != nil {
+		fail(w, 500, "CHALLENGE_FAILED"); return
+	}
+	if count >= 12 { fail(w, 429, "ANDROID_CHALLENGE_LIMIT"); return }
+	if _, err := tx.ExecContext(ctx, "INSERT INTO android_challenges(id,user_id,challenge,created,expires,used) VALUES(?,?,?,?,?,0)",
 		id, u.ID, challenge, now, expires); err != nil {
 		fail(w, 500, "CHALLENGE_FAILED")
 		return
 	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO android_challenge_sessions(challenge_id,session_hash) VALUES(?,?)", id, digest(cookie.Value)); err != nil { fail(w, 500, "CHALLENGE_FAILED"); return }
+	if err := tx.Commit(); err != nil { fail(w, 500, "CHALLENGE_FAILED"); return }
 	send(w, 201, map[string]any{
 		"id":              id,
 		"challenge":       challenge,
 		"expires":         expires,
 		"viewOnceGate":    androidViewOnceEnabled(),
-		"attestationMode": "pending_verifier",
+		"attestationMode": "key_proof_only",
 	})
 }
 
 // androidDevices handles GET /android/devices (list caller's enrolled devices).
 func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) {
 	rows, err := s.db.QueryContext(r.Context(),
-		"SELECT id,label,capability_version,attested,revoked,created,expires FROM android_devices WHERE user_id=? ORDER BY created DESC LIMIT ?",
+		"SELECT d.id,d.label,d.capability_version,d.attested,d.revoked,d.created,d.expires,EXISTS(SELECT 1 FROM android_device_keys k WHERE k.device_id=d.id) FROM android_devices d WHERE d.user_id=? ORDER BY CASE WHEN d.revoked=0 AND d.expires>unixepoch() THEN 0 ELSE 1 END,d.created DESC LIMIT ?",
 		u.ID, maxAndroidDevices)
 	if err != nil {
 		fail(w, 500, "ANDROID_DEVICES_FAILED")
@@ -103,11 +131,13 @@ func (s *server) androidDevices(w http.ResponseWriter, r *http.Request, u user) 
 	for rows.Next() {
 		var d androidDeviceRow
 		var attested, revoked int
-		if rows.Scan(&d.ID, &d.Label, &d.CapabilityVersion, &attested, &revoked, &d.Created, &d.Expires) == nil {
-			d.Attested = attested != 0
-			d.Revoked = revoked != 0
-			out = append(out, d)
+		if err := rows.Scan(&d.ID, &d.Label, &d.CapabilityVersion, &attested, &revoked, &d.Created, &d.Expires, &d.KeyProofVerified); err != nil {
+			fail(w, 500, "ANDROID_DEVICES_FAILED"); return
 		}
+		// Legacy rows cannot assert hardware trust before a verifier exists.
+		d.Attested = false
+		d.Revoked = revoked != 0
+		out = append(out, d)
 	}
 	if err := rows.Err(); err != nil {
 		fail(w, 500, "ANDROID_DEVICES_FAILED")
@@ -162,5 +192,57 @@ func (s *server) androidRelease(w http.ResponseWriter, r *http.Request, u user) 
 	})
 }
 
-// ensureErrUnused prevents unused import issues in future A2 expansion.
-var _ = errors.Is
+
+
+var androidChallengeID = regexp.MustCompile(`^ac_[0-9a-f]{20}$`)
+
+// androidEnroll verifies possession of a P-256 key for a fresh, session-bound
+// enrollment challenge. This is NOT hardware attestation: software keys
+// can pass. Never use this record to authorize Android-only media.
+func (s *server) androidEnroll(w http.ResponseWriter, r *http.Request, u user) {
+	var in struct {
+		ChallengeID string `json:"challengeId"`
+		PublicKey string `json:"publicKey"`
+		Signature string `json:"signature"`
+	}
+	if !decode(w,r,&in) { return }
+	if !androidChallengeID.MatchString(in.ChallengeID) || len(in.PublicKey)>512 || len(in.Signature)>256 {
+		fail(w,400,"INVALID_ANDROID_PROOF"); return
+	}
+	der, err := base64.StdEncoding.DecodeString(in.PublicKey)
+	if err != nil { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	sig, err := base64.StdEncoding.DecodeString(in.Signature)
+	if err != nil { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	parsed, err := x509.ParsePKIXPublicKey(der)
+	if err != nil { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	key, ok := parsed.(*ecdsa.PublicKey)
+	if !ok || key.Curve != elliptic.P256() { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	cookie, err := r.Cookie("bliss_session")
+	if err != nil { fail(w,401,"UNAUTHORIZED"); return }
+	ctx := r.Context()
+	tx, err := s.db.BeginTx(ctx,nil)
+	if err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	var challenge string
+	err = tx.QueryRowContext(ctx,`SELECT c.challenge FROM android_challenges c JOIN android_challenge_sessions b ON b.challenge_id=c.id JOIN sessions s ON s.hash=b.session_hash
+WHERE c.id=? AND c.user_id=? AND b.session_hash=? AND s.user_id=? AND s.expires>? AND c.used=0 AND c.expires>?`,in.ChallengeID,u.ID,digest(cookie.Value),u.ID,now,now).Scan(&challenge)
+	if err == sql.ErrNoRows { fail(w,409,"ANDROID_CHALLENGE_EXPIRED"); return }
+	if err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
+	proof := sha256.Sum256([]byte("bliss.android.enroll.v1:" + in.ChallengeID + ":" + challenge))
+	if !ecdsa.VerifyASN1(key,proof[:],sig) { fail(w,400,"INVALID_ANDROID_PROOF"); return }
+	var count int
+	if err := tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM android_devices WHERE user_id=? AND revoked=0 AND expires>?",u.ID,now).Scan(&count); err != nil {
+		fail(w,500,"ANDROID_ENROLL_FAILED"); return
+	}
+	if count >= maxAndroidDevices { fail(w,409,"ANDROID_DEVICE_LIMIT"); return }
+	id := "ad_" + strings.TrimPrefix(in.ChallengeID,"ac_")
+	expires := now + int64(30*24*60*60)
+	res, err := tx.ExecContext(ctx,"UPDATE android_challenges SET used=1 WHERE id=? AND used=0 AND expires>?",in.ChallengeID,now)
+	if err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
+	if n,err := res.RowsAffected(); err != nil || n!=1 { fail(w,409,"ANDROID_CHALLENGE_EXPIRED"); return }
+	if _,err := tx.ExecContext(ctx,"INSERT INTO android_devices(id,user_id,label,capability_version,attested,revoked,created,expires) VALUES(?,?,?,1,0,0,?,?)",id,u.ID,"Android enrollment (unverified)",now,expires); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
+	if _,err := tx.ExecContext(ctx,"INSERT INTO android_device_keys(device_id,public_key) VALUES(?,?)",id,der); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
+	if err := tx.Commit(); err != nil { fail(w,500,"ANDROID_ENROLL_FAILED"); return }
+	send(w,201,androidDeviceRow{ID:id,Label:"Android enrollment (unverified)",CapabilityVersion:1,KeyProofVerified:true,Created:now,Expires:expires})
+}

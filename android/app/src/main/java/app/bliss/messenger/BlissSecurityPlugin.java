@@ -15,6 +15,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
+import java.security.PrivateKey;
+import java.security.Signature;
+import java.nio.charset.StandardCharsets;
 import java.security.cert.Certificate;
 import java.security.spec.ECGenParameterSpec;
 
@@ -110,6 +113,74 @@ public class BlissSecurityPlugin extends Plugin {
             call.resolve(out);
         } catch (Exception e) {
             call.reject("Could not generate attested device key: " + e.getMessage());
+        }
+    }
+
+    // Each enrollment gets a separate alias. Never rotate or overwrite another
+    // account's key. Possession of this key is not proof of secure hardware.
+    @PluginMethod
+    public synchronized void createDeviceProof(PluginCall call) {
+        String id = call.getString("challengeId");
+        String challenge = call.getString("challenge");
+        if (id == null || !id.matches("ac_[0-9a-f]{20}") ||
+                challenge == null || !challenge.matches("[0-9a-f]{64}")) {
+            call.reject("Invalid enrollment challenge.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            call.reject("Device key enrollment requires Android 7.0 or newer.");
+            return;
+        }
+        String alias = "bliss_device_enroll_v2_" + id.substring(3);
+        KeyStore ks = null;
+        boolean created = false;
+        try {
+            ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (ks.containsAlias(alias)) {
+                call.reject("Enrollment challenge already used on this phone.");
+                return;
+            }
+            KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+            generator.initialize(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setAttestationChallenge(hexToBytes(challenge))
+                .build());
+            created = true;
+            generator.generateKeyPair();
+            Signature signature = Signature.getInstance("SHA256withECDSA");
+            signature.initSign((PrivateKey) ks.getKey(alias, null));
+            signature.update(("bliss.android.enroll.v1:" + id + ":" + challenge)
+                .getBytes(StandardCharsets.UTF_8));
+            JSObject out = new JSObject();
+            out.put("publicKey", Base64.encodeToString(
+                ks.getCertificate(alias).getPublicKey().getEncoded(), Base64.NO_WRAP));
+            out.put("signature", Base64.encodeToString(signature.sign(), Base64.NO_WRAP));
+            call.resolve(out);
+        } catch (Exception e) {
+            if (created && ks != null) {
+                try { ks.deleteEntry(alias); } catch (Exception ignored) {}
+            }
+            call.reject("Device key enrollment unavailable on this phone.");
+        }
+    }
+
+    @PluginMethod
+    public synchronized void removeDeviceProofKey(PluginCall call) {
+        String id = call.getString("deviceId");
+        if (id == null || !id.matches("ad_[0-9a-f]{20}")) {
+            call.reject("Invalid device enrollment.");
+            return;
+        }
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            ks.deleteEntry("bliss_device_enroll_v2_" + id.substring(3));
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not remove local device key.");
         }
     }
 
