@@ -11,6 +11,10 @@ on:
       - "src/lib/emoji/modern-atlas.json"
       - "public/emoji-licenses/**"
       - "scripts/generate-design-tokens.mjs"
+      - "scripts/generate-historical-recovery-fixture.mjs"
+      - "tests/n0-historical-recovery.test.mjs"
+      - "src/lib/e2ee.ts"
+      - "src/lib/e2ee-files.ts"
       - ".github/workflows/native-prototype.yml"
   workflow_dispatch:
 
@@ -31,6 +35,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Verify historical recovery interoperability (host JVM, synthetic fixture)
+        run: java native-prototype/verification/HistoricalRecoveryProbe.java shared/protocol/crypto-test-vectors/historical-recovery-v1.properties
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"

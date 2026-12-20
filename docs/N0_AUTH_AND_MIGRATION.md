@@ -57,3 +57,7 @@ Generated vectors live in `shared/protocol/crypto-test-vectors/` and are verifie
   2. Historical encrypted messages are decrypted using the user's **existing Recovery Key** (`PUT/GET /e2ee/recovery`, 24-char Crockford code entered once by the user) — never transmitted in plaintext to the server.
   3. Non-secret local UI prefs (`appearance`, `chat-accents`, `quick-reaction`, `emoji-pack`, `server-origin`) may be migrated explicitly if same package/signing key at N5 cutover; secrets/PIN verifiers are re-confirmed cleanly rather than scraped blindly.
 - **A2/A3 gates remain OFF**: Hardware attestation verification and native-only view-once enforcement stay disabled until server-side attestation chain verification is implemented and tested.
+
+
+### Historical-recovery compatibility preflight
+The N0 host-only probe and web fixture test now verify existing v1 recovery-to-message and authenticated media decryption with synthetic records, including pre-enrollment and rotated-key exclusions. See [N0 baseline](N0_BASELINE.md#historical-recovery-compatibility-preflight-synthetic-only). This does not authorize the migration or a production cryptographic implementation. Device-based recovery, secure native storage, real historical compatibility and chunked video must be verified independently. Recovery availability depends on the original message including that recovery recipient; rotation does not grant access to earlier envelopes or invalidate already retained keys.
