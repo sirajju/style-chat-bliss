@@ -210,6 +210,20 @@ class BlissApiTest {
         assertFalse(validAlert(data + ("kind" to "other"), "current", 99))
     }
 
+    @Test fun incomingAlertChecksSessionAndRingingStateWithoutAnswering() = withServer { server, api, _ ->
+        val id = "a".repeat(64)
+        for (state in listOf("ringing", "ended")) {
+            server.enqueue(MockResponse().setBody("""{"id":"2","name":"Bob"}"""))
+            server.enqueue(MockResponse().setBody("""[{"id":"$id","mode":"audio","caller":"1","callee":"2","callerName":"A","calleeName":"B","status":"$state"}]"""))
+            assertEquals(if (state == "ringing") id else null, api.incomingAlert()?.id)
+            assertEquals("/api/auth/get-session", server.takeRequest().path)
+            val poll = server.takeRequest()
+            assertEquals("GET", poll.method)
+            assertEquals("/api/calls", poll.path)
+        }
+        assertEquals(4, server.requestCount)
+    }
+
     @Test fun callRoutesRejectGroupsAndUseSignalData() = withServer { server, api, _ ->
         val chat = Chat("abc","A","",0,0,false,false,false)
         val id = "a".repeat(64)

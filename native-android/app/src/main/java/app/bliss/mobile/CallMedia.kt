@@ -14,6 +14,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.*
 
+private val headsetTypes = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET)
+
 private object RtcRuntime {
     private var initialized = false
     @Synchronized fun initialize(context: Context) {
@@ -36,7 +39,7 @@ private class DescriptionResult : SdpObserver {
 
 // One foreground call. WebRTC callbacks return to the UI thread before touching the session.
 internal class CallMedia(private val context: Context, private val video: Boolean,
-                         private val candidate: (JSONObject) -> Unit, private val status: (String) -> Unit,
+                         private val candidate: (JSONObject) -> Unit, private val connection: (Boolean) -> Unit,
                          private val fail: () -> Unit) : PeerConnection.Observer {
     private val handler = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)!!
@@ -69,7 +72,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         RtcRuntime.initialize(context)
         check(audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        speaker(video)
+        if (Build.VERSION.SDK_INT < 31 || audio.communicationDevice?.type !in headsetTypes) speaker(video)
         val builder = PeerConnectionFactory.builder()
         if (video) {
             val root = EglBase.create().also { egl = it }
@@ -108,7 +111,13 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         }
     }
 
-    suspend fun describe(offer: Boolean): JSONObject {
+    fun stable() = pc?.signalingState() == PeerConnection.SignalingState.STABLE
+
+    suspend fun describe(offer: Boolean, restart: Boolean = false): JSONObject {
+        if (restart) {
+            require(offer && stable())
+            checkNotNull(pc).restartIce()
+        }
         val create = DescriptionResult()
         if (offer) checkNotNull(pc).createOffer(create, MediaConstraints())
         else checkNotNull(pc).createAnswer(create, MediaConstraints())
@@ -144,6 +153,22 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             if (device != null) audio.setCommunicationDevice(device) else audio.clearCommunicationDevice()
         } else audio.isSpeakerphoneOn = value
     }
+    @androidx.annotation.RequiresApi(31)
+    fun observeRoutes(changed: () -> Unit): () -> Unit {
+        val devices = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = post(changed)
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = post(changed)
+        }
+        val selected = AudioManager.OnCommunicationDeviceChangedListener { post(changed) }
+        audio.registerAudioDeviceCallback(devices, handler)
+        audio.addOnCommunicationDeviceChangedListener(context.mainExecutor, selected)
+        changed()
+        return {
+            audio.unregisterAudioDeviceCallback(devices)
+            audio.removeOnCommunicationDeviceChangedListener(selected)
+        }
+    }
+
     @androidx.annotation.RequiresApi(31)
     fun routes() = audio.availableCommunicationDevices.map { device ->
         device.id to when (device.type) {
@@ -213,9 +238,8 @@ internal class CallMedia(private val context: Context, private val video: Boolea
     }
     override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = post {
         when (state) {
-            PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> status("Connected")
-            PeerConnection.IceConnectionState.DISCONNECTED -> status("Reconnecting…")
-            PeerConnection.IceConnectionState.FAILED -> fail()
+            PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> connection(true)
+            PeerConnection.IceConnectionState.DISCONNECTED, PeerConnection.IceConnectionState.FAILED -> connection(false)
             else -> Unit
         }
     }

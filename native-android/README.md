@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N17 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N18 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,22 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N18 call recovery and routing
+
+During an accepted call, **Reconnecting…** appears on the call screen and in the ongoing notification when media disconnects or a status check encounters a transient failure. The microphone can remain active during recovery. Use **Mute** or **End call** from the notification if needed. Recovery preserves the call and mute state. It never dials again.
+
+- The caller can restart WebRTC ICE after five seconds of media loss, up to twice per outage. The receiver waits for an offer. Each attempt requires stable signaling and a successful status check.
+- Media setup has a 45-second limit. Media loss allows up to 30 seconds for recovery. Repeated transient status failures allow 15 seconds from the first failure. The earliest deadline applies. Session rejection, missing calls, TLS failures and failed offer or answer operations remain terminal.
+- On Android 12+, tap the current output name to switch devices. Connecting or removing a headset refreshes the menu. An already active headset keeps its route at startup.
+- A background call alert requires a live session and a current incoming ring. A delayed wake for an ended call is ignored. Background alerts can be missed if validation cannot reach the server. Opening Bliss checks for calls again. Answering still requires the unlocked app and media permissions.
+
+### Call checks on physical devices
+
+1. Use two test accounts. Test both directions between Android and web, then between two phones. Verify voice, video, declined and missed calls. Repeat over a TURN relay.
+2. Switch between Wi-Fi and mobile data. Observe recovery and remote audio in both directions. Interrupt the network beyond the deadline and verify microphone, camera, ringtone and ongoing notification cleanup. End a call during recovery and check that late responses do not restore it.
+3. Attach and remove Bluetooth, USB and wired headsets with the menu open. Check the selected output and actual audio, including the microphone. Repeat with the screen locked and with notification access denied.
+4. With a Firebase-configured build, test a delayed wake after remote cancellation, an in-app ring and a background ring. Confirm no duplicate ringtone, caller details on the lock screen or automatic answer. Verify mute and hangup during recovery.
 
 ## N17 message alerts
 
@@ -118,7 +134,7 @@ From the chat list open **More → Status updates**. Use separate test accounts 
 - Review the member list and verify the safety number. Every member needs a linked device. Changes to active recipients require approval. Test text, replies, reactions, attachments, pins and edits from separate accounts. New members cannot decrypt earlier messages unless their keys were recipients. Messages from former members can become unreadable because the server only returns current members’ signing keys. Group calls, group view-once sends and group offline snapshots remain unavailable.
 - **Attach → Take a photo** opens the phone camera. Check permission denial, cancellation and returning through the app lock. Bliss stages a JPEG in its private cache and removes it after import or cancellation. Use the Android share sheet to send text or a single file to **Bliss Dev**. Choose a chat without an existing draft, review the draft and tap **Send**. File access depends on the source app’s temporary URI permission.
 - **More → Media and files → Load thumbnail** downloads and authenticates the full encrypted photo or video on demand. Video frame previews need Android 8.1 or later and device codec support. The progress bar tracks ordinary encrypted attachment transfers. Completion of the upload still requires a message acknowledgement.
-- During a call on Android 12+, open **Audio** to select an available Bluetooth, wired or built-in communication device. Reopen the menu after connecting or disconnecting a headset. Check both incoming and outgoing audio on hardware.
+- During a call on Android 12+, tap the audio output name to select an available Bluetooth, wired or built-in communication device. Keep the menu open while connecting or disconnecting a headset. Check both incoming and outgoing audio on hardware.
 
 ## N7 features and device checks
 

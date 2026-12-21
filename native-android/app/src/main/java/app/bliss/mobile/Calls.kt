@@ -1,6 +1,7 @@
 package app.bliss.mobile
 
 import android.Manifest
+import android.os.SystemClock
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -44,6 +45,14 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     var media by mutableStateOf<CallMedia?>(null)
     var status by mutableStateOf("")
     var error by mutableStateOf<String?>(null)
+    private var health: CallHealth? = null
+    private var watchdog: Job? = null
+    private fun refreshHealth() {
+        val link = health ?: return
+        status = link.label
+        call?.let { OngoingCall.updateConnection(context, it.id, link.reconnecting) }
+    }
+
     private var last = 0L
     private var generation = 0
     private var ignored: String? = null
@@ -86,6 +95,9 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     fun finish(reason: String? = null, signal: Boolean = true) {
         val previous = call
         val wasOwned = owned
+        watchdog?.cancel()
+        watchdog = null
+        health = null
         generation++
         call = null
         owned = false
@@ -125,14 +137,26 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
 
     private suspend fun update(info: CallInfo) {
         val epoch = generation
-        val response = withContext(Dispatchers.IO) { api.call(info) }
+        val response = try {
+            withContext(Dispatchers.IO) { api.call(info) }
+        } catch (e: java.io.IOException) {
+            if (epoch != generation) return
+            val link = health
+            if (link == null || !retryCallPoll(e)) throw e
+            link.poll(false, SystemClock.elapsedRealtime())
+            refreshHealth()
+            return
+        }
         if (epoch != generation || busy) return
         val current = CallInfo.parse(response.getJSONObject("call"))
         if (current.status == "ended" || current.status == "accepted" && !owned) {
             finish(signal = false)
             return
         }
-        if (current.status != "accepted") return
+        if (current.status == "ringing" && media == null) return
+        require(current.status == "accepted")
+        health?.poll(true, SystemClock.elapsedRealtime())
+        refreshHealth()
         require(current.id == info.id && current.video == info.video && current.caller == info.caller && current.callee == info.callee)
         call = current
         val caller = uid == current.caller
@@ -140,12 +164,19 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
             val servers = withContext(Dispatchers.IO) { api.iceServers() }
             if (epoch != generation) return
             status = "Connecting…"
+            val link = CallHealth(SystemClock.elapsedRealtime())
+            health = link
             val engine = CallMedia(context, current.video, { candidate ->
                 scope.launch {
                     if (epoch != generation) return@launch
                     runCatching { withContext(Dispatchers.IO) { api.signal(current, "ice", candidate) } }
                 }
-            }, { status = it }, { finish("Call connection lost.") })
+            }, { connected ->
+                if (epoch == generation) {
+                    link.media(connected, SystemClock.elapsedRealtime())
+                    refreshHealth()
+                }
+            }, { if (epoch == generation) finish("Call connection lost.") })
             media = engine
             muted = false
             speaker = current.video
@@ -153,6 +184,15 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
             OngoingCall.start(context, current.id, mute = {
                 if (epoch == generation) setMicrophoneMuted(true)
             }) { if (epoch == generation) finish() }
+            watchdog = scope.launch {
+                while (epoch == generation) {
+                    delay(500)
+                    if (epoch == generation && link.expired(SystemClock.elapsedRealtime())) {
+                        finish("Call connection timed out.")
+                        break
+                    }
+                }
+            }
             if (caller) {
                 val offer = engine.describe(true)
                 if (epoch != generation) return
@@ -174,6 +214,13 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                 withContext(Dispatchers.IO) { api.signal(current, "answer", answer) }
             }
             if (epoch == generation) last = seq
+        }
+        if (epoch != generation) return
+        val link = health ?: return
+        if (link.reconnecting && link.takeRestart(caller, engine.stable(), SystemClock.elapsedRealtime())) {
+            val offer = engine.describe(offer = true, restart = true)
+            if (epoch != generation) return
+            withContext(Dispatchers.IO) { api.signal(current, "offer", offer) }
         }
     }
 
@@ -197,7 +244,7 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                     val info = call
                     if (!busy && info == null) {
                         val incoming = withContext(Dispatchers.IO) {
-                            api.ringing().firstOrNull { it.callee == uid && it.status == "ringing" }
+                            api.ringing().incomingFor(uid)
                         }
                         if (epoch == generation && incoming != null && incoming.id != ignored) call = incoming
                     } else if (!busy && info != null) update(info)
@@ -267,6 +314,8 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     }
     if (incoming != null && !session.busy) {
         DisposableEffect(incoming.id) {
+            Alerts.ringing = true
+            context.getSystemService(NotificationManager::class.java)?.cancel(2)
             val audio = context.getSystemService(android.media.AudioManager::class.java)
             val ringtone = runCatching {
                 if (audio?.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL &&
@@ -275,7 +324,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
                 else null
             }.getOrNull()
             runCatching { ringtone?.play() }
-            onDispose { runCatching { ringtone?.stop() } }
+            onDispose { Alerts.ringing = false; runCatching { ringtone?.stop() } }
         }
         AlertDialog(onDismissRequest = { session.finish() },
             title = { Text(incoming.callerName) },
@@ -328,11 +377,14 @@ private fun AudioRoutes(media: CallMedia) {
     var selected by remember { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
     Box {
-        TextButton({
-            routes = media.routes()
-            selected = media.currentRoute()
-            menu = true
-        }) { Text("Audio") }
+        DisposableEffect(media) {
+            val unsubscribe = media.observeRoutes {
+                routes = media.routes()
+                selected = media.currentRoute()
+            }
+            onDispose { unsubscribe() }
+        }
+        TextButton({ menu = true }) { Text(routes.find { it.first == selected }?.second ?: "Audio") }
         DropdownMenu(menu, { menu = false }) {
             routes.forEach { (id, label) ->
                 DropdownMenuItem({ Text(if (id == selected) "✓ $label" else label) }, {
