@@ -304,7 +304,7 @@ private fun ChatList(s: Screen, model: BlissModel) {
                     Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                     val draft = drafts[chat.id]?.takeIf { it != Draft() }
                     val preview = if (draft == null) chat.preview else
-                        "Draft · " + draft.text.ifBlank { draft.file?.name ?: "Reply" }
+                        "Draft · " + draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
                     Text((if (chat.timer > 0) "◷ " else "") + preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (draft == null) colors.onSurfaceVariant else colors.primary)

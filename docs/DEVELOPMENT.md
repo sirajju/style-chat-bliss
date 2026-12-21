@@ -454,3 +454,9 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 ## User-approved native-first correction — December 20, 2026
 - Replaced the conflicting N0 full-rewrite prohibition and legacy feature priority with the explicit user instruction to build the real Kotlin/Compose Android client. N0 measurements are incomplete and paused; no benchmark pass or physical/security acceptance is claimed.
 - A2–A6 work through `4827576` is reusable backend/protocol and legacy-reference work, not a native app implementation. Native app is still at the isolated prototype stage; do not market the existing Capacitor APK as native. Next: implement N1 in a separate real native Gradle project (planned `native-android/`), not another Capacitor phase. This entry is documentation-only; no APK, application code, deployment or data changed.
+
+## N14 — Native contact and one-time location cards
+
+Implemented in `native-android/` on development after N13 (`aab386c`). The composer stages a reviewed contact or one foreground location fix and sends it through the existing device checks and encrypted envelope. The native client renders both encrypted and older server-stored cards. No server protocol change. See [device checks](../native-android/README.md#n14-contact-and-location-cards).
+
+Cloud verification used JDK 17, Android platform 35 and Build Tools 35.0.0. A clean Gradle debug build and all 48 unit tests passed with no skips. The Go backend's TestCards passed. APK signature and version 0.14-n14 verified. Physical permission flows, narrow-screen layout and Android/web message exchange remain unverified. No production cutover or deployment.

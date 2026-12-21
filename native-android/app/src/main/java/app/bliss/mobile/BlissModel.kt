@@ -27,7 +27,7 @@ class Document(val uri: Uri?, val name: String, val mime: String, val size: Long
                     val once: Boolean = false, val kind: String? = null) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
-data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null)
+data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null)
 class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
 data class Screen(
@@ -169,7 +169,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val me = keys.linked() ?: throw MessagingError("Link this phone first.")
             val row = org.json.JSONObject().put("isOwn", true).put("e2ee", checkNotNull(item.envelope))
             val content = dir.decrypt(row, me, recovery)
-            require(content.readable && content.media == null && content.once == null)
+            require(content.readable && content.card == null && content.media == null && content.once == null)
             dir.encrypt(me, keys.approved(chat.id), content.text)
         }
         service.schedule(chat, item.id, due, item.revision, envelope)
@@ -181,7 +181,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val chat = checkNotNull(s.selected)
         val draft = checkNotNull(drafts.value[chat.id])
         val text = draft.text.trim()
-        require(!chat.group && !chat.self && !chat.blocked && draft.file == null && validEdit(text))
+        require(!chat.group && !chat.self && !chat.blocked && draft.file == null && draft.card == null && validEdit(text))
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
@@ -860,7 +860,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun editDraft(text: String, reply: String?) {
         val chat = state.value.selected ?: return
         if (state.value.busy) return
-        drafts.update { it + (chat.id to Draft(text, reply, it[chat.id]?.file)) }
+        drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(text = text, reply = reply)) }
+    }
+
+    fun stageCard(chatId: String, card: MessageCard?) {
+        if (state.value.busy || state.value.selected?.id != chatId) return
+        drafts.update { map ->
+            val draft = map[chatId] ?: Draft()
+            if (draft.file != null) map else map + (chatId to draft.copy(card = card))
+        }
     }
 
     fun send() = runRequest {
@@ -871,9 +879,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val file = draft.file
         if (file?.once == true && (chat.group || text.isNotEmpty() || chat.self || !file.visual))
             throw MessagingError("View-once photos and videos cannot include captions.")
-        if (file != null && (text.toByteArray().size > 2048 || '\u0000' in text))
+        if (file != null && draft.card != null) throw MessagingError("Send the file and card separately.")
+        if ((file != null || draft.card != null) && (text.toByteArray().size > 2048 || '\u0000' in text))
             throw MessagingError("Captions can contain up to 2,048 bytes.")
-        if (file == null && (text.isEmpty() || text.toByteArray().size > 16000)) throw MessagingError("Send between 1 and 16,000 bytes.")
+        if (file == null && draft.card == null && (text.isEmpty() || text.toByteArray().size > 16000)) throw MessagingError("Send between 1 and 16,000 bytes.")
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
@@ -891,7 +900,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
-        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first)
+        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card)
         try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first) }
         catch (e: ApiFailure) { throw e }
         catch (_: java.io.IOException) { throw MessagingError("Send unconfirmed. Refresh before retrying.") }

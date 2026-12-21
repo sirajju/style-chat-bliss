@@ -29,9 +29,9 @@ data class Entry(val id: String, val text: String, val own: Boolean, val timesta
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
                  val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false,
                  val once: MediaInfo? = null, val recovered: Boolean = false,
-                 val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false)
+                 val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
-                   val once: MediaInfo? = null, val recovered: Boolean = false)
+                   val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
 data class Form(val email: String, val password: String, val name: String, val code: String)
@@ -55,7 +55,9 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
             decrypt?.invoke(it) ?: Content("Encrypted message · Open on a linked device", readable = false)
         }.getOrDefault(Content("Unable to verify encrypted message", readable = false))
         !it.isNull("attachment") -> Content("Attachment", readable = false)
-        !it.isNull("card") -> Content("Shared card", readable = false)
+        !it.isNull("card") -> runCatching {
+            Content(it.optString("text"), card = MessageCard.parse(it.getJSONObject("card")))
+        }.getOrDefault(Content("Invalid card", readable = false))
         else -> Content(it.optString("text"))
     }
     val reactions = it.optJSONArray("reactions")?.rows { r ->
@@ -64,7 +66,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
     Entry(it.getString("id"), content.text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
-        content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"))
+        content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card)
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a

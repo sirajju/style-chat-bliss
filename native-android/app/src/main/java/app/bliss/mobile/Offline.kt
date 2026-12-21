@@ -20,7 +20,7 @@ data class CachedChat(val id: String, val name: String, val saved: Long, val ent
 
 internal fun offlineEntries(entries: List<Entry>) = entries.filter {
     it.readable && !it.recovered && !it.deleted && !it.system && it.expires == 0L &&
-        it.once == null && it.media == null && it.text.isNotBlank() && it.text.toByteArray().size <= 4096
+        it.once == null && it.card == null && it.media == null && it.text.isNotBlank() && it.text.toByteArray().size <= 4096
 }.takeLast(50)
 
 // Keep only the minimum fields needed for a read-only transcript.

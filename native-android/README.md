@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N13 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N14 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,14 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N14 contact and location cards
+
+- In an approved conversation choose **Attach → Contact**. Pick your own profile or a direct chat. Choose which visible phone number or email to share. No address book permission is needed. Check that blocked contacts are absent and hidden fields stay hidden.
+- Choose **Attach → Location** and **Get location** to request one foreground fix. Check approximate and precise permissions, denial, disabled providers, timeout and cancellation. Review coordinates and accuracy. The optional place name travels with the card. No live tracking or background location permission is used.
+- **Add to message** stages the card in the current chat. Review the destination and details, add an optional caption or reply, then **Send** or **Remove**. Removing the card keeps the typed draft. Test a device change before sending. Cards must still require approved devices.
+- Check both directions with a web test account, with and without captions. Verify quote labels, local search, starring, deletion and expiry. **Message** uses the shared email to start a chat. **Copy** puts the shared fields or coordinates on the system clipboard. The map tile is drawn locally. **Open in Maps** shares coordinates with OpenStreetMap through an external app.
+- Native sends use encrypted payload field `c`. The app also displays existing server-stored cards. Cards cannot be edited, forwarded, scheduled, queued or cached as offline text. Encrypted chat-list previews remain generic.
 
 ## N13 features and device checks
 
@@ -105,4 +113,4 @@ Alerts contain no conversation previews or caller names. A tap opens Bliss and t
 
 The client accepts only host-only, Secure, HttpOnly, expiring Bliss cookies scoped to the selected HTTPS origin and root path. Redirects are disabled. The cookie is sealed with an Android Keystore AES-GCM key and origin-associated data in non-backed-up storage. The selected address is remembered separately. Opt-in offline snapshots use a separate Keystore key and session-bound authenticated encryption in non-backed-up storage.
 
-Foreground updates use the server event stream to reload the loaded history pages. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Cards, group calls and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).
+Foreground updates use the server event stream to reload the loaded history pages. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Group calls and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).

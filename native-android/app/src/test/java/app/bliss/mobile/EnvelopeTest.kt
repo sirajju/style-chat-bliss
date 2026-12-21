@@ -89,6 +89,16 @@ class EnvelopeTest {
         val row = JSONObject().put("isOwn",true).put("e2ee",dir.encrypt(me,approved,"hello"))
         assertEquals("hello",dir.decrypt(row,me,null).text)
         assertThrows(IllegalArgumentException::class.java) { dir.decrypt(row.put("isOwn",false),me,null) }
+        for (card in listOf(MessageCard.Contact("Ada", "", "ada@example.com"),
+            MessageCard.Place(1.25, -2.5, 10.0, "Meeting point"))) {
+            assertThrows(MessagingError::class.java) { dir.encrypt(me, null, "", card = card) }
+            val encrypted = dir.encrypt(me, approved, "", card = card)
+            assertFalse(encrypted.has("c"))
+            val content = dir.decrypt(JSONObject().put("isOwn", true).put("e2ee", encrypted), me, null)
+            assertEquals(card, content.card)
+            assertEquals("", content.text)
+            assertTrue(content.readable)
+        }
         val second = JSONObject(device.toString()).put("id","b".repeat(24))
         data.getJSONArray("devices").put(second)
         assertThrows(MessagingError::class.java) { directory().encrypt(me,approved,"hello") }

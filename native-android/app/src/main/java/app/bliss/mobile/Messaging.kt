@@ -108,11 +108,11 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             approved == fingerprint, warning, linked, blocker == null && approved != fingerprint)
     }
 
-    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null): JSONObject {
+    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null): JSONObject {
         val current = security(me, approved)
         if (!current.linked || current.warning != null || !current.approved)
             throw MessagingError(current.warning ?: "Review recipient devices before sending.")
-        return Envelope.encrypt(chat.id, me, active, text, media)
+        return Envelope.encrypt(chat.id, me, active, text, media, card)
     }
 
     fun decrypt(row: JSONObject, me: Identity?, recovery: ReaderKey?): Content {
@@ -145,7 +145,8 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
                 require(attachment.getLong("size") == info.cipherSize.toLong())
                 Content(payload.optString("t"), info)
             }
-            payload.has("c") -> Content("Encrypted card", readable = false)
+            payload.has("c") -> Content(payload.optString("t"),
+                recovered = key === recovery, card = MessageCard.parse(payload.getJSONObject("c")))
             else -> Content(payload.getString("t"), recovered = key === recovery)
         }
     }

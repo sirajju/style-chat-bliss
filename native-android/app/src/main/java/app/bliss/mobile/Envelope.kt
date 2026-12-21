@@ -114,7 +114,7 @@ internal object Envelope {
             e.getString("iv"), e.getString("ct"), wraps).joinToString("|").toByteArray()
     }
 
-    fun encrypt(chat: String, me: Identity, recipients: List<Device>, text: String, media: MediaInfo? = null): JSONObject {
+    fun encrypt(chat: String, me: Identity, recipients: List<Device>, text: String, media: MediaInfo? = null, card: MessageCard? = null): JSONObject {
         val sender = me.reader.id
         require(recipients.none { it.revoked } && recipients.any {
             it.id == sender && it.enc == me.reader.enc && it.sig == encode(me.signing.public) && !it.recovery
@@ -128,7 +128,9 @@ internal object Envelope {
         try {
             val iv = random(12)
             val payload = JSONObject().put("t", text).apply {
+                require(media == null || card == null)
                 if (media != null) put("f", media.metadata())
+                if (card != null) put("c", card.json())
             }.toString().toByteArray()
             require(payload.size in 1..23984)
             val ct = aes(Cipher.ENCRYPT_MODE, content, iv, "bliss-e2ee-v1|$chat|$sender", payload)
