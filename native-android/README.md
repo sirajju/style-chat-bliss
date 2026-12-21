@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N6 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N7 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -27,9 +27,17 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward one readable, non-disappearing text or attachment at a time to another approved direct or self chat.
 11. In a direct conversation open **More** → **Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and **Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
 12. Open **More** → **Privacy & devices** to set presence, photo and profile visibility, read receipts and background alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
-13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep the app visible. Backgrounding or recreating the activity ends an active call. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
+13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N7 features and device checks
+
+- In **Privacy & devices**, enable **Lock Bliss on this phone**. Android 11+ offers strong biometrics or device credentials. Earlier versions use device credentials. Authentication is required to enable or disable this setting. Check cancellation, cold start, app switching, recent-app privacy, document picker return and unlock after a screen lock. This protects access to the UI on this installation. It does not expire the session or remove in-memory keys.
+- Select one of your encrypted text messages and tap **Edit**. Changes use the current approved device list. Confirm that changes appear on a second client and a device change stops an edit until reviewed. Attachment captions cannot be edited. **Pin** shares a pin with the chat. Browse shared pins in **More → Pinned messages**.
+- Select received text or a caption and tap **Report**. Review the exact plaintext that will go to the server with the selected reason. Only test with synthetic messages. **More → Block** stops direct messages and calls. Unblock from the same chat or from **Privacy & devices** for contacts on the current chat list.
+- **More → Media and files** filters loaded history by photos, videos, audio or files. Load earlier pages for older matches. Shared byte totals describe these messages, including repeated files. View-once content is excluded. In **Privacy & devices**, check the encrypted offline history size and remove one chat or clear all local snapshots. Opening chats can repopulate the cache while enabled. Exports saved with Android’s picker are unaffected.
+- After connecting a call, switch apps and lock the screen. The microphone foreground service keeps audio active and pauses local video until you return and unlock. Check mute state, camera recovery, remote hangup and **End call** from the ongoing notification. Android 13+ can hide notifications if permission is denied. Removing the task, activity recreation, process death and interruption during setup can end calls. The service cannot answer incoming calls in the background.
 
 ## N6 features
 
@@ -49,4 +57,4 @@ Alerts contain no conversation previews or caller names. A tap opens Bliss and t
 
 The client accepts only host-only, Secure, HttpOnly, expiring Bliss cookies scoped to the selected HTTPS origin and root path. Redirects are disabled. The cookie is sealed with an Android Keystore AES-GCM key and origin-associated data in non-backed-up storage. The selected address is remembered separately. Opt-in offline snapshots use a separate Keystore key and session-bound authenticated encryption in non-backed-up storage.
 
-Foreground updates use the server event stream to reload the loaded history pages. Groups are read-only. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Cards, background call continuity, Bluetooth routing and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).
+Foreground updates use the server event stream to reload the loaded history pages. Groups are read-only. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Cards, Bluetooth routing and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).

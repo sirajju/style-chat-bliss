@@ -86,7 +86,7 @@ private fun Toggle(label: String, checked: Boolean, enabled: Boolean, change: (B
 }
 
 @Composable
-internal fun SettingsScreen(s: Screen, model: BlissModel) {
+internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
     val p = checkNotNull(s.preferences)
     val context = LocalContext.current
     var denied by remember { mutableStateOf(false) }
@@ -98,15 +98,41 @@ internal fun SettingsScreen(s: Screen, model: BlissModel) {
     Title("Privacy & devices", s, model, model::preferences)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
         Text("Privacy", style = MaterialTheme.typography.titleMedium)
+        Toggle("Lock Bliss on this phone", lock.enabled, !s.busy, lock::authenticate)
+        Text("Use your Android screen lock when you return. Active call audio continues.",
+            style = MaterialTheme.typography.bodySmall)
+        if (lock.error.isNotEmpty()) Text(lock.error, color = MaterialTheme.colorScheme.error)
         Toggle("Show online status", p.presence, !s.busy) { model.changePreference("showPresence", it) }
         Toggle("Show photo to chats", p.photo, !s.busy) { model.changePreference("photoVisibility", it) }
         Toggle("Show profile info to chats", p.info, !s.busy) { model.changePreference("infoVisibility", it) }
         Toggle("Share read receipts", p.receipts, !s.busy) { model.changePreference("enabled", it) }
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        var contact by remember { mutableStateOf<Chat?>(null) }
+        contact?.let { ContactDialog(it, model, s.busy) { contact = null } }
+        s.chats.filter { it.blocked && !it.group && !it.self }.forEach { chat ->
+            TextButton({ contact = chat }, enabled = !s.busy) { Text("Unblock ${chat.name}") }
+        }
         Toggle("Offline history", s.cacheEnabled, !s.busy, model::cacheEnabled)
         Text("Save up to 50 recent texts in each of 8 chats you open. Turning this off or signing out erases copies.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        if (s.cacheEnabled) {
+            var erase by remember { mutableStateOf<String?>(null) }
+            Text("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes))
+            Text("Saved downloads and server history stay intact. Opening a chat saves recent texts again.",
+                style = MaterialTheme.typography.bodySmall)
+            s.cached.forEach { chat ->
+                TextButton({ erase = chat.id }, enabled = !s.busy) { Text("Remove ${chat.name} · ${chat.entries.size} texts") }
+            }
+            if (s.cached.isNotEmpty()) TextButton({ erase = "" }, enabled = !s.busy) { Text("Clear offline history") }
+            erase?.let { id ->
+                AlertDialog(onDismissRequest = { erase = null },
+                    title = { Text(if (id.isEmpty()) "Clear all offline copies?" else "Remove this offline copy?") },
+                    confirmButton = { TextButton({ model.forgetOffline(id.ifEmpty { null }); erase = null },
+                        enabled = !s.busy) { Text("Remove") } },
+                    dismissButton = { TextButton({ erase = null }) { Text("Cancel") } })
+            }
+        }
         val configured = Alerts.configured(context)
         Toggle("Background alerts", p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
             if (it && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)

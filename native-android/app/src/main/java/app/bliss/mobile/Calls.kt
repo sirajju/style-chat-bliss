@@ -20,7 +20,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
@@ -49,6 +48,22 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     private var generation = 0
     private var ignored: String? = null
     private var visible = false
+    var muted by mutableStateOf(false)
+    var speaker by mutableStateOf(false)
+
+    fun visibility(show: Boolean) {
+        if (visible == show) return
+        visible = show
+        if (!show && !OngoingCall.active(call?.id)) {
+            stop()
+            return
+        }
+        runCatching { media?.cameraVisible(show) }.onFailure { finish("Camera interrupted.") }
+        if (show) context.getSystemService(NotificationManager::class.java)?.apply {
+            cancel(1)
+            cancel(2)
+        }
+    }
 
     private fun endRemote(info: CallInfo, kind: String) {
         scope.launch(NonCancellable + Dispatchers.IO) { runCatching { api.signal(info, kind) } }
@@ -63,6 +78,7 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         busy = false
         if (previous != null) ignored = previous.id
         if (signal && previous != null) endRemote(previous, if (wasOwned) "end" else "decline")
+        if (wasOwned && previous != null) OngoingCall.release(context, previous.id)
         media?.close()
         media = null
         last = 0
@@ -117,7 +133,10 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                 }
             }, { status = it }, { finish("Call connection lost.") })
             media = engine
+            muted = false
+            speaker = current.video
             engine.start(servers)
+            OngoingCall.start(context, current.id) { if (epoch == generation) finish() }
             if (caller) {
                 val offer = engine.describe(true)
                 if (epoch != generation) return
@@ -151,10 +170,12 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     }
 
     suspend fun watch() {
-        visible = true
-        context.getSystemService(NotificationManager::class.java)?.cancelAll()
         try {
             while (currentCoroutineContext().isActive) {
+                if (!visible && !owned) {
+                    delay(500)
+                    continue
+                }
                 val epoch = generation
                 try {
                     val info = call
@@ -176,7 +197,8 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
 }
 
 @Composable
-internal fun CallHost(account: Account, model: BlissModel) {
+internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
+    val locked = lock.locked
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -205,11 +227,13 @@ internal fun CallHost(account: Account, model: BlissModel) {
             permissions.launch(needs.toTypedArray())
         }
     }
-    LaunchedEffect(session) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { session.watch() }
-    }
+    LaunchedEffect(session) { session.watch() }
+    SideEffect { session.visibility(!locked && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(session, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) session.stop() }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) session.visibility(false)
+            if (event == Lifecycle.Event.ON_START && !lock.locked) session.visibility(true)
+        }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
@@ -217,10 +241,11 @@ internal fun CallHost(account: Account, model: BlissModel) {
             session.stop()
         }
     }
+    if (locked) return
     if (target != null && call == null && !session.busy) {
         AlertDialog(onDismissRequest = { model.callTarget.value = null },
             title = { Text("Call ${target?.name}?") },
-            text = { Text("Keep Bliss open during calls. Direct connections may reveal your network address to your contact.") },
+            text = { Text("Once connected, audio continues in the background. The camera pauses. Direct connections may reveal your network address to your contact.") },
             confirmButton = { TextButton({ join(true) }) { Text("Video") } },
             dismissButton = { TextButton({ join(false) }) { Text("Voice") } })
     }
@@ -257,11 +282,11 @@ internal fun CallHost(account: Account, model: BlissModel) {
                             modifier = Modifier.align(Alignment.BottomEnd).size(100.dp, 140.dp)) }
                     }
                     if (media != null) {
-                        var muted by remember { mutableStateOf(false) }
-                        var speaker by remember { mutableStateOf(call?.video == true) }
+                        val muted = session.muted
+                        val speaker = session.speaker
                         Row {
-                            TextButton({ muted = !muted; media.mute(muted) }) { Text(if (muted) "Unmute" else "Mute") }
-                            TextButton({ speaker = !speaker; media.speaker(speaker) }) { Text(if (speaker) "Earpiece" else "Speaker") }
+                            TextButton({ session.muted = !muted; media.mute(!muted) }) { Text(if (muted) "Unmute" else "Mute") }
+                            TextButton({ session.speaker = !speaker; media.speaker(!speaker) }) { Text(if (speaker) "Earpiece" else "Speaker") }
                             if (call?.video == true) TextButton(media::flip) { Text("Flip") }
                         }
                     }

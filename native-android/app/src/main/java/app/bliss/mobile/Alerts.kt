@@ -33,7 +33,8 @@ internal class Alerts(private val context: Context) {
 
     fun clear() {
         prefs.edit().clear().apply()
-        manager.cancelAll()
+        manager.cancel(1)
+        manager.cancel(2)
         if (configured(context)) FirebaseMessaging.getInstance().isAutoInitEnabled = false
     }
 

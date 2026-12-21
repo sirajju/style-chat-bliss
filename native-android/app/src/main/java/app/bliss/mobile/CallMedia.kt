@@ -144,6 +144,17 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             if (device != null) audio.setCommunicationDevice(device) else audio.clearCommunicationDevice()
         } else audio.isSpeakerphoneOn = value
     }
+    fun cameraVisible(visible: Boolean) {
+        val capture = camera ?: return
+        if (visible) {
+            capture.startCapture(640, 480, 24)
+            picture?.setEnabled(true)
+        } else {
+            picture?.setEnabled(false)
+            capture.stopCapture()
+        }
+    }
+
     fun flip() { camera?.switchCamera(null) }
 
     fun close() {

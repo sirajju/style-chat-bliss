@@ -40,8 +40,16 @@ import java.util.Date
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BlissModel>()
 
+    private val lock by lazy { AppLock(this) }
+
+    override fun onStop() {
+        lock.background()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lock.protect()
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -71,28 +79,39 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant = Color(BlissTokens.LightColors.mutedForeground)
             )
             val screen by model.screen.collectAsStateWithLifecycle()
-            LaunchedEffect(screen.account, screen.server) {
+            LaunchedEffect(screen.account, screen.server, lock.locked) {
+                if (lock.locked) return@LaunchedEffect
                 val user = screen.account ?: return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observe(user) }
             }
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
-                    screen.account?.let { CallHost(it, model) }
-                    Column(Modifier.safeDrawingPadding().imePadding()) {
-                        if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        screen.notice?.let {
-                            Text(it, Modifier.fillMaxWidth().background(palette.surfaceVariant).padding(16.dp),
-                                style = MaterialTheme.typography.bodyMedium)
+                    screen.account?.let { CallHost(it, model, lock) }
+                    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                    if (lock.locked) {
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("Bliss is locked", style = MaterialTheme.typography.headlineSmall)
+                            if (lock.error.isNotEmpty()) Text(lock.error)
+                            Button({ lock.authenticate(true) }) { Text("Unlock") }
                         }
-                        when (screen.page) {
-                            Page.Chats -> ChatList(screen, model)
-                            Page.Calls -> CallsScreen(screen, model)
-                            Page.Offline -> OfflineScreen(screen, model)
-                            Page.Stars -> StarsScreen(screen, model)
-                            Page.Settings -> SettingsScreen(screen, model)
-                            Page.Profile -> ProfileScreen(screen, model)
-                            Page.History -> History(screen, model)
-                            else -> Access(screen, model)
+                    } else holder.SaveableStateProvider("content") {
+                        Column(Modifier.safeDrawingPadding().imePadding()) {
+                            if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            screen.notice?.let {
+                                Text(it, Modifier.fillMaxWidth().background(palette.surfaceVariant).padding(16.dp),
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            when (screen.page) {
+                                Page.Chats -> ChatList(screen, model)
+                                Page.Calls -> CallsScreen(screen, model)
+                                Page.Offline -> OfflineScreen(screen, model)
+                                Page.Stars -> StarsScreen(screen, model)
+                                Page.Settings -> SettingsScreen(screen, model, lock)
+                                Page.Profile -> ProfileScreen(screen, model)
+                                Page.History -> History(screen, model)
+                                else -> Access(screen, model)
+                            }
                         }
                     }
                 }

@@ -36,6 +36,7 @@ data class Screen(
     val preferences: Preferences? = null,
     val calls: List<RecentCall> = emptyList(),
     val cacheEnabled: Boolean = false,
+    val cacheBytes: Long = 0,
     val cached: List<CachedChat> = emptyList(),
     val stars: List<Star> = emptyList(),
     val profile: Profile? = null,
@@ -54,7 +55,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun cacheEnabled(enabled: Boolean) = runRequest {
         if (enabled) offline.enable(checkNotNull(api).sessionTag()) else offline.clear()
-        state.value.copy(cacheEnabled = enabled)
+        state.value.copy(cacheEnabled = enabled, cached = emptyList(), cacheBytes = 0)
+    }
+
+    fun forgetOffline(id: String?) = runRequest {
+        val tag = checkNotNull(api).sessionTag()
+        offline.forget(tag, id)
+        state.value.copy(cached = offline.read(tag), cacheBytes = offline.bytes())
     }
 
     fun offlineHistory() = runRequest {
@@ -318,6 +325,47 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         s.copy(notice = "Forwarded to ${target.name}.")
     }
 
+    fun block(chat: Chat) = runRequest {
+        val s = state.value
+        val current = s.chats.firstOrNull { it.id == chat.id } ?: s.selected?.takeIf { it.id == chat.id }
+        if (current?.blocked != chat.blocked) throw MessagingError("Contact changed. Refresh and try again.")
+        checkNotNull(api).block(chat, !chat.blocked)
+        s.copy(chats = s.chats.map { if (it.id == chat.id) it.copy(blocked = !chat.blocked) else it },
+            selected = s.selected?.let { if (it.id == chat.id) it.copy(blocked = !chat.blocked) else it })
+    }
+
+    fun changeMessage(chat: Chat, original: Entry, operation: String, value: String) = runRequest {
+        val s = state.value
+        val row = s.entries.firstOrNull { it.id == original.id }
+        if (s.selected?.id != chat.id || row == null || row.deleted || row.text != original.text ||
+            row.pinned != original.pinned || row.expires in 1..(System.currentTimeMillis() / 1000))
+            throw MessagingError("Message changed. Select it again.")
+        val service = checkNotNull(api)
+        val updated = when (operation) {
+            "report" -> {
+                require(row.reportable)
+                service.report(chat, row.id, value, original.text)
+                return@runRequest s.copy(notice = "Report sent.")
+            }
+            "edit" -> {
+                val text = value.trim()
+                require(row.editable && !s.selected.blocked && validEdit(text))
+                val keys = deviceKeys()
+                val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+                val directory = service.directory(owner(), chat)
+                service.edit(chat, row.id, directory.encrypt(me, keys.approved(chat.id), text))
+                runCatching { offline.forget(service.sessionTag(), chat.id) }.onFailure { offline.clear() }
+                row.copy(text = text, edited = true)
+            }
+            "pin" -> {
+                service.pin(chat, row.id, !row.pinned)
+                row.copy(pinned = !row.pinned)
+            }
+            else -> error("Unknown action")
+        }
+        s.copy(entries = s.entries.map { if (it.id == updated.id) updated else it })
+    }
+
     fun toggleStar(chat: Chat, entry: Entry) = runRequest {
         val s = state.value
         checkNotNull(api).star(chat, entry.id, !entry.starred)
@@ -350,7 +398,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             p.getString("infoVisibility") == "chats", service.receipts(), service.devices(),
             deviceKeys().linked()?.reader?.id, push.getBoolean("available"),
             push.optBoolean("enabled") && alerts.matches(service, push.optString("binding")))
-        return state.value.copy(page = Page.Settings, preferences = config, cacheEnabled = offline.enabled(service.sessionTag()))
+        return state.value.copy(page = Page.Settings, preferences = config, cacheEnabled = offline.enabled(service.sessionTag()),
+            cached = offline.read(service.sessionTag()), cacheBytes = offline.bytes())
     }
 
     fun preferences() = runRequest { settings() }
@@ -512,6 +561,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun send() = runRequest {
         val chat = checkNotNull(state.value.selected)
+        if (chat.blocked) throw MessagingError("Unblock this contact first.")
         val draft = checkNotNull(drafts.value[chat.id])
         val text = draft.text.trim()
         val file = draft.file

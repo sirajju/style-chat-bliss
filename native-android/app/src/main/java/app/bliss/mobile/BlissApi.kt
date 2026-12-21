@@ -27,7 +27,8 @@ data class Entry(val id: String, val text: String, val own: Boolean, val timesta
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
                  val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false,
-                 val once: MediaInfo? = null, val recovered: Boolean = false)
+                 val once: MediaInfo? = null, val recovered: Boolean = false,
+                 val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
                    val once: MediaInfo? = null, val recovered: Boolean = false)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
@@ -61,7 +62,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
     Entry(it.getString("id"), content.text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
-        content.once, content.recovered)
+        content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"))
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -209,6 +210,30 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun star(chat: Chat, id: String, enabled: Boolean) {
         require(id.toLong() > 0 && !chat.group)
         request("chats/${chat.id}/messages/$id/flags", JSONObject().put("bookmarked", enabled), "PUT")
+    }
+
+    private fun messagePath(chat: Chat, id: String): String {
+        require(!chat.group && id.toLong() > 0)
+        return "chats/${chat.id}/messages/$id"
+    }
+
+    internal fun edit(chat: Chat, id: String, envelope: JSONObject) {
+        request(messagePath(chat, id), JSONObject().put("e2ee", envelope), "PATCH")
+    }
+
+    internal fun pin(chat: Chat, id: String, enabled: Boolean) {
+        request(messagePath(chat, id) + "/flags", JSONObject().put("pinned", enabled), "PUT")
+    }
+
+    internal fun report(chat: Chat, id: String, reason: String, text: String) {
+        require(!chat.self && reason in reportReasons && text.isNotBlank())
+        request(messagePath(chat, id) + "/report", JSONObject().put("reason", reason).put("text", text))
+    }
+
+    internal fun block(chat: Chat, enabled: Boolean) {
+        require(!chat.self && !chat.group)
+        if (enabled) request("chats/${chat.id}/block", JSONObject())
+        else request("chats/${chat.id}/block", method = "DELETE")
     }
 
     internal fun stars() = JSONArray(request("starred"))

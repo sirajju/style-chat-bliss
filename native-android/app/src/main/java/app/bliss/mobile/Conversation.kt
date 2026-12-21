@@ -132,28 +132,42 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     var search by remember(chat.id) { mutableStateOf<String?>(null) }
-    val results = entries.filter { it.matchesSearch(search.orEmpty()) }
+    var filter by remember(chat.id) { mutableStateOf("") }
+    var blocking by remember(chat.id) { mutableStateOf(false) }
+    val results = entries.filter {
+        it.matchesSearch(search.orEmpty()) && when (filter) {
+            "" -> true
+            "Pinned" -> it.pinned && !it.deleted
+            else -> it.category == filter
+        }
+    }
     val selection = results.filter { it.id in selected && !it.deleted }
     val active = selection.singleOrNull()
     LaunchedEffect(selection.map { it.id }) {
         if (selection.isEmpty()) action = ""
         selected = selection.map { it.id }.toSet()
     }
-    val ready = sec?.linked == true && sec.approved && sec.warning == null
+    val ready = !chat.blocked && sec?.linked == true && sec.approved && sec.warning == null
     val reply = entries.find { it.id == draft.reply && !it.deleted }
-    BackHandler { if (selection.isNotEmpty()) selected = emptySet() else if (search != null) search = null else model.navigate(Page.Chats) }
+    BackHandler { if (selection.isNotEmpty()) selected = emptySet() else if (search != null) search = null else if (filter.isNotEmpty()) filter = "" else model.navigate(Page.Chats) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
         Avatar(model, chat.name, chat.avatar, 36)
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-            if (sec != null) Text(if (ready) "End-to-end encrypted" else "Encryption setup",
+            if (sec != null) Text(if (chat.blocked) "Blocked" else if (ready) "End-to-end encrypted" else "Encryption setup",
                 Modifier.clickable(enabled = !s.busy) { review = true }, color = colors.primary,
                 style = MaterialTheme.typography.labelSmall)
         }
         Box {
             TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(menu, { menu = false }) {
+                if (!chat.group) {
+                    DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "Photos"; search = null })
+                    DropdownMenuItem({ Text("Pinned messages") }, { menu = false; filter = "Pinned"; search = null })
+                    if (!chat.self) DropdownMenuItem({ Text(if (chat.blocked) "Unblock" else "Block") },
+                        { menu = false; blocking = true })
+                }
                 DropdownMenuItem({ Text("Chat appearance") }, { menu = false; customizing = true })
                 DropdownMenuItem({ Text("Find messages") }, { menu = false; search = "" })
                 if (!chat.self && !chat.group && !chat.blocked)
@@ -166,6 +180,8 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
     }
+    if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
+    if (filter.isNotEmpty()) HistoryFilter(filter, results) { filter = it }
     if (search != null) Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(search.orEmpty(), { search = it }, Modifier.weight(1f), singleLine = true,
             label = { Text("Find in loaded history") })
@@ -190,6 +206,13 @@ internal fun History(s: Screen, model: BlissModel) {
             selected = emptySet()
         }) { Text("Clear for me", color = colors.error) } },
         dismissButton = { TextButton({ through = "" }) { Text("Cancel") } })
+    if (active != null && action in listOf("pin", "edit", "report")) {
+        MessageDialog(action, active, s.busy, { action = "" }) { original, value ->
+            model.changeMessage(chat, original, action, value)
+            action = ""
+            selected = emptySet()
+        }
+    }
     if (action == "delete" && selection.isNotEmpty()) {
         fun remove(scope: String) {
             model.delete(selection.map { it.id }, scope)
@@ -260,7 +283,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -274,14 +297,14 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
         }
     }
-    LaunchedEffect(entries.lastOrNull()?.id) {
-        if (entries.isNotEmpty() && (entries.last().own || list.firstVisibleItemIndex <= 1))
+    LaunchedEffect(filter, results.lastOrNull()?.id) {
+        if (results.isNotEmpty() && (results.last().own || list.firstVisibleItemIndex <= 1))
             list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave))
-            if (results.isEmpty()) Text(if (search == null) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            if (results.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
                 items(results.asReversed(), key = { it.id }) { entry ->
@@ -313,6 +336,11 @@ internal fun History(s: Screen, model: BlissModel) {
         if (selection.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ selected = emptySet() }) { Text("Close (${selection.size})") }
+                if (active != null && !chat.group) {
+                    if (ready && active.editable) TextButton({ action = "edit" }, enabled = !s.busy) { Text("Edit") }
+                    TextButton({ action = "pin" }, enabled = !s.busy) { Text(if (active.pinned) "Unpin" else "Pin") }
+                    if (!chat.self && active.reportable) TextButton({ action = "report" }, enabled = !s.busy) { Text("Report") }
+                }
                 if (active != null) TextButton({ selected = emptySet(); model.toggleStar(chat, active) },
                     enabled = !s.busy) { Text(if (active.starred) "Unstar" else "Star") }
                 TextButton({ action = "delete" }, enabled = !s.busy) { Text("Delete", color = colors.error) }
@@ -352,6 +380,8 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
         when {
+            filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
+            chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
             sec == null -> Text("Group conversations are read-only.", Modifier.padding(16.dp))
             !ready -> Column(Modifier.padding(12.dp)) {
                 Text(sec.warning ?: "Check the safety number before sending.", style = MaterialTheme.typography.bodySmall)
@@ -423,6 +453,8 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled
                 val metadata = androidx.compose.ui.text.SpanStyle(fontSize = MaterialTheme.typography.labelSmall.fontSize,
                     color = LocalContentColor.current.copy(alpha = 0.74f))
                 Text(androidx.compose.ui.text.buildAnnotatedString {
+                    if (entry.pinned) append("📌 ")
+                    if (entry.edited) append("Edited · ")
                     if (entry.starred) append("★ ")
                     append(entry.text)
                     pushStyle(metadata)

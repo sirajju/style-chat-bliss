@@ -51,6 +51,12 @@ internal class OfflineCache(private val context: Context) {
         if (!enabled(tag)) return emptyList()
         return store(tag).read()?.let(::decodeCache).orEmpty()
     }
+    fun bytes() = context.noBackupFilesDir.resolve("offline.bin").length()
+    fun forget(tag: String, id: String?) {
+        if (!enabled(tag)) return
+        if (id == null) enable(tag)
+        else store(tag).write(encodeCache(read(tag).filterNot { it.id == id }))
+    }
     fun update(tag: String, chat: Chat, rows: List<Entry>) {
         if (chat.group || !enabled(tag)) return
         val previous = read(tag)

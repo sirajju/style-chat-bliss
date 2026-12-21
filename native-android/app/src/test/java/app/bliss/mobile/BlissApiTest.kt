@@ -222,4 +222,49 @@ class BlissApiTest {
         assertEquals("/api/calls/$id/signals", req.path)
         assertEquals("example", org.json.JSONObject(req.body.readUtf8()).getJSONObject("data").getString("candidate"))
     }
+
+    @Test fun messageControlsUseSeparatePayloads() = withServer { server, api, _ ->
+        val chat = Chat("c", "Chat", "", 0, 0, false, false, false)
+        repeat(5) { server.enqueue(MockResponse().setBody("{}")) }
+        api.edit(chat, "5", org.json.JSONObject().put("cipher", "sealed"))
+        server.takeRequest().apply {
+            assertEquals("PATCH", method)
+            assertEquals("/api/chats/c/messages/5", path)
+            assertEquals("""{"e2ee":{"cipher":"sealed"}}""", body.readUtf8())
+        }
+        api.pin(chat, "5", true)
+        server.takeRequest().apply {
+            assertEquals("PUT", method)
+            assertEquals("/api/chats/c/messages/5/flags", path)
+            assertEquals("""{"pinned":true}""", body.readUtf8())
+        }
+        api.report(chat, "5", "Spam", "approved text")
+        server.takeRequest().apply {
+            assertEquals("/api/chats/c/messages/5/report", path)
+            assertEquals("approved text", org.json.JSONObject(body.readUtf8()).getString("text"))
+        }
+        api.block(chat, true)
+        api.block(chat, false)
+        assertEquals("POST", server.takeRequest().method)
+        assertEquals("DELETE", server.takeRequest().method)
+        assertThrows(IllegalArgumentException::class.java) { api.block(chat.copy(self = true), true) }
+    }
+
+    @Test fun editAndReportEligibility() {
+        val row = historyFrom("""[{"id":"1","timestamp":1,"isOwn":true,"edited":true,"pinned":true,"e2ee":{}}]""") {
+            Content("changed")
+        }.single()
+        assertTrue(row.pinned && row.edited && row.editable && !row.reportable)
+        assertFalse(row.copy(encrypted = false).editable)
+        assertFalse(row.copy(system = true).editable)
+        assertFalse(row.copy(deleted = true).editable)
+        assertTrue(row.copy(own = false).reportable)
+        assertFalse(row.copy(own = false, readable = false).reportable)
+        assertFalse(validEdit("é".repeat(8001)))
+        assertTrue(validEdit("é".repeat(8000)))
+        val photo = MediaInfo.seal("photo.jpg", "image/jpeg", byteArrayOf(1), once = true).first
+        assertNull(row.copy(media = photo).category)
+        assertFalse(row.copy(media = photo).editable)
+        assertFalse(row.copy(own = false, once = photo).reportable)
+    }
 }
