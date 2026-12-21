@@ -74,7 +74,7 @@ internal fun profileJpeg(bytes: ByteArray): ByteArray {
 }
 
 @Composable
-internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pending: ByteArray? = null) {
+internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pending: ByteArray? = null, own: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     var image by remember(path, pending) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(path, pending) {
@@ -84,51 +84,78 @@ internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pe
             else -> null
         }
     }
-    Box(Modifier.size(size.dp).clip(CircleShape).background(colors.primary.copy(alpha = .13f)),
-        contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(if (own) selectedBg else colors.surfaceVariant)
+        .border(1.dp, edge, CircleShape), contentAlignment = Alignment.Center) {
         val photo = image
-        if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize())
-        else Text(name.trim().take(1).uppercase().ifBlank { "?" }, color = colors.primary,
-            style = if (size > 60) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold)
+        if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Text(initials(name), color = if (own) selectedInk else colors.onSurface,
+            style = when { size > 80 -> webType.headlineLarge; size <= 36 -> webType.labelMedium; else -> webType.bodyMedium })
     }
 }
+
+internal fun initials(name: String) = name.trim().split(Regex("\\s+")).take(2).joinToString("") {
+    if (it.isEmpty()) "" else String(Character.toChars(it.codePointAt(0)))
+}.uppercase().ifBlank { "?" }
 
 @Composable
 internal fun ProfileScreen(s: Screen, model: BlissModel) {
     val p = checkNotNull(s.profile)
-    val mode by model.theme.collectAsStateWithLifecycle()
+    val editing = s.originalProfile != null
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.pickPhoto(uri)
     }
-    fun close() = model.navigate(Page.Chats)
-    BackHandler { close() }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(::close, enabled = !s.busy) { Text("Chats") }
-        Text("Profile", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        TextButton(model::saveProfile, enabled = !s.busy && p.name.isNotBlank()) { Text("Save") }
+    fun close() {
+        if (!editing) model.navigate(Page.Chats) else model.profileEditing(false)
     }
-    Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 520.dp).fillMaxWidth()
-        .verticalScroll(rememberScrollState()).padding(18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Avatar(model, p.name, p.avatar, 112, p.photo)
-        Text(p.email, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row {
-            TextButton({ picker.launch(arrayOf("image/*")) }, enabled = !s.busy) { Text("Change photo") }
-            if (p.photo?.isNotEmpty() ?: p.avatar.isNotEmpty())
-                TextButton({ model.editProfile(p.copy(photo = byteArrayOf())) }, enabled = !s.busy) { Text("Remove") }
-        }
-        Field("Name", p.name, !s.busy) { model.editProfile(p.copy(name = it)) }
-        Field("About", p.about, !s.busy) { model.editProfile(p.copy(about = it)) }
-        Field("Phone", p.phone, !s.busy, KeyboardType.Phone) { model.editProfile(p.copy(phone = it)) }
-        Field("Location", p.location, !s.busy) { model.editProfile(p.copy(location = it)) }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Appearance on this phone", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { choice ->
-                FilterChip(mode == choice, { model.setTheme(choice) }, label = { Text(choice.name) })
+    BackHandler { close() }
+    PanelTitle("Profile", ::close, !s.busy)
+    Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 768.dp).fillMaxWidth()
+        .verticalScroll(rememberScrollState()).padding(20.dp)) {
+        if (!editing) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Avatar(model, p.name, p.avatar, 112, p.photo)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(p.name, style = webText(24,32,FontWeight.SemiBold))
+                OutlinedButton({ model.profileEditing(true) }, enabled = !s.busy, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(12.dp, 8.dp)) {
+                    Glyph(R.drawable.ic_pencil, size = 16)
+                    Text("Edit profile", Modifier.padding(start = 8.dp))
+                }
+            }
+        } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Avatar(model, p.name, p.avatar, 112, p.photo)
+            Row {
+                TextButton({ picker.launch(arrayOf("image/*")) }, enabled = !s.busy) { Text("Change photo") }
+                if (p.photo?.isNotEmpty() ?: p.avatar.isNotEmpty())
+                    TextButton({ model.editProfile(p.copy(photo = byteArrayOf())) }, enabled = !s.busy) { Text("Remove") }
             }
         }
-        TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+        HorizontalDivider()
+        if (editing) ProfileValue(R.drawable.ic_user, "Display name", p.name, true, s.busy) { model.editProfile(p.copy(name = it)) }
+        ProfileValue(R.drawable.ic_alignleft, "About", p.about, editing, s.busy) { model.editProfile(p.copy(about = it)) }
+        ProfileValue(R.drawable.ic_phone, "Phone", p.phone, editing, s.busy) { model.editProfile(p.copy(phone = it)) }
+        ProfileValue(R.drawable.ic_mappin, "Location", p.location, editing, s.busy) { model.editProfile(p.copy(location = it)) }
+        ProfileValue(R.drawable.ic_mail, "Sign-in email", p.email, false, s.busy) {}
+        Text("Chat contacts see your name and photo. Your other details are private.",
+            Modifier.padding(vertical = 16.dp), style = webType.bodyMedium, color = subtle)
+        if (editing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(::close, enabled = !s.busy) { Text("Cancel") }
+            Button(model::saveProfile, enabled = !s.busy && p.name.isNotBlank(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) { Text("Save changes") }
+        }
     }
+}
+
+@Composable
+private fun ProfileValue(icon: Int, label: String, text: String, edit: Boolean, busy: Boolean, update: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Glyph(icon, size = 18, color = teal)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, style = webType.labelLarge, color = subtle)
+            if (edit) WebInput(text, label, Modifier.fillMaxWidth(), !busy,
+                if (label == "Phone") KeyboardType.Phone else KeyboardType.Text, radius = 6, font = 16, change = update)
+            else Text(text.ifBlank { "Not set" })
+        }
+    }
+    HorizontalDivider()
 }

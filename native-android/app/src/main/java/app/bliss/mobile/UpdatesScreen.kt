@@ -162,10 +162,8 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
         }
     }
 
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(::back, enabled = !busy) { Text("Back") }
-        Text("Status updates", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        TextButton({ refresh++ }, enabled = !busy) { Text("Refresh") }
+    PanelTitle("Status updates", ::back, !busy) {
+        Tool(R.drawable.ic_refreshcw, "Refresh", !busy, 16) { refresh++ }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {

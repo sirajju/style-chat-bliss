@@ -39,16 +39,14 @@ internal fun Entry.matchesSearch(query: String): Boolean {
 @Composable
 private fun Title(title: String, s: Screen, model: BlissModel, refresh: () -> Unit) {
     BackHandler { model.navigate(Page.Chats) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        TextButton(refresh, enabled = !s.busy) { Text("Refresh") }
+    PanelTitle(title, { model.navigate(Page.Chats) }, !s.busy) {
+        Tool(R.drawable.ic_refreshcw, "Refresh", !s.busy, 16, click = refresh)
     }
 }
 
 @Composable
 internal fun StarsScreen(s: Screen, model: BlissModel) {
-    Title("Starred", s, model, model::stars)
+    Title("Starred messages", s, model, model::stars)
     var query by remember { mutableStateOf("") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     LaunchedEffect(s.stars) {
@@ -62,9 +60,18 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
         (it.entry.expires == 0L || it.entry.expires > now) &&
             (it.chat.name.contains(query.trim(), true) || it.entry.matchesSearch(query))
     }
-    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(12.dp),
-        singleLine = true, placeholder = { Text("Find a chat, message or file") })
-    if (filtered.isEmpty()) Text("No starred messages here.", Modifier.padding(20.dp))
+    if (s.stars.isNotEmpty()) WebInput(query, "Find a chat, message or file", Modifier.fillMaxWidth().padding(12.dp),
+        icon = R.drawable.ic_search) { query = it }
+    if (filtered.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        val amber = androidx.compose.ui.graphics.Color(0xfff59e0b)
+        Box(Modifier.size(64.dp).background(amber.copy(alpha = .12f), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_star, size = 32, color = amber) }
+        Text(if (query.isBlank()) "No starred messages" else "No matches", style = webType.titleMedium)
+        if (query.isBlank()) Text("Open a message’s menu and choose Star to find it here later.",
+            style = webType.bodyMedium, color = subtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
     LazyColumn {
         items(filtered, key = { it.entry.id }) { (chat, entry) ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -101,8 +108,24 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.alerts(true)
     }
-    Title("Privacy & devices", s, model, model::preferences)
+    if (s.notificationsOnly) Title("Notifications", s, model, model::notifications)
+    else Title("Privacy", s, model, model::preferences)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+        if (s.notificationsOnly) {
+            val configured = Alerts.configured(context)
+            Toggle("Background alerts", p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
+                if (it && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else model.alerts(it)
+            }
+            Text(when {
+                !configured -> "This build has no Firebase configuration. Keep Bliss open for incoming calls."
+                !p.pushAvailable -> "Background alerts are disabled on this server."
+                else -> "Message and call alerts hide names and message contents."
+            }, style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+            NotificationControls(p, model, s.busy)
+            return@Column
+        }
         Text("Privacy", style = MaterialTheme.typography.titleMedium)
         Toggle("Lock Bliss on this phone", lock.enabled, !s.busy, lock::authenticate)
         Text("Use your Android screen lock when you return. Active call audio continues.",
@@ -167,18 +190,6 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
                     dismissButton = { TextButton({ erase = emptySet() }) { Text("Cancel") } })
             }
         }
-        val configured = Alerts.configured(context)
-        Toggle("Background alerts", p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
-            if (it && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else model.alerts(it)
-        }
-        Text(when {
-            !configured -> "This build has no Firebase configuration. Keep Bliss open for incoming calls."
-            !p.pushAvailable -> "Background alerts are disabled on this server."
-            else -> "Message and call alerts hide names and message contents."
-        }, style = MaterialTheme.typography.bodySmall)
-        HorizontalDivider(Modifier.padding(vertical = 16.dp))
-        NotificationControls(p, model, s.busy)
         HorizontalDivider(Modifier.padding(vertical = 16.dp))
         Text("Linked encryption devices", style = MaterialTheme.typography.titleMedium)
         Text("Unlinking stops future encryption for a device. It does not sign it out or erase past messages.",

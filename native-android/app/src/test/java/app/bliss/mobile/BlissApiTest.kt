@@ -130,13 +130,18 @@ class BlissApiTest {
 
     @Test fun registrationChallengeAndOfflineLogout() = withServer { server, api, disk ->
         server.enqueue(MockResponse().setResponseCode(202).setBody("""{"challenge":"registration"}"""))
-        val challenge = api.authenticate(Page.Register, form, "")
+        val signup = form.copy(name = "Ada", surname = "Lovelace")
+        val challenge = api.authenticate(Page.Register, signup, "")
         assertEquals("registration", challenge)
         assertFalse(api.hasSession())
         server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setResponseCode(201).setBody("{}"))
-        api.authenticate(Page.Verify, form.copy(code = "123456"), challenge!!)
-        server.takeRequest()
+        api.authenticate(Page.Verify, signup.copy(code = "123456"), challenge!!)
+        val initial = org.json.JSONObject(server.takeRequest().body.readUtf8())
         val verify = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        for (request in listOf(initial, verify)) {
+            assertEquals("Ada", request.getString("firstName"))
+            assertEquals("Lovelace", request.getString("lastName"))
+        }
         assertEquals("123456", verify.getString("code"))
         assertEquals("registration", verify.getString("challenge"))
         server.enqueue(MockResponse().setResponseCode(503))

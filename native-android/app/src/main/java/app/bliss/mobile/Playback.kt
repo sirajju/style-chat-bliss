@@ -204,10 +204,10 @@ internal fun VoiceButton(enabled: Boolean, onDraft: (ByteArray) -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); cancel() }
     }
-    TextButton({
+    Tool(R.drawable.ic_mic, "Record voice message", enabled, 16, 36) {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
             start() else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }, enabled = enabled) { Text("Voice") }
+    }
     if (capture != null) {
         LaunchedEffect(capture) {
             while (seconds < 300) { delay(1000); seconds++ }

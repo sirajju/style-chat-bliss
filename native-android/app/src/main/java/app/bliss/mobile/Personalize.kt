@@ -37,10 +37,8 @@ data class GifChoice(val id: String, val title: String, val preview: String)
 internal fun CallsScreen(s: Screen, model: BlissModel) {
     var missed by remember { mutableStateOf(false) }
     BackHandler { model.navigate(Page.Chats) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
-        Text("Calls", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        TextButton(model::calls, enabled = !s.busy) { Text("Refresh") }
+    PanelTitle("Calls", { model.navigate(Page.Chats) }, !s.busy) {
+        Tool(R.drawable.ic_refreshcw, "Refresh", !s.busy, 16, click = model::calls)
     }
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(!missed, { missed = false }, label = { Text("All") })
@@ -68,7 +66,7 @@ internal fun CallsScreen(s: Screen, model: BlissModel) {
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
-                    TextButton({ model.callTarget.value = chat }, enabled = !s.busy) { Text("Call") }
+                    Tool(R.drawable.ic_phone, "Call", !s.busy, 16) { model.requestCall(chat) }
             }
         }
     }

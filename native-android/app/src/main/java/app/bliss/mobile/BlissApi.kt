@@ -36,7 +36,7 @@ data class Content(val text: String, val media: MediaInfo? = null, val readable:
                    val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
-data class Form(val email: String, val password: String, val name: String, val code: String)
+data class Form(val email: String, val password: String, val name: String, val code: String, val surname: String = "")
 class ApiFailure(val status: Int, val reason: String) : IOException()
 
 internal fun <T> JSONArray.rows(map: (JSONObject) -> T) = List(length()) { map(getJSONObject(it)) }
@@ -132,7 +132,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         val path = when (page) {
             Page.Login -> "login"
             Page.Register, Page.Verify -> {
-                data.put("firstName", form.name.trim()).put("lastName", "")
+                data.put("firstName", form.name.trim()).put("lastName", form.surname.trim())
                 "register"
             }
             Page.Forgot -> "forgot"

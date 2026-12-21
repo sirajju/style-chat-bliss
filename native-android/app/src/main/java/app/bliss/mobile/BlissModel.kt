@@ -42,12 +42,14 @@ data class Screen(
     val members: List<Member> = emptyList(),
     val chats: List<Chat> = emptyList(),
     val preferences: Preferences? = null,
+    val notificationsOnly: Boolean = false,
     val calls: List<RecentCall> = emptyList(),
     val cacheEnabled: Boolean = false,
     val cacheBytes: Long = 0,
     val cached: List<CachedChat> = emptyList(),
     val stars: List<Star> = emptyList(),
     val profile: Profile? = null,
+    val originalProfile: Profile? = null,
     val selected: Chat? = null,
     val entries: List<Entry> = emptyList(),
     val busy: Boolean = false,
@@ -58,7 +60,11 @@ data class Screen(
 )
 
 class BlissModel(app: Application) : AndroidViewModel(app) {
-    internal val callTarget = MutableStateFlow<Chat?>(null)
+    internal data class CallRequest(val chat: Chat, val video: Boolean? = null)
+    internal val callTarget = MutableStateFlow<CallRequest?>(null)
+    internal fun requestCall(chat: Chat, video: Boolean? = null) {
+        callTarget.value = CallRequest(chat, video)
+    }
     private val offline = OfflineCache(app)
 
     private val queue = DeliveryQueue(app)
@@ -477,7 +483,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         challenge = ""
         pending = null
         retry.value = null
-        state.value = current.copy(page = page, focusAlert = false, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, focusAlert = false, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, originalProfile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -525,6 +531,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.value.copy(page = Page.Profile, profile = checkNotNull(api).profile())
     }
 
+    fun profileEditing(edit: Boolean) {
+        state.update { s ->
+            if (s.busy || s.page != Page.Profile) s
+            else if (edit) s.copy(originalProfile = s.profile, notice = null)
+            else s.copy(profile = s.originalProfile ?: s.profile, originalProfile = null, notice = null)
+        }
+    }
+
     fun editProfile(profile: Profile) {
         state.update { if (it.busy || it.page != Page.Profile) it else it.copy(profile = profile, notice = null) }
     }
@@ -557,7 +571,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun saveProfile() = runRequest {
         val s = state.value
         val saved = checkNotNull(api).profile(checkNotNull(s.profile))
-        s.copy(profile = saved, account = s.account?.copy(name = saved.name), notice = "Profile saved.")
+        s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name), notice = "Profile saved.")
     }
 
     fun voice(chat: String, bytes: ByteArray) {
@@ -694,7 +708,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             cached = offline.read(service.sessionTag()), cacheBytes = offline.bytes())
     }
 
-    fun preferences() = runRequest { settings() }
+    fun preferences() = runRequest { settings().copy(notificationsOnly = false) }
+    fun notifications() = runRequest { settings().copy(notificationsOnly = true) }
     fun changePreference(key: String, value: Boolean) = runRequest {
         checkNotNull(api).preference(key, value)
         settings()

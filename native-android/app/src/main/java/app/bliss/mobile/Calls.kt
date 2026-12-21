@@ -8,6 +8,13 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -280,7 +287,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         else session.error = "Microphone access is needed for calls. Video also needs camera access."
     }
     fun join(video: Boolean) {
-        val destination = if (incoming == null) target else null
+        val destination = if (incoming == null) target?.chat else null
         model.callTarget.value = null
         val needs = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { video })
         if (needs.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
@@ -307,10 +314,16 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     if (locked) return
     if (target != null && call == null && !session.busy) {
         AlertDialog(onDismissRequest = { model.callTarget.value = null },
-            title = { Text("Call ${target?.name}?") },
+            title = { Text("Call ${target?.chat?.name}?") },
             text = { Text("Once connected, audio continues in the background. The camera pauses. Direct connections may reveal your network address to your contact.") },
-            confirmButton = { TextButton({ join(true) }) { Text("Video") } },
-            dismissButton = { TextButton({ join(false) }) { Text("Voice") } })
+            confirmButton = {
+                val video = target?.video ?: true
+                TextButton({ join(video) }) { Text(if (video) "Video" else "Voice") }
+            },
+            dismissButton = {
+                if (target?.video == null) TextButton({ join(false) }) { Text("Voice") }
+                else TextButton({ model.callTarget.value = null }) { Text("Cancel") }
+            })
     }
     if (incoming != null && !session.busy) {
         DisposableEffect(incoming.id) {
@@ -326,46 +339,68 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             runCatching { ringtone?.play() }
             onDispose { Alerts.ringing = false; runCatching { ringtone?.stop() } }
         }
-        AlertDialog(onDismissRequest = { session.finish() },
-            title = { Text(incoming.callerName) },
-            text = { Text(if (incoming.video) "Incoming video call" else "Incoming voice call") },
-            confirmButton = { Button({ join(incoming.video) }) { Text("Answer") } },
-            dismissButton = { TextButton({ session.finish() }) { Text("Decline") } })
+        CallLayout(incoming.callerName, if (incoming.video) "Incoming video call" else "Incoming voice call",
+            { session.finish() }, {}) {
+            CallButton(R.drawable.ic_phoneoff, "Decline", Color(0xffb91c1c)) { session.finish() }
+            CallButton(R.drawable.ic_phone, "Answer", Color(0xff0f766e)) { join(incoming.video) }
+        }
     }
     if (session.busy || session.owned) {
-        Dialog(onDismissRequest = { session.finish() }, properties = DialogProperties(
-            dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) {
-                Column(Modifier.safeDrawingPadding().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (call?.caller == account.id) call.calleeName else call?.callerName.orEmpty(),
-                        style = MaterialTheme.typography.headlineSmall)
-                    Text(if (session.busy) "Starting…" else session.status)
-                    val media = session.media
-                    Box(Modifier.fillMaxWidth().weight(1f)) {
-                        media?.remoteView?.let { AndroidView(factory = { _ -> it }, modifier = Modifier.fillMaxSize()) }
-                        media?.localView?.let { AndroidView(factory = { _ -> it },
-                            modifier = Modifier.align(Alignment.BottomEnd).size(100.dp, 140.dp)) }
-                    }
-                    if (media != null) {
-                        val muted = session.muted
-                        val speaker = session.speaker
-                        Row {
-                            TextButton({ session.setMicrophoneMuted(!muted) }) { Text(if (muted) "Unmute" else "Mute") }
-                            if (android.os.Build.VERSION.SDK_INT >= 31) AudioRoutes(media)
-                            else TextButton({ session.speaker = !speaker; media.speaker(!speaker) }) { Text(if (speaker) "Earpiece" else "Speaker") }
-                            if (call?.video == true) TextButton(media::flip) { Text("Flip") }
-                        }
-                    }
-                    Button({ session.finish() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                        Text("End call")
-                    }
+        val name = if (call?.caller == account.id) call.calleeName else call?.callerName.orEmpty()
+        val media = session.media
+        CallLayout(name, if (session.busy) "Starting…" else session.status, { session.finish() }, {
+            media?.remoteView?.let { AndroidView(factory = { _ -> it }, modifier = Modifier.fillMaxSize()) }
+            media?.localView?.let { AndroidView(factory = { _ -> it },
+                modifier = Modifier.align(Alignment.BottomEnd).size(100.dp, 140.dp)) }
+        }) {
+            if (media != null) {
+                val muted = session.muted
+                val speaker = session.speaker
+                CallButton(if (muted) R.drawable.ic_micoff else R.drawable.ic_mic,
+                    if (muted) "Unmute microphone" else "Mute microphone") { session.setMicrophoneMuted(!muted) }
+                if (android.os.Build.VERSION.SDK_INT >= 31) AudioRoutes(media)
+                else CallButton(R.drawable.ic_volume2, if (speaker) "Earpiece" else "Speaker") {
+                    session.speaker = !speaker
+                    media.speaker(!speaker)
                 }
+                if (call?.video == true) CallButton(R.drawable.ic_switchcamera, "Flip camera", click = media::flip)
             }
+            CallButton(R.drawable.ic_phoneoff, "End call", Color(0xffb91c1c)) { session.finish() }
         }
     }
     session.error?.let { message ->
         AlertDialog(onDismissRequest = { session.error = null }, text = { Text(message) },
             confirmButton = { TextButton({ session.error = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+private fun CallButton(icon: Int, label: String, bg: Color = webCard, click: () -> Unit) {
+    Tool(icon, label, size = 24, box = 56,
+        color = if (bg == webCard) MaterialTheme.colorScheme.onSurface else Color.White,
+        modifier = Modifier.clip(CircleShape).background(bg), click = click)
+}
+
+@Composable
+private fun CallLayout(name: String, status: String, close: () -> Unit,
+                       video: @Composable BoxScope.() -> Unit, controls: @Composable RowScope.() -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(
+        dismissOnClickOutside = false, usePlatformDefaultWidth = false)) {
+        val gradient = Brush.linearGradient(listOf(Color(0xff09090b), Color(0xff0f172a), Color.Black))
+        Column(Modifier.fillMaxSize().background(gradient).safeDrawingPadding().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.background(Color.Black.copy(alpha = .6f), RoundedCornerShape(16.dp)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(80.dp).background(Color(0xff134e4a), CircleShape)
+                    .border(4.dp, Color.White.copy(alpha = .2f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text(initials(name), color = Color(0xffccfbf1), style = webType.headlineSmall)
+                }
+                Text(name, color = Color.White, style = webType.headlineSmall, maxLines = 1)
+                Text(status, color = Color.White, maxLines = 2)
+            }
+            Box(Modifier.fillMaxWidth().weight(1f), content = video)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = controls)
+        }
     }
 }
 
@@ -384,7 +419,7 @@ private fun AudioRoutes(media: CallMedia) {
             }
             onDispose { unsubscribe() }
         }
-        TextButton({ menu = true }) { Text(routes.find { it.first == selected }?.second ?: "Audio") }
+        CallButton(R.drawable.ic_volume2, routes.find { it.first == selected }?.second ?: "Audio") { menu = true }
         DropdownMenu(menu, { menu = false }) {
             routes.forEach { (id, label) ->
                 DropdownMenuItem({ Text(if (id == selected) "✓ $label" else label) }, {
