@@ -24,7 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,6 +101,13 @@ internal fun History(s: Screen, model: BlissModel) {
     val sec = s.security
     val drafts by model.draftState.collectAsStateWithLifecycle()
     val draft = drafts[chat.id] ?: Draft()
+    val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
+    val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
+    var design by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, 0).coerceIn(0, 23)) }
+    val palette = bubble(design % 6)
+    var customizing by remember { mutableStateOf(false) }
+    var expressions by remember { mutableStateOf(false) }
+    var viewing by remember(chat.id) { mutableStateOf<Entry?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri)
     }
@@ -147,6 +154,7 @@ internal fun History(s: Screen, model: BlissModel) {
         Box {
             TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Chat appearance") }, { menu = false; customizing = true })
                 DropdownMenuItem({ Text("Find messages") }, { menu = false; search = "" })
                 if (!chat.self && !chat.group && !chat.blocked)
                     DropdownMenuItem({ Text("Voice or video call") }, { menu = false; model.callTarget.value = chat })
@@ -162,6 +170,16 @@ internal fun History(s: Screen, model: BlissModel) {
         OutlinedTextField(search.orEmpty(), { search = it }, Modifier.weight(1f), singleLine = true,
             label = { Text("Find in loaded history") })
         TextButton({ search = null }) { Text("Close") }
+    }
+    if (customizing) StyleDialog(design, { customizing = false }) {
+        design = it
+        appearance.edit().putInt(appearanceKey, it).apply()
+        customizing = false
+    }
+    if (expressions && ready) ExpressionPicker(chat, draft, model) { expressions = false }
+    viewing?.let { item ->
+        if (entries.any { it.id == item.id && !it.deleted }) OnceViewer(chat, item, model) { viewing = null }
+        else LaunchedEffect(item.id) { viewing = null }
     }
     if (through.isNotEmpty()) AlertDialog(onDismissRequest = { through = "" },
         title = { Text("Clear this chat?") },
@@ -242,7 +260,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -261,13 +279,16 @@ internal fun History(s: Screen, model: BlissModel) {
             list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth().background(colors.primary.copy(alpha = 0.05f))) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Paper(design / 6, Color(palette.wave))
             if (results.isEmpty()) Text(if (search == null) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
                 items(results.asReversed(), key = { it.id }) { entry ->
                     val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Original message unavailable" }
-                    MessageRow(entry, quoted, entry.id in selected, !chat.group, s.busy,
+                    MessageRow(entry, quoted, entry.id in selected, !chat.group, s.busy, palette,
+                        sticker = { StickerPreview(model, chat, entry) },
+                        once = { model.closePreview(); viewing = entry },
                         playback = s.preview?.takeIf { it.id == entry.id }?.playback,
                         close = model::closePreview,
                         preview = { model.fetchMedia(chat.id, entry.id) },
@@ -323,6 +344,10 @@ internal fun History(s: Screen, model: BlissModel) {
         if (ready && draft.file != null) {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(draft.file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!chat.self && draft.file.visual && draft.file.kind == null) {
+                    FilterChip(draft.file.once, { model.once(!draft.file.once) }, enabled = !s.busy && draft.text.isBlank(),
+                        label = { Text("View once") })
+                }
                 TextButton(model::removeFile, enabled = !s.busy) { Text("Remove") }
             }
         }
@@ -333,10 +358,14 @@ internal fun History(s: Screen, model: BlissModel) {
                 TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
             }
             else -> Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ picker.launch(arrayOf("*/*")) }, Modifier.width(56.dp),
-                    enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach") }
+                if (draft.file == null) {
+                    TextButton({ picker.launch(arrayOf("*/*")) }, Modifier.width(44.dp),
+                        enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach", style = MaterialTheme.typography.labelSmall) }
+                    TextButton({ expressions = true }, Modifier.width(42.dp),
+                        enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("😊", style = MaterialTheme.typography.titleLarge) }
+                }
                 OutlinedTextField(draft.text, { model.editDraft(it, draft.reply) }, Modifier.weight(1f),
-                    enabled = !s.busy, placeholder = { Text(if (draft.file == null) "Message" else "Caption") }, maxLines = 5, shape = RoundedCornerShape(24.dp))
+                    enabled = !s.busy && draft.file?.once != true, placeholder = { Text(when { draft.file == null -> "Message"; draft.file.once -> "View once"; else -> "Caption" }) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
                 Spacer(Modifier.width(8.dp))
                 if (draft.file == null && draft.text.isBlank() && s.preview == null)
                     VoiceButton(!s.busy) { model.voice(chat.id, it) }
@@ -351,9 +380,8 @@ private val Entry.label get() = text.ifBlank { media?.name ?: "Message" }
 
 @Composable
 private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled: Boolean, busy: Boolean,
-                       playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
+                       palette: BlissTokens.BubblePalette, sticker: @Composable () -> Unit, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val palette = if (colors.surface.luminance() < 0.5f) BlissTokens.DarkBubbles.Emerald else BlissTokens.LightBubbles.Emerald
     val outgoing = entry.own && !entry.system
     Box(Modifier.fillMaxWidth().background(if (selected) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
         .padding(horizontal = 12.dp, vertical = 2.dp), contentAlignment = when {
@@ -370,7 +398,9 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled
                 if (quoted != null) Text(quoted, Modifier.background(Color.Black.copy(alpha = 0.06f),
                     RoundedCornerShape(6.dp)).padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall)
+                if (entry.once != null) TextButton(once, enabled = !busy) { Text("Open once") }
                 entry.media?.let { file ->
+                    if (file.kind == "sticker") sticker()
                     Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                     Text(android.text.format.Formatter.formatShortFileSize(
                         androidx.compose.ui.platform.LocalContext.current, file.size.toLong()),

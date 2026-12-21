@@ -103,6 +103,10 @@ internal fun SettingsScreen(s: Screen, model: BlissModel) {
         Toggle("Show profile info to chats", p.info, !s.busy) { model.changePreference("infoVisibility", it) }
         Toggle("Share read receipts", p.receipts, !s.busy) { model.changePreference("enabled", it) }
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Toggle("Offline history", s.cacheEnabled, !s.busy, model::cacheEnabled)
+        Text("Save up to 50 recent texts in each of 8 chats you open. Turning this off or signing out erases copies.",
+            style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
         val configured = Alerts.configured(context)
         Toggle("Background alerts", p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
             if (it && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)

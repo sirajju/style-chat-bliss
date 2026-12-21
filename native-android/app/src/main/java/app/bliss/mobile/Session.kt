@@ -30,10 +30,12 @@ interface SessionStore {
 }
 
 // Only one server is active. The exact origin is authenticated together with the cookie.
-class KeyStoreSession(context: Context, origin: HttpUrl) : SessionStore {
-    private val file = AtomicFile(context.noBackupFilesDir.resolve("session.bin"))
-    private val aad = origin.toString().toByteArray()
-    private val alias = "bliss.session.v1"
+class KeyStoreSession(context: Context, origin: HttpUrl) :
+    SealedFile(context, "session", "bliss.session.v1", origin.toString())
+
+open class SealedFile internal constructor(context: Context, name: String, private val alias: String, scope: String) : SessionStore {
+    private val file = AtomicFile(context.noBackupFilesDir.resolve("$name.bin"))
+    private val aad = scope.toByteArray()
     private val store get() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun existing() = store.getKey(alias, null) as? SecretKey
 

@@ -62,7 +62,12 @@ internal fun readDocument(input: InputStream, reported: Long?): ByteArray {
 // envelope uses standard Base64 for file keys, unlike its outer base64url fields.
 class MediaInfo private constructor(val name: String, val mime: String, val size: Int,
                                     private val key: ByteArray, private val iv: ByteArray,
-                                    private val chunked: Boolean) {
+                                    private val chunked: Boolean, val once: Boolean = false,
+                                    val kind: String? = null) {
+    init {
+        require(!once || ((image || video) && kind == null && !chunked))
+        require(kind == null || kind == "sticker" && image || kind == "gif" && (image || video))
+    }
     val video get() = mime in videos
     val playable get() = video || mime in setOf("audio/mp4", "audio/mpeg", "audio/ogg", "audio/aac", "audio/webm", "audio/wav", "audio/wave", "application/ogg")
     val image get() = mime in images
@@ -70,7 +75,11 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
 
     internal fun metadata(): JSONObject = JSONObject().put("n", name).put("m", mime).put("s", size)
         .put("k", Base64.getEncoder().encodeToString(key)).put("iv", Base64.getEncoder().encodeToString(iv))
-        .apply { if (chunked) put("v", 2) }
+        .apply {
+            if (chunked) put("v", 2)
+            if (once) put("once", true)
+            if (kind != null) put("kind", kind)
+        }
 
     private fun cipher(mode: Int, index: Int): Cipher {
         val nonce = if (chunked) ByteBuffer.wrap(iv.clone()).putInt(8, index).array() else iv
@@ -96,15 +105,15 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
     }
 
     companion object {
-        internal fun seal(name: String, mime: String, plain: ByteArray): Pair<MediaInfo, ByteArray> {
+        internal fun seal(name: String, mime: String, plain: ByteArray, once: Boolean = false, kind: String? = null): Pair<MediaInfo, ByteArray> {
             require(plain.size in 1..MEDIA_LIMIT)
             val info = MediaInfo(safeName(name), mime.take(100), plain.size,
-                ByteArray(32).also(random::nextBytes), ByteArray(12).also(random::nextBytes), false)
+                ByteArray(32).also(random::nextBytes), ByteArray(12).also(random::nextBytes), false, once, kind)
             return info to info.cipher(Cipher.ENCRYPT_MODE, 0).doFinal(plain)
         }
 
-        internal fun parse(f: JSONObject): MediaInfo {
-            require(!f.optBoolean("once"))
+        internal fun parse(f: JSONObject, once: Boolean = false): MediaInfo {
+            require(f.optBoolean("once") == once)
             val mime = f.getString("m").lowercase()
             val size = f.getLong("s")
             require(size in 1..MEDIA_LIMIT.toLong() && mime.length <= 100)
@@ -114,7 +123,7 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
             val chunked = f.has("v")
             if (chunked) require(f.getInt("v") == 2 && mime in videos && !f.has("kind") &&
                 iv.takeLast(4).all { it == 0.toByte() })
-            return MediaInfo(safeName(f.optString("n")), mime, size.toInt(), key, iv, chunked)
+            return MediaInfo(safeName(f.optString("n")), mime, size.toInt(), key, iv, chunked, once, f.optString("kind").ifEmpty { null })
         }
     }
 }

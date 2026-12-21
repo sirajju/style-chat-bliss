@@ -26,8 +26,10 @@ data class Chat(val id: String, val name: String, val preview: String, val times
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
-                 val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false)
-data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true)
+                 val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false,
+                 val once: MediaInfo? = null, val recovered: Boolean = false)
+data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
+                   val once: MediaInfo? = null, val recovered: Boolean = false)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
 data class Form(val email: String, val password: String, val name: String, val code: String)
@@ -58,7 +60,8 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
     }.orEmpty()
     Entry(it.getString("id"), content.text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
-        it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"))
+        it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
+        content.once, content.recovered)
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -150,12 +153,57 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return chats().single { it.id == id && !it.group && it.self == (email == null) }
     }
 
-    internal fun send(chat: Chat, envelope: JSONObject, reply: String?, blob: String? = null): String {
+    internal fun send(chat: Chat, envelope: JSONObject, reply: String?, blob: String? = null, info: MediaInfo? = null): String {
         val body = JSONObject().put("e2ee", envelope)
-        if (blob != null) body.put("media", JSONObject().put("file", blob))
+        require(info == null || blob != null)
+        require(info?.once != true || !chat.self && !chat.group)
+        if (blob != null) body.put("media", JSONObject().put("file", blob).apply {
+            if (info?.once == true) put("viewOnce", true)
+            info?.kind?.let { put("kind", it) }
+        })
         if (reply != null) body.put("replyId", reply)
         if (body.toString().toByteArray().size > 65536) throw MessagingError("Message too large.")
         return JSONObject(request("chats/${chat.id}/messages", body)).getString("id")
+    }
+
+    internal fun calls() = JSONArray(request("call-history")).rows {
+        RecentCall(it.getString("id"), it.getString("chat"), it.getString("name"),
+            it.getString("mode") == "video", it.getLong("started"), it.getString("outcome"), it.getBoolean("outgoing"))
+    }
+
+    internal fun stickers(): List<String> {
+        val ids = JSONArray(request("stickers"))
+        return List(ids.length()) { ids.getString(it) }.filter { it.matches(Regex("[a-f0-9]{32}")) }
+    }
+
+    internal fun gifs(term: String): List<GifChoice> {
+        if (term.toByteArray().size > 100) throw MessagingError("Shorten the search to 100 bytes.")
+        val url = origin.newBuilder().addPathSegments("api/gifs/search").addQueryParameter("q", term).build()
+        return JSONObject(String(binary(url, null, 1 shl 20))).getJSONArray("items").rows {
+            GifChoice(it.getString("id"), it.getString("title"), it.getString("preview"))
+        }
+    }
+
+    internal fun gifPreview(path: String): ByteArray {
+        require(path.startsWith("/gifs/preview?"))
+        val url = origin.newBuilder().addPathSegments("api/gifs/preview")
+            .encodedQuery(path.substringAfter('?')).build()
+        return binary(url, null, 3 shl 20)
+    }
+
+    internal fun libraryFile(id: String, gif: Boolean): ByteArray {
+        require(id.matches(if (gif) Regex("[A-Za-z0-9_-]{1,64}") else Regex("[a-f0-9]{32}")))
+        val url = origin.newBuilder().addPathSegment("api")
+        if (gif) url.addPathSegments("gifs/file").addQueryParameter("id", id)
+        else url.addPathSegment("stickers").addPathSegment(id)
+        return binary(url.build(), null, if (gif) 8 shl 20 else 1 shl 20)
+    }
+
+    internal fun consume(chat: Chat, entry: Entry): ByteArray {
+        val info = checkNotNull(entry.once)
+        require(info.once && !chat.self && !chat.group && !entry.own && !entry.deleted && entry.id.toLong() > 0)
+        require(entry.expires == 0L || entry.expires > System.currentTimeMillis() / 1000)
+        return info.open(transfer(chat, "messages/${entry.id}/view", byteArrayOf(), info.cipherSize))
     }
 
     internal fun star(chat: Chat, id: String, enabled: Boolean) {
@@ -259,6 +307,10 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int): ByteArray {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id).addPathSegments(path).build()
+        return binary(url, bytes, limit)
+    }
+
+    private fun binary(url: HttpUrl, bytes: ByteArray?, limit: Int): ByteArray {
         val request = Request.Builder().url(url)
         if (bytes != null) request.post(bytes.toRequestBody("application/octet-stream".toMediaType()))
         transfers.newCall(request.build()).execute().use { response ->
@@ -278,7 +330,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     internal fun download(chat: Chat, id: String, media: MediaInfo): ByteArray {
-        require(id.toLong() > 0)
+        require(id.toLong() > 0 && !media.once)
         val bytes = transfer(chat, "messages/$id/media", null, media.cipherSize)
         return try { media.open(bytes) }
         catch (_: Exception) { throw MessagingError("Could not verify this attachment. Nothing was saved.") }

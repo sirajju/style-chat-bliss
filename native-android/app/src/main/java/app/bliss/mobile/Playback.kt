@@ -41,7 +41,7 @@ internal class MemorySource(private val data: ByteArray) : MediaDataSource() {
 }
 
 @Composable
-internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit) = key(bytes) {
+internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, once: Boolean = false) = key(bytes) {
     val player = remember { MediaPlayer() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var ready by remember { mutableStateOf(false) }
@@ -73,7 +73,7 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit) =
                 }
             }
             player.setOnVideoSizeChangedListener { _, w, h -> if (w > 0 && h > 0) ratio = w.toFloat() / h }
-            player.setOnCompletionListener { playing = false; position = duration }
+            player.setOnCompletionListener { playing = false; position = duration; if (once) close() }
             player.setOnErrorListener { _, _, _ -> playing = false; failed = true; true }
             player.prepareAsync()
         }.onFailure { failed = true }
@@ -92,6 +92,7 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit) =
     Column(Modifier.widthIn(max = 260.dp)) {
         if (video && !failed) AndroidView(factory = { context ->
             SurfaceView(context).apply {
+                if (once) setSecure(true)
                 holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) {
                         if (!released) player.setDisplay(holder)
@@ -104,13 +105,13 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit) =
             }
         }, modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(ratio))
         if (failed) Text("Cannot play this format on this phone.")
-        else if (ready) Slider(position.toFloat(), {
+        else if (ready && !once) Slider(position.toFloat(), {
             position = it.toInt()
             player.seekTo(position)
         }, valueRange = 0f..duration.toFloat())
-        else LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (ready && !failed) {
+            if (ready && !failed && !once) {
                 TextButton({
                     if (playing) pause() else {
                         if (position >= duration) player.seekTo(0)

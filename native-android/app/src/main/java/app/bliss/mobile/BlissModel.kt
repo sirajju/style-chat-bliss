@@ -19,9 +19,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.SSLException
 
-enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Profile, Settings, Stars }
+enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Profile, Settings, Stars, Calls, Offline }
 
-class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val voice: ByteArray? = null)
+class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
+                    val once: Boolean = false, val kind: String? = null) {
+    val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
+}
 data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null)
 class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
@@ -31,6 +34,9 @@ data class Screen(
     val account: Account? = null,
     val chats: List<Chat> = emptyList(),
     val preferences: Preferences? = null,
+    val calls: List<RecentCall> = emptyList(),
+    val cacheEnabled: Boolean = false,
+    val cached: List<CachedChat> = emptyList(),
     val stars: List<Star> = emptyList(),
     val profile: Profile? = null,
     val selected: Chat? = null,
@@ -44,6 +50,45 @@ data class Screen(
 
 class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val callTarget = MutableStateFlow<Chat?>(null)
+    private val offline = OfflineCache(app)
+
+    fun cacheEnabled(enabled: Boolean) = runRequest {
+        if (enabled) offline.enable(checkNotNull(api).sessionTag()) else offline.clear()
+        state.value.copy(cacheEnabled = enabled)
+    }
+
+    fun offlineHistory() = runRequest {
+        val service = checkNotNull(api)
+        if (!service.hasSession()) return@runRequest expired(state.value)
+        state.value.copy(page = Page.Offline, cached = offline.read(service.sessionTag()))
+    }
+
+    fun calls() = runRequest {
+        state.value.copy(page = Page.Calls, calls = checkNotNull(api).calls())
+    }
+
+    fun once(enabled: Boolean) {
+        val chat = state.value.selected ?: return
+        if (chat.group || chat.self || state.value.busy) return
+        drafts.update { map ->
+            val draft = map[chat.id] ?: return@update map
+            val file = draft.file ?: return@update map
+            if (!file.visual || file.kind != null || draft.text.isNotBlank()) return@update map
+            map + (chat.id to draft.copy(file = Document(file.uri, file.name, file.mime, file.size, file.bytes, enabled, file.kind)))
+        }
+    }
+
+    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false) = runRequest {
+        val s = state.value
+        require(s.selected?.id == chat.id && !chat.group && kind in setOf("sticker", "gif"))
+        val gif = kind == "gif"
+        val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
+        val doc = Document(null, if (gif) "gif.mp4" else "sticker.png",
+            if (gif) "video/mp4" else "image/png", data.size.toLong(), data, kind = kind)
+        drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = doc)) }
+        s
+    }
+
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
     val screen = state.asStateFlow()
@@ -114,12 +159,22 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (!restoring) service.health()
         check(prefs.edit().putString("server", origin.toString()).commit())
         if (service.hasSession()) signedIn(service)
-        else Screen(Page.Login, origin.toString())
+        else {
+            offline.clear()
+            Screen(Page.Login, origin.toString())
+        }
     }
 
     private fun signedIn(service: BlissApi): Screen {
-        val user = service.session()
-        return Screen(Page.Chats, service.origin.toString(), user, service.chats())
+        try {
+            val user = service.session()
+            return Screen(Page.Chats, service.origin.toString(), user, service.chats())
+        } catch (e: java.io.IOException) {
+            if (e is ApiFailure || e is SSLException || !service.hasSession()) throw e
+            val copies = offline.read(service.sessionTag())
+            if (copies.isEmpty()) throw e
+            return Screen(Page.Offline, service.origin.toString(), cached = copies)
+        }
     }
 
     fun navigate(page: Page) {
@@ -127,7 +182,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, profile = null, stars = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -221,6 +276,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val chat = checkNotNull(s.selected)
         val service = checkNotNull(api)
         service.delete(chat, ids, scope)
+        runCatching { offline.update(service.sessionTag(), chat, emptyList()) }.onFailure { offline.clear() }
         drafts.update { map ->
             val draft = map[chat.id]
             if (draft != null && (scope == "clear" || draft.reply in ids))
@@ -251,12 +307,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         // Each forwarded attachment gets a new file key, blob and recipient envelope.
         val upload = row.media?.let { media ->
             val plain = service.download(source, id, media)
-            val (info, bytes) = try { MediaInfo.seal(media.name, media.mime, plain) } finally { plain.fill(0) }
+            val (info, bytes) = try { MediaInfo.seal(media.name, media.mime, plain, kind = media.kind) } finally { plain.fill(0) }
             info to service.upload(target, bytes)
         }
         val latest = if (upload == null) directory else service.directory(owner(), target)
         val envelope = latest.encrypt(me, approved, row.text, upload?.first)
-        try { service.send(target, envelope, null, upload?.second) }
+        try { service.send(target, envelope, null, upload?.second, upload?.first) }
         catch (e: ApiFailure) { throw e }
         catch (_: java.io.IOException) { throw MessagingError("Forward unconfirmed. Check the destination before retrying.") }
         s.copy(notice = "Forwarded to ${target.name}.")
@@ -294,7 +350,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             p.getString("infoVisibility") == "chats", service.receipts(), service.devices(),
             deviceKeys().linked()?.reader?.id, push.getBoolean("available"),
             push.optBoolean("enabled") && alerts.matches(service, push.optString("binding")))
-        return state.value.copy(page = Page.Settings, preferences = config)
+        return state.value.copy(page = Page.Settings, preferences = config, cacheEnabled = offline.enabled(service.sessionTag()))
     }
 
     fun preferences() = runRequest { settings() }
@@ -343,6 +399,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             cursor = next
         }
         val entries = batches.asReversed().flatten()
+        runCatching { offline.update(service.sessionTag(), chat, entries) }.onFailure { offline.clear() }
         val preview = current.preview?.takeIf { shown -> same && entries.any { it.id == shown.id && it.media != null } }
         return current.copy(page = Page.History, selected = chat, entries = entries, security = security,
             older = batches.last().size == 100, preview = preview)
@@ -458,6 +515,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val draft = checkNotNull(drafts.value[chat.id])
         val text = draft.text.trim()
         val file = draft.file
+        if (file?.once == true && (text.isNotEmpty() || chat.self || !file.visual))
+            throw MessagingError("View-once photos and videos cannot include captions.")
         if (file != null && (text.toByteArray().size > 2048 || '\u0000' in text))
             throw MessagingError("Captions can contain up to 2,048 bytes.")
         if (file == null && (text.isEmpty() || text.toByteArray().size > 16000)) throw MessagingError("Send between 1 and 16,000 bytes.")
@@ -470,15 +529,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             return@runRequest state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
         val upload = file?.let {
-            val plain = it.voice?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
+            val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
-            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain) } finally { plain.fill(0) }
+            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind) } finally { plain.fill(0) }
             info to service.upload(chat, bytes)
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
         val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first)
-        try { service.send(chat, envelope, draft.reply, upload?.second) }
+        try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first) }
         catch (e: ApiFailure) { throw e }
         catch (_: java.io.IOException) { throw MessagingError("Send unconfirmed. Refresh before retrying.") }
         // Commit the draft only after a server acknowledgement. Never resend on a refresh failure.
@@ -511,7 +570,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                         access.withLock {
                             if (state.value !== previous) return@withLock previous
                             val chats = service.chats()
-                            val next = previous.copy(chats = chats)
+                            val next = previous.copy(chats = chats,
+                                calls = if (previous.page == Page.Calls) service.calls() else previous.calls)
                             val selected = previous.selected ?: return@withLock next
                             val chat = chats.find { it.id == selected.id }
                                 ?: return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(), security = null, preview = null)
@@ -530,6 +590,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearPrivateState() {
+        offline.clear()
         Alerts(getApplication<Application>()).clear()
         recovery = null
         drafts.value = emptyMap()

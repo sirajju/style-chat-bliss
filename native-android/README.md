@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N5 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N6 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -31,6 +31,14 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N6 features
+
+- **More → Call history** on the chats screen lists up to 100 calls. Filter missed incoming calls, tap a row to open the chat or use **Call** to choose voice or video.
+- **More → Chat appearance** in a conversation changes the wallpaper and bubble color for that account, server and chat on this phone.
+- The smile button opens emoji, generated emoji stickers, saved stickers and GIF search. Searches go to the server and its configured GIF provider. Downloaded stickers and GIFs are encrypted before sending. Search requires server GIF configuration.
+- Attach a supported photo or video to a direct chat with an empty caption and select **View once**. Confirming an open consumes the view on the server even if the download fails. The secure viewer closes when interrupted. It does not offer export, replay or forwarding. This uses the existing cross-client protocol. It cannot prevent external cameras or modified clients from copying content.
+- **More → Privacy & devices → Offline history** opts this session into a read-only snapshot. Open a chat to save up to 50 eligible texts of 4 KiB each in the last eight direct or self chats. Attachments, recovery-unlocked messages, disappearing messages and group chats are excluded. Open **More → Offline history** to read the copies. The app can also show them on a network failure when restoring an unexpired session. Edits, deletions and remote revocations may not be reflected until reconnection and chat refresh. Sign out or turn the option off to erase the snapshots.
+
 ## Optional background alerts
 
 The default APK works without Firebase credentials. It checks for ringing calls while open. To enable background notifications, register **app.bliss.messenger.native.dev** in the server’s Firebase project and place the matching Android client file at `native-android/app/google-services.json` before building. This file is ignored by Git. Keep service-account credentials exclusively on the server. Follow the [server configuration](../docs/ANDROID.md) and opt in under **Privacy & devices** on a device with Google Play services.
@@ -39,6 +47,6 @@ Alerts contain no conversation previews or caller names. A tap opens Bliss and t
 
 ## Security and remaining work
 
-The client accepts only host-only, Secure, HttpOnly, expiring Bliss cookies scoped to the selected HTTPS origin and root path. Redirects are disabled. The cookie is sealed with an Android Keystore AES-GCM key and origin-associated data in non-backed-up storage. The selected address is remembered separately. There is no local chat database.
+The client accepts only host-only, Secure, HttpOnly, expiring Bliss cookies scoped to the selected HTTPS origin and root path. Redirects are disabled. The cookie is sealed with an Android Keystore AES-GCM key and origin-associated data in non-backed-up storage. The selected address is remembered separately. Opt-in offline snapshots use a separate Keystore key and session-bound authenticated encryption in non-backed-up storage.
 
-Foreground updates use the server event stream to reload the loaded history pages. Groups are read-only. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. View-once media, cards, background call continuity, Bluetooth routing and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).
+Foreground updates use the server event stream to reload the loaded history pages. Groups are read-only. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Cards, background call continuity, Bluetooth routing and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).

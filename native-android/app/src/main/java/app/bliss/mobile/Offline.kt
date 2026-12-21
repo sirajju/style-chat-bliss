@@ -1,0 +1,101 @@
+package app.bliss.mobile
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
+
+data class CachedChat(val id: String, val name: String, val saved: Long, val entries: List<Entry>)
+
+internal fun offlineEntries(entries: List<Entry>) = entries.filter {
+    it.readable && !it.recovered && !it.deleted && !it.system && it.expires == 0L &&
+        it.once == null && it.media == null && it.text.isNotBlank() && it.text.toByteArray().size <= 4096
+}.takeLast(50)
+
+// Keep only the minimum fields needed for a read-only transcript.
+internal fun encodeCache(chats: List<CachedChat>) = JSONArray(chats.take(8).map { chat ->
+    JSONObject().put("id", chat.id).put("name", chat.name).put("saved", chat.saved)
+        .put("rows", JSONArray(offlineEntries(chat.entries).map {
+            JSONObject().put("id", it.id).put("text", it.text).put("isOwn", it.own).put("timestamp", it.timestamp)
+        }))
+}).toString()
+
+internal fun decodeCache(raw: String) = JSONArray(raw).rows {
+    CachedChat(it.getString("id"), it.getString("name"), it.getLong("saved"), historyFrom(it.getJSONArray("rows").toString()))
+}
+
+internal class OfflineCache(private val context: Context) {
+    private val prefs = context.getSharedPreferences("offline", 0)
+    private fun store(tag: String) = SealedFile(context, "offline", "bliss.offline.v1", tag)
+    fun enabled(tag: String) = prefs.getString("tag", null) == tag
+    fun clear() {
+        prefs.edit().clear().apply()
+        store("").clear()
+    }
+    fun enable(tag: String) {
+        clear()
+        prefs.edit().putString("tag", tag).apply()
+    }
+    fun read(tag: String): List<CachedChat> {
+        if (!enabled(tag)) return emptyList()
+        return store(tag).read()?.let(::decodeCache).orEmpty()
+    }
+    fun update(tag: String, chat: Chat, rows: List<Entry>) {
+        if (chat.group || !enabled(tag)) return
+        val previous = read(tag)
+        val next = previous.filter { it.id != chat.id }.toMutableList()
+        val entries = offlineEntries(rows)
+        if (entries.isNotEmpty()) {
+            val saved = CachedChat(chat.id, chat.name, System.currentTimeMillis(), entries)
+            if (previous.firstOrNull()?.copy(saved = saved.saved) == saved) return
+            next.add(0, saved)
+        }
+        store(tag).write(encodeCache(next))
+    }
+}
+
+@Composable
+internal fun OfflineScreen(s: Screen, model: BlissModel) {
+    var selected by remember { mutableStateOf<String?>(null) }
+    val chat = s.cached.find { it.id == selected }
+    fun back() {
+        if (chat != null) selected = null
+        else if (s.account != null) model.navigate(Page.Chats) else model.refresh()
+    }
+    BackHandler(chat != null || s.account != null) { back() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (s.account != null || chat != null) TextButton(::back, enabled = !s.busy) { Text("Back") }
+        Text(chat?.name ?: "Offline history", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+        TextButton(model::refresh, enabled = !s.busy) { Text("Reconnect") }
+    }
+    Text("Read-only copies may be outdated, including edited or deleted messages.", Modifier.padding(12.dp),
+        style = MaterialTheme.typography.bodySmall)
+    if (s.account == null) TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out and erase copies") }
+    if (chat == null) {
+        if (s.cached.isEmpty()) Text("Enable offline history in Privacy & devices, then open a chat to save recent text.", Modifier.padding(16.dp))
+        LazyColumn {
+            items(s.cached, key = { it.id }) { row ->
+                ListItem(headlineContent = { Text(row.name) },
+                    supportingContent = { Text(DateFormat.getDateTimeInstance().format(Date(row.saved))) },
+                    modifier = Modifier.clickable { selected = row.id })
+            }
+        }
+    } else LazyColumn(reverseLayout = true) {
+        items(chat.entries.asReversed(), key = { it.id }) {
+            ListItem(headlineContent = { Text(it.text) }, overlineContent = {
+                Text((if (it.own) "You" else chat.name) + " · " + DateFormat.getDateTimeInstance().format(Date(it.timestamp * 1000)))
+            })
+        }
+    }
+}

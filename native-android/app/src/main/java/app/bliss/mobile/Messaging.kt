@@ -121,15 +121,22 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             payload.has("f") -> {
                 val file = payload.getJSONObject("f")
                 val attachment = row.getJSONObject("attachment")
-                if (attachment.optBoolean("viewOnce") || file.optBoolean("once"))
-                    return Content("View once · Open on a supported client", readable = false)
                 require(attachment.getBoolean("encrypted"))
-                val info = MediaInfo.parse(file)
+                val info = MediaInfo.parse(file, attachment.optBoolean("viewOnce"))
+                if (info.once) {
+                    val own = row.getBoolean("isOwn")
+                    val opened = attachment.optBoolean("opened") || attachment.optInt("openedCount") > 0
+                    return Content(when {
+                        opened -> "Opened"
+                        info.video -> "View once · Video"
+                        else -> "View once · Photo"
+                    }, readable = false, once = info.takeUnless { own || opened })
+                }
                 require(attachment.getLong("size") == info.cipherSize.toLong())
                 Content(payload.optString("t"), info)
             }
             payload.has("c") -> Content("Encrypted card", readable = false)
-            else -> Content(payload.getString("t"))
+            else -> Content(payload.getString("t"), recovered = key === recovery)
         }
     }
 }
