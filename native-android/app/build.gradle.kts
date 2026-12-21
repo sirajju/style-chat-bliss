@@ -27,8 +27,8 @@ android {
         }
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.15-n15"
+        versionCode = 16
+        versionName = "0.16-n16"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -48,6 +48,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.crypto.tink:tink-android:1.18.0")
+    implementation("com.google.code.gson:gson:2.13.2")
     implementation("io.github.webrtc-sdk:android:144.7559.15")
     implementation("com.google.firebase:firebase-messaging:24.1.1")
     testImplementation("junit:junit:4.13.2")

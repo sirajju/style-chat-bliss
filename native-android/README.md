@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N15 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N16 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,14 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N16 chat exports and private archive
+
+- In a conversation use **More → Export chat**. From the chat list use **More → Chat backup → Back up all chats**. Choose whether to include media, then choose a destination with the Android file picker. **The ZIP is plaintext**, including any readable messages and media decrypted on the phone. Use a private destination. Files can outlive message deletion and expiry.
+- A single chat puts `chat.txt` and `chat.json` at the root. All-chat backups use one folder per conversation. Export uses the most recent 50,000 messages per chat and up to 500 MiB of media per ZIP. It skips expired messages, excludes view-once media, and labels deleted messages, unreadable content and omitted files. Unlock older messages before exporting if necessary. Review the completion counts. Discard partial ZIPs after cancellation or errors.
+- Under **Chat backup → Import ZIP**, select an original uncompressed Bliss ZIP and choose a new passphrase of at least 12 characters. One private archive is kept per account and server in app storage excluded from Android backups. Import validates the ZIP and chat records before replacing an existing archive. Up to 600 MiB per ZIP and 64 MiB per entry are supported. Large imports require free space for both the old and new copies during replacement.
+- **Unlock imported chats** opens a separate read-only viewer in 200-message pages. Nothing is posted to live conversations. Treat all imported names, content and attachments as untrusted. Saving an attachment writes a separate unencrypted file. **Lock** closes the reader. If you forget your passphrase, reimport the original ZIP. **Delete private archive** removes only the local protected copy.
+- On a physical phone check the picker and app lock, rotation, cancelled writes, large histories, low storage, wrong passphrases, account switching and replacement. Compare both directions with the web client using test accounts. The native exporter stops with an error on very large per-chat text allocations (12 Mi characters of primary fields or 48 MiB of combined JSON and transcript).
 
 ## N15 encrypted status updates
 
