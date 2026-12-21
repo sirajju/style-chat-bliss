@@ -32,6 +32,7 @@ data class Screen(
     val page: Page = Page.Server,
     val server: String = "",
     val account: Account? = null,
+    val members: List<Member> = emptyList(),
     val chats: List<Chat> = emptyList(),
     val preferences: Preferences? = null,
     val calls: List<RecentCall> = emptyList(),
@@ -87,7 +88,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false) = runRequest {
         val s = state.value
-        require(s.selected?.id == chat.id && !chat.group && kind in setOf("sticker", "gif"))
+        require(s.selected?.id == chat.id && kind in setOf("sticker", "gif"))
         val gif = kind == "gif"
         val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
         val doc = Document(null, if (gif) "gif.mp4" else "sticker.png",
@@ -99,6 +100,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
     val screen = state.asStateFlow()
+    private val progress = MutableStateFlow("" to 0)
+    val transfer = progress.asStateFlow()
     private var api: BlissApi? = null
     private var challenge = ""
     private var recovery: ReaderKey? = null
@@ -142,6 +145,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.reason == "TOO_MANY_DEVICES" -> start.copy(notice = "Remove an old device before linking another.")
                     e.reason == "NO_RECOVERY_KEY" -> start.copy(notice = "No encryption recovery key is registered.")
                     e.reason == "INVALID_ENVELOPE" -> start.copy(notice = "The device list may have changed. Refresh before retrying.")
+                    e.reason == "LAST_ADMIN" -> start.copy(notice = "Promote another member before leaving.")
+                    e.reason == "CHECK_MEMBERS" -> start.copy(notice = "Check the email addresses. Use registered accounts outside the group and stay within 100 members.")
+                    e.reason == "ADMIN_REQUIRED" -> start.copy(notice = "Only a group admin can do that.")
+                    e.reason == "GROUP_NOT_FOUND" -> start.copy(notice = "Group unavailable. Refresh your chats.")
                     e.status == 404 -> start.copy(notice = "Conversation or contact unavailable.")
                     e.reason == "SELECTION_CHANGED" -> start.copy(notice = "Selection changed or deletion time expired. Refresh this chat.")
                     e.reason == "INVALID_PROFILE" -> start.copy(notice = "Check your profile details.")
@@ -162,6 +169,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             ?: return@runRequest Screen(notice = "Enter an HTTPS address without a path, query or credentials.")
         val store = KeyStoreSession(getApplication<Application>(), origin)
         val service = BlissApi(origin, SessionJar(origin, store))
+        service.progress = { label, percent -> progress.value = label to percent }
         api = service
         if (!restoring) service.health()
         check(prefs.edit().putString("server", origin.toString()).commit())
@@ -175,7 +183,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private fun signedIn(service: BlissApi): Screen {
         try {
             val user = service.session()
-            return Screen(Page.Chats, service.origin.toString(), user, service.chats())
+            return Screen(Page.Chats, service.origin.toString(), user, chats = service.chats())
         } catch (e: java.io.IOException) {
             if (e is ApiFailure || e is SSLException || !service.hasSession()) throw e
             val copies = offline.read(service.sessionTag())
@@ -189,7 +197,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -381,8 +389,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val rows = service.stars().rows { item ->
             val chat = s.chats.find { it.id == item.getString("chatId") } ?: return@rows null
             val entry = historyFrom(org.json.JSONArray().put(item.getJSONObject("message")).toString()) { row ->
-                if (chat.group) Content("Encrypted group message", readable = false)
-                else directories.getOrPut(chat.id) { service.directory(owner(), chat) }.decrypt(row, identity, recovery)
+                directories.getOrPut(chat.id) { service.directory(owner(), chat) }.decrypt(row, identity, recovery)
             }.single()
             Star(chat, entry)
         }.filterNotNull()
@@ -430,8 +437,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked()
-        val directory = if (chat.group) null else service.directory(owner(), chat)
-        val security = directory?.security(me, keys.approved(chat.id))
+        val directory = service.directory(owner(), chat)
+        val members = if (chat.group) service.members(chat).also(directory::checkMembers) else emptyList()
+        val security = directory.security(me, keys.approved(chat.id))
         // Re-read the visible history window so older deletions and edits propagate.
         val same = current.selected?.id == chat.id
         val pages = if (same) maxOf(1, (current.entries.size + 99) / 100) else 1
@@ -439,7 +447,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         var cursor: String? = null
         for (page in 1..(pages + if (extend) 1 else 0)) {
             val batch = service.history(chat, cursor) { row ->
-                directory?.decrypt(row, me, recovery) ?: Content("Encrypted group message", readable = false)
+                directory.decrypt(row, me, recovery)
             }
             batches.add(batch)
             if (batch.size < 100) break
@@ -450,7 +458,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val entries = batches.asReversed().flatten()
         runCatching { offline.update(service.sessionTag(), chat, entries) }.onFailure { offline.clear() }
         val preview = current.preview?.takeIf { shown -> same && entries.any { it.id == shown.id && it.media != null } }
-        return current.copy(page = Page.History, selected = chat, entries = entries, security = security,
+        return current.copy(page = Page.History, selected = chat, members = members, entries = entries, security = security,
             older = batches.last().size == 100, preview = preview)
     }
 
@@ -472,6 +480,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun attach(chat: String, uri: Uri) = runRequest {
         val s = state.value
         if (s.selected?.id != chat || uri.scheme != "content") return@runRequest s
+        val file = document(uri)
+        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = file)) }
+        s
+    }
+
+    private fun document(uri: Uri): Document {
+        require(uri.scheme == "content")
         val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val file = resolver.query(uri, columns, null, null, null)?.use { c ->
             if (!c.moveToFirst()) return@use null
@@ -480,8 +495,38 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             Document(uri, safeName(c.getString(0) ?: "attachment"),
                 resolver.getType(uri) ?: "application/octet-stream", size)
         } ?: throw MessagingError("Could not open this file.")
-        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = file)) }
-        s
+        return file
+    }
+
+    internal val incomingShare = MutableStateFlow<Share?>(null)
+
+    internal fun importShare(chat: Chat, share: Share) = runRequest {
+        val s = state.value
+        require(s.chats.contains(chat) && !chat.blocked && incomingShare.value === share)
+        val previous = drafts.value[chat.id]
+        if (previous != null && previous != Draft())
+            throw MessagingError("Finish your existing draft first.")
+        val file = share.uri?.let(::document)
+        val limit = if (file == null) 16000 else 2048
+        if (share.text.toByteArray().size > limit || '\u0000' in share.text)
+            throw MessagingError("Shared text exceeds the $limit byte limit or contains invalid characters.")
+        val loaded = load(chat, s)
+        drafts.update { it + (chat.id to Draft(share.text, file = file)) }
+        incomingShare.compareAndSet(share, null)
+        loaded
+    }
+
+    internal fun capture(chat: String, photo: java.io.File) = runRequest {
+        try {
+            val s = state.value
+            require(s.selected?.id == chat)
+            val data = photo.inputStream().use { readDocument(it, photo.length()) }
+            val doc = Document(null, "Camera-${System.currentTimeMillis()}.jpg", "image/jpeg", data.size.toLong(), data)
+            drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = doc)) }
+            s
+        } finally {
+            photo.delete()
+        }
     }
 
     fun removeFile() {
@@ -525,6 +570,26 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun open(chat: Chat) = runRequest { load(chat) }
 
+    fun group(chat: Chat?, action: String, name: String = "", emails: List<String> = emptyList(),
+              target: String = "") = runRequest {
+        val s = state.value
+        val service = checkNotNull(api)
+        require(s.selected?.id == chat?.id)
+        val id = service.group(chat, action, name, emails, target)
+        if (action == "leave") drafts.update { it - id }
+        val fallback = s.copy(page = Page.Chats, selected = null, entries = emptyList(), members = emptyList(),
+            preview = null, security = null, chats = s.chats.filterNot { action == "leave" && it.id == id })
+        try {
+            val chats = service.chats()
+            val updated = chats.singleOrNull { it.group && it.id == id }
+            if (action == "leave" || updated == null) fallback.copy(chats = chats)
+            else load(updated, s.copy(chats = chats))
+        } catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            fallback.copy(notice = "Group updated. Refresh your chats.")
+        }
+    }
+
     fun startChat(email: String?) = runRequest {
         val service = checkNotNull(api)
         val chat = service.startChat(email)
@@ -547,7 +612,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun approve(fingerprint: String) = runRequest {
         val chat = checkNotNull(state.value.selected)
         val keys = deviceKeys()
-        val latest = checkNotNull(api).directory(owner(), chat).security(keys.linked(), fingerprint)
+        val directory = checkNotNull(api).directory(owner(), chat)
+        if (chat.group) directory.checkMembers(state.value.members)
+        val latest = directory.security(keys.linked(), fingerprint)
         if (!latest.approved || latest.warning != null) throw MessagingError("Device list changed. Refresh and review again.")
         keys.approve(chat.id, fingerprint)
         state.value.copy(security = latest)
@@ -565,7 +632,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val draft = checkNotNull(drafts.value[chat.id])
         val text = draft.text.trim()
         val file = draft.file
-        if (file?.once == true && (text.isNotEmpty() || chat.self || !file.visual))
+        if (file?.once == true && (chat.group || text.isNotEmpty() || chat.self || !file.visual))
             throw MessagingError("View-once photos and videos cannot include captions.")
         if (file != null && (text.toByteArray().size > 2048 || '\u0000' in text))
             throw MessagingError("Captions can contain up to 2,048 bytes.")
@@ -574,6 +641,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         val directory = service.directory(owner(), chat)
+        if (chat.group) directory.checkMembers(state.value.members)
         val latest = directory.security(me, keys.approved(chat.id))
         if (latest.warning != null || !latest.approved) {
             return@runRequest state.value.copy(security = latest, notice = "Check encryption before sending.")
@@ -624,7 +692,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                 calls = if (previous.page == Page.Calls) service.calls() else previous.calls)
                             val selected = previous.selected ?: return@withLock next
                             val chat = chats.find { it.id == selected.id }
-                                ?: return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(), security = null, preview = null)
+                            if (chat == null) {
+                                drafts.update { it - selected.id }
+                                return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(),
+                                    members = emptyList(), security = null, preview = null)
+                            }
                             load(chat, next)
                         }
                     }
@@ -644,6 +716,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         Alerts(getApplication<Application>()).clear()
         recovery = null
         drafts.value = emptyMap()
+        incomingShare.value = null
         pending = null
         challenge = ""
     }

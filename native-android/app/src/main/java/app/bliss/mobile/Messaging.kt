@@ -71,13 +71,20 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
     }.sorted().joinToString("|").digest()
 
     init {
-        require(!chat.group && chat.self == chat.id.startsWith("self-") && data.optBoolean("self") == chat.self)
+        require(chat.group == chat.id.startsWith("group-") && chat.self == chat.id.startsWith("self-") && data.optBoolean("self") == chat.self)
         require(!chat.self || data.getBoolean("encrypted"))
-        require(users.size == (if (chat.self) 1 else 2) && users.distinct().size == users.size)
+        require(if (chat.group) users.size in 1..100 else users.size == (if (chat.self) 1 else 2))
+        require(users.distinct().size == users.size)
         val me = data.getJSONArray("members").rows { it }.single { it.getBoolean("me") }
         require(me.getString("userId") == owner)
         require(devices.distinctBy { it.id }.size == devices.size)
         require(devices.all { it.user in users && it.id.matches(Regex("[a-f0-9]{24}")) })
+    }
+
+    fun checkMembers(members: List<Member>) {
+        if (members.size != users.size || members.map { it.id }.toSet() != users.toSet() ||
+            members.singleOrNull { it.self }?.id != owner)
+            throw MessagingError("Membership changed. Refresh the group.")
     }
 
     fun security(identity: Identity?, approved: String?): Security {
@@ -90,7 +97,9 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             identity == null -> "Link this phone to send encrypted messages."
             !linked -> "This device is missing or revoked. Check Linked Devices."
             users.any { user -> active.none { it.user == user && !it.recovery } } ->
-                "Waiting for the other person to link a device."
+                if (chat.group) "Every member needs a linked device before you can send."
+                else "Waiting for the other person to link a device."
+            active.size > 512 -> "Too many active devices for one message."
             else -> null
         }
         val warning = blocker ?: if (approved != null && approved != fingerprint)
@@ -110,6 +119,7 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
         val envelope = row.getJSONObject("e2ee")
         val sender = devices.single { it.id == envelope.getString("s") }
         require((sender.user == owner) == row.getBoolean("isOwn"))
+        if (chat.group) require(row.getString("authorId") == sender.user)
         val recipients = envelope.getJSONArray("k").rows { it.getString("d") }
         val key = listOfNotNull(me?.reader, recovery).firstOrNull { reader ->
             reader.id in recipients && active.any {

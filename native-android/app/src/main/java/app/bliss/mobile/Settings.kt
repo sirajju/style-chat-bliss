@@ -70,7 +70,7 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
                     Text(DateFormat.getDateTimeInstance().format(Date(entry.timestamp * 1000)),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (!chat.group) TextButton({ model.toggleStar(chat, entry) }, enabled = !s.busy) { Text("Unstar") }
+                TextButton({ model.toggleStar(chat, entry) }, enabled = !s.busy) { Text("Unstar") }
             }
             HorizontalDivider()
         }

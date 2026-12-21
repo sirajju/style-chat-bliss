@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N7 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N8 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -31,6 +31,14 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N8 features and device checks
+
+- Choose **New → New group**, name it and enter registered email addresses. The server counts the creator toward the 100-member limit. **More → Group info** shows members and roles. Admins can rename the group, add or remove members and grant or dismiss admin rights. Promote a successor before leaving a group with other members.
+- Review the member list and verify the safety number. Every member needs a linked device. Changes to active recipients require approval. Test text, replies, reactions, attachments, pins and edits from separate accounts. New members cannot decrypt earlier messages unless their keys were recipients. Messages from former members can become unreadable because the server only returns current members’ signing keys. Group calls, group view-once sends and group offline snapshots remain unavailable.
+- **Attach → Take a photo** opens the phone camera. Check permission denial, cancellation and returning through the app lock. Bliss stages a JPEG in its private cache and removes it after import or cancellation. Use the Android share sheet to send text or a single file to **Bliss Dev**. Choose a chat without an existing draft, review the draft and tap **Send**. File access depends on the source app’s temporary URI permission.
+- **More → Media and files → Load thumbnail** downloads and authenticates the full encrypted photo or video on demand. Video frame previews need Android 8.1 or later and device codec support. The progress bar tracks ordinary encrypted attachment transfers. Completion of the upload still requires a message acknowledgement.
+- During a call on Android 12+, open **Audio** to select an available Bluetooth, wired or built-in communication device. Reopen the menu after connecting or disconnecting a headset. Check both incoming and outgoing audio on hardware.
+
 ## N7 features and device checks
 
 - In **Privacy & devices**, enable **Lock Bliss on this phone**. Android 11+ offers strong biometrics or device credentials. Earlier versions use device credentials. Authentication is required to enable or disable this setting. Check cancellation, cold start, app switching, recent-app privacy, document picker return and unlock after a screen lock. This protects access to the UI on this installation. It does not expire the session or remove in-memory keys.
@@ -57,4 +65,4 @@ Alerts contain no conversation previews or caller names. A tap opens Bliss and t
 
 The client accepts only host-only, Secure, HttpOnly, expiring Bliss cookies scoped to the selected HTTPS origin and root path. Redirects are disabled. The cookie is sealed with an Android Keystore AES-GCM key and origin-associated data in non-backed-up storage. The selected address is remembered separately. Opt-in offline snapshots use a separate Keystore key and session-bound authenticated encryption in non-backed-up storage.
 
-Foreground updates use the server event stream to reload the loaded history pages. Groups are read-only. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Cards, Bluetooth routing and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).
+Foreground updates use the server event stream to reload the loaded history pages. Ordinary encrypted files use the web v1 format. Incoming v2 videos can be played or saved after all chunks authenticate. Playback depends on device codecs. Cards, group calls and production cutover remain pending. The debug APK requires physical device validation. Keep existing clients and keys installed. See the [Android roadmap](../docs/ANDROID.md).

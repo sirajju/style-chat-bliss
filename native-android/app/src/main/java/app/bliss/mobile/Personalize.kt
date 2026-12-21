@@ -237,18 +237,36 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close
 }
 
 @Composable
-internal fun StickerPreview(model: BlissModel, chat: Chat, entry: Entry) {
+internal fun MediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery: Boolean) {
     val file = entry.media ?: return
-    if (file.kind != "sticker" || file.size > 512 * 1024) return
-    var sticker by remember(chat.id, entry.id) { mutableStateOf<Bitmap?>(null) }
+    val sticker = file.kind == "sticker" && file.size <= 512 * 1024
+    if ((file.video && android.os.Build.VERSION.SDK_INT < 27) || file.once || entry.once != null || (!sticker && (!gallery || !(file.image || file.video)))) return
+    var requested by remember(chat.id, entry.id) { mutableStateOf(sticker) }
+    var image by remember(chat.id, entry.id) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
+    if (!requested) {
+        TextButton({ requested = true }) { Text("Load thumbnail") }
+        return
+    }
     LaunchedEffect(chat.id, entry.id) {
-        val service = runCatching { model.callApi() }.getOrNull() ?: return@LaunchedEffect
-        sticker = withContext(Dispatchers.IO) {
+        image = withContext(Dispatchers.IO) {
             runCatching {
-                val plain = service.download(chat, entry.id, file)
-                try { scaledPhoto(plain, 384) } finally { plain.fill(0) }
+                val plain = model.callApi().download(chat, entry.id, file)
+                try {
+                    if (file.image) scaledPhoto(plain, 384)
+                    else if (android.os.Build.VERSION.SDK_INT < 27) null
+                    else {
+                        val retriever = android.media.MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(MemorySource(plain))
+                            retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 384)
+                        } finally { retriever.release() }
+                    }
+                } finally { plain.fill(0) }
             }.getOrNull()
         }
+        failed = image == null
     }
-    sticker?.let { Image(it.asImageBitmap(), "Sticker", Modifier.size(132.dp)) }
+    image?.let { Image(it.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.size(if (sticker) 132.dp else 192.dp)) }
+        ?: if (!failed) CircularProgressIndicator(Modifier.size(24.dp)) else Text("Preview unavailable")
 }

@@ -286,7 +286,8 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
                         val speaker = session.speaker
                         Row {
                             TextButton({ session.muted = !muted; media.mute(!muted) }) { Text(if (muted) "Unmute" else "Mute") }
-                            TextButton({ session.speaker = !speaker; media.speaker(!speaker) }) { Text(if (speaker) "Earpiece" else "Speaker") }
+                            if (android.os.Build.VERSION.SDK_INT >= 31) AudioRoutes(media)
+                            else TextButton({ session.speaker = !speaker; media.speaker(!speaker) }) { Text(if (speaker) "Earpiece" else "Speaker") }
                             if (call?.video == true) TextButton(media::flip) { Text("Flip") }
                         }
                     }
@@ -301,4 +302,30 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         AlertDialog(onDismissRequest = { session.error = null }, text = { Text(message) },
             confirmButton = { TextButton({ session.error = null }) { Text("OK") } })
     }
+}
+
+@androidx.annotation.RequiresApi(31)
+@Composable
+private fun AudioRoutes(media: CallMedia) {
+    var menu by remember { mutableStateOf(false) }
+    var routes by remember { mutableStateOf(emptyList<Pair<Int, String>>()) }
+    var selected by remember { mutableStateOf<Int?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    Box {
+        TextButton({
+            routes = media.routes()
+            selected = media.currentRoute()
+            menu = true
+        }) { Text("Audio") }
+        DropdownMenu(menu, { menu = false }) {
+            routes.forEach { (id, label) ->
+                DropdownMenuItem({ Text(if (id == selected) "✓ $label" else label) }, {
+                    failed = !runCatching { media.route(id) }.getOrDefault(false)
+                    menu = false
+                })
+            }
+        }
+    }
+    if (failed) AlertDialog(onDismissRequest = { failed = false }, text = { Text("Audio device unavailable.") },
+        confirmButton = { TextButton({ failed = false }) { Text("OK") } })
 }

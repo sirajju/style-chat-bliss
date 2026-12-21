@@ -39,12 +39,15 @@ import java.util.Date
 internal fun NewChat(s: Screen, model: BlissModel) {
     var show by remember { mutableStateOf(false) }
     TextButton({ show = true }, enabled = !s.busy && s.account != null) { Text("New") }
+    var create by remember { mutableStateOf(false) }
+    if (create) GroupForm(null, "create", 0, model) { create = false }
     if (!show) return
     var email by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = { show = false }, title = { Text("New chat") },
         text = {
             Column {
                 Field("Contact email", email, true, KeyboardType.Email) { email = it }
+                TextButton({ show = false; create = true }) { Text("New group") }
                 TextButton({ show = false; model.startChat(null) }) { Text("Message yourself") }
             }
         },
@@ -55,7 +58,7 @@ internal fun NewChat(s: Screen, model: BlissModel) {
 }
 
 @Composable
-private fun SecurityDialog(sec: Security, self: Boolean, model: BlissModel, close: () -> Unit) {
+private fun SecurityDialog(sec: Security, self: Boolean, members: List<Member>, model: BlissModel, close: () -> Unit) {
     var recovery by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     val supported = Build.VERSION.SDK_INT >= 31
@@ -72,7 +75,7 @@ private fun SecurityDialog(sec: Security, self: Boolean, model: BlissModel, clos
                     !sec.linked -> Text("Link this phone as a new device. Your contacts may see a security code change. Your existing devices keep their keys.")
                     else -> {
                         sec.warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        Text(if (self) "Only your account’s devices can receive these notes." else
+                        Text(if (members.isNotEmpty()) "Check these members and compare the safety number before approving devices.\n" + members.joinToString { it.name } else if (self) "Only your account’s devices can receive these notes." else
                             "Compare this safety number with your contact through another channel before approving the device list.")
                         Text(sec.number.chunked(5).joinToString("  "), style = MaterialTheme.typography.titleMedium)
                         Text("${sec.count} active recipients, including any recovery keys.", style = MaterialTheme.typography.bodySmall)
@@ -111,6 +114,8 @@ internal fun History(s: Screen, model: BlissModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri)
     }
+    var attaching by remember { mutableStateOf(false) }
+    AttachPicker(chat, model, attaching && !s.busy, { picker.launch(arrayOf("*/*")) }) { attaching = false }
     var saving by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val id = saving
@@ -133,6 +138,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     var search by remember(chat.id) { mutableStateOf<String?>(null) }
     var filter by remember(chat.id) { mutableStateOf("") }
+    var groupInfo by remember(chat.id) { mutableStateOf(false) }
     var blocking by remember(chat.id) { mutableStateOf(false) }
     val results = entries.filter {
         it.matchesSearch(search.orEmpty()) && when (filter) {
@@ -162,24 +168,25 @@ internal fun History(s: Screen, model: BlissModel) {
         Box {
             TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(menu, { menu = false }) {
-                if (!chat.group) {
-                    DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "Photos"; search = null })
-                    DropdownMenuItem({ Text("Pinned messages") }, { menu = false; filter = "Pinned"; search = null })
-                    if (!chat.self) DropdownMenuItem({ Text(if (chat.blocked) "Unblock" else "Block") },
-                        { menu = false; blocking = true })
-                }
+                if (chat.group) DropdownMenuItem({ Text("Group info · ${s.members.size}") },
+                    { menu = false; groupInfo = true })
+                DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "Photos"; search = null })
+                DropdownMenuItem({ Text("Pinned messages") }, { menu = false; filter = "Pinned"; search = null })
+                if (!chat.self && !chat.group) DropdownMenuItem({ Text(if (chat.blocked) "Unblock" else "Block") },
+                    { menu = false; blocking = true })
                 DropdownMenuItem({ Text("Chat appearance") }, { menu = false; customizing = true })
                 DropdownMenuItem({ Text("Find messages") }, { menu = false; search = "" })
                 if (!chat.self && !chat.group && !chat.blocked)
                     DropdownMenuItem({ Text("Voice or video call") }, { menu = false; model.callTarget.value = chat })
                 DropdownMenuItem({ Text("Refresh") }, { menu = false; model.open(chat) })
-                if (!chat.group && entries.isNotEmpty()) DropdownMenuItem({ Text("Clear chat") }, {
+                if (entries.isNotEmpty()) DropdownMenuItem({ Text("Clear chat") }, {
                     menu = false
                     through = entries.last().id
                 })
             }
         }
     }
+    if (groupInfo && chat.group) GroupInfo(chat, s, model) { groupInfo = false }
     if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
     if (filter.isNotEmpty()) HistoryFilter(filter, results) { filter = it }
     if (search != null) Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +261,7 @@ internal fun History(s: Screen, model: BlissModel) {
             }, enabled = target != null && !s.busy) { Text("Forward") } },
             dismissButton = { TextButton({ action = "" }) { Text("Cancel") } })
     }
-    if (review && sec != null) SecurityDialog(sec, chat.self, model) { review = false }
+    if (review && sec != null) SecurityDialog(sec, chat.self, s.members, model) { review = false }
     s.preview?.let { shown ->
         if (entries.none { it.id == shown.id }) {
             LaunchedEffect(shown.id) { model.closePreview() }
@@ -283,7 +290,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = !attaching && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -309,8 +316,8 @@ internal fun History(s: Screen, model: BlissModel) {
                 contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
                 items(results.asReversed(), key = { it.id }) { entry ->
                     val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Original message unavailable" }
-                    MessageRow(entry, quoted, entry.id in selected, !chat.group, s.busy, palette,
-                        sticker = { StickerPreview(model, chat, entry) },
+                    MessageRow(entry, quoted, entry.id in selected, s.busy, palette,
+                        thumbnail = { MediaThumbnail(model, chat, entry, filter.isNotEmpty()) },
                         once = { model.closePreview(); viewing = entry },
                         playback = s.preview?.takeIf { it.id == entry.id }?.playback,
                         close = model::closePreview,
@@ -336,7 +343,7 @@ internal fun History(s: Screen, model: BlissModel) {
         if (selection.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ selected = emptySet() }) { Text("Close (${selection.size})") }
-                if (active != null && !chat.group) {
+                if (active != null) {
                     if (ready && active.editable) TextButton({ action = "edit" }, enabled = !s.busy) { Text("Edit") }
                     TextButton({ action = "pin" }, enabled = !s.busy) { Text(if (active.pinned) "Unpin" else "Pin") }
                     if (!chat.self && active.reportable) TextButton({ action = "report" }, enabled = !s.busy) { Text("Report") }
@@ -344,7 +351,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 if (active != null) TextButton({ selected = emptySet(); model.toggleStar(chat, active) },
                     enabled = !s.busy) { Text(if (active.starred) "Unstar" else "Star") }
                 TextButton({ action = "delete" }, enabled = !s.busy) { Text("Delete", color = colors.error) }
-                if (active != null && active.readable && active.expires == 0L && sec?.linked == true)
+                if (!chat.group && active != null && active.readable && active.expires == 0L && sec?.linked == true)
                     TextButton({ action = "forward" }, enabled = !s.busy) { Text("Forward") }
             }
         }
@@ -372,7 +379,7 @@ internal fun History(s: Screen, model: BlissModel) {
         if (ready && draft.file != null) {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(draft.file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!chat.self && draft.file.visual && draft.file.kind == null) {
+                if (!chat.group && !chat.self && draft.file.visual && draft.file.kind == null) {
                     FilterChip(draft.file.once, { model.once(!draft.file.once) }, enabled = !s.busy && draft.text.isBlank(),
                         label = { Text("View once") })
                 }
@@ -382,14 +389,14 @@ internal fun History(s: Screen, model: BlissModel) {
         when {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
-            sec == null -> Text("Group conversations are read-only.", Modifier.padding(16.dp))
+            sec == null -> Text("Refresh to check encryption.", Modifier.padding(16.dp))
             !ready -> Column(Modifier.padding(12.dp)) {
                 Text(sec.warning ?: "Check the safety number before sending.", style = MaterialTheme.typography.bodySmall)
                 TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
             }
             else -> Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (draft.file == null) {
-                    TextButton({ picker.launch(arrayOf("*/*")) }, Modifier.width(44.dp),
+                    TextButton({ attaching = true }, Modifier.width(44.dp),
                         enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach", style = MaterialTheme.typography.labelSmall) }
                     TextButton({ expressions = true }, Modifier.width(42.dp),
                         enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("😊", style = MaterialTheme.typography.titleLarge) }
@@ -409,8 +416,8 @@ internal fun History(s: Screen, model: BlissModel) {
 private val Entry.label get() = text.ifBlank { media?.name ?: "Message" }
 
 @Composable
-private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, sticker: @Composable () -> Unit, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
+private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: Boolean,
+                       palette: BlissTokens.BubblePalette, thumbnail: @Composable () -> Unit, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outgoing = entry.own && !entry.system
     Box(Modifier.fillMaxWidth().background(if (selected) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
@@ -422,7 +429,7 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled
         Surface(Modifier.widthIn(max = 306.dp), shape = RoundedCornerShape(14.dp),
             color = if (outgoing) Color(palette.bg) else colors.surfaceVariant,
             contentColor = if (outgoing) Color(palette.fg) else colors.onSurface) {
-            Column(Modifier.clickable(enabled = enabled && !busy && !entry.system && !entry.deleted,
+            Column(Modifier.clickable(enabled = !busy && !entry.system && !entry.deleted,
                 onClickLabel = "Select message", onClick = toggle).padding(horizontal = 11.dp, vertical = 6.dp)) {
                 if (!entry.own && entry.author.isNotBlank()) Text(entry.author, style = MaterialTheme.typography.labelMedium)
                 if (quoted != null) Text(quoted, Modifier.background(Color.Black.copy(alpha = 0.06f),
@@ -430,7 +437,7 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled
                     style = MaterialTheme.typography.bodySmall)
                 if (entry.once != null) TextButton(once, enabled = !busy) { Text("Open once") }
                 entry.media?.let { file ->
-                    if (file.kind == "sticker") sticker()
+                    thumbnail()
                     Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                     Text(android.text.format.Formatter.formatShortFileSize(
                         androidx.compose.ui.platform.LocalContext.current, file.size.toLong()),

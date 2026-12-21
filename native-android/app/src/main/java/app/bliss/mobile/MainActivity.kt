@@ -47,8 +47,14 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        model.receiveShare(intent, this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) model.receiveShare(intent, this)
         lock.protect()
         enableEdgeToEdge()
         setContent {
@@ -96,8 +102,14 @@ class MainActivity : ComponentActivity() {
                             Button({ lock.authenticate(true) }) { Text("Unlock") }
                         }
                     } else holder.SaveableStateProvider("content") {
+                        SharePicker(screen, model)
                         Column(Modifier.safeDrawingPadding().imePadding()) {
-                            if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val progress by model.transfer.collectAsStateWithLifecycle()
+                            if (screen.busy && progress.first.isNotEmpty()) {
+                                Text("${progress.first} · ${progress.second}%", Modifier.padding(horizontal = 16.dp),
+                                    style = MaterialTheme.typography.labelSmall)
+                                LinearProgressIndicator({ progress.second / 100f }, Modifier.fillMaxWidth())
+                            } else if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                             screen.notice?.let {
                                 Text(it, Modifier.fillMaxWidth().background(palette.surfaceVariant).padding(16.dp),
                                     style = MaterialTheme.typography.bodyMedium)

@@ -144,6 +144,27 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             if (device != null) audio.setCommunicationDevice(device) else audio.clearCommunicationDevice()
         } else audio.isSpeakerphoneOn = value
     }
+    @androidx.annotation.RequiresApi(31)
+    fun routes() = audio.availableCommunicationDevices.map { device ->
+        device.id to when (device.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> "Bluetooth"
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headset"
+            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB headset"
+            else -> "Audio device ${device.id}"
+        }
+    }
+
+    @androidx.annotation.RequiresApi(31)
+    fun currentRoute() = audio.communicationDevice?.id
+
+    @androidx.annotation.RequiresApi(31)
+    fun route(id: Int): Boolean {
+        val device = audio.availableCommunicationDevices.find { it.id == id } ?: return false
+        return audio.setCommunicationDevice(device)
+    }
+
     fun cameraVisible(visible: Boolean) {
         val capture = camera ?: return
         if (visible) {

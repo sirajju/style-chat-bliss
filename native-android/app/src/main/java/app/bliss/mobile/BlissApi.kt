@@ -147,6 +147,35 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return Directory(owner, chat, JSONObject(request("chats/${chat.id}/devices")))
     }
 
+    internal fun members(chat: Chat): List<Member> {
+        require(chat.group && chat.id.matches(Regex("group-[a-zA-Z0-9_-]+")))
+        return JSONArray(request("groups/${chat.id}")).rows {
+            Member(it.getString("id"), it.getString("name"), it.getBoolean("admin"),
+                it.getBoolean("self"), it.optString("avatar"))
+        }
+    }
+
+    internal fun group(chat: Chat?, action: String, name: String, emails: List<String>, target: String): String {
+        require(if (chat == null) action == "create" else chat.group &&
+            chat.id.matches(Regex("group-[a-zA-Z0-9_-]+")) &&
+            action in listOf("add", "rename", "remove", "promote", "demote", "leave"))
+        val body = JSONObject().put("action", action)
+        if (action == "create" || action == "rename") {
+            require(validGroupName(name))
+            body.put("name", name.trim())
+        }
+        if (action == "create" || action == "add") {
+            require(emails.size in 1..99)
+            body.put("emails", JSONArray(emails))
+        }
+        if (action in listOf("remove", "promote", "demote")) {
+            require(target.isNotBlank())
+            body.put("target", target)
+        }
+        val result = if (chat == null) request("groups", body) else request("groups/${chat.id}", body, "PATCH")
+        return JSONObject(result).getString("id").also { require(chat == null || chat.id == it) }
+    }
+
     internal fun startChat(email: String?): Chat {
         val response = if (email == null) request("chats/self", JSONObject())
             else request("chats", JSONObject().put("email", email.trim()))
@@ -208,12 +237,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     internal fun star(chat: Chat, id: String, enabled: Boolean) {
-        require(id.toLong() > 0 && !chat.group)
+        require(id.toLong() > 0)
         request("chats/${chat.id}/messages/$id/flags", JSONObject().put("bookmarked", enabled), "PUT")
     }
 
     private fun messagePath(chat: Chat, id: String): String {
-        require(!chat.group && id.toLong() > 0)
+        require(id.toLong() > 0)
         return "chats/${chat.id}/messages/$id"
     }
 
@@ -309,7 +338,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     internal fun delete(chat: Chat, ids: List<String>, scope: String) {
-        require(!chat.group && ids.size in 1..500 && ids.all { it.toLong() > 0 })
+        require(ids.size in 1..500 && ids.all { it.toLong() > 0 })
         val body = JSONObject().put("scope", scope)
         when (scope) {
             "clear" -> body.put("through", ids.single())
@@ -329,20 +358,54 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             .readTimeout(60, TimeUnit.SECONDS).build()
     }
 
+    internal var progress: ((String, Int) -> Unit)? = null
+
     private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int): ByteArray {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id).addPathSegments(path).build()
-        return binary(url, bytes, limit)
+        try {
+            return binary(url, bytes, limit, progress)
+        } finally {
+            progress?.invoke("", 0)
+        }
     }
 
-    private fun binary(url: HttpUrl, bytes: ByteArray?, limit: Int): ByteArray {
+    private fun binary(url: HttpUrl, bytes: ByteArray?, limit: Int,
+                       report: ((String, Int) -> Unit)? = null): ByteArray {
         val request = Request.Builder().url(url)
-        if (bytes != null) request.post(bytes.toRequestBody("application/octet-stream".toMediaType()))
+        if (bytes != null) request.post(object : okhttp3.RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentLength() = bytes.size.toLong()
+            override fun writeTo(sink: okio.BufferedSink) {
+                var sent = 0
+                while (sent < bytes.size) {
+                    val n = minOf(65536, bytes.size - sent)
+                    sink.write(bytes, sent, n)
+                    sent += n
+                    report?.invoke("Uploading", sent * 100 / bytes.size)
+                }
+            }
+        })
         transfers.newCall(request.build()).execute().use { response ->
             if (response.code == 401) jar.clear()
             if (!response.isSuccessful) throw ApiFailure(response.code, "MEDIA_FAILED")
             val body = response.body ?: throw IOException()
-            if (body.contentLength() > limit || body.source().request(limit.toLong() + 1)) throw IOException()
+            if (body.contentLength() > limit) throw IOException()
+            if (report != null && bytes == null) {
+                // Encrypted media has an exact authenticated length, including chunk tags.
+                val result = ByteArray(limit)
+                val input = body.byteStream()
+                var read = 0
+                while (read < limit) {
+                    val n = input.read(result, read, minOf(65536, limit - read))
+                    if (n <= 0) throw IOException()
+                    read += n
+                    report("Downloading", read * 100 / limit)
+                }
+                if (input.read() != -1) throw IOException()
+                return result
+            }
+            if (body.source().request(limit.toLong() + 1)) throw IOException()
             return body.bytes()
         }
     }
