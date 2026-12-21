@@ -249,6 +249,11 @@ internal fun Field(label: String, value: String, enabled: Boolean, type: Keyboar
 @Composable
 private fun ChatList(s: Screen, model: BlissModel) {
     var query by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    if (searching) {
+        MessageSearch(s, model, query) { searching = false }
+        return
+    }
     var panel by remember { mutableStateOf("") }
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
     var managing by remember { mutableStateOf<String?>(null) }
@@ -287,6 +292,7 @@ private fun ChatList(s: Screen, model: BlissModel) {
         Box {
             TextButton({ more = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(more, { more = false }) {
+                DropdownMenuItem({ Text("Search messages") }, { more = false; searching = true }, enabled = !s.busy)
                 DropdownMenuItem({ Text("Status updates") }, { more = false; model.navigate(Page.Updates) }, enabled = s.account != null)
                 DropdownMenuItem({ Text("Reminders") }, { more = false; panel = "reminders" })
                 DropdownMenuItem({ Text("Outbox") }, { more = false; panel = "outbox" })
@@ -301,7 +307,8 @@ private fun ChatList(s: Screen, model: BlissModel) {
         }
     }
     OutlinedTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-        placeholder = { Text("Search chats") }, singleLine = true, shape = CircleShape)
+        placeholder = { Text("Search chats") }, singleLine = true, shape = CircleShape,
+        trailingIcon = { TextButton({ searching = true }, enabled = !s.busy) { Text("Messages") } })
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("All", "Unread", "Groups", "Archived").forEach { label ->

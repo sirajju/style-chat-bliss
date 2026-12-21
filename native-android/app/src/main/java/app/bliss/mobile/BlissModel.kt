@@ -938,6 +938,39 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     internal fun alertFocused() = state.update { it.copy(focusAlert = false) }
 
+    internal suspend fun searchPage(scan: SearchScan, ticket: TransferTicket): SearchScan {
+        val current = state.value
+        val cursor = scan.pending.first()
+        val chat = current.chats.singleOrNull { it.id == cursor.chat && scan.query.includes(it) }
+            ?: return scan.advance(null)
+        check(current.page == Page.Chats && current.account != null)
+        val service = checkNotNull(api).snapshot(ticket)
+        val keys = DeviceKeys(getApplication<Application>(), current.server, current.account.id)
+        val reader = recovery
+        return withContext(Dispatchers.IO) {
+            val identity = keys.linked()
+            val directory = service.directory(current.account.id, chat)
+            ensureActive()
+            val rows = service.history(chat, cursor.before) { row ->
+                if (isActive) directory.decrypt(row, identity, reader) else Content("", readable = false)
+            }
+            ensureActive()
+            val now = System.currentTimeMillis() / 1000
+            scan.advance(chat, rows, now)
+        }
+    }
+
+    internal fun openMatch(hit: MessageHit, query: MessageQuery) = runRequest {
+        val s = state.value
+        val chat = s.chats.singleOrNull { it.id == hit.chat && query.includes(it) }
+            ?: throw MessagingError("Conversation unavailable.")
+        val next = load(chat, s, focus = hit.id)
+        val row = next.entries.singleOrNull { it.id == hit.id }
+        if (row == null || query.match(chat, row, System.currentTimeMillis() / 1000) == null)
+            throw MessagingError("This message changed or is no longer available. Search again.")
+        next
+    }
+
     fun open(chat: Chat) = runRequest { load(chat) }
 
     fun group(chat: Chat?, action: String, name: String = "", emails: List<String> = emptyList(),

@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N20 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N21 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,20 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N21 cross-chat search
+
+Tap **Messages** in the chat search field or choose **More → Search messages**. Enter words and tap **Search**. The app fetches history and device directories over the signed-in connection. It matches words on the phone across readable messages, captions, encrypted filenames and contact or location card fields. Search terms stay on the phone. This flow creates no persistent search index and downloads no attachment bodies. For saved copies without a connection, use **Offline history**.
+
+- **Filters** lets you choose your own messages or messages from others, enter a sender name and narrow results to today or the last 7 or 30 calendar days in the local time zone. Archived chats are excluded unless explicitly included.
+- Each batch checks up to eight chats, one page of up to 100 messages each. **Search more history** visits remaining chats before older pages. The limit is ten pages per chat and 200 displayed message results. Exact phrases rank first, then newer matches. A separate row shows up to five matching chat names.
+- **Stop** keeps completed pages. Leaving the search screen or backgrounding the app clears the results. Deleted, expired, system, unreadable and view-once messages are excluded. The scan does not send read receipts. Tapping a message reloads its conversation and checks that the target still matches before highlighting it. Normal conversation read rules then apply.
+
+### Device checks
+
+1. Search for a phrase in several encrypted chats, including a group and an archived chat. Check sender names, local midnight boundaries, caption and filename hits, and exact phrase ordering. Verify earlier pages and the result limit.
+2. Stop during a slow request, continue, then interrupt the network and retry. Lock the app and switch accounts. Check that no previous results appear.
+3. Delete, edit or expire a matching message on another phone before opening it. Check that stale results cannot select a different message. Confirm that scanning leaves unread counts unchanged.
 
 ## N20 attachment controls and storage
 

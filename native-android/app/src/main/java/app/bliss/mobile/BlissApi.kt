@@ -97,6 +97,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (method == "DELETE" && data == null) request.delete()
         else if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
         val call = client.newCall(request.build())
+        readTicket?.bind(call)
         if (timeoutSeconds != null) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
         if (path.endsWith("/typing") || path.endsWith("/presence")) call.timeout().timeout(4, TimeUnit.SECONDS)
         call.execute().use { response ->
@@ -427,14 +428,16 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         CallInfo.parse(JSONObject(request("calls/${call.id}/signals", JSONObject().put("kind", kind).put("data", data))))
 
     // Freeze the current session for call signaling. Late responses cannot change a new login.
-    internal fun snapshot(): BlissApi {
+    internal fun snapshot(ticket: TransferTicket? = null): BlissApi {
         val cookie = jar.loadForRequest(origin).single().toString()
         return BlissApi(origin, SessionJar(origin, object : SessionStore {
             override fun read() = cookie
             override fun write(value: String) = Unit
             override fun clear() = Unit
-        }), client)
+        }), client).also { it.readTicket = ticket }
     }
+
+    private var readTicket: TransferTicket? = null
 
     internal fun sessionTag() = (origin.toString() + jar.loadForRequest(origin).single().value).digest()
 
