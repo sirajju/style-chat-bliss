@@ -2,10 +2,10 @@ name: Bliss native Android
 on:
   push:
     branches: [development]
-    paths: ['native-android/**', 'shared/generated/BlissTokens.kt', '.github/workflows/native-android.yml']
+    paths: ['native-android/**', 'shared/protocol/crypto-test-vectors/**', 'shared/generated/BlissTokens.kt', '.github/workflows/native-android.yml']
   pull_request:
     branches: [development]
-    paths: ['native-android/**', 'shared/generated/BlissTokens.kt', '.github/workflows/native-android.yml']
+    paths: ['native-android/**', 'shared/protocol/crypto-test-vectors/**', 'shared/generated/BlissTokens.kt', '.github/workflows/native-android.yml']
   workflow_dispatch:
 permissions:
   contents: read

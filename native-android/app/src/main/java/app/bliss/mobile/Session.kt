@@ -87,11 +87,13 @@ class SessionJar(private val origin: HttpUrl, private val store: SessionStore) :
     private var session = store.read()?.let { Cookie.parse(origin, it) }?.takeIf(::valid)
     init { if (session == null) store.clear() }
 
+    @Synchronized
     fun clear() {
         session = null
         store.clear()
     }
 
+    @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         if (!sameServer(url)) return
         val next = cookies.lastOrNull { it.name == "bliss_session" } ?: return
@@ -101,6 +103,7 @@ class SessionJar(private val origin: HttpUrl, private val store: SessionStore) :
         session = next
     }
 
+    @Synchronized
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         if (!sameServer(url)) return emptyList()
         val saved = session ?: return emptyList()

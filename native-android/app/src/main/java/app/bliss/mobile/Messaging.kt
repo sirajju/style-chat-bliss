@@ -1,0 +1,126 @@
+package app.bliss.mobile
+
+import android.content.Context
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.annotation.RequiresApi
+import org.json.JSONObject
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.spec.ECGenParameterSpec
+
+internal class MessagingError(val detail: String) : Exception()
+
+// No WebView key export. This install has its own identity per server and account.
+internal class DeviceKeys(context: Context, origin: String, owner: String) {
+    private val scope = "bliss.v1." + "$origin|$owner".digest()
+    private val prefs = context.getSharedPreferences("linked_devices", Context.MODE_PRIVATE)
+    private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
+
+    private fun read(alias: String): KeyPair? {
+        val key = store.getKey(alias, null) as? PrivateKey ?: return null
+        return KeyPair(store.getCertificate(alias).publicKey, key)
+    }
+
+    @RequiresApi(31)
+    private fun pair(alias: String, purpose: Int): KeyPair = read(alias) ?: run {
+        val spec = KeyGenParameterSpec.Builder(alias, purpose)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+        if (purpose == KeyProperties.PURPOSE_SIGN) spec.setDigests(KeyProperties.DIGEST_SHA256)
+        KeyPairGenerator.getInstance("EC", "AndroidKeyStore").run {
+            initialize(spec.build())
+            generateKeyPair()
+        }
+    }
+
+    fun linked(): Identity? {
+        val id = prefs.getString(scope, null) ?: return null
+        val enc = read("$scope.enc") ?: return null
+        return Identity(ReaderKey(id, Envelope.encode(enc.public), enc.private), read("$scope.sig") ?: return null)
+    }
+
+    fun link(api: BlissApi) {
+        if (Build.VERSION.SDK_INT < 31) throw MessagingError("Device linking requires Android 12 or later.")
+        val enc = pair("$scope.enc", KeyProperties.PURPOSE_AGREE_KEY)
+        val sig = pair("$scope.sig", KeyProperties.PURPOSE_SIGN)
+        val id = api.registerDevice(Envelope.encode(enc.public), Envelope.encode(sig.public))
+        check(prefs.edit().putString(scope, id).commit())
+    }
+
+    fun approved(chat: String) = prefs.getString("$scope.${chat.digest()}", null)
+    fun approve(chat: String, fingerprint: String) {
+        check(prefs.edit().putString("$scope.${chat.digest()}", fingerprint).commit())
+    }
+}
+
+data class Security(val fingerprint: String, val number: String, val count: Int,
+                    val approved: Boolean, val warning: String?, val linked: Boolean, val canApprove: Boolean)
+
+internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
+    private val users = data.getJSONArray("members").rows { it.getString("userId") }
+    private val devices = data.getJSONArray("devices").rows {
+        Device(it.getString("id"), it.getString("userId"), it.getString("enc"), it.getString("sig"),
+            it.optBoolean("revoked"), it.optBoolean("recovery"))
+    }
+    private val active = devices.filterNot { it.revoked }
+    private val fingerprint = active.map {
+        listOf(it.user, it.id, it.enc, it.sig, it.recovery).joinToString(":")
+    }.sorted().joinToString("|").digest()
+
+    init {
+        require(!chat.group && chat.self == chat.id.startsWith("self-") && data.optBoolean("self") == chat.self)
+        require(!chat.self || data.getBoolean("encrypted"))
+        require(users.size == (if (chat.self) 1 else 2) && users.distinct().size == users.size)
+        val me = data.getJSONArray("members").rows { it }.single { it.getBoolean("me") }
+        require(me.getString("userId") == owner)
+        require(devices.distinctBy { it.id }.size == devices.size)
+        require(devices.all { it.user in users && it.id.matches(Regex("[a-f0-9]{24}")) })
+    }
+
+    fun security(identity: Identity?, approved: String?): Security {
+        val linked = identity != null && active.any {
+            it.id == identity.reader.id && it.user == owner && !it.recovery &&
+                it.enc == identity.reader.enc && it.sig == Envelope.encode(identity.signing.public)
+        }
+        val blocker = when {
+            chat.blocked -> "This conversation is blocked."
+            identity == null -> "Link this phone to send encrypted messages."
+            !linked -> "This device is missing or revoked. Check Linked Devices."
+            users.any { user -> active.none { it.user == user && !it.recovery } } ->
+                "Waiting for the other person to link a device."
+            else -> null
+        }
+        val warning = blocker ?: if (approved != null && approved != fingerprint)
+            "Devices changed. Review the new keys before sending." else null
+        return Security(fingerprint, Envelope.safety(users, active), active.size,
+            approved == fingerprint, warning, linked, blocker == null && approved != fingerprint)
+    }
+
+    fun encrypt(me: Identity, approved: String?, text: String): JSONObject {
+        val current = security(me, approved)
+        if (!current.linked || current.warning != null || !current.approved)
+            throw MessagingError(current.warning ?: "Review recipient devices before sending.")
+        return Envelope.encrypt(chat.id, me, active, text)
+    }
+
+    fun decrypt(row: JSONObject, me: Identity?, recovery: ReaderKey?): String {
+        val envelope = row.getJSONObject("e2ee")
+        val sender = devices.single { it.id == envelope.getString("s") }
+        require((sender.user == owner) == row.getBoolean("isOwn"))
+        val recipients = envelope.getJSONArray("k").rows { it.getString("d") }
+        val key = listOfNotNull(me?.reader, recovery).firstOrNull { reader ->
+            reader.id in recipients && active.any {
+                it.user == owner && it.id == reader.id && it.enc == reader.enc && it.recovery == (reader === recovery)
+            }
+        } ?: return "Encrypted message · Not addressed to this phone"
+        val payload = Envelope.decrypt(chat.id, envelope, sender, key)
+        return when {
+            payload.has("f") -> "Encrypted attachment"
+            payload.has("c") -> "Encrypted card"
+            else -> payload.getString("t")
+        }
+    }
+}

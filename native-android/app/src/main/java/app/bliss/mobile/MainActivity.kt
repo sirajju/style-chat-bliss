@@ -1,6 +1,8 @@
 package app.bliss.mobile
 
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -13,7 +15,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +59,10 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant = Color(BlissTokens.LightColors.mutedForeground)
             )
             val screen by model.screen.collectAsStateWithLifecycle()
+            LaunchedEffect(screen.account, screen.server) {
+                val user = screen.account ?: return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observe(user) }
+            }
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().imePadding()) {
@@ -150,7 +155,7 @@ private fun Access(s: Screen, model: BlissModel) {
 }
 
 @Composable
-private fun Field(label: String, value: String, enabled: Boolean, type: KeyboardType = KeyboardType.Text,
+internal fun Field(label: String, value: String, enabled: Boolean, type: KeyboardType = KeyboardType.Text,
                   change: (String) -> Unit) {
     OutlinedTextField(value, change, Modifier.fillMaxWidth(), enabled = enabled,
         label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(14.dp),
@@ -165,13 +170,14 @@ private fun ChatList(s: Screen, model: BlissModel) {
     val chats = s.chats.filter { it.archived == archived && it.name.contains(query.trim(), ignoreCase = true) }
     val colors = MaterialTheme.colorScheme
     BackHandler(archived) { archived = false }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Bliss", color = colors.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(s.account?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
+        NewChat(s, model)
         TextButton(model::refresh, enabled = !s.busy) { Text("Refresh") }
         TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out") }
     }
@@ -206,45 +212,6 @@ private fun ChatList(s: Screen, model: BlissModel) {
                             Modifier.background(colors.primary, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
                             color = colors.onPrimary, style = MaterialTheme.typography.labelSmall)
                     } else if (chat.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun History(s: Screen, model: BlissModel) {
-    val chat = checkNotNull(s.selected)
-    val colors = MaterialTheme.colorScheme
-    val own = if (isSystemInDarkTheme()) BlissTokens.DarkBubbles.Emerald else BlissTokens.LightBubbles.Emerald
-    BackHandler { model.navigate(Page.Chats) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
-        Text(chat.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-        TextButton({ model.open(chat) }, enabled = !s.busy) { Text("Refresh") }
-    }
-    Text("Read-only · Recent messages", Modifier.fillMaxWidth().padding(12.dp),
-        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-    if (s.entries.isEmpty()) Text("No messages yet.", Modifier.padding(16.dp))
-    val list = rememberLazyListState()
-    LaunchedEffect(s.entries.lastOrNull()?.id) { if (s.entries.isNotEmpty()) list.scrollToItem(s.entries.lastIndex) }
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(s.entries, key = { it.id }) { entry ->
-            val outgoing = entry.own && !entry.system
-            Box(Modifier.fillMaxWidth(), contentAlignment = when {
-                entry.system -> Alignment.Center
-                outgoing -> Alignment.CenterEnd
-                else -> Alignment.CenterStart
-            }) {
-                Surface(Modifier.widthIn(max = 300.dp), shape = RoundedCornerShape(14.dp),
-                    color = if (outgoing) Color(own.bg) else colors.surfaceVariant,
-                    contentColor = if (outgoing) Color(own.fg) else colors.onSurface) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
-                        Text(entry.text, style = MaterialTheme.typography.bodyMedium)
-                        Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(entry.timestamp * 1000)),
-                            Modifier.align(Alignment.End), style = MaterialTheme.typography.labelSmall)
-                    }
                 }
             }
         }

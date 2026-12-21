@@ -12,8 +12,8 @@ android {
         applicationId = "app.bliss.messenger.native.dev"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-n1"
+        versionCode = 2
+        versionName = "0.2-n2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,6 +22,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     sourceSets["main"].java.srcDir("../../shared/generated")
+    sourceSets["test"].resources.srcDir("../../shared/protocol/crypto-test-vectors")
 }
 
 dependencies {
