@@ -12,11 +12,11 @@
 - **Shared server/web work:** preserve Go API/SQLite and React web/PWA compatibility, and shared Option 3A specs and platform-native crypto. New Android-specific client features must target the Kotlin client first. The prior A2–A6 backend APIs and protocol work remain useful; port only relevant native implementations. Do not enable experimental hardware trust or protected media because of a UI rewrite.
 - **Release boundary:** use a distinct native development application ID (proposed `app.bliss.messenger.native.dev`) so it installs beside the current Android app. The production ID/signature, data migration, rollback and cutover require separately verified acceptance and approval. Do not uninstall the working app, deploy to .230, or alter live data automatically. Development branch only; group work stays deferred.
 
-### N1 and N2 implementation status
+### N1–N3 implementation status
 
 The [native debug client](../native-android/README.md) builds independently with Gradle. It includes server selection, login, registration with verification, password recovery, Keystore-backed cookie storage, session restoration and logout. Search and archive filtering operate on the server chat list. N2 adds encrypted direct and self-chat text on Android 12+, explicit device registration and review, in-memory recovery of covered history, replies, reactions and foreground updates. Android 8–11 retain history and recovery access without sending.
 
-Next work includes older history, receipts and encrypted attachments. Physical Keystore, lifecycle and cross-client acceptance remain pending. Keep the working Capacitor installation and its keys in place.
+N3 adds older history pages, foreground direct-chat read receipts and encrypted attachments up to 25 MiB. It supports photo previews and explicit export through Android’s document picker. Inline video playback and view-once support remain pending. Physical Keystore, lifecycle and cross-client acceptance remain pending. Keep the working Capacitor installation and its keys in place.
 
 ### N1 implementation plan
 

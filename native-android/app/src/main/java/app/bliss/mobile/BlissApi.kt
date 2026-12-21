@@ -26,7 +26,8 @@ data class Chat(val id: String, val name: String, val preview: String, val times
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
-                 val author: String = "")
+                 val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true)
+data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
 data class Form(val email: String, val password: String, val name: String, val code: String)
@@ -42,22 +43,22 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optBoolean("group"), it.optBoolean("blocked"))
 }
 
-internal fun historyFrom(json: String, decrypt: ((JSONObject) -> String)? = null) = JSONArray(json).rows {
-    val text = when {
-        it.optBoolean("deleted") -> "Message deleted"
+internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
+    val content = when {
+        it.optBoolean("deleted") -> Content("Message deleted", readable = false)
         !it.isNull("e2ee") -> runCatching {
-            decrypt?.invoke(it) ?: "Encrypted message · Open on a linked device"
-        }.getOrDefault("Unable to verify encrypted message")
-        !it.isNull("attachment") -> "Attachment"
-        !it.isNull("card") -> "Shared card"
-        else -> it.optString("text")
+            decrypt?.invoke(it) ?: Content("Encrypted message · Open on a linked device", readable = false)
+        }.getOrDefault(Content("Unable to verify encrypted message", readable = false))
+        !it.isNull("attachment") -> Content("Attachment", readable = false)
+        !it.isNull("card") -> Content("Shared card", readable = false)
+        else -> Content(it.optString("text"))
     }
     val reactions = it.optJSONArray("reactions")?.rows { r ->
         Reaction(r.getString("emoji"), r.getInt("count"), r.optBoolean("mine"))
     }.orEmpty()
-    Entry(it.getString("id"), text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
+    Entry(it.getString("id"), content.text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
-        it.optJSONObject("replyTo")?.optString("id"), it.optString("author"))
+        it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable)
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -68,9 +69,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(25, TimeUnit.SECONDS).build()
 
-    private fun request(path: String, data: JSONObject? = null, method: String = "POST"): String {
+    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null): String {
         val url = origin.newBuilder().addPathSegment("api")
         path.split('/').forEach { url.addPathSegment(it) }
+        if (before != null) {
+            require(before.toLong() > 0)
+            url.addQueryParameter("before", before)
+        }
         val request = Request.Builder().url(url.build()).header("Accept", "application/json")
         if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
         client.newCall(request.build()).execute().use { response ->
@@ -122,9 +127,9 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     fun chats() = chatsFrom(request("chats"))
-    fun history(chat: Chat, decrypt: ((JSONObject) -> String)? = null): List<Entry> {
+    fun history(chat: Chat, before: String? = null, decrypt: ((JSONObject) -> Content)? = null): List<Entry> {
         require(chat.id.isNotBlank() && chat.id.none { it == '/' } && chat.id !in listOf(".", ".."))
-        return historyFrom(request("chats/${chat.id}/messages"), decrypt)
+        return historyFrom(request("chats/${chat.id}/messages", before = before), decrypt)
     }
 
     internal fun registerDevice(enc: String, sig: String) = JSONObject(request("devices",
@@ -144,11 +149,50 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return chats().single { it.id == id && !it.group && it.self == (email == null) }
     }
 
-    internal fun send(chat: Chat, envelope: JSONObject, reply: String?): String {
+    internal fun send(chat: Chat, envelope: JSONObject, reply: String?, blob: String? = null): String {
         val body = JSONObject().put("e2ee", envelope)
+        if (blob != null) body.put("media", JSONObject().put("file", blob))
         if (reply != null) body.put("replyId", reply)
         if (body.toString().toByteArray().size > 65536) throw MessagingError("Message too large.")
         return JSONObject(request("chats/${chat.id}/messages", body)).getString("id")
+    }
+
+    internal fun receipt(chat: Chat, id: String) {
+        require(id.toLong() > 0)
+        request("chats/${chat.id}/receipt", JSONObject().put("messageId", id).put("read", true), "PUT")
+    }
+
+    private val transfers by lazy {
+        client.newBuilder().callTimeout(180, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS).build()
+    }
+
+    private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int): ByteArray {
+        require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
+        val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id).addPathSegments(path).build()
+        val request = Request.Builder().url(url)
+        if (bytes != null) request.post(bytes.toRequestBody("application/octet-stream".toMediaType()))
+        transfers.newCall(request.build()).execute().use { response ->
+            if (response.code == 401) jar.clear()
+            if (!response.isSuccessful) throw ApiFailure(response.code, "MEDIA_FAILED")
+            val body = response.body ?: throw IOException()
+            if (body.contentLength() > limit || body.source().request(limit.toLong() + 1)) throw IOException()
+            return body.bytes()
+        }
+    }
+
+    internal fun upload(chat: Chat, bytes: ByteArray): String {
+        require(bytes.size in 17..(MEDIA_LIMIT + 16))
+        val id = JSONObject(String(transfer(chat, "blobs", bytes, 4096))).getString("id")
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        return id
+    }
+
+    internal fun download(chat: Chat, id: String, media: MediaInfo): ByteArray {
+        require(id.toLong() > 0)
+        val bytes = transfer(chat, "messages/$id/media", null, media.cipherSize)
+        return try { media.open(bytes) }
+        catch (_: Exception) { throw MessagingError("Could not verify this attachment. Nothing was saved.") }
     }
 
     internal fun react(chat: Chat, id: String, emoji: String) {

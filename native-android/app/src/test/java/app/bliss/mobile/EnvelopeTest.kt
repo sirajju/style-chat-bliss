@@ -87,7 +87,7 @@ class EnvelopeTest {
         val approved = dir.security(me,null).fingerprint
         assertThrows(MessagingError::class.java) { dir.encrypt(me,null,"hello") }
         val row = JSONObject().put("isOwn",true).put("e2ee",dir.encrypt(me,approved,"hello"))
-        assertEquals("hello",dir.decrypt(row,me,null))
+        assertEquals("hello",dir.decrypt(row,me,null).text)
         assertThrows(IllegalArgumentException::class.java) { dir.decrypt(row.put("isOwn",false),me,null) }
         val second = JSONObject(device.toString()).put("id","b".repeat(24))
         data.getJSONArray("devices").put(second)

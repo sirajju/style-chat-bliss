@@ -117,4 +117,30 @@ class BlissApiTest {
         assertThrows(ApiFailure::class.java) { api.authenticate(Page.Login, form, "") }
         assertEquals(1, server.requestCount)
     }
+
+    @Test fun mediaRoutesCursorAndReceipt() = withServer { server, api, _ ->
+        val chat = Chat("ab","Bob","",0,0,false,false,false)
+        val plain = "secret bytes".toByteArray()
+        val (info, cipher) = MediaInfo.seal("secret.txt","text/plain",plain)
+        val blob = "a".repeat(32)
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"$blob"}"""))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(cipher)))
+        server.enqueue(MockResponse().setBody("[]"))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        assertEquals(blob,api.upload(chat,cipher))
+        val upload = server.takeRequest()
+        assertEquals("/api/chats/ab/blobs",upload.path)
+        assertArrayEquals(cipher,upload.body.readByteArray())
+        assertArrayEquals(plain,api.download(chat,"9",info))
+        assertEquals("/api/chats/ab/messages/9/media",server.takeRequest().path)
+        assertTrue(api.history(chat,"9").isEmpty())
+        assertEquals("/api/chats/ab/messages?before=9",server.takeRequest().path)
+        api.receipt(chat,"9")
+        val read = server.takeRequest()
+        assertEquals("PUT",read.method)
+        assertEquals("/api/chats/ab/receipt",read.path)
+        val payload = org.json.JSONObject(read.body.readUtf8())
+        assertTrue(payload.getBoolean("read"))
+        assertEquals("9",payload.getString("messageId"))
+    }
 }

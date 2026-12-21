@@ -1,0 +1,118 @@
+package app.bliss.mobile
+
+import org.json.JSONObject
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+internal const val MEDIA_LIMIT = 25 * 1024 * 1024
+private const val CHUNK = 512 * 1024
+private val videos = setOf("video/mp4", "video/webm", "video/quicktime")
+private val images = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+private val random = SecureRandom()
+
+internal fun safeName(value: String) = value.take(180).map {
+    if (it == '/' || it == '\\' || it.isISOControl() || it.category == CharCategory.FORMAT) '_' else it
+}.joinToString("").trim(' ', '.').ifEmpty { "attachment" }
+
+// A document provider can omit or misreport its size. Bound the stream itself.
+internal fun readDocument(input: InputStream, reported: Long?): ByteArray {
+    if (reported != null && reported > MEDIA_LIMIT) throw MessagingError("Choose a file up to 25 MiB.")
+    if (reported != null && reported > 0) {
+        val data = ByteArray(reported.toInt())
+        var offset = 0
+        while (offset < data.size) {
+            val n = input.read(data, offset, data.size - offset)
+            if (n <= 0) throw MessagingError("Incomplete file. Select the file again.")
+            offset += n
+        }
+        if (input.read() != -1) throw MessagingError("File size changed. Select the file again.")
+        return data
+    }
+    val parts = mutableListOf<ByteArray>()
+    var total = 0
+    while (total < MEDIA_LIMIT) {
+        val part = ByteArray(minOf(65536, MEDIA_LIMIT - total))
+        var offset = 0
+        while (offset < part.size) {
+            val n = input.read(part, offset, part.size - offset)
+            if (n < 0) break
+            check(n > 0)
+            offset += n
+        }
+        parts.add(part)
+        total += offset
+        if (offset < part.size) break
+    }
+    if (total == 0 || input.read() != -1) throw MessagingError("Choose a nonempty file up to 25 MiB.")
+    val result = ByteArray(total)
+    parts.forEachIndexed { i, bytes ->
+        val start = i * 65536
+        bytes.copyInto(result, start, 0, minOf(bytes.size, total - start))
+        bytes.fill(0)
+    }
+    return result
+}
+
+// Secrets never appear in generated data-class toString output. The signed
+// envelope uses standard Base64 for file keys, unlike its outer base64url fields.
+class MediaInfo private constructor(val name: String, val mime: String, val size: Int,
+                                    private val key: ByteArray, private val iv: ByteArray,
+                                    private val chunked: Boolean) {
+    val image get() = mime in images
+    val cipherSize get() = size + 16 * (if (chunked) (size + CHUNK - 1) / CHUNK else 1)
+
+    internal fun metadata(): JSONObject = JSONObject().put("n", name).put("m", mime).put("s", size)
+        .put("k", Base64.getEncoder().encodeToString(key)).put("iv", Base64.getEncoder().encodeToString(iv))
+        .apply { if (chunked) put("v", 2) }
+
+    private fun cipher(mode: Int, index: Int): Cipher {
+        val nonce = if (chunked) ByteBuffer.wrap(iv.clone()).putInt(8, index).array() else iv
+        val aad = if (chunked) "bliss-video-v2|$size|$index" else "bliss-e2ee-v1 media"
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            updateAAD(aad.toByteArray())
+        }
+    }
+
+    internal fun open(bytes: ByteArray): ByteArray {
+        require(bytes.size == cipherSize)
+        if (!chunked) return cipher(Cipher.DECRYPT_MODE, 0).doFinal(bytes)
+        val result = ByteArray(size)
+        for (offset in 0 until size step CHUNK) {
+            val index = offset / CHUNK
+            val length = minOf(CHUNK, size - offset)
+            val count = cipher(Cipher.DECRYPT_MODE, index)
+                .doFinal(bytes, index * (CHUNK + 16), length + 16, result, offset)
+            check(count == length)
+        }
+        return result
+    }
+
+    companion object {
+        internal fun seal(name: String, mime: String, plain: ByteArray): Pair<MediaInfo, ByteArray> {
+            require(plain.size in 1..MEDIA_LIMIT)
+            val info = MediaInfo(safeName(name), mime.take(100), plain.size,
+                ByteArray(32).also(random::nextBytes), ByteArray(12).also(random::nextBytes), false)
+            return info to info.cipher(Cipher.ENCRYPT_MODE, 0).doFinal(plain)
+        }
+
+        internal fun parse(f: JSONObject): MediaInfo {
+            require(!f.optBoolean("once"))
+            val mime = f.getString("m").lowercase()
+            val size = f.getLong("s")
+            require(size in 1..MEDIA_LIMIT.toLong() && mime.length <= 100)
+            val key = Base64.getDecoder().decode(f.getString("k"))
+            val iv = Base64.getDecoder().decode(f.getString("iv"))
+            require(key.size == 32 && iv.size == 12)
+            val chunked = f.has("v")
+            if (chunked) require(f.getInt("v") == 2 && mime in videos && !f.has("kind") &&
+                iv.takeLast(4).all { it == 0.toByte() })
+            return MediaInfo(safeName(f.optString("n")), mime, size.toInt(), key, iv, chunked)
+        }
+    }
+}

@@ -1,6 +1,16 @@
 package app.bliss.mobile
 
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -90,6 +100,15 @@ internal fun History(s: Screen, model: BlissModel) {
     val sec = s.security
     val drafts by model.draftState.collectAsStateWithLifecycle()
     val draft = drafts[chat.id] ?: Draft()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.attach(chat.id, uri)
+    }
+    var saving by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val id = saving
+        saving = null
+        if (uri != null && id != null) model.fetchMedia(chat.id, id, uri)
+    }
     var review by remember(chat.id, sec?.fingerprint) { mutableStateOf(false) }
     var selected by remember(chat.id) { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
@@ -116,7 +135,35 @@ internal fun History(s: Screen, model: BlissModel) {
         TextButton({ model.open(chat) }, enabled = !s.busy) { Text("Refresh") }
     }
     if (review && sec != null) SecurityDialog(sec, chat.self, model) { review = false }
+    s.preview?.let { shown ->
+        if (entries.any { it.id == shown.id }) {
+            Dialog(onDismissRequest = model::closePreview) {
+                Surface(shape = RoundedCornerShape(14.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(shown.bitmap.asImageBitmap(), "Photo", Modifier.fillMaxWidth().weight(1f, fill = false))
+                        TextButton(model::closePreview) { Text("Close") }
+                    }
+                }
+            }
+        } else LaunchedEffect(shown.id) { model.closePreview() }
+    }
     val list = rememberLazyListState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val incoming = entries.lastOrNull { !it.own && !it.deleted }
+    val eligible = !chat.self && !chat.group && !chat.blocked && !review && !s.busy &&
+        s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
+    LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
+        if (!eligible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == incoming.id } }
+                .distinctUntilChanged().collectLatest { visible ->
+                    if (visible) {
+                        delay(450)
+                        model.visible(chat, incoming.id)
+                    }
+                }
+        }
+    }
     LaunchedEffect(entries.lastOrNull()?.id) {
         if (entries.isNotEmpty() && (entries.last().own || list.firstVisibleItemIndex <= 1))
             list.scrollToItem(0)
@@ -127,9 +174,19 @@ internal fun History(s: Screen, model: BlissModel) {
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
                 items(entries.asReversed(), key = { it.id }) { entry ->
-                    val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.text ?: "Original message unavailable" }
-                    MessageRow(entry, quoted, entry == active, ready && !s.busy) {
+                    val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Original message unavailable" }
+                    MessageRow(entry, quoted, entry == active, ready, s.busy,
+                        preview = { model.fetchMedia(chat.id, entry.id) },
+                        save = {
+                            saving = entry.id
+                            save.launch(checkNotNull(entry.media).name)
+                        }) {
                         selected = if (entry == active) null else entry.id
+                    }
+                }
+                if (s.older) item(key = "older") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(model::older, enabled = !s.busy) { Text("Load earlier messages") }
                     }
                 }
             }
@@ -151,8 +208,14 @@ internal fun History(s: Screen, model: BlissModel) {
         }
         if (draft.reply != null && ready) {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(reply?.text ?: "Original unavailable", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(reply?.label ?: "Original unavailable", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton({ model.editDraft(draft.text, null) }) { Text("Cancel reply") }
+            }
+        }
+        if (ready && draft.file != null) {
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(draft.file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(model::removeFile, enabled = !s.busy) { Text("Remove") }
             }
         }
         when {
@@ -162,18 +225,23 @@ internal fun History(s: Screen, model: BlissModel) {
                 TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
             }
             else -> Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ picker.launch(arrayOf("*/*")) }, Modifier.width(56.dp),
+                    enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach") }
                 OutlinedTextField(draft.text, { model.editDraft(it, draft.reply) }, Modifier.weight(1f),
-                    enabled = !s.busy, placeholder = { Text("Message") }, maxLines = 5, shape = RoundedCornerShape(24.dp))
+                    enabled = !s.busy, placeholder = { Text(if (draft.file == null) "Message" else "Caption") }, maxLines = 5, shape = RoundedCornerShape(24.dp))
                 Spacer(Modifier.width(8.dp))
-                Button({ selected = null; model.send() }, enabled = !s.busy && draft.text.isNotBlank() &&
+                Button({ selected = null; model.send() }, enabled = !s.busy && (draft.text.isNotBlank() || draft.file != null) &&
                     (draft.reply == null || reply != null)) { Text("Send") }
             }
         }
     }
 }
 
+private val Entry.label get() = text.ifBlank { media?.name ?: "Message" }
+
 @Composable
-private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled: Boolean, toggle: () -> Unit) {
+private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled: Boolean, busy: Boolean,
+                       preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val palette = if (isSystemInDarkTheme()) BlissTokens.DarkBubbles.Emerald else BlissTokens.LightBubbles.Emerald
     val outgoing = entry.own && !entry.system
@@ -186,12 +254,22 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled
         Surface(Modifier.widthIn(max = 306.dp), shape = RoundedCornerShape(14.dp),
             color = if (outgoing) Color(palette.bg) else colors.surfaceVariant,
             contentColor = if (outgoing) Color(palette.fg) else colors.onSurface) {
-            Column(Modifier.clickable(enabled = enabled && !entry.system && !entry.deleted,
+            Column(Modifier.clickable(enabled = enabled && !busy && !entry.system && !entry.deleted,
                 onClickLabel = "Reply or react", onClick = toggle).padding(horizontal = 11.dp, vertical = 6.dp)) {
                 if (!entry.own && entry.author.isNotBlank()) Text(entry.author, style = MaterialTheme.typography.labelMedium)
                 if (quoted != null) Text(quoted, Modifier.background(Color.Black.copy(alpha = 0.06f),
                     RoundedCornerShape(6.dp)).padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall)
+                entry.media?.let { file ->
+                    Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                    Text(android.text.format.Formatter.formatShortFileSize(
+                        androidx.compose.ui.platform.LocalContext.current, file.size.toLong()),
+                        style = MaterialTheme.typography.bodySmall)
+                    Row {
+                        if (file.image) TextButton(preview, enabled = !busy) { Text("View photo") }
+                        TextButton(save, enabled = !busy) { Text("Save file") }
+                    }
+                }
                 val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(entry.timestamp * 1000))
                 val ticks = when {
                     !outgoing || entry.deleted -> ""

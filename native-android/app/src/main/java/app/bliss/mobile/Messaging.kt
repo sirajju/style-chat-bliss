@@ -99,14 +99,14 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             approved == fingerprint, warning, linked, blocker == null && approved != fingerprint)
     }
 
-    fun encrypt(me: Identity, approved: String?, text: String): JSONObject {
+    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null): JSONObject {
         val current = security(me, approved)
         if (!current.linked || current.warning != null || !current.approved)
             throw MessagingError(current.warning ?: "Review recipient devices before sending.")
-        return Envelope.encrypt(chat.id, me, active, text)
+        return Envelope.encrypt(chat.id, me, active, text, media)
     }
 
-    fun decrypt(row: JSONObject, me: Identity?, recovery: ReaderKey?): String {
+    fun decrypt(row: JSONObject, me: Identity?, recovery: ReaderKey?): Content {
         val envelope = row.getJSONObject("e2ee")
         val sender = devices.single { it.id == envelope.getString("s") }
         require((sender.user == owner) == row.getBoolean("isOwn"))
@@ -115,12 +115,21 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             reader.id in recipients && active.any {
                 it.user == owner && it.id == reader.id && it.enc == reader.enc && it.recovery == (reader === recovery)
             }
-        } ?: return "Encrypted message · Not addressed to this phone"
+        } ?: return Content("Encrypted message · Not addressed to this phone", readable = false)
         val payload = Envelope.decrypt(chat.id, envelope, sender, key)
         return when {
-            payload.has("f") -> "Encrypted attachment"
-            payload.has("c") -> "Encrypted card"
-            else -> payload.getString("t")
+            payload.has("f") -> {
+                val file = payload.getJSONObject("f")
+                val attachment = row.getJSONObject("attachment")
+                if (attachment.optBoolean("viewOnce") || file.optBoolean("once"))
+                    return Content("View once · Open on a supported client", readable = false)
+                require(attachment.getBoolean("encrypted"))
+                val info = MediaInfo.parse(file)
+                require(attachment.getLong("size") == info.cipherSize.toLong())
+                Content(payload.optString("t"), info)
+            }
+            payload.has("c") -> Content("Encrypted card", readable = false)
+            else -> Content(payload.getString("t"))
         }
     }
 }

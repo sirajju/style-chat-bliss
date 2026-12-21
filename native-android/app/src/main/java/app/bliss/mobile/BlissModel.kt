@@ -1,6 +1,10 @@
 package app.bliss.mobile
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -17,7 +21,9 @@ import javax.net.ssl.SSLException
 
 enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History }
 
-data class Draft(val text: String = "", val reply: String? = null)
+class Document(val uri: Uri, val name: String, val mime: String, val size: Long?)
+data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null)
+class Preview(val id: String, val bitmap: Bitmap)
 
 data class Screen(
     val page: Page = Page.Server,
@@ -27,6 +33,8 @@ data class Screen(
     val selected: Chat? = null,
     val entries: List<Entry> = emptyList(),
     val busy: Boolean = false,
+    val older: Boolean = false,
+    val preview: Preview? = null,
     val security: Security? = null,
     val notice: String? = null
 )
@@ -71,6 +79,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.status == 401 && start.page != Page.Login ->
                         expired(start.copy(server = api?.origin?.toString().orEmpty()))
                     e.status == 401 -> start.copy(notice = "Check your email and password.")
+                    e.status == 413 -> start.copy(notice = "File exceeds the server size limit.")
                     e.status == 429 -> start.copy(notice = "Too many attempts. Please wait before retrying.")
                     e.reason == "INVALID_CODE" -> start.copy(notice = "Invalid or expired code.")
                     e.reason == "DEVICE_REVOKED" -> start.copy(notice = "This phone was unlinked. Check Linked Devices.")
@@ -111,7 +120,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, selected = null, entries = emptyList(), security = null, notice = null)
+        state.value = current.copy(page = page, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -150,16 +159,98 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private fun owner() = checkNotNull(state.value.account).id
     private fun deviceKeys() = DeviceKeys(getApplication<Application>(), state.value.server, owner())
 
-    private fun load(chat: Chat, current: Screen = state.value): Screen {
+    private fun load(chat: Chat, current: Screen = state.value, extend: Boolean = false): Screen {
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked()
         val directory = if (chat.group) null else service.directory(owner(), chat)
         val security = directory?.security(me, keys.approved(chat.id))
-        val entries = service.history(chat) { row ->
-            directory?.decrypt(row, me, recovery) ?: "Encrypted group message"
+        // Re-read the visible history window so older deletions and edits propagate.
+        val same = current.selected?.id == chat.id
+        val pages = if (same) maxOf(1, (current.entries.size + 99) / 100) else 1
+        val batches = mutableListOf<List<Entry>>()
+        var cursor: String? = null
+        for (page in 1..(pages + if (extend) 1 else 0)) {
+            val batch = service.history(chat, cursor) { row ->
+                directory?.decrypt(row, me, recovery) ?: Content("Encrypted group message", readable = false)
+            }
+            batches.add(batch)
+            if (batch.size < 100) break
+            val next = batch.first().id
+            require(cursor == null || next.toLong() < cursor.toLong())
+            cursor = next
         }
-        return current.copy(page = Page.History, selected = chat, entries = entries, security = security)
+        val entries = batches.asReversed().flatten()
+        val preview = current.preview?.takeIf { shown -> same && entries.any { it.id == shown.id && it.media != null } }
+        return current.copy(page = Page.History, selected = chat, entries = entries, security = security,
+            older = batches.last().size == 100, preview = preview)
+    }
+
+    fun older() = runRequest { load(checkNotNull(state.value.selected), extend = true) }
+
+    suspend fun visible(chat: Chat, id: String) = withContext(Dispatchers.IO) {
+        val service = api ?: return@withContext
+        access.withLock {
+            val s = state.value
+            if (s.busy || service !== api || s.selected?.id != chat.id || s.preview != null) return@withLock
+            if (s.entries.none { it.id == id && !it.own && !it.deleted && it.readable }) return@withLock
+            try { service.receipt(chat, id) }
+            catch (_: java.io.IOException) { /* Retry on the next foreground visit. */ }
+        }
+    }
+
+    private val resolver get() = getApplication<Application>().contentResolver
+
+    fun attach(chat: String, uri: Uri) = runRequest {
+        val s = state.value
+        if (s.selected?.id != chat || uri.scheme != "content") return@runRequest s
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val file = resolver.query(uri, columns, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val size = if (c.isNull(1)) null else c.getLong(1)
+            if (size != null && size > MEDIA_LIMIT) throw MessagingError("Choose a file up to 25 MiB.")
+            Document(uri, safeName(c.getString(0) ?: "attachment"),
+                resolver.getType(uri) ?: "application/octet-stream", size)
+        } ?: throw MessagingError("Could not open this file.")
+        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = file)) }
+        s
+    }
+
+    fun removeFile() {
+        val chat = state.value.selected ?: return
+        if (!state.value.busy) drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = null)) }
+    }
+
+    fun closePreview() = state.update { it.copy(preview = null) }
+
+    fun fetchMedia(chatId: String, id: String, destination: Uri? = null) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        require(chat.id == chatId)
+        val row = s.entries.single { it.id == id }
+        val file = checkNotNull(row.media)
+        val plain = checkNotNull(api).download(chat, id, file)
+        try {
+            if (row.expires != 0L && row.expires <= System.currentTimeMillis() / 1000)
+                throw MessagingError("This message expired.")
+            if (destination != null) {
+                require(destination.scheme == "content")
+                resolver.openOutputStream(destination, "wt")?.use { it.write(plain) }
+                    ?: throw MessagingError("Unable to save the attachment.")
+                s.copy(notice = "Attachment saved.")
+            } else {
+                require(file.image)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+                BitmapFactory.decodeByteArray(plain, 0, plain.size, opts)
+                require(opts.outWidth > 0 && opts.outHeight > 0)
+                while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1600)
+                    opts.inSampleSize *= 2
+                opts.inJustDecodeBounds = false
+                val image = BitmapFactory.decodeByteArray(plain, 0, plain.size, opts)
+                    ?: throw MessagingError("Unable to preview this image.")
+                s.copy(preview = Preview(id, image))
+            }
+        } finally { plain.fill(0) }
     }
 
     fun open(chat: Chat) = runRequest { load(chat) }
@@ -195,14 +286,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun editDraft(text: String, reply: String?) {
         val chat = state.value.selected ?: return
         if (state.value.busy) return
-        drafts.update { it + (chat.id to Draft(text, reply)) }
+        drafts.update { it + (chat.id to Draft(text, reply, it[chat.id]?.file)) }
     }
 
     fun send() = runRequest {
         val chat = checkNotNull(state.value.selected)
         val draft = checkNotNull(drafts.value[chat.id])
         val text = draft.text.trim()
-        if (text.isEmpty() || text.toByteArray().size > 16000) throw MessagingError("Send between 1 and 16,000 bytes.")
+        val file = draft.file
+        if (file != null && (text.toByteArray().size > 2048 || '\u0000' in text))
+            throw MessagingError("Captions can contain up to 2,048 bytes.")
+        if (file == null && (text.isEmpty() || text.toByteArray().size > 16000)) throw MessagingError("Send between 1 and 16,000 bytes.")
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
@@ -211,8 +305,18 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (latest.warning != null || !latest.approved) {
             return@runRequest state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
-        val envelope = directory.encrypt(me, latest.fingerprint, text)
-        service.send(chat, envelope, draft.reply)
+        val upload = file?.let {
+            val plain = resolver.openInputStream(it.uri)?.use { stream -> readDocument(stream, it.size) }
+                ?: throw MessagingError("Choose the attachment again.")
+            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain) } finally { plain.fill(0) }
+            info to service.upload(chat, bytes)
+        }
+        // A large upload may outlive a recipient change. Check again before wrapping its key.
+        val recipients = if (upload == null) directory else service.directory(owner(), chat)
+        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first)
+        try { service.send(chat, envelope, draft.reply, upload?.second) }
+        catch (e: ApiFailure) { throw e }
+        catch (_: java.io.IOException) { throw MessagingError("Send unconfirmed. Refresh before retrying.") }
         // Commit the draft only after a server acknowledgement. Never resend on a refresh failure.
         drafts.update { it - chat.id }
         try { load(chat, state.value.copy(chats = service.chats())) }
@@ -246,7 +350,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                             val next = previous.copy(chats = chats)
                             val selected = previous.selected ?: return@withLock next
                             val chat = chats.find { it.id == selected.id }
-                                ?: return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(), security = null)
+                                ?: return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(), security = null, preview = null)
                             load(chat, next)
                         }
                     }
