@@ -11,6 +11,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,16 +71,23 @@ class MainActivity : ComponentActivity() {
             val palette = if (dark) darkColorScheme(
                 primary = Color(0xFF60DEC2), onPrimary = Color(0xFF00382E),
                 background = Color(BlissTokens.DarkColors.background), onBackground = Color(BlissTokens.DarkColors.foreground),
+                surfaceContainerLowest = Color(0xFF080F13), surfaceContainerLow = Color(0xFF131D23),
                 surfaceContainer = Color(0xFF192329), surfaceContainerHigh = Color(0xFF202B32),
+                surfaceContainerHighest = Color(0xFF27353D), surfaceTint = Color(0xFF60DEC2),
+                secondary = Color(0xFF9BCCC3), onSecondary = Color(0xFF003730),
                 primaryContainer = Color(0xFF0B5446), onPrimaryContainer = Color(0xFFE3FFF8),
                 secondaryContainer = Color(0xFF164D46), onSecondaryContainer = Color(0xFFD1FFF3),
                 outline = Color(0xFF71848C), outlineVariant = Color(0xFF304048),
                 surface = Color(BlissTokens.DarkColors.background),
                 onSurface = Color(BlissTokens.DarkColors.foreground),
-                surfaceVariant = Color(BlissTokens.DarkColors.card),
+                surfaceVariant = Color(BlissTokens.DarkColors.secondary),
                 onSurfaceVariant = Color(BlissTokens.DarkColors.mutedForeground)
             ) else lightColorScheme(
                 primary = Color(0xFF007563), onPrimary = Color.White,
+                primaryContainer = Color(0xFFCDEFE5), onPrimaryContainer = Color(0xFF004637),
+                secondaryContainer = Color(0xFFD4F3EA), onSecondaryContainer = Color(0xFF075C50),
+                surfaceTint = Color(0xFF007563), surfaceContainer = Color(0xFFF2F6F5),
+                surfaceContainerHigh = Color(0xFFEAF1EF), surfaceContainerHighest = Color(0xFFE3EBE9),
                 surface = Color(BlissTokens.LightColors.background),
                 onSurface = Color(BlissTokens.LightColors.foreground),
                 surfaceVariant = Color(BlissTokens.LightColors.muted),
@@ -217,11 +226,23 @@ internal fun Field(label: String, value: String, enabled: Boolean, type: Keyboar
         visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatList(s: Screen, model: BlissModel) {
     var query by remember { mutableStateOf("") }
     var panel by remember { mutableStateOf("") }
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
+    var managing by remember { mutableStateOf<String?>(null) }
+    val managed = s.chats.find { it.id == managing }
+    if (managed != null) ChatControls(managed, model, true) { managing = null }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(s.chats) {
+        while (true) {
+            now = System.currentTimeMillis() / 1000
+            val end = s.chats.map { it.mutedUntil }.filter { it > now }.minOrNull() ?: break
+            kotlinx.coroutines.delay((end - now) * 1000)
+        }
+    }
     val drafts by model.draftState.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf("All") }
     val chats = s.chats.filter {
@@ -270,7 +291,10 @@ private fun ChatList(s: Screen, model: BlissModel) {
         Modifier.padding(24.dp), color = colors.onSurfaceVariant)
     LazyColumn {
         items(chats, key = { it.id }) { chat ->
-            Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { model.open(chat) }
+            Row(Modifier.fillMaxWidth()
+                .background(if (chat.id == managing) colors.secondaryContainer else Color.Transparent)
+                .combinedClickable(enabled = !s.busy, onClick = { model.open(chat) },
+                    onLongClickLabel = "Manage chat", onLongClick = { managing = chat.id })
                 .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(model, chat.name, chat.avatar, 48)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -290,7 +314,10 @@ private fun ChatList(s: Screen, model: BlissModel) {
                         Text(if (chat.unread > 0) chat.unread.toString() else "Unread",
                             Modifier.background(colors.primary, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
                             color = colors.onPrimary, style = MaterialTheme.typography.labelSmall)
-                    } else if (chat.pinned) Text("Pinned", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    }
+                    if (chat.pinned || chat.muted(now)) Text(
+                        listOfNotNull("Pinned".takeIf { chat.pinned }, "Muted".takeIf { chat.muted(now) }).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
         }

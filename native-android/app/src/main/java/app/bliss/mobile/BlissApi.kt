@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 data class Chat(val id: String, val name: String, val preview: String, val timestamp: Long,
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
                 val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
-                val timer: Long = 0, val encrypted: Boolean = false)
+                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
@@ -45,7 +45,7 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         preview, it.optLong("timestamp"), it.optInt("unreadCount"), it.optBoolean("pinned"),
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
-        it.optLong("disappearing"), it.optBoolean("encrypted"))
+        it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -85,7 +85,9 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         val request = Request.Builder().url(url.build()).header("Accept", "application/json")
         if (method == "DELETE" && data == null) request.delete()
         else if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
-        client.newCall(request.build()).execute().use { response ->
+        val call = client.newCall(request.build())
+        if (path.endsWith("/typing") || path.endsWith("/presence")) call.timeout().timeout(4, TimeUnit.SECONDS)
+        call.execute().use { response ->
             if (response.code == 401) jar.clear()
             val body = response.body ?: throw IOException()
             if (body.source().request(8L * 1024 * 1024 + 1)) throw IOException("Response too large")
@@ -147,6 +149,32 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun directory(owner: String, chat: Chat): Directory {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         return Directory(owner, chat, JSONObject(request("chats/${chat.id}/devices")))
+    }
+
+    internal fun chatPreference(chat: Chat, key: String, value: Any): Chat {
+        require(when (key) {
+            "pinned", "archived", "unread" -> value is Boolean
+            "mute" -> value is Long && value in -1L..31622400L
+            else -> false
+        })
+        val result = JSONObject(request("chats/${chat.id}/prefs", JSONObject().put(key, value), "PUT"))
+        return chat.copy(pinned = result.getBoolean("pinned"), archived = result.getBoolean("archived"),
+            marked = result.getBoolean("markedUnread"), mutedUntil = result.getLong("mutedUntil"))
+    }
+
+    private fun activityPath(chat: Chat): String {
+        require(!chat.group && !chat.self && !chat.blocked && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
+        return "chats/${chat.id}"
+    }
+
+    internal fun connected(chat: Chat): Boolean? =
+        JSONObject(request(activityPath(chat) + "/presence")).opt("connected") as? Boolean
+
+    internal fun typing(chat: Chat) =
+        JSONObject(request(activityPath(chat) + "/typing")).getBoolean("typing")
+
+    internal fun setTyping(chat: Chat, active: Boolean) {
+        request(activityPath(chat) + "/typing", JSONObject().put("typing", active), "PUT")
     }
 
     internal fun timer(chat: Chat, seconds: Long) {

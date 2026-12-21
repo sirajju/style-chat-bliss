@@ -237,16 +237,16 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close
 }
 
 @Composable
-internal fun MediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery: Boolean) {
-    val file = entry.media ?: return
+internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery: Boolean, timestamp: String): Boolean {
+    val file = entry.media ?: return false
     val sticker = file.kind == "sticker" && file.size <= 512 * 1024
-    if ((file.video && android.os.Build.VERSION.SDK_INT < 27) || file.once || entry.once != null || (!sticker && (!gallery || !(file.image || file.video)))) return
+    if ((file.video && android.os.Build.VERSION.SDK_INT < 27) || file.once || entry.once != null || (!sticker && (!gallery || !(file.image || file.video)))) return false
     var requested by remember(chat.id, entry.id) { mutableStateOf(sticker) }
     var image by remember(chat.id, entry.id) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
     if (!requested) {
         TextButton({ requested = true }) { Text("Load thumbnail") }
-        return
+        return false
     }
     LaunchedEffect(chat.id, entry.id) {
         image = withContext(Dispatchers.IO) {
@@ -267,6 +267,18 @@ internal fun MediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery
         }
         failed = image == null
     }
-    image?.let { Image(it.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.size(if (sticker) 132.dp else 192.dp)) }
-        ?: if (!failed) CircularProgressIndicator(Modifier.size(24.dp)) else Text("Preview unavailable")
+    val bitmap = image
+    if (bitmap == null) {
+        if (!failed) CircularProgressIndicator(Modifier.size(24.dp)) else Text("Preview unavailable")
+        return false
+    }
+    val width = if (sticker) 132.dp else 220.dp
+    Box(Modifier.width(width).aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceIn(.8f, 1.8f))) {
+        Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
+            contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
+        if (timestamp.isNotEmpty()) Text(timestamp, Modifier.align(Alignment.BottomEnd)
+            .padding(4.dp).background(Color.Black.copy(alpha = .64f), CircleShape)
+            .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+    }
+    return true
 }

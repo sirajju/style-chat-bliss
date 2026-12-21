@@ -66,6 +66,24 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val scheduledEnabled = MutableStateFlow(false)
     private var recentDirectory: Directory? = null
 
+    fun chatPreference(chat: Chat, key: String, value: Any) = runRequest {
+        val s = state.value
+        val service = checkNotNull(api)
+        val current = s.chats.firstOrNull { it.id == chat.id } ?: throw MessagingError("Refresh your chats.")
+        val updated = service.chatPreference(current, key, value)
+        val rows = s.chats.map { if (it.id == updated.id) updated else it }
+        val sorted = if (key == "pinned" || key == "archived") {
+            try { service.chats() }
+            catch (e: Exception) {
+                if (e is ApiFailure && e.status == 401) throw e
+                rows.sortedByDescending { it.pinned }
+            }
+        } else rows
+        s.copy(chats = sorted, selected = s.selected?.let { open ->
+            if (open.id == updated.id) sorted.find { it.id == updated.id } ?: updated else open
+        })
+    }
+
     fun timer(seconds: Long) = runRequest {
         val s = state.value
         val chat = checkNotNull(s.selected)
@@ -347,6 +365,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.reason == "TOO_MANY_DEVICES" -> start.copy(notice = "Remove an old device before linking another.")
                     e.reason == "NO_RECOVERY_KEY" -> start.copy(notice = "No encryption recovery key is registered.")
                     e.reason == "INVALID_ENVELOPE" -> start.copy(notice = "The device list may have changed. Refresh before retrying.")
+                    e.reason == "PIN_LIMIT" -> start.copy(notice = "You can pin up to three chats. Unpin one first.")
                     e.reason == "LAST_ADMIN" -> start.copy(notice = "Promote another member before leaving.")
                     e.reason == "CHECK_MEMBERS" -> start.copy(notice = "Check the email addresses. Use registered accounts outside the group and stay within 100 members.")
                     e.reason == "ADMIN_REQUIRED" -> start.copy(notice = "Only a group admin can do that.")

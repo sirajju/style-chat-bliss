@@ -102,6 +102,12 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
         Text("Use your Android screen lock when you return. Active call audio continues.",
             style = MaterialTheme.typography.bodySmall)
         if (lock.error.isNotEmpty()) Text(lock.error, color = MaterialTheme.colorScheme.error)
+        val typingPrefs = remember { context.getSharedPreferences("chat-activity", 0) }
+        var typing by remember { mutableStateOf(typingPrefs.getBoolean("typing", true)) }
+        Toggle("Share typing on this phone", typing, !s.busy) {
+            typing = it
+            typingPrefs.edit().putBoolean("typing", it).apply()
+        }
         Toggle("Show online status", p.presence, !s.busy) { model.changePreference("showPresence", it) }
         Toggle("Show photo to chats", p.photo, !s.busy) { model.changePreference("photoVisibility", it) }
         Toggle("Show profile info to chats", p.info, !s.busy) { model.changePreference("infoVisibility", it) }

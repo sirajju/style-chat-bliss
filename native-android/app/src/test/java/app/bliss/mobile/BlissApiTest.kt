@@ -329,4 +329,56 @@ class BlissApiTest {
         assertEquals("24 hours", timers[chat.timer])
         assertThrows(IllegalArgumentException::class.java) { api.timer(chat, 42) }
     }
+
+    @Test fun chatSettingsPreserveServerSideEffects() = withServer { server, api, _ ->
+        val chat = Chat("ab", "Bob", "", 0, 0, true, false, false)
+        server.enqueue(MockResponse().setBody("""{"archived":true,"pinned":false,"markedUnread":true,"mutedUntil":-1}"""))
+        val result = api.chatPreference(chat, "archived", true)
+        server.takeRequest().apply {
+            assertEquals("/api/chats/ab/prefs", path)
+            assertEquals("PUT", method)
+            assertEquals("""{"archived":true}""", body.readUtf8())
+        }
+        assertTrue(result.archived && result.marked && result.muted(1000L))
+        assertFalse(result.pinned)
+        assertFalse(result.copy(mutedUntil = 1000).muted(1000))
+        assertTrue(result.copy(mutedUntil = 1001).muted(1000))
+        assertThrows(IllegalArgumentException::class.java) { api.chatPreference(chat, "mute", -2L) }
+        assertThrows(IllegalArgumentException::class.java) { api.chatPreference(chat, "pinned", "yes") }
+    }
+
+    @Test fun presenceAndTypingAreScopedToDirectChats() = withServer { server, api, _ ->
+        val chat = Chat("ab", "Bob", "", 0, 0, false, false, false)
+        server.enqueue(MockResponse().setBody("""{"connected":null}"""))
+        server.enqueue(MockResponse().setBody("""{"typing":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        assertNull(api.connected(chat))
+        assertTrue(api.typing(chat))
+        api.setTyping(chat, false)
+        assertEquals("/api/chats/ab/presence", server.takeRequest().path)
+        assertEquals("/api/chats/ab/typing", server.takeRequest().path)
+        server.takeRequest().apply {
+            assertEquals("PUT", method)
+            assertEquals("/api/chats/ab/typing", path)
+            assertEquals("""{"typing":false}""", body.readUtf8())
+        }
+        for (other in listOf(chat.copy(self = true), chat.copy(group = true), chat.copy(blocked = true))) {
+            assertThrows(IllegalArgumentException::class.java) { api.setTyping(other, true) }
+            assertThrows(IllegalArgumentException::class.java) { api.connected(other) }
+        }
+    }
+
+    @Test fun typingRequiresRecentEdits() {
+        assertFalse(typingActive(0, 1))
+        assertTrue(typingActive(2, 3001))
+        assertFalse(typingActive(2, 3002))
+        assertFalse(typingActive(3, 2))
+    }
+
+    @Test fun zoomPanningStopsAtImageEdges() {
+        assertEquals(0f, boundPan(400f, 80f, 200f, 2f), 0.01f)
+        assertEquals(100f, boundPan(400f, 200f, 200f, 2f), 0.01f)
+        assertEquals(-100f, boundPan(-400f, 200f, 200f, 2f), 0.01f)
+        assertEquals(42f, boundPan(42f, 200f, 200f, 2f), 0.01f)
+    }
 }

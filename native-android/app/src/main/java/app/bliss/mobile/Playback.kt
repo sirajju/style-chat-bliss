@@ -41,7 +41,7 @@ internal class MemorySource(private val data: ByteArray) : MediaDataSource() {
 }
 
 @Composable
-internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, once: Boolean = false) = key(bytes) {
+internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, once: Boolean = false, fullScreen: Boolean = false) = key(bytes) {
     val player = remember { MediaPlayer() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var ready by remember { mutableStateOf(false) }
@@ -89,21 +89,26 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, o
             delay(250)
         }
     }
-    Column(Modifier.widthIn(max = 260.dp)) {
-        if (video && !failed) AndroidView(factory = { context ->
-            SurfaceView(context).apply {
-                if (once) setSecure(true)
-                holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(holder: SurfaceHolder) {
-                        if (!released) player.setDisplay(holder)
-                    }
-                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                        if (!released) { pause(); player.setDisplay(null) }
-                    }
-                })
-            }
-        }, modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(ratio))
+    Column(if (fullScreen) Modifier.fillMaxSize() else Modifier.widthIn(max = 260.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        if (video && !failed) Box(if (fullScreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center) {
+            AndroidView(factory = { context ->
+                SurfaceView(context).apply {
+                    if (once) setSecure(true)
+                    holder.addCallback(object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(holder: SurfaceHolder) {
+                            if (!released) player.setDisplay(holder)
+                        }
+                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                        override fun surfaceDestroyed(holder: SurfaceHolder) {
+                            if (!released) { pause(); player.setDisplay(null) }
+                        }
+                    })
+                }
+            }, modifier = if (fullScreen) Modifier.aspectRatio(ratio)
+                else Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(ratio))
+        }
         if (failed) Text("Cannot play this format on this phone.")
         else if (ready && !once) Slider(position.toFloat(), {
             position = it.toInt()
@@ -121,7 +126,7 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, o
                 }) { Text(if (playing) "Pause" else "Play") }
                 Text("${clock(position / 1000)} / ${clock(duration / 1000)}", style = MaterialTheme.typography.labelSmall)
             }
-            TextButton(close) { Text("Close") }
+            if (!fullScreen) TextButton(close) { Text("Close") }
         }
     }
 }
