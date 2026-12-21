@@ -571,9 +571,60 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         } else download(chat, entry.id, checkNotNull(entry.media))
     }
 
+    // Only ordinary encrypted attachments can resume. Keep ciphertext in memory
+    // and authenticate the entire result before exposing any plaintext.
+    private fun attachmentBytes(url: HttpUrl, size: Int): ByteArray {
+        val buffer = ByteArray(size)
+        var offset = 0
+        var validator: String? = null
+        repeat(2) { attempt ->
+            val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
+            if (attempt > 0) {
+                request.header("Range", "bytes=$offset-").header("If-Range", checkNotNull(validator))
+                progress?.invoke("Resuming", offset * 100 / size)
+            }
+            transfers.newCall(request.build()).execute().use { response ->
+                if (response.code == 401) jar.clear()
+                if (!response.isSuccessful) throw ApiFailure(response.code, "MEDIA_FAILED")
+                val tag = response.header("ETag")
+                when {
+                    response.code == 200 -> {
+                        offset = 0
+                        validator = tag?.takeIf { it.startsWith('"') && it.endsWith('"') && it.length > 2 }
+                    }
+                    response.code == 206 && attempt > 0 && tag == validator &&
+                        response.header("Content-Range") == "bytes $offset-${size - 1}/$size" -> Unit
+                    else -> throw IOException("Unexpected attachment range")
+                }
+                val body = response.body ?: throw IOException()
+                if (body.contentLength() != -1L && body.contentLength() != (size - offset).toLong())
+                    throw IOException("Unexpected attachment size")
+                val input = body.byteStream()
+                while (offset < size) {
+                    val count = try {
+                        input.read(buffer, offset, minOf(65536, size - offset)).also {
+                            if (it <= 0) throw IOException("Truncated attachment")
+                        }
+                    } catch (e: IOException) {
+                        if (attempt == 0 && offset > 0 && validator != null && e !is javax.net.ssl.SSLException)
+                            return@use
+                        throw e
+                    }
+                    offset += count
+                    progress?.invoke("Downloading", offset * 100 / size)
+                }
+                if (input.read() != -1) throw IOException("Oversized attachment")
+                return buffer
+            }
+        }
+        throw IOException("Interrupted attachment")
+    }
+
     internal fun download(chat: Chat, id: String, media: MediaInfo): ByteArray {
-        require(id.toLong() > 0 && !media.once)
-        val bytes = transfer(chat, "messages/$id/media", null, media.cipherSize)
+        require(id.toLong() > 0 && !media.once && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
+        val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id)
+            .addPathSegments("messages/$id/media").build()
+        val bytes = try { attachmentBytes(url, media.cipherSize) } finally { progress?.invoke("", 0) }
         return try { media.open(bytes) }
         catch (_: Exception) { throw MessagingError("Could not verify this attachment. Nothing was saved.") }
     }

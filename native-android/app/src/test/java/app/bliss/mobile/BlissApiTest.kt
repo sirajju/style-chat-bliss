@@ -49,9 +49,15 @@ class BlissApiTest {
         val trust = HandshakeCertificates.Builder().addTrustedCertificate(identity.certificate).build()
         MockWebServer().use { server ->
             server.useHttps(tls.sslSocketFactory(), false)
-            server.start()
-            val client = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()
-            val url = server.url("/")
+            // A broken connection can make OkHttp try a different localhost address.
+            // Resolve the fixture only to the interface on which it listens.
+            val loopback = java.net.InetAddress.getByName("127.0.0.1")
+            server.start(loopback, 0)
+            val client = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
+                .dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String) = listOf(loopback)
+                }).build()
+            val url = server.url("/").newBuilder().host("localhost").build()
             val disk = Memory()
             test(server, BlissApi(url, SessionJar(url, disk), client), disk)
         }
@@ -116,6 +122,78 @@ class BlissApiTest {
         server.enqueue(MockResponse().setResponseCode(307).addHeader("Location", server.url("/other")))
         assertThrows(ApiFailure::class.java) { api.authenticate(Page.Login, form, "") }
         assertEquals(1, server.requestCount)
+    }
+
+    private val attachmentChat = Chat("ab","Bob","",0,0,false,false,false)
+    private val etag = "\"" + "a".repeat(32) + "\""
+
+    // MockWebServer's chunk framing is HTTP/1.1 only.
+    private fun MockWebServer.interruptAttachment(cipher: ByteArray) {
+        protocols = listOf(okhttp3.Protocol.HTTP_1_1)
+        enqueue(MockResponse().addHeader("ETag", etag)
+            .setChunkedBody(okio.Buffer().write(cipher, 0, 10), 5))
+    }
+
+    @Test fun interruptedAttachmentResumesAtExactOffset() = withServer { server, api, _ ->
+        val plain = ByteArray(100000) { it.toByte() }
+        val (file, cipher) = MediaInfo.seal("doc","application/octet-stream",plain)
+        server.interruptAttachment(cipher)
+        server.enqueue(MockResponse().setResponseCode(206).addHeader("ETag", etag)
+            .addHeader("Content-Range", "bytes 10-${cipher.lastIndex}/${cipher.size}")
+            .setBody(okio.Buffer().write(cipher, 10, cipher.size - 10)))
+        val labels = mutableListOf<String>()
+        api.progress = { label, _ -> labels.add(label) }
+        assertArrayEquals(plain, api.download(attachmentChat, "1", file))
+        assertNull(server.takeRequest().getHeader("Range"))
+        val resume = server.takeRequest()
+        assertEquals("bytes=10-", resume.getHeader("Range"))
+        assertEquals(etag, resume.getHeader("If-Range"))
+        assertEquals("identity", resume.getHeader("Accept-Encoding"))
+        assertTrue("Resuming" in labels)
+        assertEquals("", labels.last())
+    }
+
+    @Test fun brokenSocketResumesKnownLengthAttachment() = withServer { server, api, _ ->
+        server.protocols = listOf(okhttp3.Protocol.HTTP_1_1)
+        val plain = ByteArray(16368) { it.toByte() }
+        val (file, cipher) = MediaInfo.seal("doc", "application/octet-stream", plain)
+        val half = cipher.size / 2
+        server.enqueue(MockResponse().addHeader("ETag", etag).setBody(okio.Buffer().write(cipher))
+            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        server.enqueue(MockResponse().setResponseCode(206).addHeader("ETag", etag)
+            .addHeader("Content-Range", "bytes $half-${cipher.lastIndex}/${cipher.size}")
+            .setBody(okio.Buffer().write(cipher, half, cipher.size - half)))
+        assertArrayEquals(plain, api.download(attachmentChat, "5", file))
+        server.takeRequest()
+        assertEquals("bytes=$half-", server.takeRequest().getHeader("Range"))
+    }
+
+    @Test fun fullFallbackReplacesPartialBytesAndVerifiesContent() = withServer { server, api, _ ->
+        val plain = "test data".toByteArray()
+        val (file, cipher) = MediaInfo.seal("doc","text/plain",plain)
+        server.interruptAttachment(ByteArray(10))
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(cipher)))
+        assertArrayEquals(plain, api.download(attachmentChat, "2", file))
+        server.interruptAttachment(cipher)
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(ByteArray(cipher.size))))
+        assertThrows(MessagingError::class.java) { api.download(attachmentChat, "3", file) }
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun invalidOrRevokedRangeStopsWithoutAnotherRetry() = withServer { server, api, _ ->
+        val (file, cipher) = MediaInfo.seal("doc","text/plain","data".toByteArray())
+        val suffix = cipher.copyOfRange(10, cipher.size)
+        for ((offset, tag) in listOf(9 to etag, 10 to "\"different\"")) {
+            server.interruptAttachment(cipher)
+            server.enqueue(MockResponse().setResponseCode(206).addHeader("ETag", tag)
+                .addHeader("Content-Range", "bytes $offset-${cipher.lastIndex}/${cipher.size}")
+                .setBody(okio.Buffer().write(suffix)))
+            assertThrows(java.io.IOException::class.java) { api.download(attachmentChat, "4", file) }
+        }
+        server.interruptAttachment(cipher)
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertEquals(404, assertThrows(ApiFailure::class.java) { api.download(attachmentChat, "4", file) }.status)
+        assertEquals(6, server.requestCount)
     }
 
     @Test fun mediaRoutesCursorAndReceipt() = withServer { server, api, _ ->
@@ -301,6 +379,23 @@ class BlissApiTest {
             assertEquals("/api/chats/ab/scheduled/$id", path)
             assertEquals(3L, org.json.JSONObject(body.readUtf8()).getLong("revision"))
         }
+    }
+
+    @Test fun ambiguousSubmissionRequiresReceiptBeforeResend() = withServer { server, api, _ ->
+        val row = PendingText("op", "ab", "fp", org.json.JSONObject(), null, "Sending")
+        server.enqueue(MockResponse().setBody("""{"state":"sent"}"""))
+        assertEquals("sent", row.confirmOutcome(api, "a"))
+        assertEquals("GET", server.takeRequest().method)
+        for (code in listOf(503, 404)) {
+            server.enqueue(MockResponse().setResponseCode(code).setBody("""{"code":"OUTBOX_NOT_FOUND"}"""))
+            if (code == 404) assertNull(row.confirmOutcome(api, "a"))
+            else assertThrows(ApiFailure::class.java) { row.confirmOutcome(api, "a") }
+            assertEquals("GET", server.takeRequest().method)
+        }
+        server.enqueue(MockResponse().setBody("""{"state":"cancelled"}"""))
+        assertEquals("cancelled", row.marked("Cancelling").confirmOutcome(api, "a"))
+        assertEquals("DELETE", server.takeRequest().method)
+        assertEquals(4, server.requestCount)
     }
 
     @Test fun retryPreservesOperationAndCiphertext() = withServer { server, api, _ ->

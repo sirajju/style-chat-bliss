@@ -26,8 +26,42 @@ internal fun decodeQueue(raw: String) = JSONArray(raw).rows {
 }
 
 // Keep FIFO within a chat. A rejected item must not block cancellation or other chats.
-internal fun List<PendingText>.nextDelivery() = firstOrNull { it.status == "Cancelling" }
-    ?: distinctBy { it.chat }.firstOrNull { it.status != "Needs review" }
+internal fun List<PendingText>.nextDelivery(ready: (PendingText) -> Boolean = { true }) =
+    firstOrNull { it.status == "Cancelling" && ready(it) }
+        ?: distinctBy { it.chat }.firstOrNull { it.status != "Needs review" && ready(it) }
+
+// In-memory deadlines use elapsed time. The sealed operation and its ID survive restarts.
+internal class DeliveryRetries {
+    private data class Attempt(val due: Long, val delay: Long, val cancelling: Boolean)
+    private val attempts = mutableMapOf<String, Attempt>()
+
+    fun failed(item: PendingText, now: Long) {
+        val wait = minOf((attempts[item.id]?.delay ?: 2500L) * 2, 60_000L)
+        attempts[item.id] = Attempt(now + wait, wait, item.status == "Cancelling")
+    }
+
+    fun waits(rows: List<PendingText>, now: Long, reconnected: Boolean): Map<String, Int> {
+        if (reconnected) attempts.clear()
+        val byId = rows.associateBy { it.id }
+        attempts.entries.removeAll { (id, attempt) ->
+            val item = byId[id]
+            item == null || item.status == "Needs review" || (item.status == "Cancelling") != attempt.cancelling
+        }
+        return attempts.filterValues { it.due > now }.mapValues { ((it.value.due - now + 999) / 1000).toInt() }
+    }
+}
+
+// Only an explicit missing receipt permits another send after an ambiguous POST.
+internal fun PendingText.confirmOutcome(api: BlissApi, owner: String): String? {
+    if (status == "Cancelling") return api.submit(owner, this, "DELETE")
+    if (status == "Queued") return null
+    return try {
+        api.submit(owner, this, "GET")
+    } catch (e: ApiFailure) {
+        if (e.status != 404 || e.reason != "OUTBOX_NOT_FOUND") throw e
+        null
+    }
+}
 
 // Only signed envelopes are persisted. A cancellation is durable until the server
 // confirms its outcome, even after a lost response or an app restart.
@@ -62,11 +96,9 @@ internal class DeliveryQueue(private val app: Application) {
     }
 
     suspend fun deliver(api: BlissApi, owner: String, keys: DeviceKeys, item: PendingText): String {
-        if (item.status == "Cancelling") return api.submit(owner, item, "DELETE")
-        if (item.status != "Queued") {
-            try { return api.submit(owner, item, "GET") }
-            catch (e: ApiFailure) { if (e.reason != "OUTBOX_NOT_FOUND") throw e }
-        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        item.confirmOutcome(api, owner)?.let { return it }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val chat = api.chats().singleOrNull { it.id == item.chat && it.encrypted && !it.group && !it.self && !it.blocked }
             ?: throw MessagingError("Chat unavailable")
         val security = api.directory(owner, chat).security(keys.linked(), keys.approved(chat.id))
@@ -74,6 +106,7 @@ internal class DeliveryQueue(private val app: Application) {
             throw MessagingError("Device review required")
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         replace(item, item.marked("Sending"))
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         return api.submit(owner, item, "POST")
     }
 }

@@ -67,6 +67,8 @@ internal fun TimeChoice(title: String, close: () -> Unit, confirm: (Long) -> Uni
 internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: () -> Unit) {
     val reminders by model.reminders.collectAsStateWithLifecycle()
     val queue by model.outbox.collectAsStateWithLifecycle()
+    val waits by model.deliveryWaits.collectAsStateWithLifecycle()
+    val offline by model.deliveryOffline.collectAsStateWithLifecycle()
     var reminder by remember { mutableStateOf<Reminder?>(null) }
     var schedule by remember { mutableStateOf<Scheduled?>(null) }
     var report by remember { mutableStateOf<Report?>(null) }
@@ -110,7 +112,17 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
                         "Retries run while Bliss is open and unlocked. Signing out clears this phone’s queue.") }
                     items(queue, key = { it.id }) { item ->
                         Text(name(item.chat), style = MaterialTheme.typography.titleSmall)
-                        Text("${item.status} · ${item.id.take(8)}")
+                        val wait = waits[item.id]
+                        val detail = when {
+                            item.status == "Needs review" -> "Needs review"
+                            offline -> "Waiting for network"
+                            wait != null -> "Retry in ${wait}s"
+                            item.status != "Cancelling" && queue.first { it.chat == item.chat }.id != item.id ->
+                                "Waiting for earlier message"
+                            else -> item.status
+                        }
+                        val action = if (item.status == "Cancelling" && detail != item.status) "Cancelling · " else ""
+                        Text("$action$detail · ${item.id.take(8)}")
                         Row {
                             if (item.status == "Needs review") TextButton({ model.updateQueue(item, false) },
                                 enabled = !s.busy) { Text("Retry") }
