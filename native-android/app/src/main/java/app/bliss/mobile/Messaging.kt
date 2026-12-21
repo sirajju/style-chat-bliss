@@ -109,10 +109,28 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
     }
 
     fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null): JSONObject {
+        requireApproved(me, approved)
+        return Envelope.encrypt(chat.id, me, active, text, media, card)
+    }
+
+    private fun requireApproved(me: Identity, approved: String?) {
         val current = security(me, approved)
         if (!current.linked || current.warning != null || !current.approved)
             throw MessagingError(current.warning ?: "Review recipient devices before sending.")
-        return Envelope.encrypt(chat.id, me, active, text, media, card)
+    }
+
+    fun wrapStatus(me: Identity, approved: String?, payload: JSONObject): JSONObject {
+        require(chat.statusEligible)
+        requireApproved(me, approved)
+        return Envelope.encryptPayload("status:" + chat.id, me, active, payload)
+    }
+
+    fun openStatus(row: StatusRow, me: Identity?, recovery: ReaderKey?): StatusContent {
+        require(chat.statusEligible && row.chat == chat.id && row.own == (row.author == owner))
+        val sender = devices.single { it.id == row.envelope.getString("s") && it.user == row.author }
+        val key = checkNotNull(reader(row.envelope, me, recovery))
+        val payload = Envelope.decrypt("status:" + chat.id, row.envelope, sender, key)
+        return statusContent(payload, row.mediaId)
     }
 
     fun decrypt(row: JSONObject, me: Identity?, recovery: ReaderKey?): Content {
@@ -120,12 +138,7 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
         val sender = devices.single { it.id == envelope.getString("s") }
         require((sender.user == owner) == row.getBoolean("isOwn"))
         if (chat.group) require(row.getString("authorId") == sender.user)
-        val recipients = envelope.getJSONArray("k").rows { it.getString("d") }
-        val key = listOfNotNull(me?.reader, recovery).firstOrNull { reader ->
-            reader.id in recipients && active.any {
-                it.user == owner && it.id == reader.id && it.enc == reader.enc && it.recovery == (reader === recovery)
-            }
-        } ?: return Content("Encrypted message · Not addressed to this phone", readable = false)
+        val key = reader(envelope, me, recovery) ?: return Content("Encrypted message · Not addressed to this phone", readable = false)
         val payload = Envelope.decrypt(chat.id, envelope, sender, key)
         return when {
             payload.has("f") -> {
@@ -148,6 +161,15 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             payload.has("c") -> Content(payload.optString("t"),
                 recovered = key === recovery, card = MessageCard.parse(payload.getJSONObject("c")))
             else -> Content(payload.getString("t"), recovered = key === recovery)
+        }
+    }
+
+    private fun reader(envelope: JSONObject, me: Identity?, recovery: ReaderKey?): ReaderKey? {
+        val recipients = envelope.getJSONArray("k").rows { it.getString("d") }
+        return listOfNotNull(me?.reader, recovery).firstOrNull { reader ->
+            reader.id in recipients && active.any {
+                it.user == owner && it.id == reader.id && it.enc == reader.enc && it.recovery == (reader === recovery)
+            }
         }
     }
 }

@@ -460,3 +460,11 @@ Verification: 63/63 frontend tests, including 18 deterministic production-contro
 Implemented in `native-android/` on development after N13 (`aab386c`). The composer stages a reviewed contact or one foreground location fix and sends it through the existing device checks and encrypted envelope. The native client renders both encrypted and older server-stored cards. No server protocol change. See [device checks](../native-android/README.md#n14-contact-and-location-cards).
 
 Cloud verification used JDK 17, Android platform 35 and Build Tools 35.0.0. A clean Gradle debug build and all 48 unit tests passed with no skips. The Go backend's TestCards passed. APK signature and version 0.14-n14 verified. Physical permission flows, narrow-screen layout and Android/web message exchange remain unverified. No production cutover or deployment.
+
+## N15 — Native encrypted status updates
+
+Built on N14 (`30000fb`) in `native-android/`. The chat list’s More menu opens a 24-hour status composer and viewer using the existing Go endpoints. One encrypted upload is shared through distinct signed status envelopes for approved direct chats. The client checks the author, signed media ID, type and size before loading media. The final replacement request is never automatically retried.
+
+Cloud verification used a clean JDK 17 / Android 35 Gradle build. All 53 Android unit tests, 183 Node tests and four targeted Go tests matching Status or Updates passed. Shared synthetic fixtures verify web-to-native and native-to-web status decryption. Mock HTTPS tests cover upload, audience wrapping, fetch, deletion and cancellation. The debug APK version is 0.15-n15 and its signing certificate matches the local N14 build.
+
+Physical phone UI, codec playback, app lock, rotation, real account exchange and live expiry checks remain pending. See [device checks](../native-android/README.md#n15-encrypted-status-updates). No server deployment or production cutover.

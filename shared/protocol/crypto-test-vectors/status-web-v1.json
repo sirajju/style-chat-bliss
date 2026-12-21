@@ -1,0 +1,47 @@
+{
+  "description": "Synthetic web publishStatus fixture for Android interoperability only",
+  "devices": [
+    {
+      "userId": "alice",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+      "enc": "BL9Ae6myBvrkgJR6X3Z9VZ_l5R9QfGPB862E6ZLf2igkOZgdVNQf7blVleDxt5LfTDS_mNReZaka4Rv1P-7btBU",
+      "sig": "BEVrJNZ2cvWZm97Puab2QVV8XHnTgZmakn5F32f55WLocyLWR_ubiGRdJMU8PchIWBkE6e9rE9THoV7UpVIF3yc"
+    },
+    {
+      "userId": "bob",
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbb",
+      "enc": "BOLWbMK1i-EENROLvNJTyPEcQj7Xf1jeWgcoK7mf0qUX1w9ojkV3DuU8PSZWgd4U_dUr-anobyVH0LbVWY0mILc",
+      "sig": "BPE-mZVSlXgQ3rY2RB0U1qGkVTbLpMVx8uC-zlJfePQKy-FBoht1o3MOINuSEamnNCXm2lTDoPx5MMQ0sw5nQt8"
+    }
+  ],
+  "readerPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg5W6irs_yMd5b-CDrmlxJQL_zTQ9MTjSWInu2y9uQD-2hRANCAATi1mzCtYvhBDUTi7zSU8jxHEI-139Y3loHKCu5n9KlF9cPaI5Fdw7lPD0mVoHeFP3VK_mp6G8lR9C21VmNJiC3",
+  "ciphertext": "uYCrmFPK0/LZ27D7eBNVrr11JdOP6hfohxC6Sfscq6cBS4Bwefk=",
+  "post": {
+    "entries": [
+      {
+        "chat": "ab",
+        "envelope": {
+          "v": 1,
+          "s": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "epk": "BO5kXC2RewxCmUFFglAUbbE0PyiT3U9lN8YAgn9q9pEH6md0kOPh-fl3Ed-4EB5SnUe-mJYnmZ0DemWVPXK-140",
+          "iv": "vIARfdHWfwNkyNHa",
+          "ct": "7YWg8banX4dNXwXVGHEy18VRiMOl4h4cz3q4aGPKTleFl5lQjjLv5EaJsFLihpOhEg4DF195wGvlfilytrfaQ-k_CblHfr_ofmHaT5dom8TkCNx_lssuDBw8kgCvuFr2oJ4rEaZLL1Rup3PHFGmu9W8xwQh2ZTXFGlH_qG728YbcOPbKSUNagDio39fm13WCMdPFMY1K0VVHq5LfmACFdAGlRUHyGeLdi8Cm1HBPfK_pT68sdBBPqtyKsCHhFKOrMx8v2g",
+          "k": [
+            {
+              "d": "aaaaaaaaaaaaaaaaaaaaaaaa",
+              "iv": "Rruzca5uF-rRG8Kg",
+              "w": "bHcvVJrzf2P9VwPvbm8MMa5ZoAvl3MtAZoWhSEhyVpXsCS8Jae1fiVHAq9VOoG5T"
+            },
+            {
+              "d": "bbbbbbbbbbbbbbbbbbbbbbbb",
+              "iv": "9NqbIbJ_y61N4VN0",
+              "w": "Fx2R0jPlZvPRma49nv27HNfRfvfBuIomzuRwNEWMtJ-CZ-m1f816vPidzqS-JfPu"
+            }
+          ],
+          "sig": "CPTl71lgtc1okzHLqAKp_MveB2TN5Rkhtscdf2hIsy-kaie4P3j7FPYcax_krZ3NwhxjdAil9QgMFUXOpGQoXg"
+        }
+      }
+    ],
+    "media": "12121212121212121212121212121212"
+  }
+}

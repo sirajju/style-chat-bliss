@@ -1,0 +1,30 @@
+{
+  "envelope": {
+    "sig": "vGeFZQWJAix_SIpUe1lz9EJUl3M9ZyWjowez2_pkfBs-5pqEBPyJOBN5M949y8QdzPZfiahaUWjeA-9m0mEHGw",
+    "epk": "BESZ8uwqaR1A2sUVEckX-HJ6UZzrV4hAqdQkRkLgliXMWUf3XY9F3d1ZujyJmU2DM-5abcbK3xGwBG2QwhjR208",
+    "ct": "cVwzrTwzKPyCBqVdqSOHZwxgRZx0oOh8kB8HOu87XkA5cfCTY9NWAjkVTvz6n960CRfbDuj4K87UD3JEWUok8eEb6XjRD-whsn_l1x5J-tpNjfc9sULCKOx8aF768fIhnv3x2ElFh2o9XYcg3NtCK4keCu9cZqnMNyRLORH1su4ier9E3zKo9t3p9_PFcYW5zjMj5c22qf6EoK_xOzBU5L92i9xWaNYQYzgUsVnxyu2eosY29SoA3xGg9jmPOKzyqIH83g",
+    "s": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "v": 1,
+    "k": [
+      {
+        "d": "aaaaaaaaaaaaaaaaaaaaaaaa",
+        "w": "5MwsNF59GNgaerurvpa6GOHWBrzrLsFDeVkZaRFH88Fa9guMT5FxMNZzVc8QspW8",
+        "iv": "puVOfnXAD7EL1wXA"
+      },
+      {
+        "d": "bbbbbbbbbbbbbbbbbbbbbbbb",
+        "w": "Q5p5RNJ7SFEGpYmbycEJOoZiVFb1ic1bWamnGKtrmL0tAoBhxXXVpAQ5xG7PZWcx",
+        "iv": "z94_0LanNg3wXFeg"
+      }
+    ],
+    "iv": "PQpQQ23coY3KCIhm"
+  },
+  "ciphertext": "Fgd6UDTZ2SRlCjR5Lqu6LgDIw33vpkR+w4NHQ2RVVM7DE/wA34NE",
+  "sender": {
+    "sig": "BLTB8SROxW5W-9M_tBtDwUdIxx9KyEytGzyQC6lmJpi_VfBCF6NoD52p5uXeLx2flsQM6QLWcUgO3rampT595GI",
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "enc": "BDZG3wZTFQ5g1nHsB5cJyNlB482C0uR9bbbUnQDTyEXePp1Zc4oekobS8srMhkXvtTAkNHEt3NZt9kMxjYn_NQw",
+    "userId": "alice"
+  },
+  "media": "23232323232323232323232323232323"
+}

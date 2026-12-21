@@ -80,3 +80,26 @@ test("text compatibility, media and audience validation, cancellation and ambigu
   assert.equal(await publishStatus(api,async()=>{throw Error("no encrypted recipient")},options()),"failed");
   assert.deepEqual(calls,["/updates/blob"]);
 });
+
+test("Android status envelope and media open with the web client", async () => {
+  const { readFileSync } = await import("node:fs");
+  const fixture = name => JSON.parse(readFileSync(new URL(
+    `../shared/protocol/crypto-test-vectors/status-${name}-v1.json`, import.meta.url), "utf8"));
+  const native = fixture("android");
+  const web = fixture("web");
+  const reader = web.devices[1];
+  const algorithm = { name: "ECDH", namedCurve: "P-256" };
+  const enc = {
+    publicKey: await crypto.subtle.importKey("raw", Buffer.from(reader.enc, "base64url"), algorithm, true, []),
+    privateKey: await crypto.subtle.importKey("pkcs8", Buffer.from(web.readerPkcs8, "base64url"), algorithm, false, ["deriveBits"]),
+  };
+  const devices = new Map([native.sender, reader].map(d => [d.id, d]));
+  const result = await decryptEnvelope("status:ab", { deviceId: reader.id, enc }, native.envelope, devices);
+  assert.equal(result.ok, true);
+  const content = parseStatusContent(result.payload, native.media);
+  assert.equal(content.text, "From Android");
+  assert.equal(content.media.mime, "image/png");
+  const bytes = await decryptBytes(Buffer.from(native.ciphertext, "base64"), content.media);
+  assert.equal(bytes.byteLength, content.media.size);
+  assert.equal(new TextDecoder().decode(bytes), "synthetic native status");
+});

@@ -138,6 +138,7 @@ class MainActivity : ComponentActivity() {
                                 Page.Stars -> StarsScreen(screen, model)
                                 Page.Settings -> SettingsScreen(screen, model, lock)
                                 Page.Profile -> ProfileScreen(screen, model)
+                                Page.Updates -> UpdatesScreen(screen, model)
                                 Page.History -> History(screen, model)
                                 else -> Access(screen, model)
                             }
@@ -271,6 +272,7 @@ private fun ChatList(s: Screen, model: BlissModel) {
         Box {
             TextButton({ more = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(more, { more = false }) {
+                DropdownMenuItem({ Text("Status updates") }, { more = false; model.navigate(Page.Updates) }, enabled = s.account != null)
                 DropdownMenuItem({ Text("Reminders") }, { more = false; panel = "reminders" })
                 DropdownMenuItem({ Text("Outbox") }, { more = false; panel = "outbox" })
                 DropdownMenuItem({ Text("Call history") }, { more = false; model.calls() }, enabled = s.account != null)

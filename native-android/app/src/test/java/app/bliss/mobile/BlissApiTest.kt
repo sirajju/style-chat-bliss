@@ -509,4 +509,79 @@ class BlissApiTest {
         assertNull(callControl("mute","a","b","a",false))
         assertNull(callControl("end",null,null,null,false))
     }
+
+    @Test fun statusEncryptsOneBlobForTwoReviewedChats() = withServer { server, api, _ ->
+        val gen = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        }
+        val enc = gen.generateKeyPair()
+        val me = Identity(ReaderKey("a".repeat(24), Envelope.encode(enc.public), enc.private), gen.generateKeyPair())
+        val chats = listOf("b","c").map { Chat("a$it",it,"",0,0,false,false,false) }
+        val id = "ab".repeat(16)
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"$id"}"""))
+        val responses = mutableListOf<String>()
+        val directories = chats.associate { chat ->
+            val data = org.json.JSONObject("""{"members":[{"userId":"a","me":true},{"userId":"${chat.name}","me":false}],"devices":[]}""")
+            data.getJSONArray("devices").put(org.json.JSONObject().put("id", me.reader.id).put("userId","a")
+                .put("enc", me.reader.enc).put("sig", Envelope.encode(me.signing.public)))
+            data.getJSONArray("devices").put(org.json.JSONObject().put("id", chat.name.repeat(24)).put("userId", chat.name)
+                .put("enc", Envelope.encode(gen.generateKeyPair().public)).put("sig", Envelope.encode(gen.generateKeyPair().public)))
+            responses.add(data.toString())
+            server.enqueue(MockResponse().setBody(data.toString()))
+            chat.id to Directory("a", chat, data)
+        }
+        server.enqueue(MockResponse().setResponseCode(201).setBody("true"))
+        val client = StatusClient(api, "a", { me }, { directories.getValue(it).security(me, null).fingerprint }, null)
+        val original = "test status bytes".toByteArray()
+        client.publish("only selected contacts", StatusDraft("image/png", original), chats) { _, _ -> }
+        val blob = server.takeRequest()
+        assertEquals("/api/updates/blob", blob.path)
+        val encrypted = blob.body.readByteArray()
+        assertEquals(original.size + 16, encrypted.size)
+        chats.forEach { assertEquals("/api/chats/${it.id}/devices", server.takeRequest().path) }
+        val commit = server.takeRequest()
+        assertEquals("/api/updates", commit.path)
+        assertEquals("POST", commit.method)
+        val raw = commit.body.readUtf8()
+        assertFalse(raw.contains("only selected contacts"))
+        assertFalse(raw.contains("image/png"))
+        val body = org.json.JSONObject(raw)
+        assertEquals(id, body.getString("media"))
+        val entries = body.getJSONArray("entries")
+        assertEquals(2, entries.length())
+        val list = org.json.JSONArray()
+        for (i in chats.indices) {
+            list.put(entries.getJSONObject(i).put("media",id).put("created",100).put("author","a")
+                .put("name","Alice").put("own",true))
+        }
+        server.enqueue(MockResponse().setBody(list.toString()))
+        val statuses = api.statuses()
+        assertEquals("/api/updates", server.takeRequest().path)
+        statuses.forEach {
+            val content = directories.getValue(it.chat).openStatus(it, me, null)
+            assertEquals("only selected contacts", content.text)
+            server.enqueue(MockResponse().setBody(okio.Buffer().write(encrypted)))
+            assertArrayEquals(original, api.statusBytes(id, checkNotNull(content.file)) { _, _ -> })
+            assertEquals("/api/updates/media/$id", server.takeRequest().path)
+        }
+        server.enqueue(MockResponse().setBody("true"))
+        api.deleteStatus()
+        assertEquals("DELETE", server.takeRequest().method)
+
+        // Cancellation after wrapping must leave the previous status intact.
+        server.enqueue(MockResponse().setBody(responses.first()))
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            client.publish("cancelled", null, chats.take(1), beforeCommit = {
+                throw kotlinx.coroutines.CancellationException()
+            }) { _, _ -> }
+        }
+        assertEquals("/api/chats/ab/devices", server.takeRequest().path)
+        assertNull(server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+
+        val unapproved = StatusClient(api, "a", { me }, { null }, null)
+        assertThrows(MessagingError::class.java) {
+            unapproved.publish("", StatusDraft("image/png", original), chats) { _, _ -> }
+        }
+        assertNull(server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+    }
 }
