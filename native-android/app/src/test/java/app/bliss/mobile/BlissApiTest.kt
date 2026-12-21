@@ -381,4 +381,49 @@ class BlissApiTest {
         assertEquals(-100f, boundPan(-400f, 200f, 200f, 2f), 0.01f)
         assertEquals(42f, boundPan(42f, 200f, 200f, 2f), 0.01f)
     }
+
+    @Test fun groupProfileRespectsPrivacyAndEncodesMember() = withServer { server, api, _ ->
+        val chat = Chat("ab","Team","",0,0,true,false,false).copy(group = true, self = false)
+        server.enqueue(MockResponse().setBody("""{"id":"b+1","name":"Bob","infoHidden":true,"email":"private","about":"private"}"""))
+        val contact = api.contact(chat, "b+1")
+        assertEquals("b+1", server.takeRequest().requestUrl?.queryParameter("user"))
+        assertTrue(contact.hidden && contact.email.isEmpty() && contact.about.isEmpty())
+        val blocked = contactFrom(org.json.JSONObject("""{"id":"b","name":"B","blocked":true,"avatar":"hidden","phone":"123"}"""))
+        assertTrue(blocked.avatar.isEmpty() && blocked.phone.isEmpty())
+    }
+
+    @Test fun receiptTimesRequireVisibleStatusAndOwnedMessage() = withServer { server, api, _ ->
+        val chat = Chat("ab","Bob","",0,0,false,false,false)
+        val entry = Entry("12","hello",true,1,false)
+        server.enqueue(MockResponse().setBody("""{"sentAt":1,"recipients":[{"name":"Bob","read":false,"delivered":false,"readAt":5,"deliveredAt":3}]}"""))
+        val receipt = api.messageInfo(chat, entry).recipients.single()
+        assertNull(receipt.readAt)
+        assertNull(receipt.deliveredAt)
+        assertTrue(server.takeRequest().path!!.endsWith("/chats/ab/messages/12/info"))
+        for (invalid in listOf(entry.copy(own=false),entry.copy(system=true),entry.copy(deleted=true)))
+            assertThrows(IllegalArgumentException::class.java) { api.messageInfo(chat, invalid) }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun forwardingPreservesOrderAndRejectsWholeInvalidSelection() {
+        val one = Entry("1","one",true,1,false)
+        val two = one.copy(id="2",text="two")
+        val ids = linkedSetOf("2","1")
+        assertEquals(listOf(one,two),forwardRows(listOf(one,two),ids))
+        val once = MediaInfo.seal("photo.jpg","image/jpeg",byteArrayOf(1),once=true).first
+        for (invalid in listOf(two.copy(id="3"),two.copy(expires=5),two.copy(system=true),
+            two.copy(readable=false),two.copy(deleted=true),two.copy(once=once),two.copy(media=once)))
+            assertThrows(MessagingError::class.java) { forwardRows(listOf(one,invalid),ids) }
+    }
+
+    @Test fun gallerySkipsUnavailableFilesAndIgnoresDiagonalDrags() {
+        val photo = MediaInfo.seal("photo.jpg","image/jpeg",byteArrayOf(1)).first
+        val item = Entry("1","",true,1,false,media=photo)
+        assertEquals(listOf(item),galleryItems(listOf(item,item.copy(expires=10),item.copy(deleted=true),
+            item.copy(once=photo),item.copy(media=null),item.copy(readable=false)),10))
+        assertEquals(0,swipeStep(90f,80f,72f))
+        assertEquals(0,swipeStep(60f,0f,72f))
+        assertEquals(1,swipeStep(-80f,0f,72f))
+        assertEquals(-1,swipeStep(80f,0f,72f))
+    }
 }

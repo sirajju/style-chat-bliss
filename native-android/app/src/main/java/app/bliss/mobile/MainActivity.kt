@@ -116,6 +116,9 @@ class MainActivity : ComponentActivity() {
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
                         Column(Modifier.safeDrawingPadding().imePadding()) {
+                            val forwarding by model.forwardStatus.collectAsStateWithLifecycle()
+                            if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val progress by model.transfer.collectAsStateWithLifecycle()
                             if (screen.busy && progress.first.isNotEmpty()) {
                                 Text("${progress.first} · ${progress.second}%", Modifier.padding(horizontal = 16.dp),

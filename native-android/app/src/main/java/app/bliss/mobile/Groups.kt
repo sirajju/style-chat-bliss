@@ -46,7 +46,7 @@ internal fun GroupForm(chat: Chat?, action: String, count: Int, model: BlissMode
 }
 
 @Composable
-internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -> Unit, close: () -> Unit) {
+internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -> Unit, contact: (String) -> Unit, close: () -> Unit) {
     val me = s.members.singleOrNull { it.self } ?: return
     val onlyAdmin = me.admin && s.members.count { it.admin } == 1 && s.members.size > 1
     var action by remember(me.admin) { mutableStateOf("") }
@@ -96,7 +96,10 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
             }
             items(s.members, key = { it.id }) { person ->
                 var menu by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable(enabled = !person.self && !s.busy) {
+                    close()
+                    contact(person.id)
+                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(model, person.name, person.avatar, 36)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(if (person.self) "You" else person.name)

@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlin.math.abs
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -26,8 +30,39 @@ internal fun boundPan(value: Float, content: Float, viewport: Float, zoom: Float
     return value.coerceIn(-limit, limit)
 }
 
+internal fun galleryItems(rows: List<Entry>, now: Long) = rows.filter { row ->
+    val file = row.media
+    file != null && (file.image || file.video) && !file.once && row.once == null &&
+        !row.deleted && row.readable && (row.expires == 0L || row.expires > now)
+}
+
+internal fun swipeStep(x: Float, y: Float, threshold: Float): Int = when {
+    abs(x) < threshold || abs(x) <= abs(y) * 1.5f -> 0
+    x < 0 -> 1
+    else -> -1
+}
+
+// Observe on the initial pass so a pinch can consume its own gesture. Once a
+// second pointer participates, lifting either finger cannot turn it into a page flip.
+private fun Modifier.gallerySwipe(enabled: Boolean, move: (Int) -> Unit) = pointerInput(enabled, move) {
+    if (enabled) awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val threshold = 72.dp.toPx()
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val point = event.changes.singleOrNull() ?: return@awaitEachGesture
+            if (point.id != first.id) return@awaitEachGesture
+            if (!point.pressed) {
+                val delta = point.position - first.position
+                val step = swipeStep(delta.x, delta.y, threshold)
+                if (step != 0) move(step)
+            }
+        } while (point.pressed)
+    }
+}
+
 @Composable
-private fun ZoomPhoto(bitmap: Bitmap, name: String) = key(bitmap) {
+private fun ZoomPhoto(bitmap: Bitmap, name: String, move: (Int) -> Unit) = key(bitmap) {
     var scale by remember { mutableFloatStateOf(1f) }
     var translation by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -42,7 +77,7 @@ private fun ZoomPhoto(bitmap: Bitmap, name: String) = key(bitmap) {
                 boundPan(moved.y, bitmap.height * fit, height, next))
             scale = next
         }
-        Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize()
+        Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize().gallerySwipe(scale == 1f, move)
             .pointerInput(width, height) {
                 detectTapGestures(onDoubleTap = { transform(it, Offset.Zero, if (scale > 1f) 1f / scale else 2.5f) })
             }
@@ -63,7 +98,13 @@ private fun ZoomPhoto(bitmap: Bitmap, name: String) = key(bitmap) {
 }
 
 @Composable
-internal fun MediaViewer(entry: Entry, preview: Preview, close: () -> Unit) {
+internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, busy: Boolean,
+                         notice: String?, open: (Entry) -> Unit, close: () -> Unit) {
+    val index = gallery.indexOfFirst { it.id == entry.id }
+    val currentMove by rememberUpdatedState<(Int) -> Unit> { delta ->
+        if (!busy && index >= 0) gallery.getOrNull(index + delta)?.let(open)
+    }
+    val move = remember(entry.id) { { delta: Int -> currentMove(delta) } }
     val file = entry.media ?: return
     if (file.once || entry.once != null || entry.deleted) return
     Dialog(onDismissRequest = close, properties = DialogProperties(
@@ -78,13 +119,22 @@ internal fun MediaViewer(entry: Entry, preview: Preview, close: () -> Unit) {
                         }
                         TextButton(close) { Text("Close") }
                     }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else if (notice != null) Text(notice, Modifier.padding(horizontal = 12.dp), maxLines = 2)
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (preview.bitmap != null) ZoomPhoto(preview.bitmap, file.name)
+                        if (preview.bitmap != null) ZoomPhoto(preview.bitmap, file.name, move)
                         else if (preview.playback != null && file.video)
-                            InlinePlayer(preview.playback, true, close, fullScreen = true)
+                            InlinePlayer(preview.playback, true, close, fullScreen = true,
+                                modifier = Modifier.gallerySwipe(!busy, move))
                     }
-                    if (entry.text.isNotBlank()) Text(entry.text, Modifier.padding(12.dp),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (entry.text.isNotBlank()) Text(entry.text, Modifier.padding(horizontal = 12.dp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (index >= 0 && gallery.size > 1) Row(Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton({ move(-1) }, enabled = !busy && index > 0) { Text("Previous") }
+                        Text("${index + 1} / ${gallery.size}", style = MaterialTheme.typography.labelLarge)
+                        TextButton({ move(1) }, enabled = !busy && index < gallery.lastIndex) { Text("Next") }
+                    }
                 }
             }
         }

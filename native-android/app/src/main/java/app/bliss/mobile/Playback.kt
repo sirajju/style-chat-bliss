@@ -41,7 +41,8 @@ internal class MemorySource(private val data: ByteArray) : MediaDataSource() {
 }
 
 @Composable
-internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, once: Boolean = false, fullScreen: Boolean = false) = key(bytes) {
+internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, modifier: Modifier = Modifier,
+                          once: Boolean = false, fullScreen: Boolean = false) = key(bytes) {
     val player = remember { MediaPlayer() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var ready by remember { mutableStateOf(false) }
@@ -91,7 +92,7 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, o
     }
     Column(if (fullScreen) Modifier.fillMaxSize() else Modifier.widthIn(max = 260.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        if (video && !failed) Box(if (fullScreen) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+        if (video && !failed) Box(if (fullScreen) modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center) {
             AndroidView(factory = { context ->
                 SurfaceView(context).apply {

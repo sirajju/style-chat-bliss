@@ -1,6 +1,17 @@
 package app.bliss.mobile
 
 import android.Manifest
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -65,8 +76,9 @@ internal fun SharePicker(s: Screen, model: BlissModel) {
     }, confirmButton = { TextButton(::cancel, enabled = !s.busy) { Text("Cancel") } })
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, choose: () -> Unit, close: () -> Unit) {
+internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, choose: (Array<String>) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val directory = File(context.cacheDir, "capture")
     var name by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
@@ -96,14 +108,67 @@ internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, choose: 
     }
     if (error.isNotEmpty()) AlertDialog(onDismissRequest = { error = "" }, text = { Text(error) },
         confirmButton = { TextButton({ error = "" }) { Text("OK") } })
-    if (open) AlertDialog(onDismissRequest = close, title = { Text("Attach") }, text = {
-        Column {
-            TextButton({ close(); choose() }) { Text("Photos, videos and files") }
-            TextButton({
+    if (open) ModalBottomSheet(onDismissRequest = close) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+            Text("Attach to ${chat.name}", style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text("One file up to 25 MiB", style = MaterialTheme.typography.bodySmall)
+            AttachmentChoice("Camera", "Take a photo") {
                 close()
                 if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) take()
                 else permission.launch(Manifest.permission.CAMERA)
-            }) { Text("Take a photo") }
+            }
+            AttachmentChoice("Gallery", "Photos and videos") { close(); choose(arrayOf("image/*", "video/*")) }
+            AttachmentChoice("Audio", "Music and recordings") { close(); choose(arrayOf("audio/*")) }
+            AttachmentChoice("Document", "Browse all files") { close(); choose(arrayOf("*/*")) }
         }
-    }, confirmButton = { TextButton(close) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun AttachmentChoice(label: String, detail: String, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = choose).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleMedium)
+        Text(detail, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boolean, model: BlissModel) {
+    val context = LocalContext.current
+    var preview by remember(file.uri, file.bytes) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(file.uri, file.bytes) {
+        if (!file.visual) return@LaunchedEffect
+        preview = withContext(Dispatchers.IO) {
+            runCatching {
+                when {
+                    file.mime.startsWith("image/") && file.bytes != null -> scaledPhoto(file.bytes, 180)
+                    file.uri != null && android.os.Build.VERSION.SDK_INT >= 29 ->
+                        context.contentResolver.loadThumbnail(file.uri, android.util.Size(180, 180), null)
+                    else -> null
+                }
+            }.getOrNull()
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        preview?.let {
+            Image(it.asImageBitmap(), "Attachment preview", Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            val size = file.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
+            Text(listOfNotNull(file.mime.substringBefore('/').uppercase(), size).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!chat.group && !chat.self && file.visual && file.kind == null) {
+                FilterChip(file.once, { model.once(!file.once) }, enabled = !busy && draft.text.isBlank(),
+                    label = { Text(if (file.once) "✓ View once" else "View once") })
+            }
+        }
+        TextButton(model::removeFile, enabled = !busy) { Text("Remove") }
+    }
 }

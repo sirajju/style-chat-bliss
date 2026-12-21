@@ -532,32 +532,33 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun forward(id: String, destination: Chat) = runRequest {
+    private val forwarding = MutableStateFlow("")
+    val forwardStatus = forwarding.asStateFlow()
+
+    fun forward(ids: Set<String>, destination: Chat) = runRequest {
         val s = state.value
         val source = checkNotNull(s.selected)
-        val row = s.entries.single { it.id == id }
-        require(row.readable && !row.deleted && !row.system && row.expires == 0L)
+        val rows = forwardRows(s.entries, ids)
         val target = s.chats.single { it.id == destination.id && !it.group && !it.blocked && it.id != source.id }
-        val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
-        val approved = keys.approved(target.id)
-        val directory = service.directory(owner(), target)
-        val security = directory.security(me, approved)
-        if (!security.approved || security.warning != null)
-            throw MessagingError("Open the destination chat and review its encryption first.")
-        // Each forwarded attachment gets a new file key, blob and recipient envelope.
-        val upload = row.media?.let { media ->
-            val plain = service.download(source, id, media)
-            val (info, bytes) = try { MediaInfo.seal(media.name, media.mime, plain, kind = media.kind) } finally { plain.fill(0) }
-            info to service.upload(target, bytes)
-        }
-        val latest = if (upload == null) directory else service.directory(owner(), target)
-        val envelope = latest.encrypt(me, approved, row.text, upload?.first)
-        try { service.send(target, envelope, null, upload?.second, upload?.first) }
-        catch (e: ApiFailure) { throw e }
-        catch (_: java.io.IOException) { throw MessagingError("Forward unconfirmed. Check the destination before retrying.") }
-        s.copy(notice = "Forwarded to ${target.name}.")
+        try {
+            forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows) {
+                forwarding.value = "Forwarding $it of ${rows.size} to ${target.name}"
+            }
+        } finally { forwarding.value = "" }
+        s.copy(notice = "Forwarded ${rows.size} to ${target.name}.")
+    }
+
+    fun jumpTo(id: String) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        require(id.toLong() > 0)
+        val current = if (s.entries.any { it.id == id }) s else load(chat, s, focus = id)
+        val row = current.entries.find { it.id == id }
+        if (row == null || row.deleted || row.expires in 1..(System.currentTimeMillis() / 1000))
+            s.copy(notice = "Original message unavailable in the loaded history. Try loading earlier messages.")
+        else current.copy(focusMessage = id)
     }
 
     fun block(chat: Chat) = runRequest {

@@ -75,9 +75,10 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(25, TimeUnit.SECONDS).build()
 
-    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null): String {
+    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null): String {
         val url = origin.newBuilder().addPathSegment("api")
         path.split('/').forEach { url.addPathSegment(it) }
+        if (user != null) url.addQueryParameter("user", user)
         if (before != null) {
             require(before.toLong() > 0)
             url.addQueryParameter("before", before)
@@ -149,6 +150,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun directory(owner: String, chat: Chat): Directory {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         return Directory(owner, chat, JSONObject(request("chats/${chat.id}/devices")))
+    }
+
+    internal fun contact(chat: Chat, user: String?): ContactDetails {
+        require(!chat.self && if (chat.group) !user.isNullOrBlank() else user == null)
+        val details = contactFrom(JSONObject(request("chats/${chat.id}/profile", user = user)))
+        require(user == null || details.id == user)
+        return details
+    }
+
+    internal fun messageInfo(chat: Chat, row: Entry): MessageDetails {
+        require(row.own && !row.deleted && !row.system && row.id.toLong() > 0)
+        return detailsFrom(JSONObject(request("chats/${chat.id}/messages/${row.id}/info")))
     }
 
     internal fun chatPreference(chat: Chat, key: String, value: Any): Chat {

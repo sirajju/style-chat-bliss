@@ -119,7 +119,7 @@ internal fun History(s: Screen, model: BlissModel) {
         if (uri != null) model.attach(chat.id, uri)
     }
     var attaching by remember { mutableStateOf(false) }
-    AttachPicker(chat, model, attaching && !s.busy, { picker.launch(arrayOf("*/*")) }) { attaching = false }
+    AttachPicker(chat, model, attaching && !s.busy, { picker.launch(it) }) { attaching = false }
     var saving by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val id = saving
@@ -150,6 +150,7 @@ internal fun History(s: Screen, model: BlissModel) {
         if (uri != null) model.groupPhoto(chat, uri)
     }
     val admin = s.members.any { it.self && it.admin }
+    var contact by remember(chat.id) { mutableStateOf<String?>(null) }
     var groupInfo by remember(chat.id) { mutableStateOf(false) }
     var blocking by remember(chat.id) { mutableStateOf(false) }
     val results = entries.filter {
@@ -161,6 +162,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val selection = results.filter { it.id in selected && !it.deleted }
     val active = selection.singleOrNull()
+    val canForward = !chat.group && sec?.linked == true && selection.isNotEmpty() && selection.all { it.canForward }
     LaunchedEffect(selection.map { it.id }) {
         if (selection.isEmpty()) action = ""
         selected = selection.map { it.id }.toSet()
@@ -188,12 +190,14 @@ internal fun History(s: Screen, model: BlissModel) {
             TextButton({ selected = emptySet() }) { Text("Close · ${selection.size}") }
             Spacer(Modifier.weight(1f))
             TextButton({ action = "delete" }, enabled = !s.busy) { Text("Delete", color = colors.error) }
+            if (canForward && active == null) TextButton({ action = "forward" }, enabled = !s.busy) { Text("Forward") }
             if (active != null) Box {
                 var options by remember(active.id) { mutableStateOf(false) }
                 fun choose(value: String) { options = false; action = value }
                 TextButton({ options = true }, enabled = !s.busy) { Text("More") }
                 DropdownMenu(options, { options = false }) {
-                    if (!chat.group && active.readable && active.expires == 0L && sec?.linked == true)
+                    if (active.own && !active.system) DropdownMenuItem({ Text("Message info") }, { choose("info") })
+                    if (canForward)
                         DropdownMenuItem({ Text("Forward") }, { choose("forward") })
                     if (ready && active.editable) DropdownMenuItem({ Text("Edit") }, { choose("edit") })
                     DropdownMenuItem({ Text(if (active.starred) "Unstar" else "Star") }, {
@@ -213,9 +217,13 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     if (selection.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
-        Avatar(model, chat.name, chat.avatar, 36)
+        fun showContact() { if (chat.group) groupInfo = true else contact = "" }
+        Box(Modifier.clickable(enabled = !s.busy && !chat.self) { showContact() }) {
+            Avatar(model, chat.name, chat.avatar, 36)
+        }
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+            Text(chat.name, Modifier.clickable(enabled = !s.busy && !chat.self) { showContact() },
+                maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
             if (sec != null) Text(when {
                 chat.blocked -> "Blocked"
                 !ready -> "Encryption setup"
@@ -229,6 +237,7 @@ internal fun History(s: Screen, model: BlissModel) {
         Box {
             TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(menu, { menu = false }) {
+                if (!chat.self && !chat.group) DropdownMenuItem({ Text("Contact info") }, { menu = false; showContact() })
                 DropdownMenuItem({ Text("Manage chat") }, { menu = false; planner = "manage" })
                 DropdownMenuItem({ Text("Encryption and devices") }, { menu = false; review = true })
                 if (!chat.group || admin) DropdownMenuItem({ Text("Disappearing messages · " + timers[chat.timer]) },
@@ -267,7 +276,13 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
     }
-    if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) }) { groupInfo = false }
+    if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) },
+        { contact = it }) { groupInfo = false }
+    contact?.let { id ->
+        if (!chat.group || s.members.any { it.id == id && !it.self })
+            ContactInfo(chat, id.ifEmpty { null }, s, model) { contact = null }
+        else LaunchedEffect(id) { contact = null }
+    }
     if (s.reports != null || s.scheduled != null)
         DeliveryPanel(s, model, if (s.reports != null) "reports" else "scheduled", model::closePanel)
     when (planner) {
@@ -339,37 +354,26 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }, confirmButton = { TextButton({ action = "" }) { Text("Cancel") } })
     }
-    if (action == "forward" && active != null) {
-        var target by remember { mutableStateOf<Chat?>(null) }
-        val targets = s.chats.filter { !it.group && !it.blocked && it.id != chat.id }
-        AlertDialog(onDismissRequest = { action = "" }, title = { Text("Forward message") },
-            text = {
-                Column {
-                    Text(active.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (targets.isEmpty()) Text("Open another direct chat or your notes first.")
-                    LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                        items(targets, key = { it.id }) { other ->
-                            Row(Modifier.fillMaxWidth().clickable { target = other }.padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(target?.id == other.id, onClick = null)
-                                Text(other.name, Modifier.padding(start = 12.dp))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { Button({
-                target?.let { model.forward(active.id, it) }
-                action = ""
-                selected = emptySet()
-            }, enabled = target != null && !s.busy) { Text("Forward") } },
-            dismissButton = { TextButton({ action = "" }) { Text("Cancel") } })
+    if (action == "forward" && selection.isNotEmpty()) ForwardDialog(chat, selection, s, model) { sent ->
+        action = ""
+        if (sent) selected = emptySet()
     }
+    if (action == "info" && active != null) MessageInfo(chat, active, model) { action = "" }
     if (review && sec != null) SecurityDialog(sec, chat.self, s.members, model) { review = false }
-    s.preview?.let { shown ->
+    var dismissingMedia by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(dismissingMedia, s.busy) {
+        if (dismissingMedia && !s.busy) {
+            model.closePreview()
+            dismissingMedia = false
+        }
+    }
+    if (!dismissingMedia) s.preview?.let { shown ->
         val row = entries.find { it.id == shown.id && !it.deleted && it.media != null }
         if (row == null) LaunchedEffect(shown.id) { model.closePreview() }
-        else if (shown.bitmap != null || row.media?.video == true) MediaViewer(row, shown, model::closePreview)
+        else if (shown.bitmap != null || row.media?.video == true)
+            MediaViewer(row, shown, galleryItems(entries, now), s.busy, s.notice,
+                open = { model.fetchMedia(chat.id, it.id) },
+                close = { if (s.busy) dismissingMedia = true else model.closePreview() })
     }
     val list = rememberLazyListState()
     val playingId = s.preview?.takeIf { it.playback != null && entries.find { row -> row.id == it.id }?.media?.video != true }?.id
@@ -385,7 +389,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -429,10 +433,18 @@ internal fun History(s: Screen, model: BlissModel) {
                                 style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Original message unavailable" }
+                    val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Tap to find original message" }
                     ReplyGesture(ready && selection.isEmpty() && !s.busy && !entry.deleted && !entry.system &&
                         entry.readable && draft.file?.once != true && s.preview == null, { beginReply(entry) }) {
                         MessageRow(entry, quoted, entry.id in selected, s.busy, palette,
+                            jump = {
+                                entry.reply?.let { id ->
+                                    selected = emptySet()
+                                    filter = ""
+                                    search = null
+                                    model.jumpTo(id)
+                                }
+                            },
                             thumbnail = { mediaThumbnail(model, chat, entry, filter.isNotEmpty(), it) },
                             once = { model.closePreview(); viewing = entry },
                             playback = s.preview?.takeIf { it.id == entry.id && entry.media?.video != true }?.playback,
@@ -487,16 +499,14 @@ internal fun History(s: Screen, model: BlissModel) {
                 TextButton({ model.editDraft(draft.text, null) }) { Text("Cancel reply") }
             }
         }
-        if (ready && draft.file != null) {
-            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(draft.file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!chat.group && !chat.self && draft.file.visual && draft.file.kind == null) {
-                    FilterChip(draft.file.once, { model.once(!draft.file.once) }, enabled = !s.busy && draft.text.isBlank(),
-                        label = { Text("View once") })
-                }
-                TextButton(model::removeFile, enabled = !s.busy) { Text("Remove") }
-            }
-        }
+        if (ready && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model)
+        val byteLimit = if (draft.file == null) 16000 else 2048
+        val byteCount = draft.text.trim().toByteArray().size
+        val invalid = byteCount > byteLimit || '\u0000' in draft.text
+        if (ready && (invalid || byteCount > byteLimit * 9 / 10))
+            Text(if ('\u0000' in draft.text) "Remove invalid characters." else "$byteCount / $byteLimit bytes",
+                Modifier.padding(horizontal = 16.dp), color = if (invalid) colors.error else colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall)
         when {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
@@ -507,9 +517,9 @@ internal fun History(s: Screen, model: BlissModel) {
             }
             else -> Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (draft.file == null) {
-                    TextButton({ attaching = true }, Modifier.width(44.dp),
+                    TextButton({ attaching = true }, Modifier.width(48.dp),
                         enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach", style = MaterialTheme.typography.labelSmall) }
-                    TextButton({ expressions = true }, Modifier.width(42.dp),
+                    TextButton({ expressions = true }, Modifier.width(48.dp),
                         enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("😊", style = MaterialTheme.typography.titleLarge) }
                 }
                 LaunchedEffect(focusReply, s.busy) {
@@ -522,11 +532,11 @@ internal fun History(s: Screen, model: BlissModel) {
                     model.editDraft(it, draft.reply)
                     activity.edited(it.isNotBlank())
                 }, Modifier.weight(1f).focusRequester(composer),
-                    enabled = !s.busy && draft.file?.once != true, placeholder = { Text(when { draft.file == null -> "Message"; draft.file.once -> "View once"; else -> "Caption" }) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
+                    isError = invalid, enabled = !s.busy && draft.file?.once != true, placeholder = { Text(when { draft.file == null -> "Message"; draft.file.once -> "View once"; else -> "Caption" }) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
                 Spacer(Modifier.width(8.dp))
                 if (draft.file == null && draft.text.isBlank() && s.preview == null)
                     VoiceButton(!s.busy) { model.voice(chat.id, it) }
-                else Button({ activity.edited(false); selected = emptySet(); model.send() }, enabled = !s.busy && (draft.text.isNotBlank() || draft.file != null) &&
+                else Button({ activity.edited(false); selected = emptySet(); model.send() }, enabled = !s.busy && !invalid && (draft.text.isNotBlank() || draft.file != null) &&
                     (draft.reply == null || reply != null)) { Text("Send") }
             }
         }
@@ -538,7 +548,7 @@ private val Entry.label get() = text.ifBlank { media?.name ?: "Message" }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, thumbnail: @Composable (String) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
+                       palette: BlissTokens.BubblePalette, jump: () -> Unit, thumbnail: @Composable (String) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outgoing = entry.own && !entry.system
     Box(Modifier.fillMaxWidth().background(if (selected) colors.primary.copy(alpha = 0.26f) else Color.Transparent)
@@ -561,7 +571,8 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: B
                 onClickLabel = if (selected) "Deselect message" else "Select message", onClick = toggle)
                 .padding(horizontal = 11.dp, vertical = 6.dp)) {
                 if (!entry.own && entry.author.isNotBlank()) Text(entry.author, style = MaterialTheme.typography.labelMedium)
-                if (quoted != null) Text(quoted, Modifier.background(Color.Black.copy(alpha = 0.06f),
+                if (quoted != null) Text(quoted, Modifier.clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)
+                    .background(LocalContentColor.current.copy(alpha = 0.09f),
                     RoundedCornerShape(6.dp)).padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall)
                 if (entry.once != null) TextButton(once, enabled = !busy && !selected) { Text("Open once") }

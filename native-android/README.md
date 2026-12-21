@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N10 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N11 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -24,12 +24,20 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 7. Scroll up and tap **Load earlier messages** for another 100 messages. Direct chats acknowledge the latest readable incoming message when visible in the foreground. The server applies the account’s read receipt preference.
 8. Open **Profile** to update the name, about, phone, location and photo. **Save** updates the server. Profile data follows server visibility rules and is separate from encrypted messages. System, Light and Dark apply immediately on this phone. Sign out is available here and in the chat list’s **More** menu.
 9. Use **Voice** with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after five minutes. Supported audio plays inline and video opens full screen after the complete file authenticates.
-10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward one readable, non-disappearing text or attachment at a time to another approved direct or self chat.
+10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward selected readable, non-disappearing texts and attachments between approved direct and self chats.
 11. In a direct conversation open **More** → **Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and choose **More → Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
 12. Open **More** → **Privacy & devices** to set presence, photo and profile visibility, read receipts and background alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N11 features and device checks
+
+- Tap a direct chat header or a member in group info to see shared groups and the contact details visible to you. Check this with a contact who hides their information.
+- Select a sent message and open **More → Message info** to see delivery and read details when available. Tap a quoted reply to highlight its original. If the original falls outside the latest 1,000 messages, load earlier history and try again.
+- Select multiple messages and tap **Forward**. Search for a destination and confirm. Up to 500 messages are sent in timeline order, each encrypted for its destination. View-once and disappearing content are excluded. If a send is interrupted, check the destination before retrying to avoid duplicates.
+- Swipe sideways through loaded photos and videos or use the navigation buttons. Zoom in and check that dragging pans the photo. View-once files stay outside the gallery.
+- Check the attachment picker, thumbnail availability, file details and caption limits with camera, gallery, audio and document providers.
 
 ## N10 features and device checks
 
