@@ -174,6 +174,7 @@ private fun BackupContent(s: Screen, model: BlissModel, scope: String) {
             Text("Private archive", style = MaterialTheme.typography.titleMedium)
             Text("Import a Bliss ZIP as a passphrase-protected copy on this phone. It stays separate from live chats. The original ZIP remains unencrypted.")
             if (existing) {
+                Text("On this phone · " + android.text.format.Formatter.formatFileSize(context, store.bytes()))
                 Button({ prompt = Prompt.Unlock }, enabled = !busy) { Text("Unlock imported chats") }
                 TextButton({ prompt = Prompt.Delete }, enabled = !busy) {
                     Text("Delete private archive", color = MaterialTheme.colorScheme.error)

@@ -89,6 +89,7 @@ internal fun forwardBatch(service: BlissApi, owner: String, me: Identity, approv
         } catch (e: Exception) {
             if (e is ApiFailure && e.status == 401 || e is java.util.concurrent.CancellationException) throw e
             val reason = when {
+                e is TransferStopped -> "Transfer cancelled. Remaining messages were not forwarded."
                 e is MessagingError -> e.detail
                 e is ApiFailure && e.status == 403 -> "Access changed. Refresh the chat before trying again."
                 submitting && (e !is ApiFailure || e.status >= 500) ->

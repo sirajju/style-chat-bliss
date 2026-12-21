@@ -32,7 +32,7 @@ internal fun boundPan(value: Float, content: Float, viewport: Float, zoom: Float
 
 internal fun galleryItems(rows: List<Entry>, now: Long) = rows.filter { row ->
     val file = row.media
-    file != null && (file.image || file.video) && !file.once && row.once == null &&
+    file != null && (file.image || file.video) && !file.once && !row.viewOnce && row.once == null &&
         !row.deleted && row.readable && (row.expires == 0L || row.expires > now)
 }
 
@@ -99,7 +99,7 @@ private fun ZoomPhoto(bitmap: Bitmap, name: String, move: (Int) -> Unit) = key(b
 
 @Composable
 internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, busy: Boolean,
-                         notice: String?, open: (Entry) -> Unit, close: () -> Unit) {
+                         feedback: @Composable () -> Unit, open: (Entry) -> Unit, close: () -> Unit) {
     val index = gallery.indexOfFirst { it.id == entry.id }
     val currentMove by rememberUpdatedState<(Int) -> Unit> { delta ->
         if (!busy && index >= 0) gallery.getOrNull(index + delta)?.let(open)
@@ -119,8 +119,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                         }
                         TextButton(close) { Text("Close") }
                     }
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else if (notice != null) Text(notice, Modifier.padding(horizontal = 12.dp), maxLines = 2)
+                    feedback()
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (preview.bitmap != null) ZoomPhoto(preview.bitmap, file.name, move)
                         else if (preview.playback != null && file.video)

@@ -16,7 +16,7 @@ internal fun validEdit(text: String) = text.isNotBlank() && '\u0000' !in text &&
 
 internal val Entry.category: String? get() {
     val file = media ?: return null
-    if (!readable || deleted || once != null || file.once) return null
+    if (!readable || deleted || viewOnce || once != null || file.once) return null
     return when {
         file.image -> "Photos"
         file.video -> "Videos"
@@ -25,18 +25,37 @@ internal val Entry.category: String? get() {
     }
 }
 
+internal fun historyMatches(rows: List<Entry>, query: String, filter: String) = rows.filter {
+    it.matchesSearch(query) && when (filter) {
+        "" -> true
+        "Pinned" -> it.pinned && !it.deleted
+        "All media" -> it.category != null
+        else -> it.category == filter
+    }
+}
+
+// Keep actions in conversation order even when the display is sorted by size.
+internal fun displayRows(rows: List<Entry>, largest: Boolean) =
+    if (largest) rows.asReversed().sortedByDescending { it.media?.size ?: 0 } else rows.asReversed()
+
 @Composable
-internal fun HistoryFilter(filter: String, results: List<Entry>, change: (String) -> Unit) {
+internal fun HistoryFilter(filter: String, results: List<Entry>, largest: Boolean, sort: () -> Unit,
+                          search: () -> Unit, change: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton({ change("") }) { Text("Close") }
-        listOf("Pinned", "Photos", "Videos", "Audio", "Files").forEach {
+        listOf("All media", "Photos", "Videos", "Audio", "Files", "Pinned").forEach {
             FilterChip(filter == it, { change(it) }, label = { Text(it) })
         }
     }
     val size = Formatter.formatFileSize(LocalContext.current, results.sumOf { it.media?.size?.toLong() ?: 0L })
-    Text("${results.size} in loaded history" + if (filter == "Pinned") "" else " · $size shared",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text("${results.size} loaded" + if (filter == "Pinned") "" else " · $size shared",
+            style = MaterialTheme.typography.bodySmall)
+        TextButton(search) { Text("Search") }
+        if (filter != "Pinned") FilterChip(largest, sort, label = { Text("Largest first") })
+    }
 }
 
 @Composable

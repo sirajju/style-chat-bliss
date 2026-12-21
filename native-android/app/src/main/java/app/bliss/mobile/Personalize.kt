@@ -240,18 +240,23 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close
 internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery: Boolean, timestamp: String): Boolean {
     val file = entry.media ?: return false
     val sticker = file.kind == "sticker" && file.size <= 512 * 1024
-    if ((file.video && android.os.Build.VERSION.SDK_INT < 27) || file.once || entry.once != null || (!sticker && (!gallery || !(file.image || file.video)))) return false
+    if ((file.video && android.os.Build.VERSION.SDK_INT < 27) || entry.viewOnce || file.once || entry.once != null || (!sticker && (!gallery || !(file.image || file.video)))) return false
     var requested by remember(chat.id, entry.id) { mutableStateOf(sticker) }
     var image by remember(chat.id, entry.id) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
+    var attempt by remember(chat.id, entry.id) { mutableIntStateOf(0) }
     if (!requested) {
         TextButton({ requested = true }) { Text("Load thumbnail") }
         return false
     }
-    LaunchedEffect(chat.id, entry.id) {
+    val control = remember(chat.id, entry.id) { TransferControl() }
+    val ticket by control.active.collectAsState()
+    DisposableEffect(control) { onDispose { control.active.value?.cancel() } }
+    LaunchedEffect(chat.id, entry.id, attempt) {
+        failed = false
         image = withContext(Dispatchers.IO) {
             runCatching {
-                val plain = model.callApi().download(chat, entry.id, file)
+                val plain = model.callApi().also { it.control = control }.download(chat, entry.id, file)
                 try {
                     if (file.image) scaledPhoto(plain, 384)
                     else if (android.os.Build.VERSION.SDK_INT < 27) null
@@ -269,7 +274,11 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery
     }
     val bitmap = image
     if (bitmap == null) {
-        if (!failed) CircularProgressIndicator(Modifier.size(24.dp)) else Text("Preview unavailable")
+        if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(24.dp))
+            ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
+        }
         return false
     }
     val width = if (sticker) 132.dp else 220.dp

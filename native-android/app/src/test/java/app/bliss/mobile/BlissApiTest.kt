@@ -196,6 +196,32 @@ class BlissApiTest {
         assertEquals(6, server.requestCount)
     }
 
+    @Test fun cancelDuringDownloadSuppressesAutomaticResume() = withServer { server, api, _ ->
+        val control = TransferControl()
+        api.control = control
+        val (file, bytes) = MediaInfo.seal("doc","text/plain",ByteArray(16384))
+        server.interruptAttachment(bytes)
+        server.enqueue(MockResponse().setResponseCode(500))
+        api.progress = { label, _ -> if (label == "Downloading") control.active.value?.cancel() }
+        assertThrows(TransferStopped::class.java) { api.download(attachmentChat, "7", file) }
+        assertEquals(1, server.requestCount)
+        assertNull(control.active.value)
+    }
+
+    @Test fun cancelDuringUploadReleasesControlForExplicitRetry() = withServer { server, api, _ ->
+        val control = TransferControl()
+        api.control = control
+        val bytes = ByteArray(512 * 1024)
+        val id = "a".repeat(32)
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"$id"}""")) }
+        api.progress = { label, _ -> if (label == "Uploading") control.active.value?.cancel() }
+        assertThrows(TransferStopped::class.java) { api.upload(attachmentChat, bytes) }
+        assertNull(control.active.value)
+        api.progress = null
+        assertEquals(id, api.upload(attachmentChat, bytes))
+        assertNull(control.active.value)
+    }
+
     @Test fun mediaRoutesCursorAndReceipt() = withServer { server, api, _ ->
         val chat = Chat("ab","Bob","",0,0,false,false,false)
         val plain = "secret bytes".toByteArray()

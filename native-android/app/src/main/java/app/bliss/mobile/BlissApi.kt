@@ -480,20 +480,26 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             .readTimeout(60, TimeUnit.SECONDS).build()
     }
 
+    internal var control: TransferControl? = null
     internal var progress: ((String, Int) -> Unit)? = null
 
-    private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int): ByteArray {
+    private fun <T> controlled(work: (TransferTicket?) -> T): T {
+        val controller = control ?: return work(null)
+        return controller.run(work)
+    }
+
+    private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int, ticket: TransferTicket? = null): ByteArray {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id).addPathSegments(path).build()
         try {
-            return binary(url, bytes, limit, progress)
+            return binary(url, bytes, limit, progress, ticket = ticket)
         } finally {
             progress?.invoke("", 0)
         }
     }
 
     private fun binary(url: HttpUrl, bytes: ByteArray?, limit: Int,
-                       report: ((String, Int) -> Unit)? = null, expected: Int? = null): ByteArray {
+                       report: ((String, Int) -> Unit)? = null, expected: Int? = null, ticket: TransferTicket? = null): ByteArray {
         val request = Request.Builder().url(url)
         if (bytes != null) request.post(object : okhttp3.RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
@@ -508,7 +514,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                 }
             }
         })
-        transfers.newCall(request.build()).execute().use { response ->
+        transfers.newCall(request.build()).also { ticket?.bind(it) }.execute().use { response ->
             if (response.code == 401) jar.clear()
             if (!response.isSuccessful) throw ApiFailure(response.code, "MEDIA_FAILED")
             val body = response.body ?: throw IOException()
@@ -558,7 +564,8 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
 
     internal fun upload(chat: Chat, bytes: ByteArray): String {
         require(bytes.size in 17..(MEDIA_LIMIT + 16))
-        val id = JSONObject(String(transfer(chat, "blobs", bytes, 4096))).getString("id")
+        val response = controlled { transfer(chat, "blobs", bytes, 4096, it) }
+        val id = JSONObject(String(response)).getString("id")
         require(id.matches(Regex("[a-f0-9]{32}")))
         return id
     }
@@ -573,7 +580,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
 
     // Only ordinary encrypted attachments can resume. Keep ciphertext in memory
     // and authenticate the entire result before exposing any plaintext.
-    private fun attachmentBytes(url: HttpUrl, size: Int): ByteArray {
+    private fun attachmentBytes(url: HttpUrl, size: Int, ticket: TransferTicket?): ByteArray {
         val buffer = ByteArray(size)
         var offset = 0
         var validator: String? = null
@@ -583,7 +590,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                 request.header("Range", "bytes=$offset-").header("If-Range", checkNotNull(validator))
                 progress?.invoke("Resuming", offset * 100 / size)
             }
-            transfers.newCall(request.build()).execute().use { response ->
+            transfers.newCall(request.build()).also { ticket?.bind(it) }.execute().use { response ->
                 if (response.code == 401) jar.clear()
                 if (!response.isSuccessful) throw ApiFailure(response.code, "MEDIA_FAILED")
                 val tag = response.header("ETag")
@@ -624,7 +631,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         require(id.toLong() > 0 && !media.once && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id)
             .addPathSegments("messages/$id/media").build()
-        val bytes = try { attachmentBytes(url, media.cipherSize) } finally { progress?.invoke("", 0) }
+        val bytes = try { controlled { attachmentBytes(url, media.cipherSize, it) } } finally { progress?.invoke("", 0) }
         return try { media.open(bytes) }
         catch (_: Exception) { throw MessagingError("Could not verify this attachment. Nothing was saved.") }
     }
