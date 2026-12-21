@@ -1,0 +1,207 @@
+package app.bliss.mobile
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import java.util.UUID
+
+internal enum class AlertMode(val label: String) {
+    Normal("Default"), Quiet("Quiet"), Off("Off")
+}
+
+internal const val QUIET_CHANNEL = "quiet-messages"
+private const val MESSAGE_GROUP = "bliss.messages"
+private const val MESSAGE_PREFIX = "bliss.message."
+private const val SUMMARY = 6
+private const val CHILD = 7
+private const val MAX_NOTICES = 8
+private const val TTL = 300L
+private const val OPEN = "app.bliss.mobile.OPEN."
+private const val REPLY = "app.bliss.mobile.REPLY."
+
+internal data class AlertRoute(val ticket: String, val reply: Boolean)
+internal fun alertRoute(action: String?): AlertRoute? {
+    if (action == null) return null
+    val token = when {
+        action.startsWith(OPEN) -> action.removePrefix(OPEN)
+        action.startsWith(REPLY) -> action.removePrefix(REPLY)
+        else -> return null
+    }
+    return if (token.matches(Regex("[0-9a-f-]{36}"))) AlertRoute(token, action.startsWith(REPLY)) else null
+}
+
+internal fun messageTag(session: String, chat: String) = MESSAGE_PREFIX + "$session|$chat".digest()
+internal fun Chat.alertVersion() = "$id|$incoming".digest()
+internal fun Chat.alertEligible(now: Long) = unread > 0 && !self && !archived && !blocked && !muted(now) &&
+    incoming > 0 && timestamp > now - TTL
+
+internal fun alertCandidates(chats: List<Chat>, now: Long, visible: String?, mode: (Chat) -> AlertMode) =
+    chats.filter { it.id != visible && it.alertEligible(now) && mode(it) != AlertMode.Off }
+        .sortedByDescending { it.incoming }.distinctBy { it.id }.take(MAX_NOTICES)
+
+// No sender, message text or raw chat ID is placed in a notification, intent or preferences.
+internal class MessageTicket(val token: String, val version: String, val expires: Long) {
+    fun encode() = "$token|$version|$expires"
+    fun targets(route: AlertRoute, chat: Chat, now: Long) =
+        route.ticket == token && now < expires && chat.alertEligible(now) &&
+            chat.alertVersion() == version && (!route.reply || !chat.group)
+
+    companion object {
+        fun read(value: String?): MessageTicket? {
+            val parts = value?.split('|') ?: return null
+            if (parts.size != 3) return null
+            return MessageTicket(parts[0], parts[1], parts[2].toLongOrNull() ?: return null)
+        }
+    }
+}
+
+internal class MessageAlerts(context: Context) {
+    private val app = context.applicationContext
+    private val manager = checkNotNull(app.getSystemService(NotificationManager::class.java))
+    private val prefs = app.getSharedPreferences("alerts", 0)
+    private val modes = app.getSharedPreferences("message-modes", 0)
+
+    companion object {
+        private val monitor = Any()
+        private var visible: String? = null
+        fun quietChannel() = NotificationChannel(QUIET_CHANNEL, "Quiet messages", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null)
+            enableVibration(false)
+        }
+    }
+
+    fun mode(tag: String) = when (modes.getString(tag, null)) {
+        AlertMode.Quiet.name -> AlertMode.Quiet
+        AlertMode.Off.name -> AlertMode.Off
+        else -> AlertMode.Normal
+    }
+
+    fun change(tag: String, mode: AlertMode) = synchronized(monitor) {
+        val edit = modes.edit()
+        if (mode == AlertMode.Normal) edit.remove(tag) else edit.putString(tag, mode.name)
+        edit.apply()
+        dismiss(tag)
+    }
+
+    fun preferenceChanged(tag: String, chat: Chat) = synchronized(monitor) {
+        if (chat.archived || chat.muted(System.currentTimeMillis() / 1000)) dismiss(tag)
+    }
+
+    fun foreground(tag: String?) = synchronized(monitor) {
+        visible = tag
+        if (tag != null) dismiss(tag)
+    }
+
+    private fun active() = try {
+        manager.activeNotifications.filter { it.id == CHILD && it.tag?.startsWith(MESSAGE_PREFIX) == true }
+    } catch (_: SecurityException) {
+        emptyList()
+    }
+    private fun dismiss(tag: String) {
+        manager.cancel(tag, CHILD)
+        // Android also removes remaining children when their summary is cancelled.
+        if (active().none { it.tag != tag }) manager.cancel(SUMMARY)
+    }
+
+    fun clear(signOut: Boolean) = synchronized(monitor) {
+        prefs.edit().clear().apply()
+        active().forEach { manager.cancel(it.tag, CHILD) }
+        manager.cancel(SUMMARY)
+        if (signOut) {
+            visible = null
+            modes.edit().clear().apply()
+        }
+    }
+
+    fun allowFallback() = synchronized(monitor) { visible == null && modes.all.isEmpty() }
+
+    private fun ticket(tag: String) = MessageTicket.read(prefs.getString(tag, null))
+
+    fun known(route: AlertRoute, now: Long) = prefs.all.any { (key, value) ->
+        key.startsWith(MESSAGE_PREFIX) && MessageTicket.read(value as? String)?.let {
+            it.token == route.ticket && it.expires > now
+        } == true
+    }
+
+    fun resolve(api: BlissApi, route: AlertRoute, chats: List<Chat>, now: Long): Chat? = synchronized(monitor) {
+        val session = api.sessionTag()
+        if (prefs.getString("session", null) != session || !prefs.contains("binding")) return null
+        val chat = chats.singleOrNull {
+            val tag = messageTag(session, it.id)
+            mode(tag) != AlertMode.Off && ticket(tag)?.targets(route, it, now) == true
+        } ?: return null
+        val tag = messageTag(session, chat.id)
+        val old = checkNotNull(ticket(tag))
+        // Invalidate both actions together but retain the version to suppress duplicate wakes.
+        prefs.edit().putString(tag, MessageTicket("", old.version, old.expires).encode()).apply()
+        dismiss(tag)
+        chat
+    }
+
+    private fun launch(action: String) = PendingIntent.getActivity(app, 0,
+        Intent(app, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE)
+
+    private fun notice(channel: String, lifetime: Long) = Notification.Builder(app, channel)
+        .setSmallIcon(R.drawable.alert).setContentTitle("Bliss")
+        .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE)
+        .setTimeoutAfter(lifetime * 1000).setAutoCancel(true).setGroup(MESSAGE_GROUP)
+        .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+
+    // Each FCM wake may represent several conversations. Reconcile locally against server unread state.
+    fun post(api: BlissApi, data: Map<String, String>, chats: List<Chat>) = synchronized(monitor) {
+        val now = System.currentTimeMillis() / 1000
+        val session = api.sessionTag()
+        if (session != prefs.getString("session", null) || !validAlert(data, prefs.getString("binding", null), now)) return
+        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val expires = minOf(now + TTL, data.getValue("expires").toLong())
+        fun tag(chat: Chat) = messageTag(session, chat.id)
+        val candidates = alertCandidates(chats, now, chats.firstOrNull { tag(it) == visible }?.id) { mode(tag(it)) }
+        val allowed = candidates.mapTo(mutableSetOf(), ::tag)
+        val edit = prefs.edit()
+        prefs.all.keys.filter { it.startsWith(MESSAGE_PREFIX) && (ticket(it)?.expires ?: 0) <= now }.forEach { edit.remove(it) }
+        edit.apply()
+        val displayed = active().mapTo(mutableSetOf()) { it.tag }
+        for (old in displayed - allowed) manager.cancel(old, CHILD)
+        displayed.retainAll(allowed)
+        manager.cancel(1)
+        for (chat in candidates) {
+            val key = tag(chat)
+            if (ticket(key)?.version == chat.alertVersion()) continue
+            val channel = if (mode(key) == AlertMode.Quiet) QUIET_CHANNEL else "messages"
+            if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) continue
+            val ticket = MessageTicket(UUID.randomUUID().toString(), chat.alertVersion(), expires)
+            val content = if (chat.unread == 1) "New message" else "${chat.unread} unread messages"
+            val builder = notice(channel, expires - now).setContentText(content).setNumber(chat.unread)
+                .setContentIntent(launch(OPEN + ticket.token))
+            if (!chat.group) {
+                val reply = Notification.Action.Builder(null, "Reply", launch(REPLY + ticket.token))
+                if (Build.VERSION.SDK_INT >= 31) reply.setAuthenticationRequired(true)
+                builder.addAction(reply.build())
+            }
+            prefs.edit().putString(key, ticket.encode()).apply()
+            manager.notify(key, CHILD, builder.build())
+            displayed.add(key)
+        }
+        if (displayed.isNotEmpty()) {
+            val channel = if (displayed.all { mode(it) == AlertMode.Quiet }) QUIET_CHANNEL else "messages"
+            val summary = notice(channel, expires - now).setGroupSummary(true)
+                .setContentText("Unread messages").setOnlyAlertOnce(true)
+                .setContentIntent(launch(Intent.ACTION_MAIN)).build()
+            manager.notify(SUMMARY, summary)
+        } else manager.cancel(SUMMARY)
+    }
+}
+
+internal fun notificationReply(chat: Chat, entries: List<Entry>, draft: Draft?, now: Long): String? {
+    if (chat.group || !chat.alertEligible(now) || draft != null && draft != Draft()) return null
+    return entries.singleOrNull {
+        it.id == chat.incoming.toString() && !it.own && !it.deleted && !it.system && it.readable &&
+            !it.viewOnce && it.once == null && (it.expires == 0L || it.expires > now)
+    }?.id
+}

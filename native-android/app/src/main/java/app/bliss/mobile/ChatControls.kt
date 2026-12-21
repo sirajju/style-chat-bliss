@@ -2,6 +2,7 @@ package app.bliss.mobile
 
 import android.os.SystemClock
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,6 +19,10 @@ internal fun Chat.muted(now: Long) = mutedUntil == -1L || mutedUntil > now
 
 @Composable
 internal fun ChatControls(chat: Chat, model: BlissModel, inList: Boolean, close: () -> Unit) {
+    val context = LocalContext.current
+    val alerts = remember(context) { MessageAlerts(context) }
+    val tag = remember(chat.id) { model.notificationTag(chat) }
+    var mode by remember(tag) { mutableStateOf(tag?.let(alerts::mode)) }
     var durations by remember(chat.id) { mutableStateOf(false) }
     val muted = chat.muted(System.currentTimeMillis() / 1000)
     fun apply(key: String, value: Any) {
@@ -42,6 +47,20 @@ internal fun ChatControls(chat: Chat, model: BlissModel, inList: Boolean, close:
                     }
                     TextButton({ if (muted) apply("mute", 0L) else durations = true }) {
                         Text(if (muted) "Unmute notifications" else "Mute notifications")
+                    }
+                    if (!chat.self && tag != null) {
+                        HorizontalDivider()
+                        Text("Message alerts on this phone", style = MaterialTheme.typography.titleSmall)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AlertMode.entries.forEach { choice ->
+                                FilterChip(mode == choice, {
+                                    alerts.change(tag, choice)
+                                    mode = choice
+                                }, { Text(choice.label) })
+                            }
+                        }
+                        Text("Quiet uses the Quiet messages channel. These settings never override mute, archive, blocking or Android permissions.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     if (inList && (chat.marked || chat.unread == 0)) TextButton({ apply("unread", !chat.marked) }) {
                         Text(if (chat.marked) "Clear unread mark" else "Mark as unread")

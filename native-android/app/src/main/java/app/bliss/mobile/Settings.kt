@@ -198,7 +198,7 @@ private fun NotificationControls(p: Preferences, model: BlissModel, busy: Boolea
         allowed = Alerts.allowed(context)
     }
     var blocked by remember { mutableStateOf(emptySet<String>()) }
-    val channels = listOf("messages" to "Messages", "calls" to "Incoming calls", "active-audio" to "Ongoing calls")
+    val channels = listOf("messages" to "Messages", QUIET_CHANNEL to "Quiet messages", "calls" to "Incoming calls", "active-audio" to "Ongoing calls")
     LifecycleResumeEffect(context) {
         Alerts(context).channels()
         allowed = Alerts.allowed(context)

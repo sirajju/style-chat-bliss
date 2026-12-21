@@ -51,12 +51,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) model.receiveShare(intent, this)
+        if (savedInstanceState == null) {
+            model.receiveAlert(intent.action)
+            model.receiveShare(intent, this)
+        }
         lock.protect()
         enableEdgeToEdge()
         setContent {
@@ -94,6 +98,25 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant = Color(BlissTokens.LightColors.mutedForeground)
             )
             val screen by model.screen.collectAsStateWithLifecycle()
+            val route by model.pendingAlert.collectAsStateWithLifecycle()
+            LaunchedEffect(route, screen.account, screen.busy, lock.locked) {
+                val pending = route ?: return@LaunchedEffect
+                if (screen.account == null || screen.busy || lock.locked) return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.openAlert(pending) }
+            }
+            DisposableEffect(screen.selected?.id, screen.account, lock.locked) {
+                val alerts = MessageAlerts(this@MainActivity)
+                val tag = screen.selected?.takeUnless { lock.locked }?.let(model::notificationTag)
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> alerts.foreground(tag)
+                        Lifecycle.Event.ON_PAUSE -> alerts.foreground(null)
+                        else -> Unit
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer); alerts.foreground(null) }
+            }
             LaunchedEffect(screen.account, screen.server, lock.locked) {
                 if (lock.locked) return@LaunchedEffect
                 val user = screen.account ?: return@LaunchedEffect
@@ -140,7 +163,7 @@ class MainActivity : ComponentActivity() {
                                 Page.Profile -> ProfileScreen(screen, model)
                                 Page.Backup -> BackupScreen(screen, model)
                                 Page.Updates -> UpdatesScreen(screen, model)
-                                Page.History -> History(screen, model)
+                                Page.History -> key(screen.selected?.id) { History(screen, model) }
                                 else -> Access(screen, model)
                             }
                         }

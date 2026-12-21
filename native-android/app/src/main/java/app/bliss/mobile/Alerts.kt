@@ -31,8 +31,8 @@ internal class Alerts(private val context: Context) {
     fun matches(api: BlissApi, binding: String) = binding.isNotBlank() &&
         binding == prefs.getString("binding", null) && api.sessionTag() == prefs.getString("session", null)
 
-    fun clear() {
-        prefs.edit().clear().apply()
+    fun clear(signOut: Boolean = true) {
+        MessageAlerts(context).clear(signOut)
         AlertRefreshJob.cancel(context)
         manager.cancel(1)
         manager.cancel(2)
@@ -43,7 +43,7 @@ internal class Alerts(private val context: Context) {
 
     fun toggle(api: BlissApi, enabled: Boolean) {
         if (!enabled) {
-            clear()
+            clear(signOut = false)
             api.unregister()
             return
         }
@@ -53,6 +53,7 @@ internal class Alerts(private val context: Context) {
             catch (_: Exception) { throw MessagingError("Cannot register alerts. Check Google Play services.") }
         val binding = UUID.randomUUID().toString()
         api.register(token, binding, false)
+        MessageAlerts(context).clear(signOut = false)
         check(prefs.edit().putString("binding", binding).putString("session", api.sessionTag()).commit())
         AlertRefreshJob.cancel(context)
         messaging.isAutoInitEnabled = true
@@ -83,18 +84,19 @@ internal class Alerts(private val context: Context) {
     fun channels() {
         manager.createNotificationChannels(listOf(
             NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_DEFAULT),
+            MessageAlerts.quietChannel(),
             NotificationChannel("calls", "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel("active-audio", "Ongoing calls", NotificationManager.IMPORTANCE_LOW)
         ))
     }
 
     fun preview(channel: String): Boolean {
-        require(channel == "calls" || channel == "messages")
+        require(channel in setOf("calls", "messages", QUIET_CHANNEL))
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!allowed(context) || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE)
             return false
-        val label = if (channel == "calls") "Incoming calls" else "Messages"
+        val label = manager.getNotificationChannel(channel)?.name ?: return false
         val sample = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.alert).setContentTitle("Bliss · $label")
             .setContentText("Local notification test").setTimeoutAfter(15_000L)
@@ -105,12 +107,25 @@ internal class Alerts(private val context: Context) {
 
     fun show(data: Map<String, String>) {
         val now = System.currentTimeMillis() / 1000
-        if (!validAlert(data, prefs.getString("binding", null), now) || session() == null) return
+        if (!validAlert(data, prefs.getString("binding", null), now)) return
+        val api = session() ?: return
         val call = data["kind"] == "call"
         val id = if (call) 2 else 1
         val channel = if (call) "calls" else "messages"
         if (!allowed(context)) return
         channels()
+        if (!call) {
+            val messages = MessageAlerts(context)
+            try {
+                val chats = api.alertChats()
+                messages.post(api, data, chats)
+                return
+            } catch (_: ApiFailure) { return }
+            catch (_: java.io.IOException) {
+                // Keep the original generic wake on a network outage only when no local filter could be bypassed.
+                if (!messages.allowFallback() || !api.hasSession()) return
+            }
+        }
         if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
         val open = PendingIntent.getActivity(context, id,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -121,6 +136,7 @@ internal class Alerts(private val context: Context) {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open)
         if (call) notification.setCategory(Notification.CATEGORY_CALL)
             .setTimeoutAfter((data.getValue("expires").toLong() - now).coerceAtMost(60) * 1000)
+        else notification.setTimeoutAfter((data.getValue("expires").toLong() - now).coerceAtMost(300) * 1000)
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (validAlert(data, prefs.getString("binding", null), System.currentTimeMillis() / 1000))
