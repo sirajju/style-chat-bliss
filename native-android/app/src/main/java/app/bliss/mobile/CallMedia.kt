@@ -135,7 +135,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         pending.clear()
     }
 
-    fun mute(value: Boolean) { sound?.setEnabled(!value) }
+    fun mute(value: Boolean) = sound?.setEnabled(!value) == true
     @Suppress("DEPRECATION")
     fun speaker(value: Boolean) {
         if (Build.VERSION.SDK_INT >= 31) {

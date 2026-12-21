@@ -33,8 +33,11 @@ internal class Alerts(private val context: Context) {
 
     fun clear() {
         prefs.edit().clear().apply()
+        AlertRefreshJob.cancel(context)
         manager.cancel(1)
         manager.cancel(2)
+        manager.cancel(4)
+        manager.cancel(5)
         if (configured(context)) FirebaseMessaging.getInstance().isAutoInitEnabled = false
     }
 
@@ -51,6 +54,7 @@ internal class Alerts(private val context: Context) {
         val binding = UUID.randomUUID().toString()
         api.register(token, binding, false)
         check(prefs.edit().putString("binding", binding).putString("session", api.sessionTag()).commit())
+        AlertRefreshJob.cancel(context)
         messaging.isAutoInitEnabled = true
     }
 
@@ -67,9 +71,36 @@ internal class Alerts(private val context: Context) {
         return api.takeIf { it.hasSession() && it.sessionTag() == prefs.getString("session", null) }
     }
 
-    fun refresh(token: String) {
+    fun refresh(ticket: String) {
         val binding = prefs.getString("binding", null) ?: return
-        session()?.register(token, binding, true)
+        if (prefs.getString("refresh", null) != ticket) return
+        val api = session() ?: throw java.io.IOException("Session unavailable")
+        val token = Tasks.await(FirebaseMessaging.getInstance().token, 25, TimeUnit.SECONDS)
+        if (prefs.getString("refresh", null) == ticket && matches(api, binding))
+            api.register(token, binding, true)
+    }
+
+    fun channels() {
+        manager.createNotificationChannels(listOf(
+            NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel("calls", "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel("active-audio", "Ongoing calls", NotificationManager.IMPORTANCE_LOW)
+        ))
+    }
+
+    fun preview(channel: String): Boolean {
+        require(channel == "calls" || channel == "messages")
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        if (!allowed(context) || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE)
+            return false
+        val label = if (channel == "calls") "Incoming calls" else "Messages"
+        val sample = Notification.Builder(context, channel)
+            .setSmallIcon(R.drawable.alert).setContentTitle("Bliss · $label")
+            .setContentText("Local notification test").setTimeoutAfter(15_000L)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).build()
+        manager.notify(if (channel == "calls") 5 else 4, sample)
+        return true
     }
 
     fun show(data: Map<String, String>) {
@@ -78,8 +109,9 @@ internal class Alerts(private val context: Context) {
         val call = data["kind"] == "call"
         val id = if (call) 2 else 1
         val channel = if (call) "calls" else "messages"
-        manager.createNotificationChannel(NotificationChannel(channel, if (call) "Incoming calls" else "Messages",
-            if (call) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT))
+        if (!allowed(context)) return
+        channels()
+        if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
         val open = PendingIntent.getActivity(context, id,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -97,6 +129,6 @@ internal class Alerts(private val context: Context) {
 }
 
 class BlissMessagingService : FirebaseMessagingService() {
-    override fun onNewToken(token: String) { runCatching { Alerts(this).refresh(token) } }
+    override fun onNewToken(token: String) { AlertRefreshJob.enqueue(this) }
     override fun onMessageReceived(message: RemoteMessage) { runCatching { Alerts(this).show(message.data) } }
 }

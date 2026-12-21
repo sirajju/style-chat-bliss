@@ -49,6 +49,20 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     private var ignored: String? = null
     private var visible = false
     var muted by mutableStateOf(false)
+        private set
+
+    fun setMicrophoneMuted(value: Boolean) {
+        val id = call?.id ?: return
+        val engine = media ?: return
+        if (muted == value) return
+        if (!runCatching { engine.mute(value) }.getOrDefault(false)) {
+            finish("Could not change microphone state. Call ended.")
+            return
+        }
+        muted = value
+        OngoingCall.updateMute(context, id, value)
+    }
+
     var speaker by mutableStateOf(false)
 
     fun visibility(show: Boolean) {
@@ -136,7 +150,9 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
             muted = false
             speaker = current.video
             engine.start(servers)
-            OngoingCall.start(context, current.id) { if (epoch == generation) finish() }
+            OngoingCall.start(context, current.id, mute = {
+                if (epoch == generation) setMicrophoneMuted(true)
+            }) { if (epoch == generation) finish() }
             if (caller) {
                 val offer = engine.describe(true)
                 if (epoch != generation) return
@@ -285,7 +301,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
                         val muted = session.muted
                         val speaker = session.speaker
                         Row {
-                            TextButton({ session.muted = !muted; media.mute(!muted) }) { Text(if (muted) "Unmute" else "Mute") }
+                            TextButton({ session.setMicrophoneMuted(!muted) }) { Text(if (muted) "Unmute" else "Mute") }
                             if (android.os.Build.VERSION.SDK_INT >= 31) AudioRoutes(media)
                             else TextButton({ session.speaker = !speaker; media.speaker(!speaker) }) { Text(if (speaker) "Earpiece" else "Speaker") }
                             if (call?.video == true) TextButton(media::flip) { Text("Flip") }

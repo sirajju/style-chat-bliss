@@ -1,6 +1,11 @@
 package app.bliss.mobile
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.SharedPreferences
+import android.provider.Settings
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -89,10 +94,9 @@ private fun Toggle(label: String, checked: Boolean, enabled: Boolean, change: (B
 internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
     val p = checkNotNull(s.preferences)
     val context = LocalContext.current
-    var denied by remember { mutableStateOf(false) }
+
     var removing by remember { mutableStateOf<LinkedDevice?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied = !granted
         if (granted) model.alerts(true)
     }
     Title("Privacy & devices", s, model, model::preferences)
@@ -147,9 +151,10 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
         Text(when {
             !configured -> "This build has no Firebase configuration. Keep Bliss open for incoming calls."
             !p.pushAvailable -> "Background alerts are disabled on this server."
-            denied || p.pushEnabled && !Alerts.allowed(context) -> "Allow notifications in Android settings."
             else -> "Message and call alerts hide names and message contents."
         }, style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider(Modifier.padding(vertical = 16.dp))
+        NotificationControls(p, model, s.busy)
         HorizontalDivider(Modifier.padding(vertical = 16.dp))
         Text("Linked encryption devices", style = MaterialTheme.typography.titleMedium)
         Text("Unlinking stops future encryption for a device. It does not sign it out or erase past messages.",
@@ -176,5 +181,78 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
             text = { Text("Device ending in ${device.id.takeLast(8)} will lose access to new encrypted messages. Safety numbers will change.") },
             confirmButton = { TextButton({ removing = null; model.revoke(device) }) { Text("Unlink") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun NotificationControls(p: Preferences, model: BlissModel, busy: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("alerts", 0) }
+    val manager = remember(context) { context.getSystemService(NotificationManager::class.java)!! }
+    var allowed by remember { mutableStateOf(Alerts.allowed(context)) }
+    var refresh by remember { mutableStateOf<String?>(null) }
+    var sample by remember { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        allowed = Alerts.allowed(context)
+    }
+    var blocked by remember { mutableStateOf(emptySet<String>()) }
+    val channels = listOf("messages" to "Messages", "calls" to "Incoming calls", "active-audio" to "Ongoing calls")
+    LifecycleResumeEffect(context) {
+        Alerts(context).channels()
+        allowed = Alerts.allowed(context)
+        blocked = channels.map { it.first }.filter {
+            manager.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE
+        }.toSet()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            refresh = prefs.getString("refresh", null)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        refresh = prefs.getString("refresh", null)
+        onPauseOrDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    fun open(channel: String? = null) {
+        val app = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        val intent = if (channel == null) app else Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+        runCatching { context.startActivity(intent) }.onFailure {
+            runCatching { context.startActivity(app) }
+        }
+    }
+    Text("Android notifications", style = MaterialTheme.typography.titleMedium)
+    if (!allowed) {
+        Text("Notifications are off. Allow them to see alerts and ongoing call controls.",
+            style = MaterialTheme.typography.bodySmall)
+        if (Build.VERSION.SDK_INT >= 33) {
+            TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
+        }
+        TextButton({ open() }) { Text("Open notification settings") }
+    } else {
+        Text("Tap a channel to change its settings. Tests run on this phone only and may play a sound.",
+            style = MaterialTheme.typography.bodySmall)
+        channels.forEach { (id, label) ->
+            Row(Modifier.fillMaxWidth().clickable { open(id) }.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f))
+                if (id != "active-audio" && id !in blocked) TextButton({
+                    sample = if (runCatching { Alerts(context).preview(id) }.getOrDefault(false))
+                        "Check the notification shade for the $label test. It clears after 15 seconds."
+                    else "Test unavailable. Check Android notification settings."
+                }) { Text("Test") }
+                Text(if (id in blocked) "Off" else "Allowed", color = if (id in blocked)
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+    sample?.let { result ->
+        Text(result, style = MaterialTheme.typography.bodySmall)
+        LaunchedEffect(result) { delay(15_000); sample = null }
+    }
+    if (p.pushEnabled && refresh != null) {
+        Text(if (refresh == "failed") "Could not refresh alert registration. Register again to restore alerts."
+            else "Alert registration update pending. Android will retry with a network connection.",
+            style = MaterialTheme.typography.bodySmall)
+        if (allowed && p.pushAvailable && Alerts.configured(context))
+            TextButton({ model.alerts(true) }, enabled = !busy) { Text("Register again") }
     }
 }

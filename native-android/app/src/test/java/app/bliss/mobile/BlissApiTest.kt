@@ -473,4 +473,40 @@ class BlissApiTest {
         assertEquals("POST",server.takeRequest().method)
         assertEquals("GET",server.takeRequest().method)
     }
+
+    @Test fun refreshRetriesOnlyTemporaryFailuresWithinWindow() {
+        for (code in listOf(408,429,500,503,504))
+            assertTrue(retryAlertRefresh(ApiFailure(code,""),1,2))
+        for (code in listOf(400,401,403,404,409))
+            assertFalse(retryAlertRefresh(ApiFailure(code,""),1,2))
+        assertTrue(retryAlertRefresh(java.io.IOException(),1,2))
+        assertTrue(retryAlertRefresh(java.util.concurrent.TimeoutException(),1,2))
+        assertFalse(retryAlertRefresh(java.io.IOException(),2,2))
+        assertFalse(retryAlertRefresh(IllegalStateException(),1,2))
+    }
+
+    @Test fun tokenRotationUsesRefreshAndDoesNotReenrolOnConflict() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"PUSH_NOT_ENROLLED"}"""))
+        val failure = assertThrows(ApiFailure::class.java) { api.register("rotated","binding",true) }
+        assertFalse(retryAlertRefresh(failure,1,2))
+        val sent = server.takeRequest()
+        assertEquals("/api/android/push",sent.path)
+        assertEquals("PUT",sent.method)
+        val data = org.json.JSONObject(sent.body.readUtf8())
+        assertEquals("binding",data.getString("binding"))
+        assertEquals("rotated",data.getString("token"))
+        assertTrue(data.getBoolean("refresh"))
+        assertEquals(1,server.requestCount)
+    }
+
+    @Test fun notificationActionsRequireLiveOwnerAndCannotUnmute() {
+        assertEquals("mute",callControl("mute","a","a","a",false))
+        assertEquals("end",callControl("end","a","a","a",true))
+        assertNull(callControl("mute","a","a","a",true))
+        assertNull(callControl("unmute","a","a","a",true))
+        assertNull(callControl("end","old","a","a",false))
+        assertNull(callControl("end","a","a",null,false))
+        assertNull(callControl("mute","a","b","a",false))
+        assertNull(callControl("end",null,null,null,false))
+    }
 }

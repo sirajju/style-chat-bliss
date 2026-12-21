@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N12 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N13 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,13 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N13 features and device checks
+
+- Open **More → Privacy & devices → Android notifications**. Grant notification permission and tap a channel to change its sound or visibility. Return to Bliss to see the updated status. **Allowed** means Android permits the channel. Remote delivery still requires Firebase and server enrollment.
+- Tap **Test** beside Messages or Incoming calls. Each local sample clears after 15 seconds. Test with the channel blocked and with Android notification permission denied. These samples work without Firebase and do not exercise network delivery.
+- In a Firebase-configured build, opt in to **Background alerts** and check token rotation during a loss of connectivity. Android schedules a network job with exponential backoff for temporary errors. The retry window lasts one day. The job stores an opaque ticket and deadline, then reads the current token when it runs. A rejected registration requires manual enrollment. Check **Register again**, sign-out, reboot, switching accounts and turning off alerts while a retry is pending.
+- Connect a call, leave the app and check the elapsed timer. **Mute** should silence the microphone and disappear from the notification. Return to Bliss and unlock to unmute. Verify that **End call** works in both states and that controls from an earlier call cannot affect a later one.
 
 ## N12 features and device checks
 
