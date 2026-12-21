@@ -20,7 +20,7 @@ data class CachedChat(val id: String, val name: String, val saved: Long, val ent
 
 internal fun offlineEntries(entries: List<Entry>) = entries.filter {
     it.readable && !it.recovered && !it.deleted && !it.system && it.expires == 0L &&
-        it.once == null && it.card == null && it.media == null && it.text.isNotBlank() && it.text.toByteArray().size <= 4096
+        !it.viewOnce && it.legacy == null && it.once == null && it.card == null && it.media == null && it.text.isNotBlank() && it.text.toByteArray().size <= 4096
 }.takeLast(50)
 
 // Keep only the minimum fields needed for a read-only transcript.
@@ -71,10 +71,25 @@ internal class OfflineCache(private val context: Context) {
     }
 }
 
+internal fun List<CachedChat>.searchOffline(query: String): List<CachedChat> {
+    val term = query.trim()
+    if (term.isEmpty()) return this
+    return mapNotNull { chat ->
+        val matches = chat.entries.filter { it.text.contains(term, ignoreCase = true) }
+        when {
+            matches.isNotEmpty() -> chat.copy(entries = matches)
+            chat.name.contains(term, ignoreCase = true) -> chat
+            else -> null
+        }
+    }
+}
+
 @Composable
 internal fun OfflineScreen(s: Screen, model: BlissModel) {
     var selected by remember { mutableStateOf<String?>(null) }
-    val chat = s.cached.find { it.id == selected }
+    var query by remember { mutableStateOf("") }
+    val results = remember(s.cached, query) { s.cached.searchOffline(query) }
+    val chat = results.find { it.id == selected }
     fun back() {
         if (chat != null) selected = null
         else if (s.account != null) model.navigate(Page.Chats) else model.refresh()
@@ -90,18 +105,29 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     if (s.account == null) TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out and erase copies") }
     if (chat == null) {
         if (s.cached.isEmpty()) Text("Enable offline history in Privacy & devices, then open a chat to save recent text.", Modifier.padding(16.dp))
+        if (s.cached.isNotEmpty()) OutlinedTextField(query, { query = it.take(150) },
+            label = { Text("Search saved chats and text") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Clear") } })
+        if (s.cached.isNotEmpty() && results.isEmpty()) Text("No saved matches.", Modifier.padding(16.dp))
         LazyColumn {
-            items(s.cached, key = { it.id }) { row ->
+            items(results, key = { it.id }) { row ->
                 ListItem(headlineContent = { Text(row.name) },
-                    supportingContent = { Text(DateFormat.getDateTimeInstance().format(Date(row.saved))) },
+                    supportingContent = {
+                        Text(DateFormat.getDateTimeInstance().format(Date(row.saved)))
+                        if (query.isNotBlank()) Text("${row.entries.size} saved messages shown")
+                    },
                     modifier = Modifier.clickable { selected = row.id })
             }
         }
-    } else LazyColumn(reverseLayout = true) {
-        items(chat.entries.asReversed(), key = { it.id }) {
-            ListItem(headlineContent = { Text(it.text) }, overlineContent = {
-                Text((if (it.own) "You" else chat.name) + " · " + DateFormat.getDateTimeInstance().format(Date(it.timestamp * 1000)))
-            })
+    } else {
+        if (query.isNotBlank()) Text("Showing results for “$query”", Modifier.padding(12.dp), maxLines = 2)
+        LazyColumn(reverseLayout = true) {
+            items(chat.entries.asReversed(), key = { it.id }) {
+                ListItem(headlineContent = { Text(it.text) }, overlineContent = {
+                    Text((if (it.own) "You" else chat.name) + " · " + DateFormat.getDateTimeInstance().format(Date(it.timestamp * 1000)))
+                })
+            }
         }
     }
 }

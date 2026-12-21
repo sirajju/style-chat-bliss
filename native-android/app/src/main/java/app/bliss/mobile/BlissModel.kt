@@ -63,6 +63,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private val queue = DeliveryQueue(app)
     internal val outbox = queue.items
+    internal val deliveryWaits = MutableStateFlow<Map<String, Int>>(emptyMap())
+    internal val deliveryOffline = MutableStateFlow(false)
     internal val reminders = MutableStateFlow<List<Reminder>>(emptyList())
     internal val outboxEnabled = MutableStateFlow(false)
     internal val scheduledEnabled = MutableStateFlow(false)
@@ -225,14 +227,26 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     suspend fun deliveryLoop(account: Account) = withContext(Dispatchers.IO) {
         val service = api ?: return@withContext
         var refreshAt = 0L
-        var retryAt = 0L
-        var backoff = 5000L
-        while (state.value.account == account && api === service) {
+        val retries = DeliveryRetries()
+        val network = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)
+        var previousNetwork = network?.activeNetwork
+        var refresh: kotlinx.coroutines.Job? = null
+        while (isActive && state.value.account == account && api === service) {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (now >= refreshAt && !state.value.busy) {
+            // A LAN server can be reachable without validated public internet.
+            val active = network?.activeNetwork
+            deliveryOffline.value = network != null && active == null
+            val changed = active != previousNetwork
+            previousNetwork = active
+            if (deliveryOffline.value) {
+                delay(1500)
+                continue
+            }
+            if (changed) refreshAt = 0L
+            if (now >= refreshAt && !state.value.busy && refresh?.isActive != true) {
                 refreshAt = now + 60000
                 val client = runCatching { service.snapshot() }.getOrNull()
-                if (client != null) {
+                if (client != null) refresh = launch {
                     val job = kotlinx.coroutines.currentCoroutineContext()
                     fun current() = job.isActive && api === service && state.value.account == account
                     val previous = reminders.value
@@ -245,15 +259,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     runCatching { client.capability("scheduled") }.onSuccess { if (current()) scheduledEnabled.value = it }
                 }
             }
-            if (!state.value.busy && outbox.value.isNotEmpty() && now >= retryAt) {
+            val waiting = retries.waits(outbox.value, now, changed)
+            deliveryWaits.value = waiting
+            if (!state.value.busy && outbox.value.isNotEmpty()) {
                 access.withLock {
                     if (api !== service || state.value.account != account || state.value.busy) return@withLock
-                    val item = outbox.value.nextDelivery()
+                    val item = outbox.value.nextDelivery { it.id !in waiting }
                         ?: return@withLock
                     try {
                         val outcome = queue.deliver(service, account.id, deviceKeys(), item)
                         queue.replace(item, null)
-                        backoff = 5000
                         if (item.status == "Cancelling") state.update {
                             it.copy(notice = if (outcome == "sent") "Message was already sent." else "Queued message cancelled.")
                         }
@@ -267,15 +282,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                         if (item.status != "Cancelling" && (e is MessagingError ||
                                 e is ApiFailure && e.status in listOf(400, 403, 404, 409))) {
                             runCatching { queue.replace(item, item.marked("Needs review")) }
-                                .onFailure { retryAt = now + 60000 }
+                                .onFailure { retries.failed(item, android.os.SystemClock.elapsedRealtime()) }
                         } else {
-                            retryAt = now + backoff
-                            backoff = minOf(backoff * 2, 60000L)
+                            retries.failed(item, android.os.SystemClock.elapsedRealtime())
                         }
                     }
                 }
             }
-            delay(2500)
+            delay(if (outbox.value.isEmpty()) 2500 else 1000)
         }
     }
 
@@ -1042,6 +1056,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private fun clearPrivateState() {
         pendingAlert.value = null
         queue.clear()
+        deliveryWaits.value = emptyMap()
+        deliveryOffline.value = false
         recentDirectory = null
         reminders.value = emptyList()
         scheduledEnabled.value = false

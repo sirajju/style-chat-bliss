@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N18 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N19 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,20 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N19 offline search and delivery recovery
+
+**Offline history** now searches saved chat names and text locally. Select a result to read matching messages. If only the chat name matches, the entire saved transcript appears. Clear the search to browse all saved chats. Copies remain read-only and may be stale. This uses the existing opt-in snapshot limits and stores no search index.
+
+**More → Outbox** shows network waits, retry countdowns and messages waiting for an earlier send. Each operation waits 5, 10, 20, 40 and then up to 60 seconds between transient failures. Other chats can proceed during the wait. Changing networks resets the delays. Cancellation takes priority and persists until confirmed. An uncertain send checks its original operation ID before another attempt. A changed recipient set still requires review. Only explicitly queued encrypted direct text uses this feature. Keep the experimental server capability disabled outside isolated testing.
+
+**Attachments** can recover from one interrupted encrypted download when the server supplied a strong ETag and some ciphertext arrived. Bliss requests the remaining bytes using Range and If-Range. A full response replaces the partial copy. A partial response must match the validator and byte range. The complete file must authenticate before use. Partial bytes stay in memory. Closing the process loses progress. Uploads, view-once content, status media and legacy files do not use this recovery path.
+
+### Device checks
+
+1. On a separate test server with the outbox capability enabled, queue two texts in one approved chat and one in another. Interrupt the first submission after server acceptance. Check message order and single delivery. Cancel during a retry delay. Switch Wi-Fi networks and verify prompt retry. Check that locking the app stops new delivery attempts.
+2. Download an encrypted attachment over an interrupted connection. Compare the saved bytes with the original. Delete the message on the other device before the range request and confirm no plaintext opens. Try a server that ignores Range.
+3. Enable offline history, open a direct chat and restart in airplane mode with a valid session. Search for text and names, clear the search, reconnect and check edits and deletions after refreshing the chat. Verify sign-out erases the local queue and copies.
 
 ## N18 call recovery and routing
 
