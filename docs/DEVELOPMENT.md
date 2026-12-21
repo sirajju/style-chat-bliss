@@ -504,3 +504,9 @@ Clean debug build on JDK 17 and Android SDK 35 passed 90 Android JVM tests. Elev
 Built on N20 (`f2d70c0`) in `native-android/`. An explicit foreground search reads authenticated history in batches and matches words on the phone. Search supports sender, local date and archive filters. Results contain bounded excerpts, live in memory and are checked again when opening a message. The client uses the existing conversation loader's limit of 1,000 recent messages per chat. No persistent index, server changes, new permissions or deployment.
 
 Clean debug build on JDK 17 and SDK 35 passed 99 Android JVM tests, including HTTPS request checks, cancellation, result ordering, visibility and local date boundaries. Four Go history, search, encryption and expiry checks and two web local-search tests passed. Verified version 0.21-n21 and debug signing continuity with N20. Physical app lock, cross-account and cross-device checks remain pending. See [N21 device checks](../native-android/README.md#n21-cross-chat-search).
+
+## N22 — Mobile web UI alignment
+
+Built on N21 (`6b31824`) on development. Reworked access, conversations, the composer, chat and attachment menus, starred messages, profile, settings and calls in Compose using the mobile web components. Registration preserves separate first and last names through verification. The APK uses the original Bliss paths and Lucide vectors. No server, PWA or Capacitor changes.
+
+Clean JDK 17 / SDK 35 debug build passed 104 JVM tests. All 17 selected Node checks passed across native artwork, chat dates, chat polish, mobile entry, switching and self chat. Verified the v2 signature and matching N21 certificate for Bliss Dev 0.22-n22 (22). No Firebase configuration or Android device was available. The [screen comparison checklist](../native-android/README.md#visual-acceptance-still-pending) tracks outstanding visual and device verification. This build does not establish full parity.

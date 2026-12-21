@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
@@ -80,7 +82,7 @@ internal fun SharePicker(s: Screen, model: BlissModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
+internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
     val context = LocalContext.current
     val directory = File(context.cacheDir, "capture")
     var name by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
@@ -110,32 +112,37 @@ internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, card: (S
     }
     if (error.isNotEmpty()) AlertDialog(onDismissRequest = { error = "" }, text = { Text(error) },
         confirmButton = { TextButton({ error = "" }) { Text("OK") } })
-    if (open) ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
-            Text("Attach to ${chat.name}", style = MaterialTheme.typography.titleLarge, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Text("One file up to 25 MiB", style = MaterialTheme.typography.bodySmall)
-            AttachmentChoice("Camera", "Take a photo") {
-                close()
-                if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) take()
-                else permission.launch(Manifest.permission.CAMERA)
-            }
-            AttachmentChoice("Gallery", "Photos and videos") { close(); choose(arrayOf("image/*", "video/*")) }
-            AttachmentChoice("Audio", "Music and recordings") { close(); choose(arrayOf("audio/*")) }
-            AttachmentChoice("Contact", "Choose details to share") { close(); card("contact") }
-            AttachmentChoice("Location", "Share once") { close(); card("location") }
-            AttachmentChoice("Document", "Browse all files") { close(); choose(arrayOf("*/*")) }
-        }
+    return {
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) take()
+        else permission.launch(Manifest.permission.CAMERA)
     }
 }
 
 @Composable
-private fun AttachmentChoice(label: String, detail: String, choose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = choose).padding(vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.titleMedium)
-        Text(detail, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
+internal fun AttachPicker(camera: () -> Unit, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
+    DropdownMenu(true, close, Modifier.width(208.dp), shape = RoundedCornerShape(16.dp),
+        containerColor = webCard, border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+        AttachmentChoice("Photos & Videos", R.drawable.ic_image, Color(0xffa855f7)) {
+            close()
+            choose(arrayOf("image/*", "video/*"))
+        }
+        AttachmentChoice("Camera", R.drawable.ic_camera, Color(0xff0f766e)) { close(); camera() }
+        AttachmentChoice("Document", R.drawable.ic_filetext, Color(0xff3b82f6)) { close(); choose(arrayOf("*/*")) }
+        AttachmentChoice("Audio", R.drawable.ic_mic, Color(0xffef4444)) { close(); choose(arrayOf("audio/*")) }
+        AttachmentChoice("Contact", R.drawable.ic_user, Color(0xff2563eb)) { close(); card("contact") }
+        AttachmentChoice("Location", R.drawable.ic_mappin, Color(0xff059669)) { close(); card("location") }
+    }
+}
+
+@Composable
+private fun AttachmentChoice(label: String, icon: Int, color: Color, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(RoundedCornerShape(12.dp))
+        .clickable(onClick = choose).padding(8.dp, 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(icon, size = 16, color = Color.White)
+        }
+        Text(label, style = webType.labelLarge)
     }
 }
 

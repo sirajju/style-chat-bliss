@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N21 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N22 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -17,23 +17,43 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 
 1. Launch **Bliss Dev**. Enter the server's HTTPS origin, including any nonstandard port. Use a name covered by a certificate Android trusts. The app adds `/api`. An untrusted LAN certificate will fail validation.
 2. Sign in or register. Servers configured for email verification prompt for a code. **Forgot password?** supports email codes and saved recovery codes.
-3. Choose **New** and enter a contact email or select **Message yourself**. Open **Review encryption**, then **Link phone**. Linking registers a new pair of public keys. Private keys stay in Android Keystore. This changes the safety number on other clients.
+3. Tap the **+** button and enter a contact email or select **Message yourself**. Open **Review encryption**, then **Link phone**. Linking registers a new pair of public keys. Private keys stay in Android Keystore. This changes the safety number on other clients.
 4. Compare the safety number with your contact over a separate channel before approving. Changes to the active device list pause sends until reviewed again. Tap a message to reply or react. Message text is encrypted. Reaction emoji and reply IDs are visible to the server.
 5. For older history, open **More → Encryption and devices** and **Unlock older messages**. Enter an existing 24-character encryption recovery key locally. Only messages addressed to that key can be unlocked. The unlocked key and drafts are held in memory until logout or process exit. Device identity and approvals persist per server and account.
 6. Select **Attach** to send one photo, video or file up to 25 MiB with an optional caption. Use **View photo** for an in-memory preview or **Save file** to export a decrypted copy to a destination you choose. Saved copies remain there after logout or message expiry.
 7. Scroll up and tap **Load earlier messages** for another 100 messages. Direct chats acknowledge the latest readable incoming message when visible in the foreground. The server applies the account’s read receipt preference.
-8. Open **Profile** to update the name, about, phone, location and photo. **Save** updates the server. Profile data follows server visibility rules and is separate from encrypted messages. System, Light and Dark apply immediately on this phone. Sign out is available here and in the chat list’s **More** menu.
-9. Use **Voice** with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after five minutes. Supported audio plays inline and video opens full screen after the complete file authenticates.
+8. Open **Profile → Edit profile** to update the name, about, phone, location and photo. **Save** updates the server. Profile data follows server visibility rules and is separate from encrypted messages. System, Light and Dark apply immediately on this phone. Sign out is available here and in the chat list’s **More** menu.
+9. Tap the microphone with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after five minutes. Supported audio plays inline and video opens full screen after the complete file authenticates.
 10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward selected readable, non-disappearing texts and attachments between approved direct chats, groups and personal notes.
 11. In a direct conversation open **More** → **Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and choose **More → Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
-12. Open **More** → **Privacy & devices** to set presence, photo and profile visibility, read receipts and background alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
+12. Open **Settings → Privacy** for presence, photo and profile visibility and read receipts. Use **Settings → Notifications** for alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N22 mobile UI
+
+Use the mobile layout on the development branch as the reference for Compose. The web app uses the same Bliss mark in `src/components/BlissLogo.tsx`. To refresh the licensed Lucide vectors after a web dependency update, run `node scripts/native-ui-icons.cjs` and `node --test tests/native-ui.test.mjs` at the repository root. The checked-in XML and license ship with Android. Gradle does not need Node.
+
+The gear opens Settings. The star opens starred messages, the bell opens reminders and the arrows switch conversations. Use the avatar for Profile. In a conversation the three-dot button opens More. The phone and video buttons each require confirmation. Use the paperclip for attachments.
+
+### Visual acceptance still pending
+
+Compare the same test account and messages in mobile web and Android at 320, 360 and 390 logical pixels in both themes. Match font scale first and exclude system bars. Check the following against the React components before declaring parity.
+
+| Area | Reference | Compare |
+| --- | --- | --- |
+| Access | AuthLayout, Login, Register, ForgotPassword | Server entry, field and label spacing, keyboard, errors and code entry |
+| Chats | SidebarHeader, AppSidebar, ChatItem, EmptyState | Empty, long names, unread, drafts, archived, search, menu and new chat |
+| Messages | ChatHeader, MessagesArea, MessageBubble, EnhancedMessageInput | Direct, group and self chats, grouped and multiline bubbles, reply, attachments and keyboard |
+| Account | SettingsPanel, Profile, starred messages | Navigation, avatar, editing and cancel, empty and populated lists |
+| Calls | VideoCall | Incoming and connected calls, video surfaces, controls and landscape |
+
+N22 is a partial visual migration. The sparkles button opens chat appearance. Per-message effects are still missing. Security prompts, secondary dialogs, group management, backup, status, offline history and device settings still use native layouts. Android requires server selection, device approval and permission prompts. The tests cover behavior and source artwork, not rendered screenshots.
+
 ## N21 cross-chat search
 
-Tap **Messages** in the chat search field or choose **More → Search messages**. Enter words and tap **Search**. The app fetches history and device directories over the signed-in connection. It matches words on the phone across readable messages, captions, encrypted filenames and contact or location card fields. Search terms stay on the phone. This flow creates no persistent search index and downloads no attachment bodies. For saved copies without a connection, use **Offline history**.
+Type in **Search conversations** and tap **Search messages**, or choose **Settings → Local search**. Enter words and tap **Search**. The app fetches history and device directories over the signed-in connection. It matches words on the phone across readable messages, captions, encrypted filenames and contact or location card fields. Search terms stay on the phone. This flow creates no persistent search index and downloads no attachment bodies. For saved copies without a connection, use **Offline history**.
 
 - **Filters** lets you choose your own messages or messages from others, enter a sender name and narrow results to today or the last 7 or 30 calendar days in the local time zone. Archived chats are excluded unless explicitly included.
 - Each batch checks up to eight chats, one page of up to 100 messages each. **Search more history** visits remaining chats before older pages. The limit is ten pages per chat and 200 displayed message results. Exact phrases rank first, then newer matches. A separate row shows up to five matching chat names.
@@ -52,7 +72,7 @@ During an attachment upload or ordinary encrypted download, tap **Cancel** to st
 - **Retry send** restarts a cancelled or interrupted upload with the unchanged draft and repeats the recipient checks. A successful upload still needs message acknowledgement. Once the file transfer finishes, the cancel action expires. If message submission is unconfirmed, refresh and check the conversation before sending again.
 - **Retry download** starts a fresh request. Cancellation also prevents the automatic range retry. The app authenticates the complete attachment before playback or saving. Android's document picker may already have created an empty destination. View-once reads, status updates and backup jobs keep their separate flows.
 - **More → Media and files** opens **All media** across loaded history. Filter by category, search filenames and captions, or choose **Largest first**. Shared totals count repeated attachments each time. Load earlier pages to include older files. Selection for forwarding keeps conversation order.
-- **Privacy & devices → Storage on this phone** shows offline history usage and links to the current account’s imported archive when present. Select one or more chats to remove their offline copies, or clear all with confirmation. Opening a chat again while caching is enabled can save a new snapshot. Exported ZIPs and downloads are managed through Android Files.
+- **Settings → Privacy → Storage on this phone** shows offline history usage and links to the current account’s imported archive when present. Select one or more chats to remove their offline copies, or clear all with confirmation. Opening a chat again while caching is enabled can save a new snapshot. Exported ZIPs and downloads are managed through Android Files.
 
 ### Device checks
 
@@ -65,7 +85,7 @@ During an attachment upload or ordinary encrypted download, tap **Cancel** to st
 
 **Offline history** now searches saved chat names and text locally. Select a result to read matching messages. If only the chat name matches, the entire saved transcript appears. Clear the search to browse all saved chats. Copies remain read-only and may be stale. This uses the existing opt-in snapshot limits and stores no search index.
 
-**More → Outbox** shows network waits, retry countdowns and messages waiting for an earlier send. Each operation waits 5, 10, 20, 40 and then up to 60 seconds between transient failures. Other chats can proceed during the wait. Changing networks resets the delays. Cancellation takes priority and persists until confirmed. An uncertain send checks its original operation ID before another attempt. A changed recipient set still requires review. Only explicitly queued encrypted direct text uses this feature. Keep the experimental server capability disabled outside isolated testing.
+**Settings → Outbox** shows network waits, retry countdowns and messages waiting for an earlier send. Each operation waits 5, 10, 20, 40 and then up to 60 seconds between transient failures. Other chats can proceed during the wait. Changing networks resets the delays. Cancellation takes priority and persists until confirmed. An uncertain send checks its original operation ID before another attempt. A changed recipient set still requires review. Only explicitly queued encrypted direct text uses this feature. Keep the experimental server capability disabled outside isolated testing.
 
 **Attachments** can recover from one interrupted encrypted download when the server supplied a strong ETag and some ciphertext arrived. Bliss requests the remaining bytes using Range and If-Range. A full response replaces the partial copy. A partial response must match the validator and byte range. The complete file must authenticate before use. Partial bytes stay in memory. Closing the process loses progress. Uploads, view-once content, status media and legacy files do not use this recovery path.
 
@@ -93,7 +113,7 @@ During an accepted call, **Reconnecting…** appears on the call screen and in t
 
 ## N17 message alerts
 
-Long-press a chat or choose **More → Manage chat**. Under **Message alerts on this phone**, choose **Default**, **Quiet** or **Off**. Quiet uses a separate Android channel with sound and vibration disabled by default. Android channel settings still apply. These choices survive switching background alerts off and on. Signing out or switching servers clears them.
+Long-press a chat and tap **Manage chat** or choose **More → Manage chat**. Under **Message alerts on this phone**, choose **Default**, **Quiet** or **Off**. Quiet uses a separate Android channel with sound and vibration disabled by default. Android channel settings still apply. These choices survive switching background alerts off and on. Signing out or switching servers clears them.
 
 A generic Firebase message wake triggers a signed-in chat list request with a six-second timeout. The phone groups up to eight recent unread conversations, skipping muted, archived, blocked, self, visible and locally disabled chats. A repeated incoming message ID does not trigger another alert while its ticket is current. Notifications show generic text and unread counts. When the network is unavailable, the app can show a generic alert only if no chat is visible and no local overrides exist.
 
@@ -101,14 +121,14 @@ Tap a notification to open the conversation after authentication. **Reply** on d
 
 ### Device checks
 
-1. In **Privacy & devices**, allow notifications and test **Messages** and **Quiet messages**. Local tests only check channel display. Live delivery requires a Firebase-configured build, a matching server, Play services and opt-in.
+1. In **Settings → Notifications**, allow notifications and test **Messages** and **Quiet messages**. Local tests only check channel display. Live delivery requires a Firebase-configured build, a matching server, Play services and opt-in.
 2. With two sender accounts, send several messages while the recipient is backgrounded. Check grouping, updates, unread counts and lock-screen privacy. Repeat with the recipient viewing one chat, then with Quiet, Off, mute and archive.
 3. Enable app lock, tap Reply from a cold start and verify unlock precedes chat access. Test with an existing draft, a changed encryption identity, a message read on another device and an expired alert. Confirm nothing sends automatically.
 4. Disable alerts, sign out and switch servers. Verify old notifications clear and old actions cannot open another account. Repeat with denied permission and interrupted connectivity.
 
 ## N16 chat exports and private archive
 
-- In a conversation use **More → Export chat**. From the chat list use **More → Chat backup → Back up all chats**. Choose whether to include media, then choose a destination with the Android file picker. **The ZIP is plaintext**, including any readable messages and media decrypted on the phone. Use a private destination. Files can outlive message deletion and expiry.
+- In a conversation use **More → Export chat**. From the chat list use **Settings → Chat backup → Back up all chats**. Choose whether to include media, then choose a destination with the Android file picker. **The ZIP is plaintext**, including any readable messages and media decrypted on the phone. Use a private destination. Files can outlive message deletion and expiry.
 - A single chat puts `chat.txt` and `chat.json` at the root. All-chat backups use one folder per conversation. Export uses the most recent 50,000 messages per chat and up to 500 MiB of media per ZIP. It skips expired messages, excludes view-once media, and labels deleted messages, unreadable content and omitted files. Unlock older messages before exporting if necessary. Review the completion counts. Discard partial ZIPs after cancellation or errors.
 - Under **Chat backup → Import ZIP**, select an original uncompressed Bliss ZIP and choose a new passphrase of at least 12 characters. One private archive is kept per account and server in app storage excluded from Android backups. Import validates the ZIP and chat records before replacing an existing archive. Up to 600 MiB per ZIP and 64 MiB per entry are supported. Large imports require free space for both the old and new copies during replacement.
 - **Unlock imported chats** opens a separate read-only viewer in 200-message pages. Nothing is posted to live conversations. Treat all imported names, content and attachments as untrusted. Saving an attachment writes a separate unencrypted file. **Lock** closes the reader. If you forget your passphrase, reimport the original ZIP. **Delete private archive** removes only the local protected copy.
@@ -116,7 +136,7 @@ Tap a notification to open the conversation after authentication. **Reply** on d
 
 ## N15 encrypted status updates
 
-From the chat list open **More → Status updates**. Use separate test accounts on a server with the status media endpoints.
+From the chat list open **Settings → Status updates**. Use separate test accounts on a server with the status media endpoints.
 
 1. Enter text or add a photo or video up to 25 MiB. Supported types are JPEG, PNG, WebP, GIF, MP4, WebM and MOV. The optional caption has a 500-character limit. Photos use a static preview and video playback depends on the phone’s codecs.
 2. Choose one to ten direct contacts and review the names before confirming. The app uses the device approvals from each direct chat. If prompted, open that chat, review encryption and compare the safety number before approving. Groups, self chats and blocked contacts are excluded.
@@ -134,7 +154,7 @@ From the chat list open **More → Status updates**. Use separate test accounts 
 
 ## N13 features and device checks
 
-- Open **More → Privacy & devices → Android notifications**. Grant notification permission and tap a channel to change its sound or visibility. Return to Bliss to see the updated status. **Allowed** means Android permits the channel. Remote delivery still requires Firebase and server enrollment.
+- Open **Settings → Notifications**. Grant notification permission and tap a channel to change its sound or visibility. Return to Bliss to see the updated status. **Allowed** means Android permits the channel. Remote delivery still requires Firebase and server enrollment.
 - Tap **Test** beside Messages or Incoming calls. Each local sample clears after 15 seconds. Test with the channel blocked and with Android notification permission denied. These samples work without Firebase and do not exercise network delivery.
 - In a Firebase-configured build, opt in to **Background alerts** and check token rotation during a loss of connectivity. Android schedules a network job with exponential backoff for temporary errors. The retry window lasts one day. The job stores an opaque ticket and deadline, then reads the current token when it runs. A rejected registration requires manual enrollment. Check **Register again**, sign-out, reboot, switching accounts and turning off alerts while a retry is pending.
 - Connect a call, leave the app and check the elapsed timer. **Mute** should silence the microphone and disappear from the notification. Return to Bliss and unlock to unmute. Verify that **End call** works in both states and that controls from an earlier call cannot affect a later one.

@@ -59,7 +59,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                     val direct = s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self }
                     if (direct != null && !person.blocked) Row {
                         if (chat.group) TextButton({ close(); model.open(direct) }, enabled = !s.busy) { Text("Message") }
-                        TextButton({ close(); model.callTarget.value = direct }, enabled = !s.busy) { Text("Call") }
+                        TextButton({ close(); model.requestCall(direct) }, enabled = !s.busy) { Text("Call") }
                     }
                 }
             }

@@ -40,28 +40,6 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun NewChat(s: Screen, model: BlissModel) {
-    var show by remember { mutableStateOf(false) }
-    TextButton({ show = true }, enabled = !s.busy && s.account != null) { Text("New") }
-    var create by remember { mutableStateOf(false) }
-    if (create) GroupForm(null, "create", 0, model) { create = false }
-    if (!show) return
-    var email by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = { show = false }, title = { Text("New chat") },
-        text = {
-            Column {
-                Field("Contact email", email, true, KeyboardType.Email) { email = it }
-                TextButton({ show = false; create = true }) { Text("New group") }
-                TextButton({ show = false; model.startChat(null) }) { Text("Message yourself") }
-            }
-        },
-        confirmButton = {
-            Button({ show = false; model.startChat(email) }, enabled = email.isNotBlank()) { Text("Open chat") }
-        },
-        dismissButton = { TextButton({ show = false }) { Text("Cancel") } })
-}
-
-@Composable
 private fun SecurityDialog(sec: Security, self: Boolean, members: List<Member>, model: BlissModel, close: () -> Unit) {
     var recovery by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -128,7 +106,7 @@ internal fun History(s: Screen, model: BlissModel) {
         "contact" -> ContactPicker(s, model, { cardPicker = "" }, stage)
         "location" -> LocationPicker({ cardPicker = "" }, stage)
     }
-    AttachPicker(chat, model, attaching && !s.busy, { cardPicker = it }, { picker.launch(it) }) { attaching = false }
+    val camera = rememberCameraAction(chat, model)
     var saving by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val id = saving
@@ -231,28 +209,43 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
     }
-    if (selection.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
+    var switching by remember(chat.id) { mutableStateOf(false) }
+    if (switching) QuickSwitch(s, model) { switching = false }
+    if (selection.isEmpty()) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tool(R.drawable.ic_arrowleft, "Back to chats", !s.busy, box = 36) { model.navigate(Page.Chats) }
         fun showContact() { if (chat.group) groupInfo = true else contact = "" }
-        Box(Modifier.clickable(enabled = !s.busy && !chat.self) { showContact() }) {
-            Avatar(model, chat.name, chat.avatar, 36)
+        Row(Modifier.weight(1f).clickable(enabled = !s.busy && !chat.self) { showContact() },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (chat.self) Box(Modifier.size(44.dp).background(selectedBg, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_notebookpen, size = 22, color = selectedInk)
+            } else Avatar(model, chat.name, chat.avatar, 44)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(chat.name, Modifier.weight(1f, fill = false), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = webType.titleMedium)
+                    if (chat.self) SelfBadge()
+                    else if (ready) Tool(R.drawable.ic_shieldcheck, "Encryption and devices", !s.busy, 16, 24, emerald) { review = true }
+                }
+                Text(when {
+                    chat.blocked -> "Blocked"
+                    sec != null && !ready -> "Encryption setup"
+                    chat.self -> "Private notes & files"
+                    activity.typing -> "Typing…"
+                    chat.group -> "${s.members.size} members"
+                    activity.online -> "online"
+                    else -> "Tap for info"
+                }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (activity.typing) emerald else subtle, style = webType.bodyMedium)
+            }
         }
-        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text(chat.name, Modifier.clickable(enabled = !s.busy && !chat.self) { showContact() },
-                maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-            if (sec != null) Text(when {
-                chat.blocked -> "Blocked"
-                !ready -> "Encryption setup"
-                activity.typing -> "typing…"
-                activity.online -> "Online"
-                else -> "End-to-end encrypted"
-            },
-                Modifier.clickable(enabled = !s.busy) { review = true }, color = colors.primary,
-                style = MaterialTheme.typography.labelSmall)
+        if (!chat.self && !chat.group && !chat.blocked) {
+            Tool(R.drawable.ic_phone, "Voice call", !s.busy, 16) { model.requestCall(chat, false) }
+            Tool(R.drawable.ic_video, "Video call", !s.busy, 16) { model.requestCall(chat, true) }
         }
         Box {
-            TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
+            Tool(R.drawable.ic_ellipsisvertical, "More", !s.busy, 16) { menu = true }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Quick switcher") }, { menu = false; switching = true })
                 if (!chat.self && !chat.group) DropdownMenuItem({ Text("Contact info") }, { menu = false; showContact() })
                 DropdownMenuItem({ Text("Manage chat") }, { menu = false; planner = "manage" })
                 DropdownMenuItem({ Text("Encryption and devices") }, { menu = false; review = true })
@@ -284,7 +277,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 DropdownMenuItem({ Text("Chat appearance") }, { menu = false; customizing = true })
                 DropdownMenuItem({ Text("Find messages") }, { menu = false; search = "" })
                 if (!chat.self && !chat.group && !chat.blocked)
-                    DropdownMenuItem({ Text("Voice or video call") }, { menu = false; model.callTarget.value = chat })
+                    DropdownMenuItem({ Text("Voice or video call") }, { menu = false; model.requestCall(chat) })
                 DropdownMenuItem({ Text("Refresh") }, { menu = false; model.open(chat) })
                 if (entries.isNotEmpty()) DropdownMenuItem({ Text("Clear chat") }, {
                     menu = false
@@ -293,6 +286,7 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
     }
+    HorizontalDivider()
     if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) },
         { contact = it }) { groupInfo = false }
     contact?.let { id ->
@@ -412,7 +406,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -451,7 +445,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     val day = messageDay(entry.timestamp)
                     if (before == null || messageDay(before.timestamp) != day) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text(day, Modifier.background(colors.surfaceVariant, CircleShape)
+                            Text(day, Modifier.background(webCard, CircleShape).border(1.dp, edge, CircleShape)
                                 .padding(horizontal = 12.dp, vertical = 5.dp), color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelMedium)
                         }
@@ -459,7 +453,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Tap to find original message" }
                     ReplyGesture(ready && selection.isEmpty() && !s.busy && !entry.deleted && !entry.system &&
                         entry.readable && draft.file?.once != true && s.preview == null, { beginReply(entry) }) {
-                        MessageRow(entry, quoted, entry.id in selected, s.busy, palette,
+                        MessageRow(entry, groupedWith(before, entry), quoted, entry.id in selected, s.busy, palette,
                             jump = {
                                 entry.reply?.let { id ->
                                     selected = emptySet()
@@ -540,44 +534,76 @@ internal fun History(s: Screen, model: BlissModel) {
                 Text(sec.warning ?: "Check the safety number before sending.", style = MaterialTheme.typography.bodySmall)
                 TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
             }
-            else -> Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (draft.file == null && draft.card == null) {
-                    TextButton({ attaching = true }, Modifier.width(48.dp),
-                        enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach", style = MaterialTheme.typography.labelSmall) }
-                    TextButton({ expressions = true }, Modifier.width(48.dp),
-                        enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("😊", style = MaterialTheme.typography.titleLarge) }
-                }
-                LaunchedEffect(focusReply, s.busy) {
-                    if (focusReply && !s.busy) {
-                        composer.requestFocus()
-                        focusReply = false
+            else -> Column {
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val plain = draft.file == null && draft.card == null
+                    if (plain) Box {
+                        Tool(R.drawable.ic_paperclip, "Attach", !s.busy, 16, 36) { attaching = true }
+                        if (attaching && !s.busy) AttachPicker(camera, { cardPicker = it }, { picker.launch(it) }) {
+                            attaching = false
+                        }
+                    }
+                    LaunchedEffect(focusReply, s.busy) {
+                        if (focusReply && !s.busy) {
+                            composer.requestFocus()
+                            focusReply = false
+                        }
+                    }
+                    Box(Modifier.weight(1f).background(colors.background, RoundedCornerShape(12.dp))) {
+                        androidx.compose.foundation.text.BasicTextField(draft.text, {
+                            model.editDraft(it, draft.reply)
+                            activity.edited(it.isNotBlank())
+                        }, Modifier.fillMaxWidth().focusRequester(composer)
+                            .padding(start = 12.dp, end = if (plain) 72.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                            enabled = !s.busy && draft.file?.once != true, maxLines = 7,
+                            textStyle = webType.bodyLarge.copy(color = colors.onSurface),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
+                            decorationBox = { field ->
+                                if (draft.text.isEmpty()) Text(when {
+                                    plain -> "Type a message..."
+                                    draft.file?.once == true -> "View once"
+                                    else -> "Caption"
+                                }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge)
+                                field()
+                            })
+                        if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+                            Tool(R.drawable.ic_sparkles, "Chat appearance", !s.busy, 18, 32) { customizing = true }
+                            Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28) { expressions = true }
+                        }
+                    }
+                    if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
+                        VoiceButton(!s.busy) { model.voice(chat.id, it) }
+                    else Tool(R.drawable.ic_send, "Send", enabled = !s.busy && !invalid &&
+                        (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
+                        size = 16, color = Color.White,
+                        modifier = Modifier.background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
+                        activity.edited(false)
+                        selected = emptySet()
+                        model.send()
                     }
                 }
-                OutlinedTextField(draft.text, {
-                    model.editDraft(it, draft.reply)
-                    activity.edited(it.isNotBlank())
-                }, Modifier.weight(1f).focusRequester(composer),
-                    isError = invalid, enabled = !s.busy && draft.file?.once != true, placeholder = { Text(when { draft.file == null && draft.card == null -> "Message"; draft.file?.once == true -> "View once"; else -> "Caption" }) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
-                Spacer(Modifier.width(8.dp))
-                if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
-                    VoiceButton(!s.busy) { model.voice(chat.id, it) }
-                else Button({ activity.edited(false); selected = emptySet(); model.send() }, enabled = !s.busy && !invalid && (draft.text.isNotBlank() || draft.file != null || draft.card != null) &&
-                    (draft.reply == null || reply != null)) { Text("Send") }
             }
         }
     }
 }
 
+internal fun groupedWith(previous: Entry?, current: Entry) =
+    previous != null && !previous.system && !current.system && previous.own == current.own &&
+        previous.author == current.author && previous.deleted == current.deleted &&
+        messageDay(previous.timestamp) == messageDay(current.timestamp)
+
 private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Message" }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: Boolean,
+private fun MessageRow(entry: Entry, grouped: Boolean, quoted: String?, selected: Boolean, busy: Boolean,
                        palette: BlissTokens.BubblePalette, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outgoing = entry.own && !entry.system
-    Box(Modifier.fillMaxWidth().background(if (selected) colors.primary.copy(alpha = 0.26f) else Color.Transparent)
-        .padding(horizontal = 12.dp, vertical = 2.dp), contentAlignment = when {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(if (selected) colors.primary.copy(alpha = 0.26f) else Color.Transparent)
+        .padding(horizontal = 12.dp).padding(top = if (grouped) 3.dp else 13.dp), contentAlignment = when {
             entry.system -> Alignment.Center
             outgoing -> Alignment.CenterEnd
             else -> Alignment.CenterStart
@@ -585,17 +611,18 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: B
         if (selected) Text("✓", Modifier.align(if (outgoing) Alignment.CenterStart else Alignment.CenterEnd)
             .background(colors.primary, CircleShape).padding(horizontal = 6.dp, vertical = 2.dp), color = colors.onPrimary)
         Surface(Modifier.padding(start = if (selected && outgoing) 28.dp else 0.dp,
-            end = if (selected && !outgoing) 28.dp else 0.dp).widthIn(max = 306.dp),
-            shape = RoundedCornerShape(if (outgoing || entry.system) 14.dp else 4.dp,
-                if (outgoing) 4.dp else 14.dp, 14.dp, 14.dp),
-            color = if (outgoing) Color(palette.bg) else colors.surfaceVariant,
+            end = if (selected && !outgoing) 28.dp else 0.dp).widthIn(max = maxWidth * .96f),
+            shape = RoundedCornerShape(16.dp, 16.dp, if (outgoing && !grouped) 6.dp else 16.dp,
+                if (!outgoing && !entry.system && !grouped) 6.dp else 16.dp),
+            border = BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
+            color = if (outgoing) Color(palette.bg) else webCard,
             contentColor = if (outgoing) Color(palette.fg) else colors.onSurface) {
             Column(Modifier.semantics { this.selected = selected }.combinedClickable(
                 enabled = !busy && !entry.system && !entry.deleted,
                 onLongClickLabel = "Select message", onLongClick = toggle,
                 onClickLabel = if (selected) "Deselect message" else "Select message", onClick = toggle)
-                .padding(horizontal = 11.dp, vertical = 6.dp)) {
-                if (!entry.own && entry.author.isNotBlank()) Text(entry.author, style = MaterialTheme.typography.labelMedium)
+                .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author, style = MaterialTheme.typography.labelMedium)
                 if (quoted != null) Text(quoted, Modifier.clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)
                     .background(LocalContentColor.current.copy(alpha = 0.09f),
                     RoundedCornerShape(6.dp)).padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,

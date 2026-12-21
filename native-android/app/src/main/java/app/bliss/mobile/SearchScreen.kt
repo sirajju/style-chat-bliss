@@ -7,14 +7,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -107,20 +104,15 @@ internal fun MessageSearch(s: Screen, model: BlissModel, initial: String, close:
         val query = MessageQuery(text, sender, period.since(), archives, author)
         if (query.valid) runBatch(SearchScan.start(query, s.chats))
     }
-    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton({ reset(); close() }, enabled = !s.busy) { Text("Back") }
-        Text("Search messages", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+    PanelTitle("Search messages", { reset(); close() }, !s.busy) {
         TextButton({ filters = !filters }, enabled = !running && !s.busy) { Text("Filters") }
     }
-    OutlinedTextField(text, { reset(); text = it.take(120) }, singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), enabled = !s.busy,
-        label = { Text("Words, captions or filenames") },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { start() }),
-        trailingIcon = {
-            if (running) TextButton({ stop() }) { Text("Stop") }
-            else TextButton({ start() }, enabled = !s.busy && text.isNotBlank()) { Text("Search") }
-        })
+    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        WebInput(text, "Words, captions or filenames", Modifier.weight(1f), !s.busy,
+            icon = R.drawable.ic_search, search = { start() }) { reset(); text = it.take(120) }
+        if (running) TextButton({ stop() }) { Text("Stop") }
+        else TextButton({ start() }, enabled = !s.busy && text.isNotBlank()) { Text("Search") }
+    }
     if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (filters) item {

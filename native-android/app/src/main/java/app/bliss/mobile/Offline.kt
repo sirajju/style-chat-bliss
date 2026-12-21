@@ -99,9 +99,9 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     }
     BackHandler(chat != null || s.account != null) { back() }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (s.account != null || chat != null) TextButton(::back, enabled = !s.busy) { Text("Back") }
+        if (s.account != null || chat != null) Tool(R.drawable.ic_arrowleft, "Back", !s.busy, click = ::back)
         Text(chat?.name ?: "Offline history", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
-        TextButton(model::refresh, enabled = !s.busy) { Text("Reconnect") }
+        Tool(R.drawable.ic_refreshcw, "Reconnect", !s.busy, 16, click = model::refresh)
     }
     Text("Read-only copies may be outdated, including edited or deleted messages.", Modifier.padding(12.dp),
         style = MaterialTheme.typography.bodySmall)

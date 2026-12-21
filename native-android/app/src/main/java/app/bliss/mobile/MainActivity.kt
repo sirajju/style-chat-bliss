@@ -8,17 +8,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -36,7 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bliss.prototype.design.BlissTokens
-import androidx.compose.foundation.horizontalScroll
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -73,24 +66,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val palette = if (dark) darkColorScheme(
-                primary = Color(0xFF60DEC2), onPrimary = Color(0xFF00382E),
+                primary = Color(0xFF5EEAD4), onPrimary = Color(0xFF00382E),
                 background = Color(BlissTokens.DarkColors.background), onBackground = Color(BlissTokens.DarkColors.foreground),
                 surfaceContainerLowest = Color(0xFF080F13), surfaceContainerLow = Color(0xFF131D23),
                 surfaceContainer = Color(0xFF192329), surfaceContainerHigh = Color(0xFF202B32),
-                surfaceContainerHighest = Color(0xFF27353D), surfaceTint = Color(0xFF60DEC2),
+                surfaceContainerHighest = Color(0xFF27353D), surfaceTint = Color(0xFF5EEAD4),
                 secondary = Color(0xFF9BCCC3), onSecondary = Color(0xFF003730),
                 primaryContainer = Color(0xFF0B5446), onPrimaryContainer = Color(0xFFE3FFF8),
                 secondaryContainer = Color(0xFF164D46), onSecondaryContainer = Color(0xFFD1FFF3),
-                outline = Color(0xFF71848C), outlineVariant = Color(0xFF304048),
+                outline = Color(0xFF71848C), outlineVariant = Color(0xFF283239),
                 surface = Color(BlissTokens.DarkColors.background),
                 onSurface = Color(BlissTokens.DarkColors.foreground),
                 surfaceVariant = Color(BlissTokens.DarkColors.secondary),
                 onSurfaceVariant = Color(BlissTokens.DarkColors.mutedForeground)
             ) else lightColorScheme(
-                primary = Color(0xFF007563), onPrimary = Color.White,
+                primary = Color(0xFF0F766E), onPrimary = Color.White,
+                background = Color.White, onBackground = Color(BlissTokens.LightColors.foreground),
+                outlineVariant = Color(BlissTokens.LightColors.border), outline = Color(0xff849a97),
                 primaryContainer = Color(0xFFCDEFE5), onPrimaryContainer = Color(0xFF004637),
                 secondaryContainer = Color(0xFFD4F3EA), onSecondaryContainer = Color(0xFF075C50),
-                surfaceTint = Color(0xFF007563), surfaceContainer = Color(0xFFF2F6F5),
+                surfaceTint = Color(0xFF0F766E), surfaceContainer = Color(0xFFF2F6F5),
                 surfaceContainerHigh = Color(0xFFEAF1EF), surfaceContainerHighest = Color(0xFFE3EBE9),
                 surface = Color(BlissTokens.LightColors.background),
                 onSurface = Color(BlissTokens.LightColors.foreground),
@@ -125,7 +120,9 @@ class MainActivity : ComponentActivity() {
                     model.observe(user)
                 }
             }
-            MaterialTheme(colorScheme = palette) {
+            MaterialTheme(colorScheme = palette, typography = webType, shapes = Shapes(
+                extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(8.dp),
+                medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(16.dp))) {
                 Surface(Modifier.fillMaxSize()) {
                     screen.account?.let { CallHost(it, model, lock) }
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -180,59 +177,111 @@ private fun Access(s: Screen, model: BlissModel) {
     val reset = s.page == Page.Reset
     val needsCode = reset || s.page == Page.Verify
     val needsPassword = !server && s.page != Page.Forgot && s.page != Page.Verify
+    var surname by remember(s.server) { mutableStateOf("") }
+    var confirmation by remember(s.page) { mutableStateOf("") }
+    val login = server || s.page == Page.Login
     val title = when (s.page) {
-        Page.Server -> "Connect to Bliss"
-        Page.Login -> "Sign in"
-        Page.Register -> "Create account"
-        Page.Verify -> "Verify email"
-        Page.Forgot -> "Recover account"
-        else -> "Reset password"
+        Page.Server, Page.Login -> "Welcome back"
+        Page.Register -> "Create Account"
+        Page.Verify -> "Verify Your Email"
+        else -> "Recover your account"
+    }
+    val subtitle = when (s.page) {
+        Page.Register -> "It takes a minute. Your chats stay on this server."
+        Page.Verify -> "Enter the 6-digit code sent to your email"
+        Page.Forgot -> "Use your email or a saved recovery code."
+        Page.Reset -> "Enter your email or recovery code and a new password."
+        else -> "Sign in to pick up your conversations"
     }
     BackHandler(!server) {
         if (s.page == Page.Login) model.leave(true) else model.navigate(Page.Login)
     }
-    Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-        .padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Spacer(Modifier.height(12.dp))
-        Image(painterResource(R.drawable.bliss), "Bliss", Modifier.size(68.dp))
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(if (server) "Enter the HTTPS address of your Bliss server." else s.server,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (server) {
-            Field("Server address", address, !s.busy, KeyboardType.Uri) { address = it }
-        } else {
-            if (registering) Field("Display name", name, !s.busy && !needsCode) { name = it }
-            Field("Email", email, !s.busy && (!needsCode || model.challengeEmail.isEmpty()), KeyboardType.Email) { email = it }
-            if (needsCode) Field(if (reset) "Email or recovery code" else "Email code", code, !s.busy) { code = it }
-            if (needsPassword) {
-                Field(if (reset) "New password" else "Password", password, !s.busy, KeyboardType.Password) { password = it }
-                if (reset || registering) Text("Password length: 8–72 bytes", style = MaterialTheme.typography.bodySmall)
-            }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BlissMark(32)
+            Text("Bliss", style = webText(18, 28, FontWeight.Bold))
         }
-        val valid = if (server) address.isNotBlank() else email.isNotBlank() &&
-            (!registering || name.isNotBlank()) && (!needsCode || code.isNotBlank()) &&
-            (!needsPassword || password.isNotEmpty()) &&
-            (!(s.page == Page.Register || reset) || password.toByteArray().size in 8..72)
-        Button(onClick = {
-            if (server) model.connect(address) else model.submit(Form(email, password, name, code))
-        }, enabled = !s.busy && valid, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-            Text(when (s.page) {
-                Page.Server -> "Connect"
+        Spacer(Modifier.height(24.dp))
+        Text(title, style = webType.headlineSmall, color = if (night) LocalContentColor.current else Color(0xff1f2937))
+        Text(subtitle, Modifier.padding(top = 8.dp, bottom = 28.dp), style = webType.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (night) subtle else Color(0xff4b5563))
+        Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            if (s.page == Page.Register) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) { AuthField("First Name", name, "John", !s.busy) { name = it } }
+                Column(Modifier.weight(1f)) { AuthField("Last Name", surname, "Doe", !s.busy) { surname = it } }
+            }
+            if (s.page == Page.Verify) Text(email, Modifier.align(Alignment.CenterHorizontally), fontWeight = FontWeight.Medium)
+            else AuthField("Email Address", email, if (registering) "john.doe@example.com" else "Enter your email",
+                !server && !s.busy && (!needsCode || model.challengeEmail.isEmpty()), KeyboardType.Email) { email = it }
+            if (needsCode) AuthField(if (reset) "Email or recovery code" else "Email code", code,
+                "Enter your code", !s.busy) { code = it }
+            if (needsPassword || server) {
+                AuthField(if (reset) "New password" else "Password", password,
+                    if (registering) "Create a strong password" else "Enter your password", !server && !s.busy, KeyboardType.Password) { password = it }
+                if (registering || reset) AuthField("Confirm Password", confirmation, "Confirm your password",
+                    !s.busy, KeyboardType.Password) { confirmation = it }
+            }
+            if (login) Text("Forgot password?", Modifier.align(Alignment.End)
+                .clickable(enabled = !s.busy && !server) { model.navigate(Page.Forgot) }, color = emerald, style = webType.labelLarge)
+            val valid = !server && email.isNotBlank() && (s.page != Page.Register || name.isNotBlank() && surname.isNotBlank()) &&
+                (!needsCode || code.isNotBlank()) && (!needsPassword || password.isNotEmpty()) &&
+                (!(s.page == Page.Register || reset) || (password.toByteArray().size in 8..72 && confirmation == password))
+            ActionButton(when (s.page) {
+                Page.Register, Page.Verify -> "Create Account"
                 Page.Forgot -> "Send email code"
-                else -> title
-            })
-        }
-        if (s.page == Page.Login) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ model.navigate(Page.Register) }, enabled = !s.busy) { Text("Create account") }
-                TextButton({ model.navigate(Page.Forgot) }, enabled = !s.busy) { Text("Forgot password?") }
+                Page.Reset -> "Reset password"
+                else -> "Sign In"
+            }, !s.busy && valid) {
+                model.submit(Form(email, password, name, code, surname))
             }
-            TextButton({ model.leave(true) }, enabled = !s.busy) { Text("Change server") }
-        } else if (!server) {
-            if (s.page == Page.Forgot) TextButton({ model.navigate(Page.Reset) },
-                enabled = !s.busy && email.isNotBlank()) { Text("Use saved recovery code") }
-            TextButton({ model.navigate(Page.Login) }, enabled = !s.busy) { Text("Back to sign in") }
+            if (login || s.page == Page.Register) {
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
+                    Text(if (login) "Don't have an account? " else "Already have an account? ", color = subtle)
+                    Text(if (login) "Sign up" else "Sign in", Modifier.clickable(enabled = !server && !s.busy) {
+                        model.navigate(if (login) Page.Register else Page.Login)
+                    }, color = emerald, fontWeight = FontWeight.Medium)
+                }
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .3f), RoundedCornerShape(12.dp))
+                    .border(1.dp, edge, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Glyph(R.drawable.ic_server, size = 16)
+                        Text("Server: " + if (server) "not set" else s.server.removePrefix("https://").trimEnd('/'),
+                            Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall)
+                        if (!server) Text("Change", Modifier.clickable(enabled = !s.busy) { model.leave(true) }.padding(8.dp),
+                            style = webType.labelMedium)
+                    }
+                    if (server) {
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WebInput(address, "https://bliss.example.ts.net", Modifier.weight(1f), !s.busy,
+                                KeyboardType.Uri, 40, radius = 6, font = 12) { address = it }
+                            Button({ model.connect(address) }, enabled = !s.busy && address.isNotBlank(), shape = RoundedCornerShape(6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
+                                    contentColor = MaterialTheme.colorScheme.surface)) { Text("Save") }
+                        }
+                        Text("Save your HTTPS server before signing in.", Modifier.padding(top = 6.dp), style = webType.bodySmall, color = subtle)
+                    }
+                }
+            } else {
+                if (s.page == Page.Forgot) TextButton({ model.navigate(Page.Reset) },
+                    enabled = !s.busy && email.isNotBlank()) { Text("Use saved recovery code") }
+                TextButton({ model.navigate(Page.Login) }, Modifier.align(Alignment.CenterHorizontally), enabled = !s.busy) { Text("Back to sign in") }
+            }
         }
+        Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(R.drawable.ic_lock, size = 14)
+            Text("Private messaging on a server you trust.", style = webType.bodySmall, color = subtle)
+        }
+    }
+}
+
+@Composable
+private fun AuthField(label: String, value: String, hint: String, enabled: Boolean,
+                      type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = webType.labelLarge, color = Color(if (night) 0xffd1d5db else 0xff374151))
+        WebInput(value, hint, Modifier.fillMaxWidth(), enabled, type, 48, radius = 6, font = 16, change = change)
     }
 }
 
@@ -243,113 +292,6 @@ internal fun Field(label: String, value: String, enabled: Boolean, type: Keyboar
         label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(14.dp),
         keyboardOptions = KeyboardOptions(keyboardType = type),
         visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None)
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ChatList(s: Screen, model: BlissModel) {
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    if (searching) {
-        MessageSearch(s, model, query) { searching = false }
-        return
-    }
-    var panel by remember { mutableStateOf("") }
-    if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
-    var managing by remember { mutableStateOf<String?>(null) }
-    val managed = s.chats.find { it.id == managing }
-    if (managed != null) ChatControls(managed, model, true) { managing = null }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(s.chats) {
-        while (true) {
-            now = System.currentTimeMillis() / 1000
-            val end = s.chats.map { it.mutedUntil }.filter { it > now }.minOrNull() ?: break
-            kotlinx.coroutines.delay((end - now) * 1000)
-        }
-    }
-    val drafts by model.draftState.collectAsStateWithLifecycle()
-    var filter by remember { mutableStateOf("All") }
-    val chats = s.chats.filter {
-        it.name.contains(query.trim(), ignoreCase = true) && when (filter) {
-            "Archived" -> it.archived
-            "Unread" -> !it.archived && (it.unread > 0 || it.marked)
-            "Groups" -> !it.archived && it.group
-            else -> !it.archived
-        }
-    }
-    val colors = MaterialTheme.colorScheme
-    BackHandler(filter != "All") { filter = "All" }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Bliss", color = colors.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(s.account?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-        NewChat(s, model)
-        TextButton(model::profile, enabled = !s.busy && s.account != null) { Text("Profile") }
-        var more by remember { mutableStateOf(false) }
-        Box {
-            TextButton({ more = true }, enabled = !s.busy) { Text("More") }
-            DropdownMenu(more, { more = false }) {
-                DropdownMenuItem({ Text("Search messages") }, { more = false; searching = true }, enabled = !s.busy)
-                DropdownMenuItem({ Text("Status updates") }, { more = false; model.navigate(Page.Updates) }, enabled = s.account != null)
-                DropdownMenuItem({ Text("Reminders") }, { more = false; panel = "reminders" })
-                DropdownMenuItem({ Text("Outbox") }, { more = false; panel = "outbox" })
-                DropdownMenuItem({ Text("Call history") }, { more = false; model.calls() }, enabled = s.account != null)
-                DropdownMenuItem({ Text("Chat backup") }, { more = false; model.backup() }, enabled = s.account != null)
-                DropdownMenuItem({ Text("Offline history") }, { more = false; model.offlineHistory() })
-                DropdownMenuItem({ Text("Starred messages") }, { more = false; model.stars() }, enabled = s.account != null)
-                DropdownMenuItem({ Text("Privacy & devices") }, { more = false; model.preferences() }, enabled = s.account != null)
-                DropdownMenuItem({ Text("Refresh") }, { more = false; model.refresh() })
-                DropdownMenuItem({ Text("Sign out") }, { more = false; model.leave(false) })
-            }
-        }
-    }
-    OutlinedTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
-        placeholder = { Text("Search chats") }, singleLine = true, shape = CircleShape,
-        trailingIcon = { TextButton({ searching = true }, enabled = !s.busy) { Text("Messages") } })
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("All", "Unread", "Groups", "Archived").forEach { label ->
-            FilterChip(filter == label, { filter = label }, shape = CircleShape, label = { Text(label) })
-        }
-    }
-    if (chats.isEmpty()) Text(if (query.isBlank()) "No chats here yet." else "No matching chats.",
-        Modifier.padding(24.dp), color = colors.onSurfaceVariant)
-    LazyColumn {
-        items(chats, key = { it.id }) { chat ->
-            Row(Modifier.fillMaxWidth()
-                .background(if (chat.id == managing) colors.secondaryContainer else Color.Transparent)
-                .combinedClickable(enabled = !s.busy, onClick = { model.open(chat) },
-                    onLongClickLabel = "Manage chat", onLongClick = { managing = chat.id })
-                .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(model, chat.name, chat.avatar, 48)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                    val draft = drafts[chat.id]?.takeIf { it != Draft() }
-                    val preview = if (draft == null) chat.preview else
-                        "Draft · " + draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
-                    Text((if (chat.timer > 0) "◷ " else "") + preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (draft == null) colors.onSurfaceVariant else colors.primary)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    if (chat.timestamp > 0) Text(chatTime(chat.timestamp),
-                        color = if (chat.unread > 0 || chat.marked) colors.primary else colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall)
-                    if (chat.unread > 0 || chat.marked) {
-                        Text(if (chat.unread > 0) chat.unread.toString() else "Unread",
-                            Modifier.background(colors.primary, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
-                            color = colors.onPrimary, style = MaterialTheme.typography.labelSmall)
-                    }
-                    if (chat.pinned || chat.muted(now)) Text(
-                        listOfNotNull("Pinned".takeIf { chat.pinned }, "Muted".takeIf { chat.muted(now) }).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                }
-            }
-        }
-    }
 }
 
 @Composable

@@ -125,15 +125,13 @@ private fun BackupContent(s: Screen, model: BlissModel, scope: String) {
         }
     }
 
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(::back, enabled = !busy) { Text("Back") }
-        Text(when {
-            selected != null -> selected!!.title
-            book != null -> "Imported chats"
-            target != null -> "Export chat"
-            else -> "Chat backup"
-        }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
-        if (book != null) TextButton({ book = null; selected = null; notice = "" }, enabled = !busy) { Text("Lock") }
+    PanelTitle(when {
+        selected != null -> selected!!.title
+        book != null -> "Imported chats"
+        target != null -> "Export chat"
+        else -> "Chat backup"
+    }, ::back, !busy) {
+        if (book != null) Tool(R.drawable.ic_lock, "Lock", !busy, 16) { book = null; selected = null; notice = "" }
     }
     if (busy) {
         LinearProgressIndicator(Modifier.fillMaxWidth())

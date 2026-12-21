@@ -1,0 +1,398 @@
+package app.bliss.mobile
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.*
+
+internal fun homeChats(rows: List<Chat>, input: String, view: String): List<Chat> {
+    val term = input.trim()
+    return rows.filter { chat ->
+        if (term.isNotEmpty()) chat.name.contains(term, true) || chat.preview.contains(term, true) ||
+            chat.self && "message yourself you".contains(term, true)
+        else when (view) {
+            "Archived" -> chat.archived
+            "Unread" -> !chat.archived && (chat.unread > 0 || chat.marked)
+            "Groups" -> !chat.archived && chat.group
+            else -> !chat.archived
+        }
+    }
+}
+
+internal fun chatCountText(count: Int, searching: Boolean) = when {
+    searching -> if (count == 1) "1 match" else "$count matches"
+    count == 0 -> "Welcome"
+    count == 1 -> "1 chat"
+    else -> "$count chats"
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatList(s: Screen, model: BlissModel) {
+    var query by remember { mutableStateOf("") }
+    var view by remember { mutableStateOf("") }
+    var panel by remember { mutableStateOf("") }
+    var managing by remember { mutableStateOf<String?>(null) }
+    var options by remember { mutableStateOf<String?>(null) }
+    var quick by remember { mutableStateOf(false) }
+    var section by remember { mutableStateOf("") }
+    var profile by remember(s.account?.id) { mutableStateOf<Profile?>(null) }
+    LaunchedEffect(s.account?.id) {
+        if (s.account != null) profile = withContext(Dispatchers.IO) { runCatching { model.callApi().profile() }.getOrNull() }
+    }
+    if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
+    s.chats.find { it.id == managing }?.let { chat -> ChatControls(chat, model, true) { managing = null } }
+    fun home() { section = "" }
+    when (section) {
+        "Search" -> { MessageSearch(s, model, query, ::home); return }
+        "New" -> { NewChat(s, model, ::home); return }
+        "Settings" -> {
+            SettingsHome(s, model, profile, ::home) {
+                when (it) {
+                    "Outbox" -> panel = "outbox"
+                    "Unread", "Groups" -> { view = it; query = ""; home() }
+                    else -> section = it
+                }
+            }
+            return
+        }
+    }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(s.chats) {
+        while (true) {
+            now = System.currentTimeMillis() / 1000
+            val end = s.chats.map { it.mutedUntil }.filter { it > now }.minOrNull() ?: break
+            delay((end - now) * 1000)
+        }
+    }
+    val drafts by model.draftState.collectAsStateWithLifecycle()
+    val archived = s.chats.filter { it.archived }
+    val visible = homeChats(s.chats, query, view)
+    val searching = query.isNotBlank()
+    val enabled = !s.busy && s.account != null
+    BackHandler(query.isNotEmpty() || view.isNotEmpty()) { if (query.isNotEmpty()) query = "" else view = "" }
+    if (quick) QuickSwitch(s, model) { quick = false }
+    Column(Modifier.fillMaxSize().background(sidebar)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                BlissMark(40)
+                Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                    Text("Bliss", style = webType.titleLarge)
+                    Text(if (s.account == null) "Chats unavailable" else chatCountText(if (searching) visible.size else s.chats.size, searching),
+                        style = webType.labelMedium, color = subtle, maxLines = 1)
+                }
+                Tool(R.drawable.ic_star, "Starred messages", enabled, 16, click = model::stars)
+                Tool(R.drawable.ic_settings, "Settings", !s.busy) { section = "Settings" }
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = "Profile") { model.profile() },
+                    contentAlignment = Alignment.Center) {
+                    Avatar(model, profile?.name ?: s.account?.name.orEmpty(), profile?.avatar.orEmpty(), 36, own = true)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WebInput(query, "Search conversations", Modifier.weight(1f), icon = R.drawable.ic_search, height = 40) { query = it }
+                Tool(R.drawable.ic_bell, "Message reminders", enabled) { panel = "reminders" }
+                Tool(R.drawable.ic_arrowleftright, "Switch conversation", enabled, box = 44, color = LocalContentColor.current,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                        .border(1.dp, edge, RoundedCornerShape(12.dp))) { quick = true }
+            }
+        }
+        HorizontalDivider()
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (s.account == null) item { TextButton(model::refresh, enabled = !s.busy) { Text("Retry loading chats") } }
+                if (searching) item { TextButton({ section = "Search" }, enabled = enabled) { Text("Search messages") } }
+                else if (view.isNotEmpty()) item {
+                    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Tool(R.drawable.ic_arrowleft, "Back to conversations", size = 16, box = 36) { view = "" }
+                        Column {
+                            Text(view, style = webType.titleSmall)
+                            if (view == "Archived") Text("Archived chats stay here when new messages arrive and don't notify you.",
+                                style = webType.bodySmall, color = subtle)
+                        }
+                    }
+                } else if (archived.isNotEmpty()) item {
+                    Row(Modifier.fillMaxWidth().clickable { view = "Archived" }.padding(12.dp,10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_archive, color = teal) }
+                        Text("Archived", Modifier.weight(1f), style = webType.titleSmall)
+                        val unread = archived.count { it.unread > 0 || it.marked }
+                        Text((unread.takeIf { it != 0 } ?: archived.size).toString(), style = webType.labelMedium, color = if (unread > 0) teal else subtle)
+                    }
+                }
+                if (visible.isEmpty() && s.account != null) item {
+                    EmptyChats(query, view, archived.isNotEmpty(), { query = "" }) { section = "New" }
+                }
+                items(visible, key = { it.id }) { chat ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(enabled = enabled,
+                        onClick = { model.open(chat) }, onLongClickLabel = "Manage chat", onLongClick = { options = chat.id })
+                        .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(model, chat.name, chat.avatar, 44)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(chat.name, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = webText(15,22,FontWeight.SemiBold))
+                                    if (chat.self) SelfBadge()
+                                }
+                                if (chat.timestamp > 0) Text(chatTime(chat.timestamp), color = subtle, style = webText(13,19,FontWeight.Medium))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val draft = drafts[chat.id]?.takeIf { it != Draft() }
+                                val preview = if (draft == null) chat.preview.ifBlank { if (chat.self) "Private notes and files" else "" }
+                                    else "Draft · " + draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
+                                Text(preview, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium,
+                                    color = if (night) subtle else Color(0xff4b5563))
+                                if (chat.muted(now)) Glyph(R.drawable.ic_belloff, "Muted", 14)
+                                if (chat.pinned) Box(Modifier.rotate(45f)) { Glyph(R.drawable.ic_pin, "Pinned", 14) }
+                                val marker = if (chat.muted(now)) subtle else Color(0xff0f766e)
+                                if (chat.unread > 0) Text(chat.unread.toString(), Modifier.background(marker, CircleShape).padding(8.dp,2.dp),
+                                    color = Color.White, style = webText(12,16,FontWeight.Bold))
+                                else if (chat.marked) Box(Modifier.size(12.dp).background(marker, CircleShape))
+                                Box {
+                                    Tool(R.drawable.ic_chevrondown, "Options for ${chat.name}", enabled, 16, 24) { options = chat.id }
+                                    if (options == chat.id) ChatOptions(chat, now, model, { options = null }) { managing = chat.id }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (enabled) FloatingActionButton({ section = "New" }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp),
+                shape = RoundedCornerShape(16.dp), containerColor = teal) {
+                Glyph(R.drawable.ic_plus, "New conversation", 24, if (night) Color(0xff020617) else Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatOptions(chat: Chat, now: Long, model: BlissModel, close: () -> Unit, manage: () -> Unit) {
+    var durations by remember { mutableStateOf(false) }
+    fun update(key: String, value: Any) {
+        close()
+        model.chatPreference(chat, key, value)
+    }
+    DropdownMenu(true, close, Modifier.width(256.dp), shape = RoundedCornerShape(12.dp), containerColor = webCard) {
+        if (durations) {
+            listOf(28800L to "8 hours", 604800L to "1 week", -1L to "Always").forEach { (seconds, label) ->
+                DropdownMenuItem({ Text(label) }, { update("mute", seconds) })
+            }
+        } else {
+            val muted = chat.muted(now)
+            if (!chat.self) DropdownMenuItem({ Text(if (muted) "Unmute notifications" else "Mute notifications") },
+                { if (muted) update("mute", 0L) else durations = true },
+                leadingIcon = { Glyph(if (muted) R.drawable.ic_bell else R.drawable.ic_belloff, size = 16) })
+            DropdownMenuItem({ Text(if (chat.archived) "Unarchive chat" else "Archive chat") },
+                { update("archived", !chat.archived) },
+                leadingIcon = { Glyph(if (chat.archived) R.drawable.ic_archiverestore else R.drawable.ic_archive, size = 16) })
+            DropdownMenuItem({ Text(if (chat.pinned) "Unpin chat" else "Pin chat") },
+                { update("pinned", !chat.pinned) },
+                leadingIcon = { Glyph(if (chat.pinned) R.drawable.ic_pinoff else R.drawable.ic_pin, size = 16) })
+            // Server preferences only clear a manual mark. Opening a conversation handles actual receipts.
+            if (chat.marked || chat.unread == 0) DropdownMenuItem(
+                { Text(if (chat.marked) "Clear unread mark" else "Mark as unread") },
+                { update("unread", !chat.marked) },
+                leadingIcon = { Glyph(if (chat.marked) R.drawable.ic_mailopen else R.drawable.ic_mailcheck, size = 16) })
+            DropdownMenuItem({ Text("Manage chat") }, { close(); manage() },
+                leadingIcon = { Glyph(R.drawable.ic_settings, size = 16) })
+        }
+    }
+}
+
+@Composable
+internal fun SelfBadge() {
+    Text("YOU", Modifier.background(selectedBg, RoundedCornerShape(4.dp)).padding(4.dp,1.dp),
+        color = selectedInk, style = webText(10,14,FontWeight.SemiBold))
+}
+
+@Composable
+private fun EmptyChats(query: String, view: String, archived: Boolean, clear: () -> Unit, create: () -> Unit) {
+    val empty = query.isBlank() && !archived && view.isEmpty()
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.padding(horizontal = 8.dp, vertical = if (empty) 16.dp else 48.dp).fillMaxWidth()
+        .then(if (empty) Modifier.background(Brush.linearGradient(if (night) listOf(Color(0xff082a25),Color(0xff0a2022))
+            else listOf(Color(0xffecfdf5),Color(0xfff0fdfa))), shape).border(1.dp, emerald.copy(alpha = .25f), shape) else Modifier)
+        .padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(if (empty) 48.dp else 56.dp).background(if (empty) Color(0xff059669) else MaterialTheme.colorScheme.surfaceVariant,
+            if (empty) shape else CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(if (empty) R.drawable.ic_messagesquareplus else if (query.isNotBlank()) R.drawable.ic_searchx else R.drawable.ic_archive,
+                size = if (empty) 24 else 28, color = if (empty) Color.White else subtle)
+        }
+        Text(when { empty -> "No chats yet"; query.isNotBlank() -> "No chats match “$query”"
+            view.isNotEmpty() -> "No matching chats"; else -> "All your chats are archived" },
+            Modifier.padding(top = 12.dp), style = webType.titleMedium, textAlign = TextAlign.Center)
+        Text(when { empty -> "Find a friend by the email they signed up with and say hello."
+            query.isNotBlank() -> "Search looks at names and the latest message in each chat."
+            else -> "Open another conversation or start a new chat." },
+            Modifier.padding(top = 6.dp), textAlign = TextAlign.Center, color = subtle, style = webType.bodyMedium)
+        if (empty) Button(create, Modifier.fillMaxWidth().padding(top = 16.dp), shape = RoundedCornerShape(6.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xff059669), contentColor = Color.White)) { Text("Find a friend") }
+        else if (query.isNotBlank()) OutlinedButton(clear) { Text("Clear search") }
+    }
+}
+
+@Composable
+internal fun QuickSwitch(s: Screen, model: BlissModel, close: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(12.dp).widthIn(max = 448.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Switch conversation", Modifier.weight(1f), style = webType.titleLarge)
+                    Tool(R.drawable.ic_x, "Close") { close() }
+                }
+                Text("Find a chat by name. Your drafts stay in their conversations.", color = subtle, style = webType.bodyMedium)
+                WebInput(text, "Search chats", Modifier.fillMaxWidth(), icon = R.drawable.ic_search) { text = it }
+                val rows = s.chats.filter { it.name.contains(text.trim(), true) }
+                if (rows.isEmpty()) Text("No matches", color = subtle)
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(rows, key = { it.id }) { chat ->
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); model.open(chat) }.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Avatar(model, chat.name, chat.avatar, 40)
+                            Text(chat.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (chat.archived) Glyph(R.drawable.ic_archive, "Archived", 16)
+                            if (chat.pinned) Glyph(R.drawable.ic_pin, "Pinned", 16)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewChat(s: Screen, model: BlissModel, back: () -> Unit) {
+    var email by remember { mutableStateOf("") }
+    var create by remember { mutableStateOf(false) }
+    val enabled = !s.busy && s.account != null
+    if (create) GroupForm(null, "create", 0, model) { create = false }
+    BackHandler { back() }
+    Row(Modifier.fillMaxWidth().background(actionBrush).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Tool(R.drawable.ic_arrowleft, "Back", !s.busy, color = Color.White, click = back)
+        Text("New Chat", style = webType.titleLarge, color = Color.White)
+    }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Row(Modifier.padding(16.dp).fillMaxWidth().clickable(enabled = enabled) { model.startChat(null) }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(48.dp).background(selectedBg, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_notebookpen, size = 24, color = selectedInk)
+            }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Message yourself", style = webType.titleMedium)
+                    SelfBadge()
+                }
+                Text("Private notes and files", color = subtle, style = webType.bodyMedium)
+            }
+        }
+        HorizontalDivider()
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Start a chat", style = webType.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WebInput(email, "Their email address", Modifier.weight(1f), enabled, KeyboardType.Email, icon = R.drawable.ic_mail) { email = it }
+                Button({ model.startChat(email.trim()) }, Modifier.height(44.dp), enabled = enabled && email.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xff059669))) { Text("Chat") }
+            }
+            Text("Use the email they signed up to Bliss with. They'll see your name and photo.", color = subtle, style = webType.bodySmall)
+        }
+        HorizontalDivider()
+        Row(Modifier.padding(16.dp).fillMaxWidth().clickable(enabled = enabled) { create = true }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(48.dp).background(Color(0xff10b981), CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_users, size = 24, color = Color.White)
+            }
+            Text("New Group", fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: () -> Unit, section: (String) -> Unit) {
+    BackHandler { back() }
+    PanelTitle("Settings", back, !s.busy)
+    val enabled = !s.busy && s.account != null
+    val mode by model.theme.collectAsStateWithLifecycle()
+    var theme by remember { mutableStateOf(false) }
+    if (theme) AlertDialog(onDismissRequest = { theme = false }, title = { Text("Theme") }, text = {
+        Column {
+            ThemeMode.entries.forEach { option ->
+                Row(Modifier.fillMaxWidth().clickable { model.setTheme(option) }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(option == mode, { model.setTheme(option) })
+                    Text(option.name)
+                }
+            }
+        }
+    }, confirmButton = { TextButton({ theme = false }) { Text("Done") } })
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { model.profile() }.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val name = profile?.name ?: s.account?.name.orEmpty()
+            Avatar(model, name, profile?.avatar.orEmpty(), 64, own = true)
+            Column(Modifier.weight(1f)) {
+                Text(name, style = webType.titleLarge)
+                profile?.about?.takeIf { it.isNotBlank() }?.let { Text(it, color = subtle) }
+            }
+            Glyph(R.drawable.ic_pencil, "Edit profile")
+        }
+        SettingsHeading("Account")
+        SettingLink(R.drawable.ic_user, "Profile", "Name, about, phone number", enabled, model::profile)
+        SettingLink(R.drawable.ic_shield, "Privacy", "Profile photo, blocked contacts, devices, app lock", enabled, model::preferences)
+        SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts on Android", enabled) { model.notifications() }
+        SettingsHeading("Chats")
+        SettingLink(R.drawable.ic_search, "Local search", "Search messages on this phone", enabled) { section("Search") }
+        SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled, model::calls)
+        SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { model.backup() }
+        SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { model.navigate(Page.Updates) }
+        SettingLink(R.drawable.ic_archive, "Offline history", "Read saved conversations", enabled, model::offlineHistory)
+        SettingLink(R.drawable.ic_send, "Outbox", "Manage queued messages", enabled) { section("Outbox") }
+        SettingLink(R.drawable.ic_mail, "Unread", "Chats with unread messages", enabled) { section("Unread") }
+        SettingLink(R.drawable.ic_users, "Groups", "Show group conversations", enabled) { section("Groups") }
+        SettingsHeading("Appearance")
+        SettingLink(R.drawable.ic_palette, "Theme", mode.name, enabled) { theme = true }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        SettingLink(R.drawable.ic_refreshcw, "Refresh", s.server, !s.busy, model::refresh)
+        TextButton({ model.leave(false) }, Modifier.fillMaxWidth().padding(16.dp), enabled = !s.busy) {
+            Glyph(R.drawable.ic_logout, color = MaterialTheme.colorScheme.error)
+            Text("Sign out", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
+private fun SettingsHeading(label: String) {
+    HorizontalDivider(Modifier.padding(vertical = 16.dp))
+    Text(label, Modifier.padding(start = 16.dp, bottom = 12.dp), color = subtle, style = webType.titleSmall)
+}
+
+@Composable
+private fun SettingLink(icon: Int, label: String, detail: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(8.dp,12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).background(selectedBg, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Glyph(icon, color = selectedInk)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, fontWeight = FontWeight.Medium)
+            Text(detail, style = webType.bodyMedium, color = subtle)
+        }
+        Glyph(R.drawable.ic_chevronright)
+    }
+}
