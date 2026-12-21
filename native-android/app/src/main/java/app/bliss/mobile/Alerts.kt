@@ -22,6 +22,7 @@ internal class Alerts(private val context: Context) {
     private val prefs = context.getSharedPreferences("alerts", 0)
     private val manager = context.getSystemService(NotificationManager::class.java)!!
     companion object {
+        @Volatile var ringing = false
         fun configured(context: Context) = FirebaseApp.getApps(context).any { it.name == FirebaseApp.DEFAULT_APP_NAME }
         fun allowed(context: Context) = (Build.VERSION.SDK_INT < 33 ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
@@ -114,7 +115,9 @@ internal class Alerts(private val context: Context) {
         val channel = if (call) "calls" else "messages"
         if (!allowed(context)) return
         channels()
-        if (!call) {
+        if (call) {
+            if (ringing || api.incomingAlert() == null) return
+        } else {
             val messages = MessageAlerts(context)
             try {
                 val chats = api.alertChats()
@@ -134,12 +137,13 @@ internal class Alerts(private val context: Context) {
             .setSmallIcon(R.drawable.alert).setContentTitle("Bliss")
             .setContentText(if (call) "Incoming call" else "New message")
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open)
-        if (call) notification.setCategory(Notification.CATEGORY_CALL)
-            .setTimeoutAfter((data.getValue("expires").toLong() - now).coerceAtMost(60) * 1000)
-        else notification.setTimeoutAfter((data.getValue("expires").toLong() - now).coerceAtMost(300) * 1000)
+        val remaining = data.getValue("expires").toLong() - System.currentTimeMillis() / 1000
+        if (remaining <= 0) return
+        if (call) notification.setCategory(Notification.CATEGORY_CALL).setOnlyAlertOnce(true)
+        notification.setTimeoutAfter(remaining.coerceAtMost(if (call) 60 else 300) * 1000)
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        if (validAlert(data, prefs.getString("binding", null), System.currentTimeMillis() / 1000))
+        if ((!call || !ringing) && validAlert(data, prefs.getString("binding", null), System.currentTimeMillis() / 1000))
             manager.notify(id, notification.build())
     }
 }

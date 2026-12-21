@@ -85,7 +85,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(25, TimeUnit.SECONDS).build()
 
-    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null, alert: Boolean = false): String {
+    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null, timeoutSeconds: Long? = null): String {
         val url = origin.newBuilder().addPathSegment("api")
         path.split('/').forEach { url.addPathSegment(it) }
         if (user != null) url.addQueryParameter("user", user)
@@ -97,7 +97,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (method == "DELETE" && data == null) request.delete()
         else if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
         val call = client.newCall(request.build())
-        if (alert) call.timeout().timeout(6, TimeUnit.SECONDS)
+        if (timeoutSeconds != null) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
         if (path.endsWith("/typing") || path.endsWith("/presence")) call.timeout().timeout(4, TimeUnit.SECONDS)
         call.execute().use { response ->
             if (response.code == 401) jar.clear()
@@ -149,7 +149,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     fun chats() = chatsFrom(request("chats"))
-    internal fun alertChats() = chatsFrom(request("chats", alert = true))
+    internal fun alertChats() = chatsFrom(request("chats", timeoutSeconds = 6))
     fun history(chat: Chat, before: String? = null, decrypt: ((JSONObject) -> Content)? = null): List<Entry> {
         require(chat.id.isNotBlank() && chat.id.none { it == '/' } && chat.id !in listOf(".", ".."))
         return historyFrom(request("chats/${chat.id}/messages", before = before), decrypt)
@@ -410,13 +410,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
     internal fun unregister() { request("android/push", method = "DELETE") }
 
-    internal fun ringing() = JSONArray(request("calls")).rows { CallInfo.parse(it) }
+    internal fun incomingAlert(): CallInfo? {
+        val uid = JSONObject(request("auth/get-session", timeoutSeconds = 3)).getString("id")
+        return ringing().incomingFor(uid)
+    }
+
+    internal fun ringing() = JSONArray(request("calls", timeoutSeconds = 3)).rows { CallInfo.parse(it) }
     internal fun dial(chat: Chat, video: Boolean): CallInfo {
         require(!chat.group && !chat.self && !chat.blocked && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         return CallInfo.parse(JSONObject(request("chats/${chat.id}/calls",
             JSONObject().put("mode", if (video) "video" else "audio"))))
     }
-    internal fun call(call: CallInfo) = JSONObject(request("calls/${call.id}"))
+    internal fun call(call: CallInfo) = JSONObject(request("calls/${call.id}", timeoutSeconds = 3))
     internal fun iceServers() = JSONArray(request("ice-servers"))
     internal fun signal(call: CallInfo, kind: String, data: JSONObject? = null): CallInfo =
         CallInfo.parse(JSONObject(request("calls/${call.id}/signals", JSONObject().put("kind", kind).put("data", data))))

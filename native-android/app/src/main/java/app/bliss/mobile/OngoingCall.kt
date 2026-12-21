@@ -22,6 +22,7 @@ internal class OngoingCall : Service() {
 
         private var silence: (() -> Unit)? = null
         private var muted = false
+        private var reconnecting = false
         private var started = 0L
 
         fun start(context: Context, id: String, mute: () -> Unit, end: () -> Unit) {
@@ -30,6 +31,7 @@ internal class OngoingCall : Service() {
             hangUp = end
             silence = mute
             muted = false
+            reconnecting = false
             started = System.currentTimeMillis()
             try {
                 context.startForegroundService(Intent(context, OngoingCall::class.java).putExtra("id", id))
@@ -44,6 +46,16 @@ internal class OngoingCall : Service() {
         fun updateMute(context: Context, id: String, value: Boolean) {
             if (owner != id || muted == value) return
             muted = value
+            refresh(context, id)
+        }
+
+        fun updateConnection(context: Context, id: String, lost: Boolean) {
+            if (owner != id || reconnecting == lost) return
+            reconnecting = lost
+            refresh(context, id)
+        }
+
+        private fun refresh(context: Context, id: String) {
             if (!active(id) || (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -60,7 +72,7 @@ internal class OngoingCall : Service() {
                 .setAction(action).setData(android.net.Uri.fromParts("bliss", id, null)).putExtra("id", id),
                 PendingIntent.FLAG_IMMUTABLE)
             val builder = Notification.Builder(context, channel).setSmallIcon(R.drawable.alert)
-                .setContentTitle("Bliss call in progress").setOngoing(true).setContentIntent(open)
+                .setContentTitle(if (reconnecting) "Bliss call reconnecting…" else "Bliss call in progress").setOngoing(true).setContentIntent(open)
                 .setContentText(if (muted) "Microphone muted · Open Bliss to unmute" else "Microphone on")
                 .setWhen(started).setUsesChronometer(true).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE)
