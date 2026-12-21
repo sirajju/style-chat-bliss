@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
+                    screen.account?.let { CallHost(it, model) }
                     Column(Modifier.safeDrawingPadding().imePadding()) {
                         if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         screen.notice?.let {
@@ -85,6 +86,8 @@ class MainActivity : ComponentActivity() {
                         }
                         when (screen.page) {
                             Page.Chats -> ChatList(screen, model)
+                            Page.Stars -> StarsScreen(screen, model)
+                            Page.Settings -> SettingsScreen(screen, model)
                             Page.Profile -> ProfileScreen(screen, model)
                             Page.History -> History(screen, model)
                             else -> Access(screen, model)
@@ -196,6 +199,8 @@ private fun ChatList(s: Screen, model: BlissModel) {
         Box {
             TextButton({ more = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(more, { more = false }) {
+                DropdownMenuItem({ Text("Starred messages") }, { more = false; model.stars() }, enabled = s.account != null)
+                DropdownMenuItem({ Text("Privacy & devices") }, { more = false; model.preferences() }, enabled = s.account != null)
                 DropdownMenuItem({ Text("Refresh") }, { more = false; model.refresh() })
                 DropdownMenuItem({ Text("Sign out") }, { more = false; model.leave(false) })
             }

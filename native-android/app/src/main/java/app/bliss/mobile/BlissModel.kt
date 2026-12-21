@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.SSLException
 
-enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Profile }
+enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Profile, Settings, Stars }
 
 class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val voice: ByteArray? = null)
 data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null)
@@ -30,6 +30,8 @@ data class Screen(
     val server: String = "",
     val account: Account? = null,
     val chats: List<Chat> = emptyList(),
+    val preferences: Preferences? = null,
+    val stars: List<Star> = emptyList(),
     val profile: Profile? = null,
     val selected: Chat? = null,
     val entries: List<Entry> = emptyList(),
@@ -41,6 +43,7 @@ data class Screen(
 )
 
 class BlissModel(app: Application) : AndroidViewModel(app) {
+    internal val callTarget = MutableStateFlow<Chat?>(null)
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
     val screen = state.asStateFlow()
@@ -124,7 +127,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, profile = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, profile = null, stars = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -258,6 +261,60 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         catch (_: java.io.IOException) { throw MessagingError("Forward unconfirmed. Check the destination before retrying.") }
         s.copy(notice = "Forwarded to ${target.name}.")
     }
+
+    fun toggleStar(chat: Chat, entry: Entry) = runRequest {
+        val s = state.value
+        checkNotNull(api).star(chat, entry.id, !entry.starred)
+        if (s.page == Page.Stars) s.copy(stars = s.stars.filterNot { it.entry.id == entry.id })
+        else s.copy(entries = s.entries.map { if (it.id == entry.id) it.copy(starred = !entry.starred) else it })
+    }
+
+    fun stars() = runRequest {
+        val s = state.value
+        val service = checkNotNull(api)
+        val identity = deviceKeys().linked()
+        val directories = mutableMapOf<String, Directory>()
+        val rows = service.stars().rows { item ->
+            val chat = s.chats.find { it.id == item.getString("chatId") } ?: return@rows null
+            val entry = historyFrom(org.json.JSONArray().put(item.getJSONObject("message")).toString()) { row ->
+                if (chat.group) Content("Encrypted group message", readable = false)
+                else directories.getOrPut(chat.id) { service.directory(owner(), chat) }.decrypt(row, identity, recovery)
+            }.single()
+            Star(chat, entry)
+        }.filterNotNull()
+        s.copy(page = Page.Stars, stars = rows)
+    }
+
+    private fun settings(): Screen {
+        val service = checkNotNull(api)
+        val p = service.privacy()
+        val push = service.push()
+        val alerts = Alerts(getApplication<Application>())
+        val config = Preferences(p.getBoolean("showPresence"), p.getString("photoVisibility") == "chats",
+            p.getString("infoVisibility") == "chats", service.receipts(), service.devices(),
+            deviceKeys().linked()?.reader?.id, push.getBoolean("available"),
+            push.optBoolean("enabled") && alerts.matches(service, push.optString("binding")))
+        return state.value.copy(page = Page.Settings, preferences = config)
+    }
+
+    fun preferences() = runRequest { settings() }
+    fun changePreference(key: String, value: Boolean) = runRequest {
+        checkNotNull(api).preference(key, value)
+        settings()
+    }
+    fun revoke(device: LinkedDevice) = runRequest {
+        val prefs = checkNotNull(state.value.preferences)
+        require(device in prefs.devices && !device.backup && device.id != prefs.current)
+        checkNotNull(api).revoke(device.id)
+        settings()
+    }
+
+    fun alerts(enabled: Boolean) = runRequest {
+        Alerts(getApplication<Application>()).toggle(checkNotNull(api), enabled)
+        settings()
+    }
+
+    internal fun callApi() = checkNotNull(api).snapshot()
 
     fun refresh() = runRequest { signedIn(checkNotNull(api)) }
 
@@ -473,6 +530,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearPrivateState() {
+        Alerts(getApplication<Application>()).clear()
         recovery = null
         drafts.value = emptyMap()
         pending = null
@@ -486,6 +544,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun leave(switchServer: Boolean) = runRequest {
         val service = checkNotNull(api)
+        Alerts(getApplication<Application>()).clear()
         val warning = try {
             service.logout()
             null

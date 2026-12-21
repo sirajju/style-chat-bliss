@@ -37,7 +37,11 @@ class KeyStoreSession(context: Context, origin: HttpUrl) : SessionStore {
     private val store get() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun existing() = store.getKey(alias, null) as? SecretKey
 
-    override fun read(): String? {
+    override fun read() = readSession(true)
+
+    // A background notification must never clear a newer session on a failed read.
+    internal fun snapshot() = readSession(false)
+    private fun readSession(clearInvalid: Boolean): String? {
         if (!file.baseFile.exists()) return null
         return try {
             val bytes = file.readFully()
@@ -46,7 +50,7 @@ class KeyStoreSession(context: Context, origin: HttpUrl) : SessionStore {
             cipher.updateAAD(aad)
             String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
         } catch (_: Exception) {
-            clear()
+            if (clearInvalid) clear()
             null
         }
     }

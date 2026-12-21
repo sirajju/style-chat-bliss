@@ -26,7 +26,7 @@ data class Chat(val id: String, val name: String, val preview: String, val times
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
-                 val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true)
+                 val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
@@ -58,7 +58,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
     }.orEmpty()
     Entry(it.getString("id"), content.text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
-        it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable)
+        it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"))
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -77,7 +77,8 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             url.addQueryParameter("before", before)
         }
         val request = Request.Builder().url(url.build()).header("Accept", "application/json")
-        if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
+        if (method == "DELETE") request.delete()
+        else if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
         client.newCall(request.build()).execute().use { response ->
             if (response.code == 401) jar.clear()
             val body = response.body ?: throw IOException()
@@ -156,6 +157,62 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (body.toString().toByteArray().size > 65536) throw MessagingError("Message too large.")
         return JSONObject(request("chats/${chat.id}/messages", body)).getString("id")
     }
+
+    internal fun star(chat: Chat, id: String, enabled: Boolean) {
+        require(id.toLong() > 0 && !chat.group)
+        request("chats/${chat.id}/messages/$id/flags", JSONObject().put("bookmarked", enabled), "PUT")
+    }
+
+    internal fun stars() = JSONArray(request("starred"))
+    internal fun devices() = JSONArray(request("devices")).rows {
+        LinkedDevice(it.getString("id"), it.getString("label"), it.getLong("lastSeen"), it.getBoolean("recovery"))
+    }
+
+    internal fun revoke(id: String) {
+        require(id.matches(Regex("[a-f0-9]{24}")))
+        request("devices/$id", method = "DELETE")
+    }
+
+    internal fun privacy() = JSONObject(request("privacy"))
+    internal fun receipts() = JSONObject(request("privacy/read-receipts")).getBoolean("enabled")
+    internal fun preference(field: String, on: Boolean) {
+        val body = JSONObject()
+        when (field) {
+            "enabled", "showPresence" -> body.put(field, on)
+            "photoVisibility", "infoVisibility" -> body.put(field, if (on) "chats" else "nobody")
+            else -> error("Unknown preference")
+        }
+        request(if (field == "enabled") "privacy/read-receipts" else "privacy", body, "PUT")
+    }
+
+    internal fun push() = JSONObject(request("android/push"))
+    internal fun register(token: String, binding: String, refresh: Boolean) {
+        request("android/push", JSONObject().put("binding", binding).put("token", token).put("refresh", refresh), "PUT")
+    }
+    internal fun unregister() { request("android/push", method = "DELETE") }
+
+    internal fun ringing() = JSONArray(request("calls")).rows { CallInfo.parse(it) }
+    internal fun dial(chat: Chat, video: Boolean): CallInfo {
+        require(!chat.group && !chat.self && !chat.blocked && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
+        return CallInfo.parse(JSONObject(request("chats/${chat.id}/calls",
+            JSONObject().put("mode", if (video) "video" else "audio"))))
+    }
+    internal fun call(call: CallInfo) = JSONObject(request("calls/${call.id}"))
+    internal fun iceServers() = JSONArray(request("ice-servers"))
+    internal fun signal(call: CallInfo, kind: String, data: JSONObject? = null): CallInfo =
+        CallInfo.parse(JSONObject(request("calls/${call.id}/signals", JSONObject().put("kind", kind).put("data", data))))
+
+    // Freeze the current session for call signaling. Late responses cannot change a new login.
+    internal fun snapshot(): BlissApi {
+        val cookie = jar.loadForRequest(origin).single().toString()
+        return BlissApi(origin, SessionJar(origin, object : SessionStore {
+            override fun read() = cookie
+            override fun write(value: String) = Unit
+            override fun clear() = Unit
+        }), client)
+    }
+
+    internal fun sessionTag() = (origin.toString() + jar.loadForRequest(origin).single().value).digest()
 
     internal fun profile(edit: Profile? = null): Profile {
         val body = edit?.body()

@@ -124,7 +124,9 @@ internal fun History(s: Screen, model: BlissModel) {
             now = System.currentTimeMillis() / 1000
         }
     }
-    val selection = entries.filter { it.id in selected && !it.deleted }
+    var search by remember(chat.id) { mutableStateOf<String?>(null) }
+    val results = entries.filter { it.matchesSearch(search.orEmpty()) }
+    val selection = results.filter { it.id in selected && !it.deleted }
     val active = selection.singleOrNull()
     LaunchedEffect(selection.map { it.id }) {
         if (selection.isEmpty()) action = ""
@@ -132,7 +134,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val ready = sec?.linked == true && sec.approved && sec.warning == null
     val reply = entries.find { it.id == draft.reply && !it.deleted }
-    BackHandler { if (selection.isNotEmpty()) selected = emptySet() else model.navigate(Page.Chats) }
+    BackHandler { if (selection.isNotEmpty()) selected = emptySet() else if (search != null) search = null else model.navigate(Page.Chats) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton({ model.navigate(Page.Chats) }, enabled = !s.busy) { Text("Chats") }
         Avatar(model, chat.name, chat.avatar, 36)
@@ -145,6 +147,9 @@ internal fun History(s: Screen, model: BlissModel) {
         Box {
             TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Find messages") }, { menu = false; search = "" })
+                if (!chat.self && !chat.group && !chat.blocked)
+                    DropdownMenuItem({ Text("Voice or video call") }, { menu = false; model.callTarget.value = chat })
                 DropdownMenuItem({ Text("Refresh") }, { menu = false; model.open(chat) })
                 if (!chat.group && entries.isNotEmpty()) DropdownMenuItem({ Text("Clear chat") }, {
                     menu = false
@@ -152,6 +157,11 @@ internal fun History(s: Screen, model: BlissModel) {
                 })
             }
         }
+    }
+    if (search != null) Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(search.orEmpty(), { search = it }, Modifier.weight(1f), singleLine = true,
+            label = { Text("Find in loaded history") })
+        TextButton({ search = null }) { Text("Close") }
     }
     if (through.isNotEmpty()) AlertDialog(onDismissRequest = { through = "" },
         title = { Text("Clear this chat?") },
@@ -232,7 +242,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -252,10 +262,10 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().background(colors.primary.copy(alpha = 0.05f))) {
-            if (entries.isEmpty()) Text("No messages yet", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            if (results.isEmpty()) Text(if (search == null) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
-                items(entries.asReversed(), key = { it.id }) { entry ->
+                items(results.asReversed(), key = { it.id }) { entry ->
                     val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Original message unavailable" }
                     MessageRow(entry, quoted, entry.id in selected, !chat.group, s.busy,
                         playback = s.preview?.takeIf { it.id == entry.id }?.playback,
@@ -282,6 +292,8 @@ internal fun History(s: Screen, model: BlissModel) {
         if (selection.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ selected = emptySet() }) { Text("Close (${selection.size})") }
+                if (active != null) TextButton({ selected = emptySet(); model.toggleStar(chat, active) },
+                    enabled = !s.busy) { Text(if (active.starred) "Unstar" else "Star") }
                 TextButton({ action = "delete" }, enabled = !s.busy) { Text("Delete", color = colors.error) }
                 if (active != null && active.readable && active.expires == 0L && sec?.linked == true)
                     TextButton({ action = "forward" }, enabled = !s.busy) { Text("Forward") }
@@ -381,6 +393,7 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, enabled
                 val metadata = androidx.compose.ui.text.SpanStyle(fontSize = MaterialTheme.typography.labelSmall.fontSize,
                     color = LocalContentColor.current.copy(alpha = 0.74f))
                 Text(androidx.compose.ui.text.buildAnnotatedString {
+                    if (entry.starred) append("★ ")
                     append(entry.text)
                     pushStyle(metadata)
                     append("   $time")

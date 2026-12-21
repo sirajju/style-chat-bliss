@@ -178,4 +178,48 @@ class BlissApiTest {
         assertThrows(IllegalArgumentException::class.java) { api.delete(chat, emptyList(), "everyone") }
         assertThrows(IllegalArgumentException::class.java) { api.delete(chat, listOf("1","2"), "clear") }
     }
+
+    @Test fun starsSearchAndUnlink() = withServer { server, api, _ ->
+        val chat = Chat("abc","A","",0,0,false,false,false)
+        val row = historyFrom("""[{"id":"42","timestamp":1,"bookmarked":true,"text":"Hello Android"}]""").single()
+        assertTrue(row.starred)
+        assertTrue(row.matchesSearch("  ANDroid "))
+        assertFalse(row.copy(readable = false).matchesSearch("Hello"))
+        assertFalse(row.copy(deleted = true).matchesSearch("Hello"))
+        repeat(3) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
+        api.star(chat, row.id, false)
+        val star = server.takeRequest()
+        assertEquals("/api/chats/abc/messages/42/flags", star.path)
+        assertFalse(org.json.JSONObject(star.body.readUtf8()).getBoolean("bookmarked"))
+        api.preference("photoVisibility", false)
+        assertEquals("nobody", org.json.JSONObject(server.takeRequest().body.readUtf8()).getString("photoVisibility"))
+        api.revoke("a".repeat(24))
+        assertEquals("DELETE", server.takeRequest().method)
+        assertThrows(IllegalArgumentException::class.java) { api.revoke("../profile") }
+    }
+
+    @Test fun alertRequiresBindingExpiryAndKnownKind() {
+        val data = mapOf("binding" to "current", "kind" to "call", "expires" to "100")
+        assertTrue(validAlert(data, "current", 99))
+        assertFalse(validAlert(data, "current", 100))
+        assertFalse(validAlert(data, "old", 99))
+        assertFalse(validAlert(data, null, 99))
+        assertFalse(validAlert(data + ("kind" to "other"), "current", 99))
+    }
+
+    @Test fun callRoutesRejectGroupsAndUseSignalData() = withServer { server, api, _ ->
+        val chat = Chat("abc","A","",0,0,false,false,false)
+        val id = "a".repeat(64)
+        val json = """{"id":"$id","mode":"video","caller":"1","callee":"2","callerName":"A","calleeName":"B","status":"ringing"}"""
+        repeat(2) { server.enqueue(MockResponse().setBody(json)) }
+        assertThrows(IllegalArgumentException::class.java) { api.dial(chat.copy(group = true), true) }
+        assertThrows(IllegalArgumentException::class.java) { api.dial(chat.copy(self = true), false) }
+        val call = api.dial(chat, true)
+        assertTrue(call.video)
+        assertEquals("/api/chats/abc/calls", server.takeRequest().path)
+        api.signal(call, "ice", org.json.JSONObject().put("candidate","example"))
+        val req = server.takeRequest()
+        assertEquals("/api/calls/$id/signals", req.path)
+        assertEquals("example", org.json.JSONObject(req.body.readUtf8()).getJSONObject("data").getString("candidate"))
+    }
 }
