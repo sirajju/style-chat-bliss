@@ -36,6 +36,7 @@ data class Screen(
     val account: Account? = null,
     val backupChat: Chat? = null,
     val focusMessage: String? = null,
+    val focusAlert: Boolean = false,
     val reports: List<Report>? = null,
     val scheduled: List<Scheduled>? = null,
     val members: List<Member> = emptyList(),
@@ -72,6 +73,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val service = checkNotNull(api)
         val current = s.chats.firstOrNull { it.id == chat.id } ?: throw MessagingError("Refresh your chats.")
         val updated = service.chatPreference(current, key, value)
+        notificationTag(updated)?.let { tag ->
+            MessageAlerts(getApplication<Application>()).preferenceChanged(tag, updated)
+        }
         val rows = s.chats.map { if (it.id == updated.id) updated else it }
         val sorted = if (key == "pinned" || key == "archived") {
             try { service.chats() }
@@ -320,6 +324,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
+    internal val pendingAlert = MutableStateFlow<AlertRoute?>(null)
     val screen = state.asStateFlow()
     private val progress = MutableStateFlow("" to 0)
     val transfer = progress.asStateFlow()
@@ -425,7 +430,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, focusAlert = false, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -845,6 +850,40 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         } finally { if (destination != null || !file.playable) plain.fill(0) }
     }
 
+    internal fun notificationTag(chat: Chat): String? = runCatching {
+        messageTag(checkNotNull(api).sessionTag(), chat.id)
+    }.getOrNull()
+
+    internal fun receiveAlert(action: String?) {
+        val route = alertRoute(action) ?: return
+        if (MessageAlerts(getApplication<Application>()).known(route, System.currentTimeMillis() / 1000))
+            pendingAlert.value = route
+    }
+
+    internal fun openAlert(route: AlertRoute) {
+        if (state.value.busy || !pendingAlert.compareAndSet(route, null)) return
+        runRequest {
+            val service = checkNotNull(api)
+            val messages = MessageAlerts(getApplication<Application>())
+            val chats = service.chats()
+            val chat = messages.resolve(service, route, chats, System.currentTimeMillis() / 1000)
+                ?: throw MessagingError("This notification is no longer current.")
+            val next = load(chat, Screen(page = Page.History, server = state.value.server,
+                account = state.value.account, chats = chats))
+            if (!route.reply) return@runRequest next
+            val draft = drafts.value[chat.id]
+            val reply = notificationReply(chat, next.entries, draft, System.currentTimeMillis() / 1000)
+                ?: return@runRequest next.copy(notice = if (draft != null && draft != Draft())
+                    "Your existing draft was kept." else "The message is no longer available for reply.")
+            if (next.security?.approved != true || next.security.warning != null || !next.security.linked)
+                return@runRequest next.copy(notice = "Review encryption before replying.")
+            drafts.update { it + (chat.id to Draft(reply = reply)) }
+            next.copy(focusAlert = true)
+        }
+    }
+
+    internal fun alertFocused() = state.update { it.copy(focusAlert = false) }
+
     fun open(chat: Chat) = runRequest { load(chat) }
 
     fun group(chat: Chat?, action: String, name: String = "", emails: List<String> = emptyList(),
@@ -1001,6 +1040,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearPrivateState() {
+        pendingAlert.value = null
         queue.clear()
         recentDirectory = null
         reminders.value = emptyList()

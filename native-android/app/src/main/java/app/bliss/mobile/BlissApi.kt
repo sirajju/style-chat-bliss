@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 data class Chat(val id: String, val name: String, val preview: String, val timestamp: Long,
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
                 val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
-                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0)
+                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0, val incoming: Long = 0)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -47,7 +47,8 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         preview, it.optLong("timestamp"), it.optInt("unreadCount"), it.optBoolean("pinned"),
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
-        it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"))
+        it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
+        it.optString("lastIncomingId").toLongOrNull() ?: 0L)
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -84,7 +85,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(25, TimeUnit.SECONDS).build()
 
-    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null): String {
+    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null, alert: Boolean = false): String {
         val url = origin.newBuilder().addPathSegment("api")
         path.split('/').forEach { url.addPathSegment(it) }
         if (user != null) url.addQueryParameter("user", user)
@@ -96,6 +97,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (method == "DELETE" && data == null) request.delete()
         else if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
         val call = client.newCall(request.build())
+        if (alert) call.timeout().timeout(6, TimeUnit.SECONDS)
         if (path.endsWith("/typing") || path.endsWith("/presence")) call.timeout().timeout(4, TimeUnit.SECONDS)
         call.execute().use { response ->
             if (response.code == 401) jar.clear()
@@ -147,6 +149,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     fun chats() = chatsFrom(request("chats"))
+    internal fun alertChats() = chatsFrom(request("chats", alert = true))
     fun history(chat: Chat, before: String? = null, decrypt: ((JSONObject) -> Content)? = null): List<Entry> {
         require(chat.id.isNotBlank() && chat.id.none { it == '/' } && chat.id !in listOf(".", ".."))
         return historyFrom(request("chats/${chat.id}/messages", before = before), decrypt)

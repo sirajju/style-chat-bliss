@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N16 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N17 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,21 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N17 message alerts
+
+Long-press a chat or choose **More → Manage chat**. Under **Message alerts on this phone**, choose **Default**, **Quiet** or **Off**. Quiet uses a separate Android channel with sound and vibration disabled by default. Android channel settings still apply. These choices survive switching background alerts off and on. Signing out or switching servers clears them.
+
+A generic Firebase message wake triggers a signed-in chat list request with a six-second timeout. The phone groups up to eight recent unread conversations, skipping muted, archived, blocked, self, visible and locally disabled chats. A repeated incoming message ID does not trigger another alert while its ticket is current. Notifications show generic text and unread counts. When the network is unavailable, the app can show a generic alert only if no chat is visible and no local overrides exist.
+
+Tap a notification to open the conversation after authentication. **Reply** on direct chats opens the composer with the specific message quoted when encryption is approved, the message is readable and the draft is empty. Review the recipient and tap **Send** yourself. Expired, replaced and already-read targets are rejected. Group notifications open the chat without a reply shortcut.
+
+### Device checks
+
+1. In **Privacy & devices**, allow notifications and test **Messages** and **Quiet messages**. Local tests only check channel display. Live delivery requires a Firebase-configured build, a matching server, Play services and opt-in.
+2. With two sender accounts, send several messages while the recipient is backgrounded. Check grouping, updates, unread counts and lock-screen privacy. Repeat with the recipient viewing one chat, then with Quiet, Off, mute and archive.
+3. Enable app lock, tap Reply from a cold start and verify unlock precedes chat access. Test with an existing draft, a changed encryption identity, a message read on another device and an expired alert. Confirm nothing sends automatically.
+4. Disable alerts, sign out and switch servers. Verify old notifications clear and old actions cannot open another account. Repeat with denied permission and interrupted connectivity.
 
 ## N16 chat exports and private archive
 

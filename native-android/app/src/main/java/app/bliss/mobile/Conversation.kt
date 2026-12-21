@@ -181,6 +181,16 @@ internal fun History(s: Screen, model: BlissModel) {
     val focus = LocalFocusManager.current
     val composer = remember(chat.id) { FocusRequester() }
     var focusReply by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(s.focusAlert) {
+        if (s.focusAlert) {
+            selected = emptySet()
+            search = null
+            filter = ""
+            menu = false
+            focusReply = true
+            model.alertFocused()
+        }
+    }
     fun beginReply(entry: Entry) {
         selected = emptySet()
         search = null
