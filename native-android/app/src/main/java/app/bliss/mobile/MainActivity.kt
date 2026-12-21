@@ -142,16 +142,7 @@ class MainActivity : ComponentActivity() {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()
                             if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val progress by model.transfer.collectAsStateWithLifecycle()
-                            if (screen.busy && progress.first.isNotEmpty()) {
-                                Text("${progress.first} · ${progress.second}%", Modifier.padding(horizontal = 16.dp),
-                                    style = MaterialTheme.typography.labelSmall)
-                                LinearProgressIndicator({ progress.second / 100f }, Modifier.fillMaxWidth())
-                            } else if (screen.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            screen.notice?.let {
-                                Text(it, Modifier.fillMaxWidth().background(palette.surfaceVariant).padding(16.dp),
-                                    style = MaterialTheme.typography.bodyMedium)
-                            }
+                            TransferBar(screen, model)
                             if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
                                 DeliveryBar(screen, model)
                             when (screen.page) {
@@ -350,6 +341,37 @@ private fun ChatList(s: Screen, model: BlissModel) {
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun TransferBar(screen: Screen, model: BlissModel) {
+    val progress by model.transfer.collectAsStateWithLifecycle()
+    val active by model.transfers.active.collectAsStateWithLifecycle()
+    val retry by model.retry.collectAsStateWithLifecycle()
+    val ticket = active
+    val request = retry
+    if (screen.busy) {
+        val (label, percent) = progress
+        if (ticket != null || label.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (label.isBlank()) "Transferring…" else "$label · $percent%", Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium)
+                if (ticket != null) TextButton(ticket::cancel) { Text("Cancel") }
+            }
+        }
+        if (label.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
+    } else screen.notice?.let { notice ->
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(notice, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (request != null && screen.page == Page.History && screen.selected?.id == request.chat)
+                TextButton({ model.retryTransfer(request) }) {
+                    Text(if (request.draft == null) "Retry download" else "Retry send")
+                }
         }
     }
 }

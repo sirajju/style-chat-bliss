@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N19 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N20 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,22 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N20 attachment controls and storage
+
+During an attachment upload or ordinary encrypted download, tap **Cancel** to stop the active network transfer. The control also appears when moving between photos and videos in the viewer. On-demand thumbnail downloads have separate cancel and retry buttons. Cancelling an attachment in a forwarding batch stops remaining sends and shows how many were already confirmed.
+
+- **Retry send** restarts a cancelled or interrupted upload with the unchanged draft and repeats the recipient checks. A successful upload still needs message acknowledgement. Once the file transfer finishes, the cancel action expires. If message submission is unconfirmed, refresh and check the conversation before sending again.
+- **Retry download** starts a fresh request. Cancellation also prevents the automatic range retry. The app authenticates the complete attachment before playback or saving. Android's document picker may already have created an empty destination. View-once reads, status updates and backup jobs keep their separate flows.
+- **More → Media and files** opens **All media** across loaded history. Filter by category, search filenames and captions, or choose **Largest first**. Shared totals count repeated attachments each time. Load earlier pages to include older files. Selection for forwarding keeps conversation order.
+- **Privacy & devices → Storage on this phone** shows offline history usage and links to the current account’s imported archive when present. Select one or more chats to remove their offline copies, or clear all with confirmation. Opening a chat again while caching is enabled can save a new snapshot. Exported ZIPs and downloads are managed through Android Files.
+
+### Device checks
+
+1. Cancel a slow upload and change its caption. Confirm the new draft requires review. Retry with a changed recipient list and verify the normal encryption check. Interrupt message acknowledgement separately and confirm there is no automatic resend.
+2. Cancel a download before and during a resumed range. Retry, verify the saved bytes, then check thumbnail cancellation, gallery navigation, screen rotation, app lock and a cancelled forward after one confirmed item.
+3. Check a mix of photo, video, audio, file, expired and view-once rows. Sort, search, load older pages and forward in chronological order. Verify narrow screens and large fonts.
+4. Save offline copies for three chats. Remove two, reopen offline and verify the third remains. Check archive size and deletion with two accounts. Verify exported copies and server history remain intact.
 
 ## N19 offline search and delivery recovery
 

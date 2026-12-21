@@ -35,6 +35,8 @@ internal fun decodeCache(raw: String) = JSONArray(raw).rows {
     CachedChat(it.getString("id"), it.getString("name"), it.getLong("saved"), historyFrom(it.getJSONArray("rows").toString()))
 }
 
+internal fun List<CachedChat>.withoutCopies(ids: Set<String>) = filterNot { it.id in ids }
+
 internal class OfflineCache(private val context: Context) {
     private val prefs = context.getSharedPreferences("offline", 0)
     private fun store(tag: String) = SealedFile(context, "offline", "bliss.offline.v1", tag)
@@ -52,10 +54,11 @@ internal class OfflineCache(private val context: Context) {
         return store(tag).read()?.let(::decodeCache).orEmpty()
     }
     fun bytes() = context.noBackupFilesDir.resolve("offline.bin").length()
-    fun forget(tag: String, id: String?) {
-        if (!enabled(tag)) return
-        if (id == null) enable(tag)
-        else store(tag).write(encodeCache(read(tag).filterNot { it.id == id }))
+    fun forget(tag: String, ids: Set<String>) {
+        if (!enabled(tag) || ids.isEmpty()) return
+        val kept = read(tag).withoutCopies(ids)
+        if (kept.isEmpty()) store(tag).clear()
+        else store(tag).write(encodeCache(kept))
     }
     fun update(tag: String, chat: Chat, rows: List<Entry>) {
         if (chat.group || !enabled(tag)) return

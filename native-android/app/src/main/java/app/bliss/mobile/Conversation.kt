@@ -162,13 +162,10 @@ internal fun History(s: Screen, model: BlissModel) {
     var contact by remember(chat.id) { mutableStateOf<String?>(null) }
     var groupInfo by remember(chat.id) { mutableStateOf(false) }
     var blocking by remember(chat.id) { mutableStateOf(false) }
-    val results = entries.filter {
-        it.matchesSearch(search.orEmpty()) && when (filter) {
-            "" -> true
-            "Pinned" -> it.pinned && !it.deleted
-            else -> it.category == filter
-        }
-    }
+    var sortBySize by remember(chat.id) { mutableStateOf(false) }
+    val largest = sortBySize && filter.isNotEmpty() && filter != "Pinned"
+    val results = historyMatches(entries, search.orEmpty(), filter)
+    val displayed = remember(results, largest) { displayRows(results, largest) }
     val selection = results.filter { it.id in selected && !it.deleted }
     val active = selection.singleOrNull()
     val canForward = sec?.linked == true && selection.isNotEmpty() && selection.all { it.canForward }
@@ -280,7 +277,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 if (chat.group) DropdownMenuItem({ Text("Group info · ${s.members.size}") },
                     { menu = false; groupInfo = true })
                 DropdownMenuItem({ Text("Export chat") }, { menu = false; model.backup(chat) })
-                DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "Photos"; search = null })
+                DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "All media"; search = null })
                 DropdownMenuItem({ Text("Pinned messages") }, { menu = false; filter = "Pinned"; search = null })
                 if (!chat.self && !chat.group) DropdownMenuItem({ Text(if (chat.blocked) "Unblock" else "Block") },
                     { menu = false; blocking = true })
@@ -327,7 +324,8 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
-    if (filter.isNotEmpty()) HistoryFilter(filter, results) { filter = it }
+    if (filter.isNotEmpty()) HistoryFilter(filter, results, largest,
+        sort = { sortBySize = !sortBySize }, search = { if (search == null) search = "" }) { filter = it }
     if (search != null) Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(search.orEmpty(), { search = it }, Modifier.weight(1f), singleLine = true,
             label = { Text("Find in loaded history") })
@@ -391,9 +389,14 @@ internal fun History(s: Screen, model: BlissModel) {
         val row = entries.find { it.id == shown.id && !it.deleted && it.media != null }
         if (row == null) LaunchedEffect(shown.id) { model.closePreview() }
         else if (shown.bitmap != null || row.media?.video == true)
-            MediaViewer(row, shown, galleryItems(entries, now), s.busy, s.notice,
+            MediaViewer(row, shown, galleryItems(if (largest) displayed else results, now), s.busy, { TransferBar(s, model) },
                 open = { model.fetchMedia(chat.id, it.id) },
-                close = { if (s.busy) dismissingMedia = true else model.closePreview() })
+                close = {
+                    if (s.busy) {
+                        model.transfers.active.value?.cancel()
+                        dismissingMedia = true
+                    } else model.closePreview()
+                })
     }
     val list = rememberLazyListState()
     val playingId = s.preview?.takeIf { it.playback != null && entries.find { row -> row.id == it.id }?.media?.video != true }?.id
@@ -423,10 +426,10 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
         }
     }
-    LaunchedEffect(s.focusMessage, filter, results.lastOrNull()?.id) {
+    LaunchedEffect(s.focusMessage, filter, largest, results.lastOrNull()?.id) {
         val focus = s.focusMessage
         if (focus != null) {
-            val index = results.asReversed().indexOfFirst { it.id == focus }
+            val index = displayed.indexOfFirst { it.id == focus }
             if (index >= 0) {
                 selected = setOf(focus)
                 list.scrollToItem(index)
@@ -434,17 +437,17 @@ internal fun History(s: Screen, model: BlissModel) {
             model.clearFocus()
             return@LaunchedEffect
         }
-        if (selection.isEmpty() && results.isNotEmpty() && (results.last().own || list.firstVisibleItemIndex <= 1))
+        if (selection.isEmpty() && results.isNotEmpty() && (largest || results.last().own || list.firstVisibleItemIndex <= 1))
             list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave))
             if (results.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
-            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
-                contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
-                itemsIndexed(results.asReversed(), key = { _, row -> row.id }) { index, entry ->
-                    val before = results.getOrNull(results.size - index - 2)
+            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = !largest,
+                contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, if (largest) Alignment.Top else Alignment.Bottom)) {
+                itemsIndexed(displayed, key = { _, row -> row.id }) { index, entry ->
+                    val before = displayed.getOrNull(if (largest) index - 1 else index + 1)
                     val day = messageDay(entry.timestamp)
                     if (before == null || messageDay(before.timestamp) != day) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {

@@ -124,25 +124,47 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
         s.chats.filter { it.blocked && !it.group && !it.self }.forEach { chat ->
             TextButton({ contact = chat }, enabled = !s.busy) { Text("Unblock ${chat.name}") }
         }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("Storage on this phone", style = MaterialTheme.typography.titleMedium)
+        val archive = remember(s.server, s.account?.id) {
+            ArchiveStore(context.noBackupFilesDir, "${s.server}|${s.account?.id}").bytes()
+        }
+        if (archive > 0) TextButton({ model.backup() }, enabled = !s.busy) {
+            Text("Manage private archive · " + android.text.format.Formatter.formatFileSize(context, archive))
+        }
+        Text("Chat attachments open in memory. Manage exported files and ZIPs in Android Files.",
+            style = MaterialTheme.typography.bodySmall)
         Toggle("Offline history", s.cacheEnabled, !s.busy, model::cacheEnabled)
         Text("Save up to 50 recent texts in each of 8 chats you open. Turning this off or signing out erases copies.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         if (s.cacheEnabled) {
-            var erase by remember { mutableStateOf<String?>(null) }
+            var checked by remember(s.cached) { mutableStateOf(emptySet<String>()) }
+            var erase by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             Text("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes))
-            Text("Saved downloads and server history stay intact. Opening a chat saves recent texts again.",
+            Text("Opening a chat saves its recent texts again while offline history is enabled.",
                 style = MaterialTheme.typography.bodySmall)
             s.cached.forEach { chat ->
-                TextButton({ erase = chat.id }, enabled = !s.busy) { Text("Remove ${chat.name} · ${chat.entries.size} texts") }
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) {
+                    checked = if (chat.id in checked) checked - chat.id else checked + chat.id
+                }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(chat.id in checked, null, enabled = !s.busy)
+                    Text("${chat.name} · ${chat.entries.size} texts", Modifier.padding(start = 12.dp))
+                }
             }
-            if (s.cached.isNotEmpty()) TextButton({ erase = "" }, enabled = !s.busy) { Text("Clear offline history") }
-            erase?.let { id ->
-                AlertDialog(onDismissRequest = { erase = null },
-                    title = { Text(if (id.isEmpty()) "Clear all offline copies?" else "Remove this offline copy?") },
-                    confirmButton = { TextButton({ model.forgetOffline(id.ifEmpty { null }); erase = null },
+            if (s.cached.isNotEmpty()) TextButton({
+                erase = checked.ifEmpty { s.cached.mapTo(mutableSetOf()) { it.id } }
+            }, enabled = !s.busy) {
+                Text(if (checked.isEmpty()) "Clear offline history" else "Remove selected (${checked.size})")
+            }
+            if (erase.isNotEmpty()) {
+                val copies = s.cached.filter { it.id in erase }
+                AlertDialog(onDismissRequest = { erase = emptySet() },
+                    title = { Text(if (copies.size == s.cached.size) "Clear all offline copies?" else "Remove selected copies?") },
+                    text = { Text("Remove ${copies.sumOf { it.entries.size }} saved texts from this phone? Server messages, private archives and exported files stay intact.") },
+                    confirmButton = { TextButton({ model.forgetOffline(erase); erase = emptySet() },
                         enabled = !s.busy) { Text("Remove") } },
-                    dismissButton = { TextButton({ erase = null }) { Text("Cancel") } })
+                    dismissButton = { TextButton({ erase = emptySet() }) { Text("Cancel") } })
             }
         }
         val configured = Alerts.configured(context)

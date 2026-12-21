@@ -33,6 +33,7 @@ internal class ArchiveStore(private val dir: File, scope: String) {
     private val file = File(dir, "imports-${scope.digest()}.bin")
     private val aad = "bliss-archive-v1|$scope".toByteArray()
     fun exists() = file.isFile
+    fun bytes() = file.length()
     fun remove() { Files.deleteIfExists(file.toPath()) }
 
     fun save(input: InputStream, password: CharArray, progress: (String) -> Unit): ArchiveBook {

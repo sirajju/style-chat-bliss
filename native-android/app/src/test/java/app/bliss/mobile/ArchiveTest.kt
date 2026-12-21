@@ -23,6 +23,8 @@ class ArchiveTest {
         vault.save(example().inputStream(), password) {}
         assertTrue(vault.exists())
         val encrypted = folder.root.listFiles()!!.single().readBytes()
+        assertEquals(encrypted.size.toLong(), vault.bytes())
+        assertEquals(0L, ArchiveStore(folder.root, "other").bytes())
         assertFalse(String(encrypted).contains("From web"))
         assertThrows(Exception::class.java) { vault.unlock("wrong password".toCharArray()) {} }
         assertThrows(Exception::class.java) { vault.save("bad archive".byteInputStream(),password) {} }
@@ -38,6 +40,7 @@ class ArchiveTest {
         assertEquals("fixture content", out.toString())
         assertFalse(ArchiveStore(folder.root,"other").exists())
         vault.remove()
+        assertEquals(0L, vault.bytes())
         assertFalse(vault.exists())
     }
 

@@ -298,9 +298,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.value.copy(cacheEnabled = enabled, cached = emptyList(), cacheBytes = 0)
     }
 
-    fun forgetOffline(id: String?) = runRequest {
+    fun forgetOffline(ids: Set<String>) = runRequest {
         val tag = checkNotNull(api).sessionTag()
-        offline.forget(tag, id)
+        offline.forget(tag, ids)
         state.value.copy(cached = offline.read(tag), cacheBytes = offline.bytes())
     }
 
@@ -317,6 +317,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun once(enabled: Boolean) {
         val chat = state.value.selected ?: return
         if (chat.group || chat.self || state.value.busy) return
+        retry.update { it?.takeIf { request -> request.draft == null } }
         drafts.update { map ->
             val draft = map[chat.id] ?: return@update map
             val file = draft.file ?: return@update map
@@ -342,6 +343,33 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     val screen = state.asStateFlow()
     private val progress = MutableStateFlow("" to 0)
     val transfer = progress.asStateFlow()
+    internal val transfers = TransferControl()
+    internal val retry = MutableStateFlow<TransferRetry?>(null)
+
+    override fun onCleared() {
+        transfers.active.value?.cancel()
+        super.onCleared()
+    }
+
+    internal fun retryTransfer(request: TransferRetry) {
+        val current = state.value
+        if (current.busy || current.selected?.id != request.chat || current.page != Page.History ||
+            !retry.compareAndSet(request, null)) return
+        if (request.message != null) fetchMedia(request.chat, request.message, request.destination)
+        else if (request.draft != null && drafts.value[request.chat] === request.draft) send()
+        else state.update { it.copy(notice = "Draft changed. Review the attachment before sending.") }
+    }
+
+    private fun <T> retryable(request: TransferRetry, work: () -> T): T {
+        try {
+            return work()
+        } catch (e: java.io.IOException) {
+            if (!e.canRetryTransfer()) throw e
+            retry.value = request
+            val action = if (request.draft != null) "Upload" else "Download"
+            throw MessagingError(if (e is TransferStopped) "$action cancelled." else "$action interrupted.")
+        }
+    }
     private var api: BlissApi? = null
     private var challenge = ""
     private var recovery: ReaderKey? = null
@@ -365,12 +393,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private fun runRequest(work: () -> Screen) {
         val start = state.value
         if (start.busy) return
+        retry.value = null
         state.value = start.copy(busy = true, notice = null)
         viewModelScope.launch(Dispatchers.IO) {
             state.value = try {
                 access.withLock { work().copy(busy = false) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: TransferStopped) {
+                start.copy(notice = "Transfer cancelled.")
             } catch (e: MessagingError) {
                 start.copy(notice = e.detail)
             } catch (e: ApiFailure) {
@@ -415,6 +446,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             ?: return@runRequest Screen(notice = "Enter an HTTPS address without a path, query or credentials.")
         val store = KeyStoreSession(getApplication<Application>(), origin)
         val service = BlissApi(origin, SessionJar(origin, store))
+        service.control = transfers
         service.progress = { label, percent -> progress.value = label to percent }
         api = service
         if (!restoring) service.health()
@@ -444,6 +476,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
+        retry.value = null
         state.value = current.copy(page = page, focusAlert = false, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
@@ -614,7 +647,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 val me = keys.linked() ?: throw MessagingError("Link this phone first.")
                 val directory = service.directory(owner(), chat)
                 service.edit(chat, row.id, directory.encrypt(me, keys.approved(chat.id), text))
-                runCatching { offline.forget(service.sessionTag(), chat.id) }.onFailure { offline.clear() }
+                runCatching { offline.forget(service.sessionTag(), setOf(chat.id)) }.onFailure { offline.clear() }
                 row.copy(text = text, edited = true)
             }
             "pin" -> {
@@ -827,7 +860,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun removeFile() {
         val chat = state.value.selected ?: return
-        if (!state.value.busy) drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = null)) }
+        if (!state.value.busy) {
+            retry.update { it?.takeIf { request -> request.draft == null } }
+            drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = null)) }
+        }
     }
 
     fun closePreview() = state.update { it.copy(preview = null) }
@@ -838,7 +874,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         require(chat.id == chatId)
         val row = s.entries.single { it.id == id }
         val file = checkNotNull(row.media)
-        val plain = checkNotNull(api).download(chat, id, file)
+        if (!row.readable || row.deleted || row.viewOnce || row.once != null || file.once ||
+            row.expires in 1..(System.currentTimeMillis() / 1000)) throw MessagingError("Attachment unavailable.")
+        val plain = retryable(TransferRetry(chatId, id, destination)) {
+            checkNotNull(api).download(chat, id, file)
+        }
         try {
             if (row.expires != 0L && row.expires <= System.currentTimeMillis() / 1000)
                 throw MessagingError("This message expired.")
@@ -953,6 +993,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun editDraft(text: String, reply: String?) {
         val chat = state.value.selected ?: return
         if (state.value.busy) return
+        retry.update { it?.takeIf { request -> request.draft == null } }
         drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(text = text, reply = reply)) }
     }
 
@@ -989,7 +1030,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
             val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind) } finally { plain.fill(0) }
-            info to service.upload(chat, bytes)
+            info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
@@ -1055,6 +1096,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private fun clearPrivateState() {
         pendingAlert.value = null
+        retry.value = null
         queue.clear()
         deliveryWaits.value = emptyMap()
         deliveryOffline.value = false
