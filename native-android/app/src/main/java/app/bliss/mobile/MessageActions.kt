@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 import android.text.format.Formatter
 
 internal val reportReasons = listOf("Spam", "Harassment", "Scam", "Inappropriate content", "Other")
-internal val Entry.editable get() = own && encrypted && readable && !deleted && !system && media == null && once == null
+internal val Entry.editable get() = own && encrypted && readable && !deleted && !system && media == null && card == null && once == null
 internal val Entry.reportable get() = !own && readable && !deleted && !system && once == null && text.isNotBlank()
 internal fun validEdit(text: String) = text.isNotBlank() && '\u0000' !in text && text.toByteArray().size <= 16000
 

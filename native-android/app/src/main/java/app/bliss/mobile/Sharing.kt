@@ -2,6 +2,8 @@ package app.bliss.mobile
 
 import android.Manifest
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,7 +80,7 @@ internal fun SharePicker(s: Screen, model: BlissModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, choose: (Array<String>) -> Unit, close: () -> Unit) {
+internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val directory = File(context.cacheDir, "capture")
     var name by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
@@ -109,7 +111,7 @@ internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, choose: 
     if (error.isNotEmpty()) AlertDialog(onDismissRequest = { error = "" }, text = { Text(error) },
         confirmButton = { TextButton({ error = "" }) { Text("OK") } })
     if (open) ModalBottomSheet(onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
             Text("Attach to ${chat.name}", style = MaterialTheme.typography.titleLarge, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Text("One file up to 25 MiB", style = MaterialTheme.typography.bodySmall)
@@ -120,6 +122,8 @@ internal fun AttachPicker(chat: Chat, model: BlissModel, open: Boolean, choose: 
             }
             AttachmentChoice("Gallery", "Photos and videos") { close(); choose(arrayOf("image/*", "video/*")) }
             AttachmentChoice("Audio", "Music and recordings") { close(); choose(arrayOf("audio/*")) }
+            AttachmentChoice("Contact", "Choose details to share") { close(); card("contact") }
+            AttachmentChoice("Location", "Share once") { close(); card("location") }
             AttachmentChoice("Document", "Browse all files") { close(); choose(arrayOf("*/*")) }
         }
     }

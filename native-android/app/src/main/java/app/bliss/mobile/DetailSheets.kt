@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -> Unit,
+internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -> Unit,
                                   request: (BlissApi) -> T, content: @Composable (T) -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var details by remember(attempt) { mutableStateOf<T?>(null) }
@@ -91,7 +91,7 @@ internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, close: () ->
     DetailSheet("Message info", model, close, { it.messageInfo(chat, row) }) { info ->
         LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
-                Text(row.text.ifBlank { row.media?.name ?: "Message" }, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(row.text.ifBlank { row.card?.title ?: row.media?.name ?: "Message" }, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text("Sent · " + localTime(info.sent), style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 if (info.recipients.isEmpty()) Text("No other recipients.")

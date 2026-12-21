@@ -32,7 +32,8 @@ data class Preferences(val presence: Boolean, val photo: Boolean, val info: Bool
 internal fun Entry.matchesSearch(query: String): Boolean {
     val term = query.trim()
     return term.isEmpty() || readable && !deleted &&
-        (text.contains(term, true) || media?.name?.contains(term, true) == true)
+        (text.contains(term, true) || card?.title?.contains(term, true) == true ||
+            card?.details?.contains(term, true) == true || media?.name?.contains(term, true) == true)
 }
 
 @Composable
@@ -71,6 +72,7 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
                 Column(Modifier.weight(1f).clickable(enabled = !s.busy) { model.open(chat) }) {
                     Text(chat.name, color = MaterialTheme.colorScheme.primary)
                     entry.media?.let { Text(it.name) }
+                    entry.card?.let { Text(it.title) }
                     if (entry.text.isNotBlank()) Text(entry.text)
                     Text(DateFormat.getDateTimeInstance().format(Date(entry.timestamp * 1000)),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

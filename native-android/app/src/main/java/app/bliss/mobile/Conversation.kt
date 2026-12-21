@@ -119,7 +119,16 @@ internal fun History(s: Screen, model: BlissModel) {
         if (uri != null) model.attach(chat.id, uri)
     }
     var attaching by remember { mutableStateOf(false) }
-    AttachPicker(chat, model, attaching && !s.busy, { picker.launch(it) }) { attaching = false }
+    var cardPicker by remember(chat.id) { mutableStateOf("") }
+    val stage: (MessageCard) -> Unit = {
+        model.stageCard(chat.id, it)
+        cardPicker = ""
+    }
+    when (cardPicker) {
+        "contact" -> ContactPicker(s, model, { cardPicker = "" }, stage)
+        "location" -> LocationPicker({ cardPicker = "" }, stage)
+    }
+    AttachPicker(chat, model, attaching && !s.busy, { cardPicker = it }, { picker.launch(it) }) { attaching = false }
     var saving by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val id = saving
@@ -247,7 +256,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         menu = false
                         if (canSchedule) model.scheduled() else planner = "disabled"
                     })
-                    if (draft.file == null && draft.text.isNotBlank() && ready) {
+                    if (draft.file == null && draft.card == null && draft.text.isNotBlank() && ready) {
                         if (draft.reply == null) DropdownMenuItem({ Text("Schedule this message") }, {
                             menu = false
                             planner = if (canSchedule) "schedule" else "disabled"
@@ -389,7 +398,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -445,6 +454,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     model.jumpTo(id)
                                 }
                             },
+                            message = { model.startChat(it) },
                             thumbnail = { mediaThumbnail(model, chat, entry, filter.isNotEmpty(), it) },
                             once = { model.closePreview(); viewing = entry },
                             playback = s.preview?.takeIf { it.id == entry.id && entry.media?.video != true }?.playback,
@@ -500,7 +510,8 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
         if (ready && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model)
-        val byteLimit = if (draft.file == null) 16000 else 2048
+        if (ready) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
+        val byteLimit = if (draft.file == null && draft.card == null) 16000 else 2048
         val byteCount = draft.text.trim().toByteArray().size
         val invalid = byteCount > byteLimit || '\u0000' in draft.text
         if (ready && (invalid || byteCount > byteLimit * 9 / 10))
@@ -516,7 +527,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
             }
             else -> Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (draft.file == null) {
+                if (draft.file == null && draft.card == null) {
                     TextButton({ attaching = true }, Modifier.width(48.dp),
                         enabled = !s.busy, contentPadding = PaddingValues(0.dp)) { Text("Attach", style = MaterialTheme.typography.labelSmall) }
                     TextButton({ expressions = true }, Modifier.width(48.dp),
@@ -532,23 +543,23 @@ internal fun History(s: Screen, model: BlissModel) {
                     model.editDraft(it, draft.reply)
                     activity.edited(it.isNotBlank())
                 }, Modifier.weight(1f).focusRequester(composer),
-                    isError = invalid, enabled = !s.busy && draft.file?.once != true, placeholder = { Text(when { draft.file == null -> "Message"; draft.file.once -> "View once"; else -> "Caption" }) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
+                    isError = invalid, enabled = !s.busy && draft.file?.once != true, placeholder = { Text(when { draft.file == null && draft.card == null -> "Message"; draft.file?.once == true -> "View once"; else -> "Caption" }) }, maxLines = 5, shape = RoundedCornerShape(24.dp))
                 Spacer(Modifier.width(8.dp))
-                if (draft.file == null && draft.text.isBlank() && s.preview == null)
+                if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
                     VoiceButton(!s.busy) { model.voice(chat.id, it) }
-                else Button({ activity.edited(false); selected = emptySet(); model.send() }, enabled = !s.busy && !invalid && (draft.text.isNotBlank() || draft.file != null) &&
+                else Button({ activity.edited(false); selected = emptySet(); model.send() }, enabled = !s.busy && !invalid && (draft.text.isNotBlank() || draft.file != null || draft.card != null) &&
                     (draft.reply == null || reply != null)) { Text("Send") }
             }
         }
     }
 }
 
-private val Entry.label get() = text.ifBlank { media?.name ?: "Message" }
+private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Message" }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, jump: () -> Unit, thumbnail: @Composable (String) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
+                       palette: BlissTokens.BubblePalette, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outgoing = entry.own && !entry.system
     Box(Modifier.fillMaxWidth().background(if (selected) colors.primary.copy(alpha = 0.26f) else Color.Transparent)
@@ -583,6 +594,7 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: B
                     entry.status == "delivered" || entry.status == "read" -> " ✓✓"
                     else -> ""
                 }
+                entry.card?.let { CardBubble(it, !busy && !selected, message) }
                 var overlay = false
                 entry.media?.let { file ->
                     overlay = thumbnail(if (entry.text.isBlank()) time + ticks else "")
