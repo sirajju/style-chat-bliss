@@ -27,8 +27,8 @@ android {
         }
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.20-n20"
+        versionCode = 21
+        versionName = "0.21-n21"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

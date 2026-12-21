@@ -63,6 +63,33 @@ class BlissApiTest {
         }
     }
 
+    @Test fun searchSnapshotUsesOnlyAuthenticatedHistoryAndDirectoryReads() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setBody("""{"code":"LOGIN_SUCCESS"}"""))
+        api.authenticate(Page.Login, form, "")
+        server.takeRequest()
+        val ticket = TransferTicket()
+        val reader = api.snapshot(ticket)
+        val chat = Chat("ab", "Bob", "", 1, 0, false, false, false)
+        val query = MessageQuery("private words", SearchSender.All, 0, false)
+        server.enqueue(MockResponse().setBody("""{"members":[{"userId":"a","me":true},{"userId":"b","me":false}],"devices":[]}"""))
+        server.enqueue(MockResponse().setBody("""[{"id":"2","text":"private words","timestamp":1}]"""))
+        val directory = reader.directory("a", chat)
+        val rows = reader.history(chat, "3") { directory.decrypt(it, null, null) }
+        assertEquals("2", SearchScan.start(query, listOf(chat)).advance(chat, rows, 10).hits.single().id)
+        for (path in listOf("/api/chats/ab/devices", "/api/chats/ab/messages?before=3")) {
+            val request = server.takeRequest()
+            assertEquals("GET", request.method)
+            assertEquals(path, request.path)
+            assertEquals(0L, request.bodySize)
+            assertNotNull(request.getHeader("Cookie"))
+            assertFalse(request.headers.toString().contains("private words"))
+        }
+        ticket.cancel()
+        assertThrows(TransferStopped::class.java) { reader.history(chat) }
+        assertEquals(3, server.requestCount)
+        assertTrue(api.hasSession())
+    }
+
     @Test fun signInRestoreAndLogout() = withServer { server, api, disk ->
         server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setBody("""{"code":"LOGIN_SUCCESS"}"""))
         server.enqueue(MockResponse().setBody("""{"id":"1","name":"Alice"}"""))
