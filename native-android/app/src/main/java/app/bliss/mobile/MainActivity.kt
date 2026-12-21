@@ -34,8 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bliss.prototype.design.BlissTokens
-import java.text.DateFormat
-import java.util.Date
+import androidx.compose.foundation.horizontalScroll
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BlissModel>()
@@ -88,7 +88,10 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(screen.account, screen.server, lock.locked) {
                 if (lock.locked) return@LaunchedEffect
                 val user = screen.account ?: return@LaunchedEffect
-                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observe(user) }
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch { model.deliveryLoop(user) }
+                    model.observe(user)
+                }
             }
             MaterialTheme(colorScheme = palette) {
                 Surface(Modifier.fillMaxSize()) {
@@ -114,6 +117,8 @@ class MainActivity : ComponentActivity() {
                                 Text(it, Modifier.fillMaxWidth().background(palette.surfaceVariant).padding(16.dp),
                                     style = MaterialTheme.typography.bodyMedium)
                             }
+                            if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
+                                DeliveryBar(screen, model)
                             when (screen.page) {
                                 Page.Chats -> ChatList(screen, model)
                                 Page.Calls -> CallsScreen(screen, model)
@@ -215,10 +220,20 @@ internal fun Field(label: String, value: String, enabled: Boolean, type: Keyboar
 @Composable
 private fun ChatList(s: Screen, model: BlissModel) {
     var query by remember { mutableStateOf("") }
-    var archived by remember { mutableStateOf(false) }
-    val chats = s.chats.filter { it.archived == archived && it.name.contains(query.trim(), ignoreCase = true) }
+    var panel by remember { mutableStateOf("") }
+    if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
+    val drafts by model.draftState.collectAsStateWithLifecycle()
+    var filter by remember { mutableStateOf("All") }
+    val chats = s.chats.filter {
+        it.name.contains(query.trim(), ignoreCase = true) && when (filter) {
+            "Archived" -> it.archived
+            "Unread" -> !it.archived && (it.unread > 0 || it.marked)
+            "Groups" -> !it.archived && it.group
+            else -> !it.archived
+        }
+    }
     val colors = MaterialTheme.colorScheme
-    BackHandler(archived) { archived = false }
+    BackHandler(filter != "All") { filter = "All" }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -232,6 +247,8 @@ private fun ChatList(s: Screen, model: BlissModel) {
         Box {
             TextButton({ more = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(more, { more = false }) {
+                DropdownMenuItem({ Text("Reminders") }, { more = false; panel = "reminders" })
+                DropdownMenuItem({ Text("Outbox") }, { more = false; panel = "outbox" })
                 DropdownMenuItem({ Text("Call history") }, { more = false; model.calls() }, enabled = s.account != null)
                 DropdownMenuItem({ Text("Offline history") }, { more = false; model.offlineHistory() })
                 DropdownMenuItem({ Text("Starred messages") }, { more = false; model.stars() }, enabled = s.account != null)
@@ -243,9 +260,10 @@ private fun ChatList(s: Screen, model: BlissModel) {
     }
     OutlinedTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
         placeholder = { Text("Search chats") }, singleLine = true, shape = CircleShape)
-    if (archived || s.chats.any { it.archived }) {
-        TextButton({ archived = !archived }, Modifier.padding(start = 12.dp)) {
-            Text(if (archived) "Back to chats" else "Archived (${s.chats.count { it.archived }})")
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("All", "Unread", "Groups", "Archived").forEach { label ->
+            FilterChip(filter == label, { filter = label }, shape = CircleShape, label = { Text(label) })
         }
     }
     if (chats.isEmpty()) Text(if (query.isBlank()) "No chats here yet." else "No matching chats.",
@@ -257,12 +275,17 @@ private fun ChatList(s: Screen, model: BlissModel) {
                 Avatar(model, chat.name, chat.avatar, 48)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                    Text(chat.preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    val draft = drafts[chat.id]?.takeIf { it != Draft() }
+                    val preview = if (draft == null) chat.preview else
+                        "Draft · " + draft.text.ifBlank { draft.file?.name ?: "Reply" }
+                    Text((if (chat.timer > 0) "◷ " else "") + preview, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (draft == null) colors.onSurfaceVariant else colors.primary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    if (chat.timestamp > 0) Text(DateFormat.getDateInstance(DateFormat.SHORT).format(Date(chat.timestamp * 1000)),
-                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                    if (chat.timestamp > 0) Text(chatTime(chat.timestamp),
+                        color = if (chat.unread > 0 || chat.marked) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall)
                     if (chat.unread > 0 || chat.marked) {
                         Text(if (chat.unread > 0) chat.unread.toString() else "Unread",
                             Modifier.background(colors.primary, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),

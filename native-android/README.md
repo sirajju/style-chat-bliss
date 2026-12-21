@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N8 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N9 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,16 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N9 features and device checks
+
+- **More → Disappearing messages** changes the timer for new messages. Choose off, 24 hours, 7 days or 90 days. Group changes require an admin. Expiring entries stay out of offline history and reminders. Exported copies can survive expiry.
+- Select a regular message in a direct or self chat and choose **Remind me**. The chat list’s **More → Reminders** supports opening, snoozing and completing reminders. Open searches the latest 1,000 messages. Due reminders appear inside the unlocked app. There is no background alarm.
+- With **BLISS_EXPERIMENTAL_SCHEDULED=1** on the server, type plain text in a direct chat and choose **More → Schedule this message**. The server receives an encrypted envelope and due time. Manage entries under **More → Scheduled messages**. Review the devices again after key changes. If confirmation is lost, check the list before scheduling again.
+- With **BLISS_EXPERIMENTAL_OUTBOX=1** on the server, open an already encrypted direct chat while online and approve its devices. Type a message or reply and choose **More → Queue for delivery**. This explicit option can work after connectivity drops in the open chat. It stores up to 50 signed envelopes in a session-bound Keystore-encrypted file. Retries run in the unlocked foreground and reuse the same operation ID. The server confirms cancellation or reports that the message was already sent. Changed keys stop delivery. Cancel the old item and compose again for the new recipients. Signing out clears the local queue. Ordinary Send, files, groups and self chats do not use this queue.
+- Both experimental flags default to disabled. The client checks capabilities while online. No server settings change when installing the APK.
+- Group admins can open **More → Group info** to update the photo or review reports. An encrypted message report discloses the selected text to the operator and eligible group admins. A reported excerpt is supplied by the reporter. Confirm context before removing a message.
+- Check the unread, group and archive filters, draft previews, day separators, reminder navigation, device lock during retries and recovery after a dropped connection on physical devices.
 
 ## N8 features and device checks
 

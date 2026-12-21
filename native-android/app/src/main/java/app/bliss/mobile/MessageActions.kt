@@ -65,7 +65,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
                 "edit" -> OutlinedTextField(value, { value = it }, label = { Text("Message") },
                     isError = !validEdit(value), supportingText = { Text("${value.toByteArray().size} / 16,000 bytes") })
                 "report" -> {
-                    Text("This sends the following text in plain text to the server operator with your reason. Attachments stay private.")
+                    Text("This sends the following text in plain text to the server operator with your reason. Group admins can also see reports in their group. Attachments stay private.")
                     Text(original.text, Modifier.padding(vertical = 12.dp))
                     reportReasons.forEach { FilterChip(value == it, { value = it }, label = { Text(it) }) }
                 }

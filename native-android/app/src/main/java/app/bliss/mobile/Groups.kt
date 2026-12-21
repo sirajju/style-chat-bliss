@@ -46,7 +46,7 @@ internal fun GroupForm(chat: Chat?, action: String, count: Int, model: BlissMode
 }
 
 @Composable
-internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, close: () -> Unit) {
+internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -> Unit, close: () -> Unit) {
     val me = s.members.singleOrNull { it.self } ?: return
     val onlyAdmin = me.admin && s.members.count { it.admin } == 1 && s.members.size > 1
     var action by remember(me.admin) { mutableStateOf("") }
@@ -58,6 +58,7 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, close: () -> Un
     if (action.isNotEmpty()) {
         val member = target
         val title = when (action) {
+            "photo" -> "Remove the group photo?"
             "leave" -> "Leave ${chat.name}?"
             "promote" -> "Make ${member?.name} an admin?"
             "demote" -> "Remove admin rights from ${member?.name}?"
@@ -65,14 +66,26 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, close: () -> Un
         }
         AlertDialog(onDismissRequest = { action = "" }, title = { Text(title) },
             confirmButton = {
-                TextButton({ model.group(chat, action, target = member?.id.orEmpty()); close() },
-                    enabled = !s.busy && if (action == "leave") !onlyAdmin else member in s.members) { Text("Confirm") }
+                TextButton({
+                    if (action == "photo") model.groupPhoto(chat, null)
+                    else model.group(chat, action, target = member?.id.orEmpty())
+                    close()
+                },
+                    enabled = !s.busy && if (action == "leave") !onlyAdmin else action == "photo" || member in s.members) { Text("Confirm") }
             }, dismissButton = { TextButton({ action = "" }) { Text("Cancel") } })
         return
     }
     AlertDialog(onDismissRequest = close, title = { Text(chat.name, maxLines = 2) }, text = {
         LazyColumn(Modifier.heightIn(max = 460.dp)) {
             item {
+                Avatar(model, chat.name, chat.avatar, 68)
+                if (me.admin) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton({ close(); pickPhoto() }) { Text("Set photo") }
+                        if (chat.avatar.isNotEmpty()) TextButton({ action = "photo" }) { Text("Remove photo") }
+                    }
+                    TextButton({ close(); model.reports() }, enabled = !s.busy) { Text("Review reports") }
+                }
                 Text("${s.members.size} members", style = MaterialTheme.typography.labelLarge)
                 if (me.admin) Row {
                     TextButton({ action = "rename" }) { Text("Rename") }

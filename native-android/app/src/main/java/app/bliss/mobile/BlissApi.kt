@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit
 
 data class Chat(val id: String, val name: String, val preview: String, val timestamp: Long,
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
-                val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "")
+                val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
+                val timer: Long = 0, val encrypted: Boolean = false)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
@@ -43,7 +44,8 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
     Chat(it.getString("id"), if (it.optBoolean("self")) "Message yourself" else it.getString("name"),
         preview, it.optLong("timestamp"), it.optInt("unreadCount"), it.optBoolean("pinned"),
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
-        it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"))
+        it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
+        it.optLong("disappearing"), it.optBoolean("encrypted"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -81,7 +83,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             url.addQueryParameter("before", before)
         }
         val request = Request.Builder().url(url.build()).header("Accept", "application/json")
-        if (method == "DELETE") request.delete()
+        if (method == "DELETE" && data == null) request.delete()
         else if (data != null) request.method(method, data.toString().toRequestBody("application/json".toMediaType()))
         client.newCall(request.build()).execute().use { response ->
             if (response.code == 401) jar.clear()
@@ -145,6 +147,67 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun directory(owner: String, chat: Chat): Directory {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         return Directory(owner, chat, JSONObject(request("chats/${chat.id}/devices")))
+    }
+
+    internal fun timer(chat: Chat, seconds: Long) {
+        require(seconds in timers)
+        request("chats/${chat.id}/disappearing", JSONObject().put("seconds", seconds), "PUT")
+    }
+
+    internal fun reminders() = JSONArray(request("reminders")).rows {
+        Reminder(it.getString("chatId"), it.getString("messageId"), it.getLong("due"))
+    }
+
+    internal fun remind(item: Reminder, due: Long) {
+        require(item.message.toLong() > 0 && item.chat.matches(Regex("[a-zA-Z0-9_-]+")))
+        request("chats/${item.chat}/messages/${item.message}/reminder",
+            JSONObject().put("due", due).put("previousDue", item.due), if (due == 0L) "DELETE" else "PUT")
+    }
+
+    internal fun capability(feature: String): Boolean {
+        require(feature == "scheduled" || feature == "outbox")
+        val result = JSONObject(request("$feature/capability"))
+        return result.optBoolean("enabled") && (feature != "outbox" || result.optInt("version") == 1)
+    }
+
+    internal fun scheduled(chat: Chat) = JSONArray(request("chats/${chat.id}/scheduled")).rows {
+        Scheduled(it.getString("id"), it.getLong("due"), it.getLong("revision"), it.getString("state"),
+            it.optJSONObject("e2ee"))
+    }
+
+    internal fun schedule(chat: Chat, id: String, due: Long, revision: Long, envelope: JSONObject?) {
+        require(!chat.group && !chat.self && java.util.UUID.fromString(id).toString() == id)
+        val path = "chats/${chat.id}/scheduled"
+        val body = JSONObject().put("due", due).put("revision", revision).put("e2ee", envelope)
+        if (revision == 0L) request(path, body.put("id", id))
+        else request("$path/$id", body, if (envelope == null) "DELETE" else "PUT")
+    }
+
+    internal fun submit(owner: String, item: PendingText, method: String): String {
+        require(method in setOf("GET", "POST", "DELETE"))
+        val path = "outbox/$owner/${item.chat}/${item.id}"
+        val body = if (method == "POST") JSONObject().put("e2ee", item.envelope).put("replyId", item.reply) else null
+        val result = JSONObject(request(path, body, method)).getString("state")
+        require(result == "sent" || result == "cancelled")
+        return result
+    }
+
+    internal fun groupPhoto(chat: Chat, bytes: ByteArray): String {
+        require(chat.group)
+        val body = JSONObject().put("photo", java.util.Base64.getEncoder().encodeToString(bytes))
+        return JSONObject(request("groups/${chat.id}/photo", body, "PUT")).getString("avatar")
+    }
+
+    internal fun reports(chat: Chat): List<Report> {
+        require(chat.group)
+        return JSONArray(request("groups/${chat.id}/reports")).rows {
+            Report(it.getString("id"), it.getString("author"), it.getString("reason"), it.getString("text"))
+        }
+    }
+
+    internal fun moderate(chat: Chat, id: String, remove: Boolean) {
+        require(chat.group && id.matches(Regex("[a-f0-9]{16}")))
+        request("groups/${chat.id}/reports/$id", JSONObject().put("action", if (remove) "remove" else "dismiss"))
     }
 
     internal fun members(chat: Chat): List<Member> {

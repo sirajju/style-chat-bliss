@@ -270,4 +270,63 @@ class BlissApiTest {
         assertFalse(row.copy(media = photo).editable)
         assertFalse(row.copy(own = false, once = photo).reportable)
     }
+
+    @Test fun cancellationKeepsConcurrencyTokens() = withServer { server, api, _ ->
+        val chat = Chat("ab", "Bob", "", 0, 0, false, false, false)
+        val id = java.util.UUID.randomUUID().toString()
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        api.remind(Reminder("ab", "42", 7000), 0)
+        server.takeRequest().apply {
+            assertEquals("DELETE", method)
+            assertEquals("/api/chats/ab/messages/42/reminder", path)
+            assertEquals(7000L, org.json.JSONObject(body.readUtf8()).getLong("previousDue"))
+        }
+        api.schedule(chat, id, 0, 3, null)
+        server.takeRequest().apply {
+            assertEquals("DELETE", method)
+            assertEquals("/api/chats/ab/scheduled/$id", path)
+            assertEquals(3L, org.json.JSONObject(body.readUtf8()).getLong("revision"))
+        }
+    }
+
+    @Test fun retryPreservesOperationAndCiphertext() = withServer { server, api, _ ->
+        val id = java.util.UUID.randomUUID().toString()
+        val original = PendingText(id, "ab", "approved", org.json.JSONObject().put("ct", "ciphertext"), "7")
+        val stored = org.json.JSONArray().put(original.marked("Sending").json()).toString()
+        val restored = decodeQueue(stored).single()
+        assertEquals("Sending", restored.status)
+        listOf(original, restored).forEach { item ->
+            server.enqueue(MockResponse().setBody("""{"state":"sent"}"""))
+            assertEquals("sent", api.submit("a", item, "POST"))
+            server.takeRequest().apply {
+                assertEquals("/api/outbox/a/ab/$id", path)
+                val payload = org.json.JSONObject(body.readUtf8())
+                assertEquals("ciphertext", payload.getJSONObject("e2ee").getString("ct"))
+                assertEquals("7", payload.getString("replyId"))
+                assertFalse(payload.has("text"))
+            }
+        }
+    }
+
+    @Test fun queueKeepsChatOrderAndPrioritizesCancellation() {
+        fun pending(id: String, chat: String) = PendingText(id, chat, "fp", org.json.JSONObject(), null)
+        val held = pending("1", "ab").marked("Needs review")
+        val next = pending("2", "ab")
+        val other = pending("3", "ac")
+        assertNull(listOf(held, next).nextDelivery())
+        assertSame(other, listOf(held, next, other).nextDelivery())
+        val cancel = next.marked("Cancelling")
+        assertSame(cancel, listOf(other, held, cancel).nextDelivery())
+    }
+
+    @Test fun deliveryCapabilitiesAndTimerOptions() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().setBody("""{"enabled":true,"version":2}"""))
+        server.enqueue(MockResponse().setBody("""{"enabled":true}"""))
+        assertFalse(api.capability("outbox"))
+        assertTrue(api.capability("scheduled"))
+        val chat = chatsFrom("""[{"id":"ab","name":"Other","disappearing":86400,"encrypted":true}]""").single()
+        assertTrue(chat.encrypted)
+        assertEquals("24 hours", timers[chat.timer])
+        assertThrows(IllegalArgumentException::class.java) { api.timer(chat, 42) }
+    }
 }

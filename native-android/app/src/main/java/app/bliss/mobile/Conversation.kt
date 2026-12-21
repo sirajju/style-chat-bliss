@@ -16,6 +16,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,6 +139,14 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     var search by remember(chat.id) { mutableStateOf<String?>(null) }
     var filter by remember(chat.id) { mutableStateOf("") }
+    val canSchedule by model.scheduledEnabled.collectAsStateWithLifecycle()
+    val canQueue by model.outboxEnabled.collectAsStateWithLifecycle()
+    val reminders by model.reminders.collectAsStateWithLifecycle()
+    var planner by remember(chat.id) { mutableStateOf("") }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) model.groupPhoto(chat, uri)
+    }
+    val admin = s.members.any { it.self && it.admin }
     var groupInfo by remember(chat.id) { mutableStateOf(false) }
     var blocking by remember(chat.id) { mutableStateOf(false) }
     val results = entries.filter {
@@ -168,6 +177,24 @@ internal fun History(s: Screen, model: BlissModel) {
         Box {
             TextButton({ menu = true }, enabled = !s.busy) { Text("More") }
             DropdownMenu(menu, { menu = false }) {
+                if (!chat.group || admin) DropdownMenuItem({ Text("Disappearing messages · " + timers[chat.timer]) },
+                    { menu = false; planner = "timer" })
+                if (!chat.self && !chat.group) {
+                    DropdownMenuItem({ Text("Scheduled messages") }, {
+                        menu = false
+                        if (canSchedule) model.scheduled() else planner = "disabled"
+                    })
+                    if (draft.file == null && draft.text.isNotBlank() && ready) {
+                        if (draft.reply == null) DropdownMenuItem({ Text("Schedule this message") }, {
+                            menu = false
+                            planner = if (canSchedule) "schedule" else "disabled"
+                        })
+                        if (chat.encrypted) DropdownMenuItem({ Text("Queue for delivery") }, {
+                            menu = false
+                            planner = if (canQueue) "queue" else "noQueue"
+                        })
+                    }
+                }
                 if (chat.group) DropdownMenuItem({ Text("Group info · ${s.members.size}") },
                     { menu = false; groupInfo = true })
                 DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "Photos"; search = null })
@@ -186,7 +213,29 @@ internal fun History(s: Screen, model: BlissModel) {
             }
         }
     }
-    if (groupInfo && chat.group) GroupInfo(chat, s, model) { groupInfo = false }
+    if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) }) { groupInfo = false }
+    if (s.reports != null || s.scheduled != null)
+        DeliveryPanel(s, model, if (s.reports != null) "reports" else "scheduled", model::closePanel)
+    when (planner) {
+        "timer" -> DeliveryPanel(s, model, planner) { planner = "" }
+        "schedule" -> TimeChoice("Schedule message", { planner = "" }) { model.deferText(it); planner = "" }
+        "queue" -> AlertDialog(onDismissRequest = { planner = "" }, title = { Text("Queue encrypted text?") },
+            text = { Text("Bliss will retry while open and unlocked. Signing out clears pending messages.") },
+            confirmButton = { TextButton({ model.deferText(0); planner = "" }, enabled = !s.busy) { Text("Queue") } },
+            dismissButton = { TextButton({ planner = "" }) { Text("Cancel") } })
+        "disabled", "noQueue" -> AlertDialog(onDismissRequest = { planner = "" },
+            text = { Text((if (planner == "disabled") "Scheduling" else "Offline sending") +
+                " is unavailable. Check your connection and the server feature settings.") },
+            confirmButton = { TextButton({ planner = "" }) { Text("OK") } })
+    }
+    if (action == "remind" && active != null) {
+        val existing = reminders.find { it.message == active.id } ?: Reminder(chat.id, active.id, 0)
+        TimeChoice(if (existing.due == 0L) "Remind me" else "Change reminder", { action = "" }) {
+            model.remind(existing, it)
+            selected = emptySet()
+            action = ""
+        }
+    }
     if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
     if (filter.isNotEmpty()) HistoryFilter(filter, results) { filter = it }
     if (search != null) Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +339,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming = entries.lastOrNull { !it.own && !it.deleted }
-    val eligible = !attaching && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = planner.isEmpty() && s.scheduled == null && !attaching && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
@@ -304,8 +353,18 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
         }
     }
-    LaunchedEffect(filter, results.lastOrNull()?.id) {
-        if (results.isNotEmpty() && (results.last().own || list.firstVisibleItemIndex <= 1))
+    LaunchedEffect(s.focusMessage, filter, results.lastOrNull()?.id) {
+        val focus = s.focusMessage
+        if (focus != null) {
+            val index = results.asReversed().indexOfFirst { it.id == focus }
+            if (index >= 0) {
+                selected = setOf(focus)
+                list.scrollToItem(index)
+            }
+            model.clearFocus()
+            return@LaunchedEffect
+        }
+        if (selection.isEmpty() && results.isNotEmpty() && (results.last().own || list.firstVisibleItemIndex <= 1))
             list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize()) {
@@ -314,7 +373,16 @@ internal fun History(s: Screen, model: BlissModel) {
             if (results.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom)) {
-                items(results.asReversed(), key = { it.id }) { entry ->
+                itemsIndexed(results.asReversed(), key = { _, row -> row.id }) { index, entry ->
+                    val before = results.getOrNull(results.size - index - 2)
+                    val day = messageDay(entry.timestamp)
+                    if (before == null || messageDay(before.timestamp) != day) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(day, Modifier.background(colors.surfaceVariant, CircleShape)
+                                .padding(horizontal = 12.dp, vertical = 5.dp), color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                     val quoted = entry.reply?.let { id -> entries.find { it.id == id }?.label ?: "Original message unavailable" }
                     MessageRow(entry, quoted, entry.id in selected, s.busy, palette,
                         thumbnail = { MediaThumbnail(model, chat, entry, filter.isNotEmpty()) },
@@ -344,6 +412,10 @@ internal fun History(s: Screen, model: BlissModel) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ selected = emptySet() }) { Text("Close (${selection.size})") }
                 if (active != null) {
+                    if (!chat.group && active.readable && active.expires == 0L && active.once == null)
+                        TextButton({ action = "remind" }, enabled = !s.busy) {
+                            Text(if (reminders.any { it.message == active.id }) "Change reminder" else "Remind me")
+                        }
                     if (ready && active.editable) TextButton({ action = "edit" }, enabled = !s.busy) { Text("Edit") }
                     TextButton({ action = "pin" }, enabled = !s.busy) { Text(if (active.pinned) "Unpin" else "Pin") }
                     if (!chat.self && active.reportable) TextButton({ action = "report" }, enabled = !s.busy) { Text("Report") }
@@ -460,6 +532,7 @@ private fun MessageRow(entry: Entry, quoted: String?, selected: Boolean, busy: B
                 val metadata = androidx.compose.ui.text.SpanStyle(fontSize = MaterialTheme.typography.labelSmall.fontSize,
                     color = LocalContentColor.current.copy(alpha = 0.74f))
                 Text(androidx.compose.ui.text.buildAnnotatedString {
+                    if (entry.expires > 0) append("◷ ")
                     if (entry.pinned) append("📌 ")
                     if (entry.edited) append("Edited · ")
                     if (entry.starred) append("★ ")
