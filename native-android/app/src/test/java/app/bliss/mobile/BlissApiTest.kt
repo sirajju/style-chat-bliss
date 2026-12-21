@@ -1,0 +1,120 @@
+package app.bliss.mobile
+
+import okhttp3.Cookie
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.junit.Assert.*
+import org.junit.Test
+
+class BlissApiTest {
+    private class Memory : SessionStore {
+        var raw: String? = null
+        override fun read() = raw
+        override fun write(value: String) { raw = value }
+        override fun clear() { raw = null }
+    }
+
+    private val cookie = "bliss_session=test-value; Max-Age=3600; Path=/; Secure; HttpOnly"
+    private val form = Form("a@example.test", "test-password", "Alice", "")
+
+    @Test fun strictOriginsAndCookies() {
+        listOf("http://example.test", "https://u@example.test", "https://example.test/other",
+            "https://example.test/?q=x", "https://example.test/#token", "example.test").forEach {
+            assertTrue(runCatching { serverOrigin(it) }.isFailure)
+        }
+        val url = serverOrigin("https://example.test:8090")
+        val disk = Memory()
+        val jar = SessionJar(url, disk)
+        for (bad in listOf(cookie.replace("Secure;", ""), cookie.replace("HttpOnly", ""),
+            "$cookie; Domain=example.test", cookie.replace("Path=/", "Path=/api"),
+            cookie.replace("3600", "0"))) {
+            jar.saveFromResponse(url, listOfNotNull(Cookie.parse(url, bad)))
+            assertNull(disk.raw)
+        }
+        jar.saveFromResponse(url, listOfNotNull(Cookie.parse(url, cookie)))
+        assertEquals("test-value", SessionJar(url, disk).loadForRequest(url).single().value)
+        for (other in listOf("https://example.test", "https://other.test:8090")) {
+            assertTrue(jar.loadForRequest(serverOrigin(other)).isEmpty())
+        }
+        jar.clear()
+        assertNull(disk.raw)
+    }
+
+    private fun withServer(test: (MockWebServer, BlissApi, Memory) -> Unit) {
+        val identity = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val tls = HandshakeCertificates.Builder().heldCertificate(identity).build()
+        val trust = HandshakeCertificates.Builder().addTrustedCertificate(identity.certificate).build()
+        MockWebServer().use { server ->
+            server.useHttps(tls.sslSocketFactory(), false)
+            server.start()
+            val client = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager).build()
+            val url = server.url("/")
+            val disk = Memory()
+            test(server, BlissApi(url, SessionJar(url, disk), client), disk)
+        }
+    }
+
+    @Test fun signInRestoreAndLogout() = withServer { server, api, disk ->
+        server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setBody("""{"code":"LOGIN_SUCCESS"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"1","name":"Alice"}"""))
+        server.enqueue(MockResponse().setBody("""[{"id":"ab","name":"Bob","lastE2ee":{},"lastMessage":"hidden"}]"""))
+        server.enqueue(MockResponse().setBody("""[{"id":"3","timestamp":1,"e2ee":{},"text":"hidden"}]"""))
+        server.enqueue(MockResponse().setBody("""{"code":"LOGOUT_SUCCESS"}"""))
+        api.authenticate(Page.Login, form, "")
+        assertNotNull(disk.raw)
+        assertEquals("Alice", api.session().name)
+        val chat = api.chats().single()
+        assertEquals("Encrypted message", chat.preview)
+        assertFalse(api.history(chat).single().text.contains("hidden"))
+        api.logout()
+        assertFalse(api.hasSession())
+        assertNull(disk.raw)
+        for (path in listOf("auth/login", "auth/get-session", "chats", "chats/ab/messages", "auth/logout")) {
+            val request = server.takeRequest()
+            assertEquals("/api/$path", request.path)
+            if (path != "auth/login") assertEquals("bliss_session=test-value", request.getHeader("Cookie"))
+        }
+    }
+
+    @Test fun challengeResetAndRevocation() = withServer { server, api, disk ->
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"challenge":"test-id"}"""))
+        server.enqueue(MockResponse().setBody("true"))
+        val challenge = api.authenticate(Page.Forgot, form, "")
+        assertEquals("test-id", challenge)
+        api.authenticate(Page.Reset, form.copy(code = "123456"), challenge!!)
+        assertFalse(server.takeRequest().body.readUtf8().contains("password"))
+        assertTrue(server.takeRequest().body.readUtf8().contains("test-id"))
+        server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setResponseCode(201).setBody("{}"))
+        api.authenticate(Page.Register, form, "")
+        server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
+        assertThrows(ApiFailure::class.java) { api.session() }
+        assertNull(disk.raw)
+        assertFalse(api.hasSession())
+    }
+
+    @Test fun registrationChallengeAndOfflineLogout() = withServer { server, api, disk ->
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"challenge":"registration"}"""))
+        val challenge = api.authenticate(Page.Register, form, "")
+        assertEquals("registration", challenge)
+        assertFalse(api.hasSession())
+        server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setResponseCode(201).setBody("{}"))
+        api.authenticate(Page.Verify, form.copy(code = "123456"), challenge!!)
+        server.takeRequest()
+        val verify = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("123456", verify.getString("code"))
+        assertEquals("registration", verify.getString("challenge"))
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertThrows(ApiFailure::class.java) { api.logout() }
+        assertNull(disk.raw)
+        assertFalse(api.hasSession())
+    }
+
+    @Test fun refuseRedirects() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().setResponseCode(307).addHeader("Location", server.url("/other")))
+        assertThrows(ApiFailure::class.java) { api.authenticate(Page.Login, form, "") }
+        assertEquals(1, server.requestCount)
+    }
+}

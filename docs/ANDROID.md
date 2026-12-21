@@ -6,13 +6,19 @@
 
 ### Repository and work policy (effective immediately)
 
-- **New Android work:** implement in a dedicated production-intent Kotlin/Compose Gradle project, planned path `native-android/`. This must be a real client, with server selection, authenticated networking, UI, state, and platform integrations; no WebView, Capacitor bridge, bundled React UI or benchmark fixture dependency for app screens.
+- **New Android work:** implement in a dedicated production-intent Kotlin/Compose Gradle project, [native-android](../native-android/README.md). This must be a real client, with server selection, authenticated networking, UI, state, and platform integrations; no WebView, Capacitor bridge, bundled React UI or benchmark fixture dependency for app screens.
 - **Existing `native-prototype/`:** keep the isolated N0 benchmark/prototype and its application ID. Reuse reviewed Compose components, generated tokens, licensed emoji assets and protocol fixtures, but keep synthetic benchmark dataset/assets, fault injection and measurement harness out of the real APK.
 - **Existing `android/`:** Capacitor is maintenance-only and an interim fallback. Fix compatibility/security regressions if essential; do not build new Android features in its Java bridges or React wrappers. Do not present a Capacitor APK or benchmark APK as the new native product.
 - **Shared server/web work:** preserve Go API/SQLite and React web/PWA compatibility, and shared Option 3A specs and platform-native crypto. New Android-specific client features must target the Kotlin client first. The prior A2–A6 backend APIs and protocol work remain useful; port only relevant native implementations. Do not enable experimental hardware trust or protected media because of a UI rewrite.
 - **Release boundary:** use a distinct native development application ID (proposed `app.bliss.messenger.native.dev`) so it installs beside the current Android app. The production ID/signature, data migration, rollback and cutover require separately verified acceptance and approval. Do not uninstall the working app, deploy to .230, or alter live data automatically. Development branch only; group work stays deferred.
 
-### Next buildable milestone (N1)
+### N1 implementation status
+
+The [native debug client](../native-android/README.md) builds independently with Gradle. It includes server selection, login, registration with verification, password recovery, Keystore-backed cookie storage, session restoration and logout. Search and archive filtering operate on the server chat list. The recent history view is read-only and uses explicit placeholders for protected content.
+
+Next, validate the APK on physical devices and implement native device linking, recovery and cross-client crypto fixtures before enabling encrypted sends. Keep the working Capacitor installation and its keys in place.
+
+### N1 implementation plan
 
 1. Create the production-intent native Gradle application and CI debug/build verification independent of npm/Capacitor and N0 benchmark assets.
 2. Establish Compose theme, original Bliss launcher branding, system bars, navigation and IME-safe app shell from the existing reference and generated design tokens.

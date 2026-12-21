@@ -135,6 +135,7 @@ Keep databases, media, TLS keys, SMTP/TURN credentials and backups outside versi
 - [Project status and phased roadmap](https://github.com/sirajju/style-chat-bliss/blob/development/docs/PROJECT_STATUS.md)
 - [Development priorities and verification notes](https://github.com/sirajju/style-chat-bliss/blob/development/docs/DEVELOPMENT.md)
 - [UI redesign brief](https://github.com/sirajju/style-chat-bliss/blob/development/docs/UI_REDESIGN.md)
+- [Native Android debug client and testing instructions](native-android/README.md)
 - [Native Android migration roadmap](https://github.com/sirajju/style-chat-bliss/blob/development/docs/ANDROID.md)
 
 Bliss welcomes constructive bug reports and feature discussions through [Issues](https://github.com/sirajju/style-chat-bliss/issues). Include the commit, browser/OS, reproducible steps and sanitized screenshots. Keep messages, emails, keys and other private data out of reports.

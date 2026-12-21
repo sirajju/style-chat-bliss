@@ -2,7 +2,7 @@
 
 > **Binding development direction — December 20, 2026:** The user has explicitly selected a real Kotlin/Jetpack Compose Android application. Native N1 implementation starts now, using shared Option 3A specifications and platform-native crypto. N0 benchmark completion is no longer a prerequisite for implementation; collection is paused, and results remain incomplete. This replaces the previous N0 architecture gate and legacy-client priority.
 
-> **Android status:** `native-prototype/` is an isolated experimental benchmark, not the actual messenger. `android/` is the old Capacitor client, retained for essential maintenance and rollback only. All new Android client features go into a dedicated production-intent native Gradle project (planned `native-android/`) with no WebView/React runtime or test dataset. First milestone: real native app shell, HTTPS server selection, session/authentication and chat list using the existing Go API. Preserve the React web/PWA, cryptography and existing server compatibility. No deployment or production-app replacement without verified parity and approval; native-only protected media remains disabled. See [ANDROID.md](ANDROID.md).
+> **Android status:** `native-prototype/` is an isolated experimental benchmark, not the actual messenger. `android/` is the old Capacitor client, retained for essential maintenance and rollback only. New Android client work lives in [native-android](../native-android/README.md) with no WebView/React runtime or test dataset. First milestone: real native app shell, HTTPS server selection, session/authentication and chat list using the existing Go API. Preserve the React web/PWA, cryptography and existing server compatibility. No deployment or production-app replacement without verified parity and approval; native-only protected media remains disabled. See [ANDROID.md](ANDROID.md).
 
 Phase 8 (messaging polish) is the latest server deployment. It was built from `development`, so it also puts Phases 7g–7j and the device verification safeguards live.
 
@@ -14,7 +14,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
-- **Native Android:** production implementation is the active priority; only the isolated Compose prototype exists so far. Recent A2–A6 security API work is shared/reusable, not native UI parity. No real native messenger APK has shipped.
+- **Native Android:** N1 has a standalone Compose debug APK with HTTPS server selection, account access, encrypted session persistence, searchable chats and read-only recent history. Native device linking, decryption and sending remain pending. Physical-device acceptance and production release are outstanding.
 
 - **Live:** everything on `development` through Phase 8 runs on `192.168.1.230:8090` and over Tailscale. Every phase PR through #24 is merged into `development`.
 - **Done so far:** hosting; deletion; media and albums; themes; reactions and stickers; blocking, disappearing and view once messages; end-to-end encryption for text and media with a recovery key; contact info; archive, mute, pin and unread; starred messages and message info; location and contact cards; chat export and backup.
