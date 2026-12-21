@@ -162,7 +162,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val selection = results.filter { it.id in selected && !it.deleted }
     val active = selection.singleOrNull()
-    val canForward = !chat.group && sec?.linked == true && selection.isNotEmpty() && selection.all { it.canForward }
+    val canForward = sec?.linked == true && selection.isNotEmpty() && selection.all { it.canForward }
     LaunchedEffect(selection.map { it.id }) {
         if (selection.isEmpty()) action = ""
         selected = selection.map { it.id }.toSet()

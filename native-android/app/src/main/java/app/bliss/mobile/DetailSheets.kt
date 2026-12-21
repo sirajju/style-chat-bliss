@@ -125,9 +125,36 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
     val original = remember { selection }
     var targetId by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    val targets = s.chats.filter { !it.group && !it.blocked && it.id != chat.id && it.name.contains(query.trim(), true) }
+    var reviewing by remember { mutableStateOf<Chat?>(null) }
+    val targets = s.chats.filter { it.canReceiveForward(chat) && it.name.contains(query.trim(), true) }
     val target = targets.find { it.id == targetId }
-    val changed = original.map { it.id to it.text } != selection.map { it.id to it.text } || !selection.all { it.canForward }
+    val changed = !sameSelection(original, selection)
+    reviewing?.let { group ->
+        DetailSheet("Forward to group", model, { reviewing = null }, { it.members(group) }) { members ->
+            val valid = target?.name == group.name && target.group && members.count { it.self } == 1 && !changed
+            Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${members.size} members · ${original.size} selected")
+            if (!valid) Text("Group or selection changed. Choose again.", color = MaterialTheme.colorScheme.error)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton({ reviewing = null }) { Text("Back") }
+                Button({
+                    model.forward(original, group, members)
+                    close(true)
+                }, enabled = valid && !s.busy) { Text("Forward") }
+            }
+            LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                items(members, key = { it.id }) { member ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(model, member.name, member.avatar, 32)
+                        Text(if (member.self) "You" else member.name, Modifier.weight(1f).padding(start = 12.dp))
+                        if (member.admin) Text("Admin", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        return
+    }
     AlertDialog(onDismissRequest = { close(false) }, title = { Text("Forward to") },
         text = {
             Column {
@@ -136,13 +163,17 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
                     else "${original.size} messages · ${original.count { it.media != null }} attachments",
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 OutlinedTextField(query, { query = it }, label = { Text("Find a chat") }, singleLine = true)
-                if (targets.isEmpty()) Text("No matching direct chats or notes.")
+                if (targets.isEmpty()) Text("No matching chats or groups.")
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     items(targets, key = { it.id }) { other ->
                         Row(Modifier.fillMaxWidth().clickable { targetId = other.id }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Avatar(model, other.name, other.avatar, 36)
-                            Text(other.name, Modifier.weight(1f).padding(start = 12.dp), maxLines = 2)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(other.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (other.group) Text("Group", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
                             RadioButton(targetId == other.id, onClick = null)
                         }
                     }
@@ -150,8 +181,13 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
             }
         },
         confirmButton = { Button({
-            if (target != null) model.forward(original.map { it.id }.toSet(), target)
-            close(true)
-        }, enabled = target != null && !changed && !s.busy) { Text("Forward") } },
+            if (target?.group == true) reviewing = target
+            else if (target != null) {
+                model.forward(original, target, emptyList())
+                close(true)
+            }
+        }, enabled = target != null && !changed && !s.busy) {
+            Text(if (target?.group == true) "Review group" else "Forward")
+        } },
         dismissButton = { TextButton({ close(false) }) { Text("Cancel") } })
 }

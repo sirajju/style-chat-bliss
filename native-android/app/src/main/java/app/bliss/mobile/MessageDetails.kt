@@ -43,17 +43,34 @@ internal fun forwardRows(entries: List<Entry>, ids: Set<String>): List<Entry> {
     return rows
 }
 
+internal fun Chat.canReceiveForward(source: Chat) = id != source.id && !blocked
+
+internal fun sameSelection(original: List<Entry>, current: List<Entry>) =
+    original.size == current.size && original.indices.all { i ->
+        val a = original[i]
+        val b = current[i]
+        b.canForward && a.id == b.id && a.text == b.text &&
+            a.media?.name == b.media?.name && a.media?.size == b.media?.size && a.media?.mime == b.media?.mime
+    }
+
 // Send in timeline order. The server does not provide an atomic batch endpoint.
 internal fun forwardBatch(service: BlissApi, owner: String, me: Identity, approved: String?,
-                          source: Chat, target: Chat, rows: List<Entry>, progress: (Int) -> Unit) {
-    require(!source.group && !target.group && !target.blocked && target.id != source.id)
-    require(rows.isNotEmpty() && rows.all { it.canForward })
+                          source: Chat, target: Chat, rows: List<Entry>,
+                          reviewed: List<Member>, progress: (Int) -> Unit) {
+    require(target.canReceiveForward(source))
+    require(target.group == reviewed.isNotEmpty())
+    require(rows.size in 1..500 && rows.all { it.canForward })
+    if (source.group) service.members(source).singleOrNull { it.self && it.id == owner }
+        ?: throw MessagingError("You are no longer in the source group.")
+    fun recipients() = service.directory(owner, target).also {
+        if (target.group) it.checkMembers(reviewed)
+    }
     var confirmed = 0
     for (row in rows) {
         var submitting = false
         try {
             progress(confirmed + 1)
-            val directory = service.directory(owner, target)
+            val directory = recipients()
             val security = directory.security(me, approved)
             if (!security.linked || !security.approved || security.warning != null)
                 throw MessagingError("Open the destination and review its encryption devices.")
@@ -64,7 +81,7 @@ internal fun forwardBatch(service: BlissApi, owner: String, me: Identity, approv
                 } finally { plain.fill(0) }
                 info to service.upload(target, bytes)
             }
-            val latest = if (upload == null) directory else service.directory(owner, target)
+            val latest = if (upload == null) directory else recipients()
             val envelope = latest.encrypt(me, approved, row.text, upload?.first)
             submitting = true
             service.send(target, envelope, null, upload?.second, upload?.first)
@@ -73,6 +90,7 @@ internal fun forwardBatch(service: BlissApi, owner: String, me: Identity, approv
             if (e is ApiFailure && e.status == 401 || e is java.util.concurrent.CancellationException) throw e
             val reason = when {
                 e is MessagingError -> e.detail
+                e is ApiFailure && e.status == 403 -> "Access changed. Refresh the chat before trying again."
                 submitting && (e !is ApiFailure || e.status >= 500) ->
                     "The next send is unconfirmed. Check the destination before retrying."
                 e is IOException -> "Delivery stopped. Check the destination before retrying."

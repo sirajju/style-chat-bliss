@@ -426,4 +426,51 @@ class BlissApiTest {
         assertEquals(1,swipeStep(-80f,0f,72f))
         assertEquals(-1,swipeStep(80f,0f,72f))
     }
+
+    @Test fun forwardTargetsExcludeSourceAndBlockedChats() {
+        val group = Chat("group-a","Team","",0,0,false,false,false,group=true)
+        val direct = group.copy(id="ab",group=false)
+        assertFalse(group.canReceiveForward(group))
+        assertFalse(direct.copy(blocked=true).canReceiveForward(group))
+        assertTrue(group.canReceiveForward(direct))
+        assertTrue(group.copy(id="group-b").canReceiveForward(group))
+        assertTrue(direct.copy(id="self-a",self=true).canReceiveForward(group))
+    }
+
+    @Test fun forwardReviewSurvivesReceiptUpdatesButRejectsContentChanges() {
+        val row = Entry("1","one",true,1,false)
+        val original = listOf(row)
+        assertTrue(sameSelection(original,listOf(row.copy(status="read"))))
+        assertFalse(sameSelection(original,listOf(row.copy(text="edited"))))
+        assertFalse(sameSelection(original,listOf(row.copy(deleted=true))))
+        assertFalse(sameSelection(original,emptyList()))
+    }
+
+    @Test fun forwardingStopsWhenReviewedGroupChangesBetweenMessages() = withServer { server, api, _ ->
+        val generator = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        }
+        val enc = generator.generateKeyPair()
+        val me = Identity(ReaderKey("a".repeat(24), Envelope.encode(enc.public), enc.private), generator.generateKeyPair())
+        val source = Chat("ab","Bob","",0,0,false,false,false)
+        val target = source.copy(id="group-a",group=true,name="Team")
+        val reviewed = listOf(Member("a","A",true,true,""))
+        val data = org.json.JSONObject("""{"members":[{"userId":"a","me":true}],"devices":[]}""")
+        data.getJSONArray("devices").put(org.json.JSONObject().put("id",me.reader.id).put("userId","a")
+            .put("enc",me.reader.enc).put("sig",Envelope.encode(me.signing.public)))
+        val approved = Directory("a",target,data).security(me,null).fingerprint
+        server.enqueue(MockResponse().setBody(data.toString()))
+        server.enqueue(MockResponse().setBody("""{"id":"5"}"""))
+        data.getJSONArray("members").put(org.json.JSONObject().put("userId","b").put("me",false))
+        server.enqueue(MockResponse().setBody(data.toString()))
+        val rows = listOf(Entry("1","first",true,1,false),Entry("2","second",true,2,false))
+        val failure = assertThrows(MessagingError::class.java) {
+            forwardBatch(api,"a",me,approved,source,target,rows,reviewed) {}
+        }
+        assertTrue(failure.detail.startsWith("1 of 2 confirmed for Team. Membership changed"))
+        assertEquals(3,server.requestCount)
+        assertEquals("GET",server.takeRequest().method)
+        assertEquals("POST",server.takeRequest().method)
+        assertEquals("GET",server.takeRequest().method)
+    }
 }

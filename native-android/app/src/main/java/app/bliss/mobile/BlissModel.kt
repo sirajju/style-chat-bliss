@@ -535,15 +535,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val forwarding = MutableStateFlow("")
     val forwardStatus = forwarding.asStateFlow()
 
-    fun forward(ids: Set<String>, destination: Chat) = runRequest {
+    fun forward(original: List<Entry>, destination: Chat, reviewed: List<Member>) = runRequest {
         val s = state.value
         val source = checkNotNull(s.selected)
-        val rows = forwardRows(s.entries, ids)
-        val target = s.chats.single { it.id == destination.id && !it.group && !it.blocked && it.id != source.id }
+        val rows = forwardRows(s.entries, original.map { it.id }.toSet())
+        if (!sameSelection(original, rows)) throw MessagingError("Selection changed. Select messages again.")
+        val target = s.chats.singleOrNull {
+            it.id == destination.id && it.name == destination.name && it.group == destination.group &&
+                it.canReceiveForward(source)
+        } ?: throw MessagingError("Destination changed. Choose a chat again.")
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         try {
-            forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows) {
+            forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows, reviewed) {
                 forwarding.value = "Forwarding $it of ${rows.size} to ${target.name}"
             }
         } finally { forwarding.value = "" }
