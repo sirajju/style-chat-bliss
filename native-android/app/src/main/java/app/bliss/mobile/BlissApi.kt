@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 data class Chat(val id: String, val name: String, val preview: String, val timestamp: Long,
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
-                val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false)
+                val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "")
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
@@ -40,7 +40,7 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
     Chat(it.getString("id"), if (it.optBoolean("self")) "Message yourself" else it.getString("name"),
         preview, it.optLong("timestamp"), it.optInt("unreadCount"), it.optBoolean("pinned"),
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
-        it.optBoolean("group"), it.optBoolean("blocked"))
+        it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -155,6 +155,38 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (reply != null) body.put("replyId", reply)
         if (body.toString().toByteArray().size > 65536) throw MessagingError("Message too large.")
         return JSONObject(request("chats/${chat.id}/messages", body)).getString("id")
+    }
+
+    internal fun profile(edit: Profile? = null): Profile {
+        val body = edit?.body()
+        val raw = JSONObject(request("profile", body, "PUT"))
+        return Profile(raw.getString("name"), raw.getString("email"), raw.optString("about"),
+            raw.optString("phone"), raw.optString("location"), raw.optString("avatar"))
+    }
+
+    // Avatars are served by the chosen server. A delayed image response cannot change the session.
+    private val photos by lazy { client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build() }
+    internal fun avatar(path: String): ByteArray {
+        require(path.matches(Regex("/(profile/photos|group-photos)/[a-f0-9]{64}")))
+        val cookie = jar.loadForRequest(origin).single()
+        val call = Request.Builder().url(origin.newBuilder().addPathSegments("api$path").build())
+            .header("Cookie", "${cookie.name}=${cookie.value}").build()
+        photos.newCall(call).execute().use { response ->
+            val body = checkNotNull(response.body)
+            require(response.isSuccessful && !body.source().request(256 * 1024L + 1))
+            return body.bytes()
+        }
+    }
+
+    internal fun delete(chat: Chat, ids: List<String>, scope: String) {
+        require(!chat.group && ids.size in 1..500 && ids.all { it.toLong() > 0 })
+        val body = JSONObject().put("scope", scope)
+        when (scope) {
+            "clear" -> body.put("through", ids.single())
+            "me", "everyone" -> body.put("ids", JSONArray(ids))
+            else -> error("Invalid deletion scope")
+        }
+        request("chats/${chat.id}/delete-messages", body)
     }
 
     internal fun receipt(chat: Chat, id: String) {

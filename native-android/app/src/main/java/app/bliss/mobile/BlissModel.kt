@@ -19,17 +19,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.SSLException
 
-enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History }
+enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Profile }
 
-class Document(val uri: Uri, val name: String, val mime: String, val size: Long?)
+class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val voice: ByteArray? = null)
 data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null)
-class Preview(val id: String, val bitmap: Bitmap)
+class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
 data class Screen(
     val page: Page = Page.Server,
     val server: String = "",
     val account: Account? = null,
     val chats: List<Chat> = emptyList(),
+    val profile: Profile? = null,
     val selected: Chat? = null,
     val entries: List<Entry> = emptyList(),
     val busy: Boolean = false,
@@ -87,6 +88,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.reason == "NO_RECOVERY_KEY" -> start.copy(notice = "No encryption recovery key is registered.")
                     e.reason == "INVALID_ENVELOPE" -> start.copy(notice = "The device list may have changed. Refresh before retrying.")
                     e.status == 404 -> start.copy(notice = "Conversation or contact unavailable.")
+                    e.reason == "SELECTION_CHANGED" -> start.copy(notice = "Selection changed or deletion time expired. Refresh this chat.")
+                    e.reason == "INVALID_PROFILE" -> start.copy(notice = "Check your profile details.")
+                    e.reason == "INVALID_PHOTO" -> start.copy(notice = "Please choose another photo.")
                     e.status == 409 -> start.copy(notice = "Could not register. Try signing in.")
                     else -> start.copy(notice = "Request failed (${e.status}). Check your details and server.")
                 }
@@ -120,7 +124,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, profile = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -152,6 +156,107 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private val themeChoice = MutableStateFlow(ThemeMode.entries.find {
+        it.name == prefs.getString("theme", null)
+    } ?: ThemeMode.System)
+    val theme = themeChoice.asStateFlow()
+
+    fun setTheme(choice: ThemeMode) {
+        themeChoice.value = choice
+        prefs.edit().putString("theme", choice.name).apply()
+    }
+
+    fun profile() = runRequest {
+        state.value.copy(page = Page.Profile, profile = checkNotNull(api).profile())
+    }
+
+    fun editProfile(profile: Profile) {
+        state.update { if (it.busy || it.page != Page.Profile) it else it.copy(profile = profile, notice = null) }
+    }
+
+    fun pickPhoto(uri: Uri) = runRequest {
+        val s = state.value
+        val profile = checkNotNull(s.profile)
+        val photo = try {
+            require(uri.scheme == "content")
+            resolver.openInputStream(uri)?.use { profileJpeg(readDocument(it, null)) }
+                ?: throw MessagingError("Unable to open the image.")
+        } catch (e: MessagingError) { throw e }
+        catch (_: Exception) { throw MessagingError("Choose a supported photo up to 25 MiB.") }
+        s.copy(profile = profile.copy(photo = photo))
+    }
+
+    suspend fun avatar(path: String): Bitmap? {
+        val service = api ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = service.avatar(path)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                require(opts.outWidth == 256 && opts.outHeight == 256)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+    }
+
+    fun saveProfile() = runRequest {
+        val s = state.value
+        val saved = checkNotNull(api).profile(checkNotNull(s.profile))
+        s.copy(profile = saved, account = s.account?.copy(name = saved.name), notice = "Profile saved.")
+    }
+
+    fun voice(chat: String, bytes: ByteArray) {
+        if (state.value.selected?.id != chat || state.value.busy) return
+        val voice = Document(null, "Voice message.m4a", "audio/mp4", bytes.size.toLong(), bytes)
+        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = voice)) }
+    }
+
+    fun delete(ids: List<String>, scope: String) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val service = checkNotNull(api)
+        service.delete(chat, ids, scope)
+        drafts.update { map ->
+            val draft = map[chat.id]
+            if (draft != null && (scope == "clear" || draft.reply in ids))
+                map + (chat.id to draft.copy(reply = null)) else map
+        }
+        val cleared = s.copy(entries = emptyList(), preview = null, older = false)
+        try { load(chat, cleared.copy(chats = service.chats())) }
+        catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            cleared.copy(notice = "Deleted. Refresh to load the remaining messages.")
+        }
+    }
+
+    fun forward(id: String, destination: Chat) = runRequest {
+        val s = state.value
+        val source = checkNotNull(s.selected)
+        val row = s.entries.single { it.id == id }
+        require(row.readable && !row.deleted && !row.system && row.expires == 0L)
+        val target = s.chats.single { it.id == destination.id && !it.group && !it.blocked && it.id != source.id }
+        val service = checkNotNull(api)
+        val keys = deviceKeys()
+        val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+        val approved = keys.approved(target.id)
+        val directory = service.directory(owner(), target)
+        val security = directory.security(me, approved)
+        if (!security.approved || security.warning != null)
+            throw MessagingError("Open the destination chat and review its encryption first.")
+        // Each forwarded attachment gets a new file key, blob and recipient envelope.
+        val upload = row.media?.let { media ->
+            val plain = service.download(source, id, media)
+            val (info, bytes) = try { MediaInfo.seal(media.name, media.mime, plain) } finally { plain.fill(0) }
+            info to service.upload(target, bytes)
+        }
+        val latest = if (upload == null) directory else service.directory(owner(), target)
+        val envelope = latest.encrypt(me, approved, row.text, upload?.first)
+        try { service.send(target, envelope, null, upload?.second) }
+        catch (e: ApiFailure) { throw e }
+        catch (_: java.io.IOException) { throw MessagingError("Forward unconfirmed. Check the destination before retrying.") }
+        s.copy(notice = "Forwarded to ${target.name}.")
     }
 
     fun refresh() = runRequest { signedIn(checkNotNull(api)) }
@@ -238,6 +343,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 resolver.openOutputStream(destination, "wt")?.use { it.write(plain) }
                     ?: throw MessagingError("Unable to save the attachment.")
                 s.copy(notice = "Attachment saved.")
+            } else if (file.playable) {
+                s.copy(preview = Preview(id, playback = plain))
             } else {
                 require(file.image)
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
@@ -250,7 +357,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     ?: throw MessagingError("Unable to preview this image.")
                 s.copy(preview = Preview(id, image))
             }
-        } finally { plain.fill(0) }
+        } finally { if (destination != null || !file.playable) plain.fill(0) }
     }
 
     fun open(chat: Chat) = runRequest { load(chat) }
@@ -306,7 +413,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             return@runRequest state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
         val upload = file?.let {
-            val plain = resolver.openInputStream(it.uri)?.use { stream -> readDocument(stream, it.size) }
+            val plain = it.voice?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
             val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain) } finally { plain.fill(0) }
             info to service.upload(chat, bytes)

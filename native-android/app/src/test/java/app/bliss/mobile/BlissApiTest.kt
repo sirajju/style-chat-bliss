@@ -143,4 +143,39 @@ class BlissApiTest {
         assertTrue(payload.getBoolean("read"))
         assertEquals("9",payload.getString("messageId"))
     }
+
+    @Test fun profilePreservesOrRemovesPhotoAndNeverWritesEmail() = withServer { server, api, _ ->
+        val body = """{"name":"Ada","email":"ada@example.test","avatar":"","about":"bio","phone":"","location":"home"}"""
+        repeat(3) { server.enqueue(MockResponse().setBody(body)) }
+        val profile = api.profile()
+        assertEquals("/api/profile", server.takeRequest().path)
+        api.profile(profile.copy(name = " Ada "))
+        val update = server.takeRequest()
+        assertEquals("PUT", update.method)
+        val fields = org.json.JSONObject(update.body.readUtf8())
+        assertEquals("Ada", fields.getString("name"))
+        assertFalse(fields.has("photo"))
+        assertFalse(fields.has("email"))
+        api.profile(profile.copy(photo = byteArrayOf()))
+        assertEquals("", org.json.JSONObject(server.takeRequest().body.readUtf8()).getString("photo"))
+        assertThrows(MessagingError::class.java) { profile.copy(name = "😀".repeat(31)).body() }
+        assertThrows(IllegalArgumentException::class.java) { api.avatar("https://example.test/profile/photos/x") }
+    }
+
+    @Test fun selectedDeletesAndSnapshotClear() = withServer { server, api, _ ->
+        val chat = Chat("abc","A","",0,0,false,false,false)
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
+        api.delete(chat, listOf("1", "2"), "me")
+        val req = server.takeRequest()
+        assertEquals("/api/chats/abc/delete-messages", req.path)
+        val selected = org.json.JSONObject(req.body.readUtf8())
+        assertEquals("me", selected.getString("scope"))
+        assertEquals(2, selected.getJSONArray("ids").length())
+        api.delete(chat, listOf("8"), "clear")
+        val clear = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("8", clear.getString("through"))
+        assertFalse(clear.has("ids"))
+        assertThrows(IllegalArgumentException::class.java) { api.delete(chat, emptyList(), "everyone") }
+        assertThrows(IllegalArgumentException::class.java) { api.delete(chat, listOf("1","2"), "clear") }
+    }
 }

@@ -12,8 +12,8 @@ android {
         applicationId = "app.bliss.messenger.native.dev"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3-n3"
+        versionCode = 4
+        versionName = "0.4-n4"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -44,9 +44,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val dark = isSystemInDarkTheme()
+            val theme by model.theme.collectAsStateWithLifecycle()
+            val dark = theme == ThemeMode.Dark || (theme == ThemeMode.System && isSystemInDarkTheme())
+            SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             val palette = if (dark) darkColorScheme(
                 primary = Color(0xFF60DEC2), onPrimary = Color(0xFF00382E),
+                background = Color(BlissTokens.DarkColors.background), onBackground = Color(BlissTokens.DarkColors.foreground),
+                surfaceContainer = Color(0xFF192329), surfaceContainerHigh = Color(0xFF202B32),
+                primaryContainer = Color(0xFF0B5446), onPrimaryContainer = Color(0xFFE3FFF8),
+                secondaryContainer = Color(0xFF164D46), onSecondaryContainer = Color(0xFFD1FFF3),
+                outline = Color(0xFF71848C), outlineVariant = Color(0xFF304048),
                 surface = Color(BlissTokens.DarkColors.background),
                 onSurface = Color(BlissTokens.DarkColors.foreground),
                 surfaceVariant = Color(BlissTokens.DarkColors.card),
@@ -73,6 +85,7 @@ class MainActivity : ComponentActivity() {
                         }
                         when (screen.page) {
                             Page.Chats -> ChatList(screen, model)
+                            Page.Profile -> ProfileScreen(screen, model)
                             Page.History -> History(screen, model)
                             else -> Access(screen, model)
                         }
@@ -178,8 +191,15 @@ private fun ChatList(s: Screen, model: BlissModel) {
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         NewChat(s, model)
-        TextButton(model::refresh, enabled = !s.busy) { Text("Refresh") }
-        TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out") }
+        TextButton(model::profile, enabled = !s.busy && s.account != null) { Text("Profile") }
+        var more by remember { mutableStateOf(false) }
+        Box {
+            TextButton({ more = true }, enabled = !s.busy) { Text("More") }
+            DropdownMenu(more, { more = false }) {
+                DropdownMenuItem({ Text("Refresh") }, { more = false; model.refresh() })
+                DropdownMenuItem({ Text("Sign out") }, { more = false; model.leave(false) })
+            }
+        }
     }
     OutlinedTextField(query, { query = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
         placeholder = { Text("Search chats") }, singleLine = true, shape = CircleShape)
@@ -194,11 +214,7 @@ private fun ChatList(s: Screen, model: BlissModel) {
         items(chats, key = { it.id }) { chat ->
             Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { model.open(chat) }
                 .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(48.dp), shape = CircleShape, color = colors.primary.copy(alpha = 0.13f)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(chat.name.firstOrNull()?.uppercase().orEmpty(), color = colors.primary, fontWeight = FontWeight.Bold)
-                    }
-                }
+                Avatar(model, chat.name, chat.avatar, 48)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                     Text(chat.preview, maxLines = 1, overflow = TextOverflow.Ellipsis,

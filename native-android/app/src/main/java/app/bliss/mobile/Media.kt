@@ -63,6 +63,8 @@ internal fun readDocument(input: InputStream, reported: Long?): ByteArray {
 class MediaInfo private constructor(val name: String, val mime: String, val size: Int,
                                     private val key: ByteArray, private val iv: ByteArray,
                                     private val chunked: Boolean) {
+    val video get() = mime in videos
+    val playable get() = video || mime in setOf("audio/mp4", "audio/mpeg", "audio/ogg", "audio/aac", "audio/webm", "audio/wav", "audio/wave", "application/ogg")
     val image get() = mime in images
     val cipherSize get() = size + 16 * (if (chunked) (size + CHUNK - 1) / CHUNK else 1)
 
