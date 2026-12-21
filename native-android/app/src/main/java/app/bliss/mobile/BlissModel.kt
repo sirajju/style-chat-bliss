@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.SSLException
 
-enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Profile, Settings, Stars, Calls, Offline }
+enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Profile, Settings, Stars, Calls, Offline }
 
 class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
                     val once: Boolean = false, val kind: String? = null) {
@@ -658,6 +658,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         settings()
     }
 
+    internal fun statusClient(): StatusClient {
+        val keys = deviceKeys()
+        return StatusClient(callApi(), owner(), keys::linked, keys::approved, recovery)
+    }
+
     internal fun callApi() = checkNotNull(api).snapshot()
 
     fun refresh() = runRequest { signedIn(checkNotNull(api)) }
@@ -722,7 +727,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         s
     }
 
-    private fun document(uri: Uri): Document {
+    internal fun document(uri: Uri): Document {
         require(uri.scheme == "content")
         val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val file = resolver.query(uri, columns, null, null, null)?.use { c ->

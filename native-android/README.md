@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N14 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N15 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,16 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N15 encrypted status updates
+
+From the chat list open **More → Status updates**. Use separate test accounts on a server with the status media endpoints.
+
+1. Enter text or add a photo or video up to 25 MiB. Supported types are JPEG, PNG, WebP, GIF, MP4, WebM and MOV. The optional caption has a 500-character limit. Photos use a static preview and video playback depends on the phone’s codecs.
+2. Choose one to ten direct contacts and review the names before confirming. The app uses the device approvals from each direct chat. If prompted, open that chat, review encryption and compare the safety number before approving. Groups, self chats and blocked contacts are excluded.
+3. Confirm that cancelling before the final request keeps the previous update. Drafts are held in screen memory only. A failed post keeps the draft while the screen stays open. If confirmation is lost, refresh and check your current status before retrying. Publishing replaces the previous update for all contacts. **Delete my status** removes the current one.
+4. On a second phone and the web client, open **Status updates**, tap a row to load the content and test playback. Verify that an unselected account cannot see it. Check both directions, device changes, interrupted transfers, rotation, app lock, deletion and expiry after 24 hours. The foreground list refreshes every 30 seconds. Media downloads only when opened and must authenticate fully before display.
+5. The server sees audience, timestamps and encrypted file size. Removing access cannot erase copies or screenshots already taken. Native uploads use the compatible v1 format. The viewer also accepts v2 chunked videos, with full download before playback.
 
 ## N14 contact and location cards
 

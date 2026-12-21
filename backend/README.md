@@ -155,7 +155,7 @@ Add `EnvironmentFile=%h/.config/bliss/turn.env` to the user service's Service se
 
 Settings → Chat backup → Imported chats accepts an original uncompressed Bliss ZIP up to 600 MiB with entries up to 64 MiB each. Choose a new passphrase of at least 12 characters. Bliss stores one encrypted read-only archive per browser account using PBKDF2 and AES-GCM. Importing another replaces the previous archive after confirmation. Large files need sufficient browser memory and storage. Clearing site data removes the import. Keep your original ZIP safe because it is plaintext. Imported text, sender labels and downloadable files are untrusted. Imports never post to a live conversation.
 
-Status updates let you share one encrypted text update with up to ten selected direct contacts. It expires after 24 hours. Replacing or deleting it removes the previous post. A recipient can still copy or screenshot it. The server sees the audience and timing. The viewer refreshes every 30 seconds while open.
+Status updates let you share one encrypted text, photo or video update with up to ten selected direct contacts. It expires after 24 hours. Replacing or deleting it removes the previous post. A recipient can still copy or screenshot it. The server sees the audience and timing. The viewer refreshes every 30 seconds while open.
 
 In Chat options → Encryption, compare the safety number or scan the QR with a trusted reader. Verify only if the digits match. Changed verified numbers stop sends until you review the new devices. A changed unverified device list asks for confirmation before sending.
 

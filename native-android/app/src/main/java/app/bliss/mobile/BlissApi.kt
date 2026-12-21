@@ -77,7 +77,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(25, TimeUnit.SECONDS).build()
 
-    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null): String {
+    private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null): String {
         val url = origin.newBuilder().addPathSegment("api")
         path.split('/').forEach { url.addPathSegment(it) }
         if (user != null) url.addQueryParameter("user", user)
@@ -97,6 +97,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             val text = body.string()
             if (!response.isSuccessful) throw ApiFailure(response.code,
                 runCatching { JSONObject(text).optString("code") }.getOrDefault(""))
+            if (expected != null && response.code != expected) throw IOException("Unexpected response")
             return text
         }
     }
@@ -477,7 +478,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     private fun binary(url: HttpUrl, bytes: ByteArray?, limit: Int,
-                       report: ((String, Int) -> Unit)? = null): ByteArray {
+                       report: ((String, Int) -> Unit)? = null, expected: Int? = null): ByteArray {
         val request = Request.Builder().url(url)
         if (bytes != null) request.post(object : okhttp3.RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
@@ -496,6 +497,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             if (response.code == 401) jar.clear()
             if (!response.isSuccessful) throw ApiFailure(response.code, "MEDIA_FAILED")
             val body = response.body ?: throw IOException()
+            if (expected != null && response.code != expected) throw IOException("Unexpected media response")
             if (body.contentLength() > limit) throw IOException()
             if (report != null && bytes == null) {
                 // Encrypted media has an exact authenticated length, including chunk tags.
@@ -514,6 +516,29 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             if (body.source().request(limit.toLong() + 1)) throw IOException()
             return body.bytes()
         }
+    }
+
+    internal fun statuses() = JSONArray(request("updates", expected = 200)).rows(::statusRow)
+
+    internal fun publishStatus(body: JSONObject) {
+        request("updates", body, expected = 201)
+    }
+
+    internal fun deleteStatus() {
+        request("updates", method = "DELETE", expected = 200)
+    }
+
+    internal fun uploadStatus(bytes: ByteArray, report: (String, Int) -> Unit): String {
+        require(bytes.size in 17..(MEDIA_LIMIT + 16))
+        val url = origin.newBuilder().addPathSegments("api/updates/blob").build()
+        val response = binary(url, bytes, 4096, report, expected = 201)
+        return JSONObject(String(response)).getString("id").also { require(statusId.matches(it)) }
+    }
+
+    internal fun statusBytes(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray {
+        require(statusId.matches(id) && (file.video || file.image))
+        val url = origin.newBuilder().addPathSegments("api/updates/media").addPathSegment(id).build()
+        return file.open(binary(url, null, file.cipherSize, report, expected = 200))
     }
 
     internal fun upload(chat: Chat, bytes: ByteArray): String {
