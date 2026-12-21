@@ -21,7 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.SSLException
 
-enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Profile, Settings, Stars, Calls, Offline }
+enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Backup, Profile, Settings, Stars, Calls, Offline }
 
 class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
                     val once: Boolean = false, val kind: String? = null) {
@@ -34,6 +34,7 @@ data class Screen(
     val page: Page = Page.Server,
     val server: String = "",
     val account: Account? = null,
+    val backupChat: Chat? = null,
     val focusMessage: String? = null,
     val reports: List<Report>? = null,
     val scheduled: List<Scheduled>? = null,
@@ -424,7 +425,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (current.busy) return
         challenge = ""
         pending = null
-        state.value = current.copy(page = page, reports = null, scheduled = null, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+        state.value = current.copy(page = page, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
     }
 
     fun submit(form: Form) = runRequest {
@@ -656,6 +657,40 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun alerts(enabled: Boolean) = runRequest {
         Alerts(getApplication<Application>()).toggle(checkNotNull(api), enabled)
         settings()
+    }
+
+    fun backup(chat: Chat? = null) {
+        if (state.value.busy || state.value.account == null) return
+        navigate(Page.Backup)
+        state.update { it.copy(backupChat = chat) }
+    }
+
+    internal fun exportTo(screen: Screen, output: java.io.OutputStream, media: Boolean,
+                          report: (String) -> Unit): ExportReport {
+        val account = checkNotNull(screen.account)
+        val service = callApi()
+        val keys = deviceKeys()
+        val reader = recovery
+        val identity = keys.linked()
+        fun progress(label: String) {
+            val current = state.value
+            if (current.server != screen.server || current.account?.id != account.id || current.page != Page.Backup)
+                throw CancellationException()
+            report(label)
+        }
+        progress("Checking chats…")
+        service.progress = { stage, percent ->
+            if (stage.isNotEmpty()) progress("$stage · $percent%")
+        }
+        val chats = service.chats().filter { screen.backupChat == null || it.id == screen.backupChat.id }
+        if (chats.isEmpty()) throw MessagingError("No chats available to export.")
+        var directory: Directory? = null
+        val exporter = ChatExporter(account.name, { chat, before ->
+            val current = directory?.takeIf { it.chat.id == chat.id } ?: service.directory(account.id, chat)
+            directory = current
+            service.history(chat, before) { current.decrypt(it, identity, reader) }
+        }, service::backupBytes, ::progress)
+        return exporter.write(output, chats, screen.backupChat == null, media)
     }
 
     internal fun statusClient(): StatusClient {

@@ -269,6 +269,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
                 if (chat.group) DropdownMenuItem({ Text("Group info · ${s.members.size}") },
                     { menu = false; groupInfo = true })
+                DropdownMenuItem({ Text("Export chat") }, { menu = false; model.backup(chat) })
                 DropdownMenuItem({ Text("Media and files") }, { menu = false; filter = "Photos"; search = null })
                 DropdownMenuItem({ Text("Pinned messages") }, { menu = false; filter = "Pinned"; search = null })
                 if (!chat.self && !chat.group) DropdownMenuItem({ Text(if (chat.blocked) "Unblock" else "Block") },

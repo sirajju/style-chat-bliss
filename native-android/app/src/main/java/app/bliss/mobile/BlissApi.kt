@@ -24,12 +24,14 @@ data class Chat(val id: String, val name: String, val preview: String, val times
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
                 val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
                 val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0)
+data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
                  val reactions: List<Reaction> = emptyList(), val reply: String? = null,
                  val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false,
                  val once: MediaInfo? = null, val recovered: Boolean = false,
-                 val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null)
+                 val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null,
+                 val viewOnce: Boolean = false, val legacy: BackupFile? = null)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
                    val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
@@ -49,6 +51,10 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
+    val legacy = it.optJSONObject("attachment")?.takeIf { att ->
+        it.isNull("e2ee") && !it.optBoolean("deleted") && !att.optBoolean("viewOnce") &&
+            !att.optBoolean("encrypted") && att.optLong("size") in 1L..MEDIA_LIMIT.toLong()
+    }?.let { att -> BackupFile(safeName(att.optString("name")), att.optString("mime").take(100), att.getInt("size"), it.optString("text")) }
     val content = when {
         it.optBoolean("deleted") -> Content("Message deleted", readable = false)
         !it.isNull("e2ee") -> runCatching {
@@ -66,7 +72,8 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
     Entry(it.getString("id"), content.text, it.optBoolean("isOwn"), it.getLong("timestamp"), !it.isNull("system"),
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
-        content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card)
+        content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card,
+        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy)
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -546,6 +553,14 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         val id = JSONObject(String(transfer(chat, "blobs", bytes, 4096))).getString("id")
         require(id.matches(Regex("[a-f0-9]{32}")))
         return id
+    }
+
+    internal fun backupBytes(chat: Chat, entry: Entry): ByteArray {
+        require(entry.id.toLong() > 0 && !entry.viewOnce && entry.once == null && !entry.deleted)
+        val legacy = entry.legacy
+        return if (legacy != null && !entry.encrypted) {
+            transfer(chat, "messages/${entry.id}/attachment", null, legacy.size)
+        } else download(chat, entry.id, checkNotNull(entry.media))
     }
 
     internal fun download(chat: Chat, id: String, media: MediaInfo): ByteArray {
