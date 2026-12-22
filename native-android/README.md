@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N22 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N23 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -30,6 +30,15 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N23 conversation UI
+
+This build combines the N22 mobile UI with the conversation improvements from development. The two histories used N14 for different work. Contact and location cards remain part of the native client.
+
+- Scroll through a conversation to see the date at the top. The **Latest messages** button sits above the composer and shows the number of new incoming messages in loaded history while you are away from the bottom. This count is local to the current visit.
+- Use **Find messages** to highlight matches in loaded messages, filenames and cards. Close search to restore the conversation position. Select a result and choose **More → Show in chat** to jump to its context. Check both chronological and largest-first media views.
+- Use **Load thumbnail** for photos and videos. **More → Auto-load photos up to 512 KiB** opts in for this chat. Small stickers still preview automatically. Previews download the full encrypted file. View-once media stays excluded. In-memory thumbnails use a 6 MiB cache per open conversation, with at most two simultaneous preview transfers.
+- Tap a preview to open it or long-press to select it. Use **More → Save file** to export a copy. Verify captionless time overlays, cancel and retry, selection actions and app lock during a download.
 
 ## N22 mobile UI
 
@@ -161,7 +170,7 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 
 ## N12 features and device checks
 
-- Select messages in a group, direct chat or personal notes. For one message use **More → Forward**. For several, tap **Forward**. The picker excludes the current conversation and blocked destinations.
+- Select messages in a group, direct chat or personal notes. Tap the forward arrow in the selection toolbar. The picker excludes the current conversation and blocked destinations.
 - Choose a group and tap **Review group**. Check the member list, then tap **Forward**. If devices need approval, open the destination and verify the safety number first.
 - On two devices, check that the receiving group gets the original order, captions and readable attachments. Change the destination membership during a batch and confirm that the next send stops. Check the confirmed count before retrying. Earlier sends remain delivered.
 - On a narrow screen, check scrolling through a large group and returning to search without sending.

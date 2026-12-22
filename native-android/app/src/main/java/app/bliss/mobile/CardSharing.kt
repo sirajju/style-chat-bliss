@@ -142,13 +142,14 @@ internal fun LocationPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
 }
 
 @Composable
-internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -> Unit) {
+internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -> Unit,
+                        query: String, matchStyle: androidx.compose.ui.text.SpanStyle) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     Column(Modifier.background(LocalContentColor.current.copy(alpha = .08f), RoundedCornerShape(12.dp)).padding(10.dp)) {
         if (card is MessageCard.Place) LocationTile()
-        Text(card.title, style = MaterialTheme.typography.titleMedium)
-        Text(card.details, style = MaterialTheme.typography.bodyMedium)
+        Text(highlighted(card.title, query, matchStyle), style = MaterialTheme.typography.titleMedium)
+        Text(highlighted(card.details, query, matchStyle), style = MaterialTheme.typography.bodyMedium)
         val actions = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             when (card) {
