@@ -63,6 +63,30 @@ class BlissApiTest {
         }
     }
 
+    @Test fun groupAdminRequestsAndReportTime() = withServer { server, api, _ ->
+        val group = Chat("group-abc", "Friends", "", 0, 0, false, false, false, group = true)
+        server.enqueue(MockResponse().setBody("""{"id":"group-abc"}"""))
+        api.group(group, "promote", "", emptyList(), "member-1")
+        val promotion = server.takeRequest()
+        assertEquals("PATCH", promotion.method)
+        assertEquals("/api/groups/group-abc", promotion.path)
+        val body = org.json.JSONObject(promotion.body.readUtf8())
+        assertEquals("promote", body.getString("action"))
+        assertEquals("member-1", body.getString("target"))
+        server.enqueue(MockResponse().setBody("""[{"id":"0123456789abcdef","author":"Ada","reason":"Spam","text":"Example","created":1700000000}]"""))
+        val report = api.reports(group).single()
+        assertEquals(1700000000L, report.created)
+        assertEquals("/api/groups/group-abc/reports", server.takeRequest().path)
+        for (remove in listOf(false, true)) {
+            server.enqueue(MockResponse().setBody("{}"))
+            api.moderate(group, report.id, remove)
+            val request = server.takeRequest()
+            assertEquals("/api/groups/group-abc/reports/0123456789abcdef", request.path)
+            assertEquals("POST", request.method)
+            assertEquals(if (remove) "remove" else "dismiss", org.json.JSONObject(request.body.readUtf8()).getString("action"))
+        }
+    }
+
     @Test fun searchSnapshotUsesOnlyAuthenticatedHistoryAndDirectoryReads() = withServer { server, api, _ ->
         server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setBody("""{"code":"LOGIN_SUCCESS"}"""))
         api.authenticate(Page.Login, form, "")

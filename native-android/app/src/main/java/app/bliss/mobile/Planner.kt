@@ -71,11 +71,9 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
     val offline by model.deliveryOffline.collectAsStateWithLifecycle()
     var reminder by remember { mutableStateOf<Reminder?>(null) }
     var schedule by remember { mutableStateOf<Scheduled?>(null) }
-    var report by remember { mutableStateOf<Report?>(null) }
     val title = when (panel) {
         "timer" -> "Disappearing messages"
         "outbox" -> "Outbox"
-        "reports" -> "Group reports"
         "scheduled" -> "Scheduled messages"
         else -> "Reminders"
     }
@@ -86,13 +84,6 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
     }
     schedule?.let { item ->
         TimeChoice("Reschedule message", { schedule = null }) { model.changeSchedule(item, it); schedule = null }
-        return
-    }
-    report?.let { item ->
-        AlertDialog(onDismissRequest = { report = null }, title = { Text("Remove for everyone?") },
-            text = { Text(item.text, maxLines = 5, overflow = TextOverflow.Ellipsis) },
-            confirmButton = { TextButton({ model.moderate(item, true); report = null }, enabled = !s.busy) { Text("Remove") } },
-            dismissButton = { TextButton({ report = null }) { Text("Cancel") } })
         return
     }
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
@@ -142,20 +133,6 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
                         if (item.state in listOf("pending", "review")) Row {
                             TextButton({ schedule = item }, enabled = !s.busy && item.preview != null) { Text("Reschedule") }
                             TextButton({ model.changeSchedule(item, 0) }, enabled = !s.busy) { Text("Cancel send") }
-                        }
-                        HorizontalDivider()
-                    }
-                }
-                "reports" -> {
-                    val reports = s.reports.orEmpty()
-                    item { Text(if (reports.isEmpty()) "No reports to review." else
-                        "Encrypted excerpts are supplied by the reporter. Verify the context before removing a message.") }
-                    items(reports, key = { it.id }) { item ->
-                        Text("${item.author} · ${item.reason}", style = MaterialTheme.typography.titleSmall)
-                        Text(item.text)
-                        Row {
-                            TextButton({ model.moderate(item, false) }, enabled = !s.busy) { Text("Dismiss") }
-                            TextButton({ report = item }, enabled = !s.busy) { Text("Remove message") }
                         }
                         HorizontalDivider()
                     }

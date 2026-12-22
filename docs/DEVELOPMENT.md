@@ -516,3 +516,11 @@ Clean JDK 17 / SDK 35 debug build passed 104 JVM tests. All 17 selected Node che
 Combines the N22 line (`420cf72`) and development’s independent conversation work (`eab5d30`). Both descend from N13. N22 supplies the core screen layouts, Lucide artwork, composer, contact and location cards, and transfer controls. N23 adds in-chat search highlighting, reading-position preservation, a floating date, a latest-message button, inline media previews and the mobile web selection toolbar. The status photo preview now loads through a file-scoped Compose effect.
 
 Keep per-message effects, secondary dialogs, group administration, backup, updates, offline history and device settings on the remaining visual checklist. Confirm physical-device behavior before release.
+
+## N24 — Group settings and moderation
+
+Started from the merged N23 development commit (`11381a1`). The Android group header now opens a scrollable settings dialog with inline admin fields, photos, reports, member actions and leave controls. The new group dialog follows the mobile web form. Android keeps role confirmation, last-admin protection, the native photo limit and an accurate warning about encrypted history. See the [device checklist](../native-android/README.md#n24-group-settings-and-moderation).
+
+The signed-in Chromium fixture now waits for the Block confirmation and for the preceding menu to unmount before reopening it. It checks both admin and member views against mock data. The fixture and 390×640 and 1024×576 light/dark web previews passed. All 26 selected Node tests and five Go group, photo and report checks passed.
+
+A clean JDK 17 and SDK 35 build passed 115 Android JVM tests, including membership, invitation capacity, stale role checks and HTTPS group and moderation requests. Android lint reported zero errors and seven warnings. Verified the Bliss Dev 0.24-n24 debug signature against the N22 signing certificate. No Android device was attached. Native screenshots, keyboard behavior and multi-account device acceptance remain pending.

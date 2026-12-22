@@ -169,6 +169,7 @@ async function authenticated() {
   const contact = {id:"200",name:"Fixture Contact",email:"contact@example.invalid",about:"A fixture contact",phone:"555",location:"Test City",avatar:"",blocked:false,commonGroups:[{id:"2",name:"Fixture Group"}]};
   const direct = {id:"1",name:contact.name,avatar:"",lastMessage:"Fixture message",timestamp:1700000000,unreadCount:0,encrypted:false,mutedUntil:0,archived:false,blocked:false};
   const group = {id:"2",name:"Fixture Group",avatar:"",lastMessage:"Group message",timestamp:1700000000,unreadCount:0,group:true,encrypted:false};
+  let groupAdmin = true;
   let msgs = [{id:"10",text:"First fixture message",timestamp:1700000000,isOwn:true,status:"read"},{id:"11",text:"Fixture message",timestamp:1700000100,isOwn:false,status:"read"}];
   const changes=[]; let clearPending=false; let releaseClear; let releaseSend; let failSend=false;
   const p = await page({width:1024,height:576},async (r,path)=>{
@@ -185,6 +186,11 @@ async function authenticated() {
       return send({id:"12"},201);
     }
     if(path==="/chats/1/messages")return send(msgs);
+    if(path==="/groups/2")return send([
+      {id:user.id,name:user.name,self:true,admin:groupAdmin},
+      {id:contact.id,name:contact.name,self:false,admin:!groupAdmin}
+    ]);
+    if(path==="/groups/2/reports")return send([{id:"0123456789abcdef",reason:"Spam",author:contact.name,text:"Fixture report",created:1700000000}]);
     if(path==="/chats/2/messages")return send([{id:"12",text:"Group message",timestamp:1700000000,isOwn:true,status:"read"}]);
     if(path==="/chats/1/profile")return send(contact);
     if(path==="/profile"){if(method==="PUT"){changes.push([path,method,data]);Object.assign(user,data);}return send(user);}
@@ -208,24 +214,41 @@ async function authenticated() {
   await theme(p,"Dark"); await p.getByRole("button",{name:"Contact information"}).click(); await sheet.getByText("A fixture contact",{exact:true}).waitFor();
   await p.waitForTimeout(550); await fits(sheet,p); await shot(p,"contact-dark"); await p.keyboard.press("Escape"); await sheet.waitFor({state:"hidden"});
   // Existing native block confirmation: cancel then accept, then unblock, all fixture-only.
-  await menu(p).click(); p.once("dialog",d=>d.dismiss()); await item(p,/Block Fixture Contact/).click();
+  // Wait for Radix to unmount the previous menu before reopening its trigger.
+  async function openOptions() {
+    await p.locator('[role="menu"]').first().waitFor({state:"detached"});
+    await menu(p).click();
+  }
+  async function blockContact(accept) {
+    await openOptions();
+    const block = item(p, /Block Fixture Contact/);
+    const handled = p.waitForEvent("dialog").then(async dialog => {
+      const message = dialog.message();
+      if (accept) await dialog.accept();
+      else await dialog.dismiss();
+      assert.match(message, /^Block Fixture Contact/);
+    });
+    await Promise.all([handled, block.click()]);
+    await block.waitFor({state:"hidden"});
+  }
+  await blockContact(false);
   assert.equal(changes.filter(c=>c[0].endsWith("/block")).length,0);
-  await menu(p).click(); p.once("dialog",d=>d.accept()); await item(p,/Block Fixture Contact/).click();
+  await blockContact(true);
   await p.getByText("Fixture Contact blocked",{exact:true}).waitFor();
-  await p.waitForTimeout(5200); await menu(p).click(); await item(p,/Unblock Fixture Contact/).click();
+  await p.waitForTimeout(5200); await openOptions(); await item(p,/Unblock Fixture Contact/).click();
   await p.getByText("Fixture Contact unblocked",{exact:true}).waitFor();
   // Preference actions still target the same endpoint/payload.
-  await menu(p).click(); await item(p,/Mute notifications/).focus(); await p.keyboard.press("ArrowRight"); await item(p,"Always").click();
+  await openOptions(); await item(p,/Mute notifications/).focus(); await p.keyboard.press("ArrowRight"); await item(p,"Always").click();
   await p.getByText("Chat muted",{exact:true}).waitFor();
-  await menu(p).click(); await item(p,"Unmute notifications").click(); await p.getByText("Notifications on",{exact:true}).waitFor();
-  await menu(p).click(); await item(p,"Archive chat").click(); await p.getByText("Chat archived",{exact:true}).waitFor();
+  await openOptions(); await item(p,"Unmute notifications").click(); await p.getByText("Notifications on",{exact:true}).waitFor();
+  await openOptions(); await item(p,"Archive chat").click(); await p.getByText("Chat archived",{exact:true}).waitFor();
   await p.getByRole("button",{name:"Undo"}).click();
   assert.ok(changes.some(c=>c[0].endsWith("/prefs")&&c[2].archived===true));
   // Clear: cancellation never mutates, acceptance uses captured last message, pending keeps dialog.
-  await menu(p).click(); await item(p,"Clear chat").click(); await clear(p).waitFor();
+  await openOptions(); await item(p,"Clear chat").click(); await clear(p).waitFor();
   await clear(p).getByRole("button",{name:"Cancel"}).click(); await clear(p).waitFor({state:"hidden"});
   assert.equal(changes.filter(c=>c[0].endsWith("/delete-messages")).length,0);
-  await menu(p).click(); await item(p,"Clear chat").click(); await clear(p).waitFor();
+  await openOptions(); await item(p,"Clear chat").click(); await clear(p).waitFor();
   clearPending=true; await clear(p).getByRole("button",{name:"Clear for me"}).click();
   await wait(p,()=>document.querySelector('button:disabled')!==null);
   for(let i=0; i<100 && !releaseClear; i++) await new Promise(r=>setTimeout(r,20));
@@ -234,7 +257,7 @@ async function authenticated() {
   assert.equal(await clear(p).getByRole("button",{name:"Cancel"}).isDisabled(),true);
   await p.keyboard.press("Escape"); assert.equal(await clear(p).isVisible(),true);
   releaseClear(); await clear(p).waitFor({state:"hidden"}); await p.getByText("Start a conversation",{exact:true}).waitFor();
-  await menu(p).click(); await item(p,"Clear chat").click(); await p.getByText("Chat already empty",{exact:true}).waitFor();
+  await openOptions(); await item(p,"Clear chat").click(); await p.getByText("Chat already empty",{exact:true}).waitFor();
   assert.equal(changes.filter(c=>c[0].endsWith("/delete-messages")).length,1);
   // Network-backed send immediately reserves a local clock row, keeps focus and
   // clears only the submitted draft. Failures retain their content in the local row.
@@ -265,6 +288,23 @@ async function authenticated() {
   assert.equal(await composer.inputValue(),""); await focusIs(composer); assert.ok(await picker.isVisible());
   await p.keyboard.press("Escape"); await picker.waitFor({state:"hidden"});
   await p.getByText(group.name,{exact:true}).click(); await menu(p).click(); assert.equal(await item(p,/^Block |^Unblock /).count(),0); await p.keyboard.press("Escape");
+  const settingsButton = p.getByRole("button", {name:"Group settings"});
+  const settings = p.getByRole("dialog", {name:group.name});
+  for (const admin of [true, false]) {
+    groupAdmin = admin;
+    await settingsButton.click();
+    await settings.getByRole("heading", {name:"2 members"}).waitFor();
+    await fits(settings, p);
+    for (const name of ["Rename", "Add", "Promote", "Remove"]) {
+      assert.equal(await settings.getByRole("button", {name, exact:true}).count(), admin ? 1 : 0, name);
+    }
+    if (admin) await settings.getByText("Fixture report").waitFor();
+    else assert.equal(await settings.getByText("Fixture report").count(), 0);
+    await settings.getByRole("button", {name:"Leave group"}).waitFor();
+    await shot(p, admin ? "group-admin-dark" : "group-member-dark");
+    await p.keyboard.press("Escape");
+    await settings.waitFor({state:"hidden"});
+  }
   await p.getByRole("button",{name:"Profile",exact:true}).click(); await p.getByRole("heading",{name:user.name,exact:true}).waitFor();
   await shot(p,"profile-view-dark"); await p.getByRole("button",{name:"Edit profile"}).click();
   await p.getByLabel("Display name",{exact:true}).fill("Edited fixture");

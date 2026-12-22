@@ -149,7 +149,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val admin = s.members.any { it.self && it.admin }
     var contact by remember(chat.id) { mutableStateOf<String?>(null) }
-    var groupInfo by remember(chat.id) { mutableStateOf(false) }
+    var groupInfo by rememberSaveable(chat.id) { mutableStateOf(false) }
     var blocking by remember(chat.id) { mutableStateOf(false) }
     var sortBySize by remember(chat.id) { mutableStateOf(false) }
     val largest = sortBySize && filter.isNotEmpty() && filter != "Pinned"
@@ -266,7 +266,9 @@ internal fun History(s: Screen, model: BlissModel) {
                     color = if (activity.typing) emerald else subtle, style = webType.bodyMedium)
             }
         }
-        if (!chat.self && !chat.group && !chat.blocked) {
+        if (chat.group) {
+            Tool(R.drawable.ic_users, "Group settings", !s.busy, 19) { groupInfo = true }
+        } else if (!chat.self && !chat.blocked) {
             Tool(R.drawable.ic_phone, "Voice call", !s.busy, 16) { model.requestCall(chat, false) }
             Tool(R.drawable.ic_video, "Video call", !s.busy, 16) { model.requestCall(chat, true) }
         }
@@ -321,14 +323,13 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     HorizontalDivider()
     if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) },
-        { contact = it }) { groupInfo = false }
+        { contact = it }) { model.closePanel(); groupInfo = false }
     contact?.let { id ->
         if (!chat.group || s.members.any { it.id == id && !it.self })
             ContactInfo(chat, id.ifEmpty { null }, s, model) { contact = null }
         else LaunchedEffect(id) { contact = null }
     }
-    if (s.reports != null || s.scheduled != null)
-        DeliveryPanel(s, model, if (s.reports != null) "reports" else "scheduled", model::closePanel)
+    if (s.scheduled != null) DeliveryPanel(s, model, "scheduled", model::closePanel)
     when (planner) {
         "manage" -> ChatControls(chat, model, false) { planner = "" }
         "timer" -> DeliveryPanel(s, model, planner) { planner = "" }

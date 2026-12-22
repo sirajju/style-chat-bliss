@@ -119,6 +119,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun reports() = runRequest {
         val s = state.value
+        require(s.members.singleOrNull { it.self }?.admin == true)
         s.copy(reports = checkNotNull(api).reports(checkNotNull(s.selected)))
     }
 
@@ -126,7 +127,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val s = state.value
         val chat = checkNotNull(s.selected)
         val service = checkNotNull(api)
-        require(item in s.reports.orEmpty())
+        require(s.members.singleOrNull { it.self }?.admin == true && item in s.reports.orEmpty())
         service.moderate(chat, item.id, remove)
         val next = s.copy(reports = s.reports.orEmpty() - item)
         if (!remove) next else try { load(chat, next) }
@@ -426,6 +427,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.reason == "LAST_ADMIN" -> start.copy(notice = "Promote another member before leaving.")
                     e.reason == "CHECK_MEMBERS" -> start.copy(notice = "Check the email addresses. Use registered accounts outside the group and stay within 100 members.")
                     e.reason == "ADMIN_REQUIRED" -> start.copy(notice = "Only a group admin can do that.")
+                    e.reason == "REPORT_NOT_FOUND" -> start.copy(reports = null, notice = "Report already resolved. Refresh reports.")
                     e.reason == "GROUP_NOT_FOUND" -> start.copy(notice = "Group unavailable. Refresh your chats.")
                     e.status == 404 -> start.copy(notice = "Conversation or contact unavailable.")
                     e.reason == "SELECTION_CHANGED" -> start.copy(notice = "Selection changed or deletion time expired. Refresh this chat.")
@@ -993,9 +995,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val s = state.value
         val service = checkNotNull(api)
         require(s.selected?.id == chat?.id)
+        if (chat != null) {
+            val allowed = when (action) {
+                "leave" -> canLeaveGroup(s.members)
+                "rename", "add" -> s.members.singleOrNull { it.self }?.admin == true
+                else -> canManage(s.members, s.members.singleOrNull { it.id == target }, action)
+            }
+            if (!allowed) throw MessagingError("Group details changed. Review the group again.")
+        }
         val id = service.group(chat, action, name, emails, target)
         if (action == "leave") drafts.update { it - id }
-        val fallback = s.copy(page = Page.Chats, selected = null, entries = emptyList(), members = emptyList(),
+        val fallback = s.copy(page = Page.Chats, selected = null, entries = emptyList(), members = emptyList(), reports = null,
             preview = null, security = null, chats = s.chats.filterNot { action == "leave" && it.id == id })
         try {
             val chats = service.chats()
