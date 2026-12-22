@@ -21,11 +21,30 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
-data class CachedChat(val id: String, val name: String, val saved: Long, val entries: List<Entry>)
+data class CachedChat(val id: String, val name: String, val saved: Long, val entries: List<Entry>, val count: Int = entries.size)
 
 internal const val OFFLINE_CHATS = 32
 internal const val OFFLINE_ROWS = 500
-internal const val OFFLINE_MEDIA_BYTES = 256L * 1024 * 1024
+internal fun encodeEntry(row: Entry): JSONObject {
+    require(row.cacheable)
+    return JSONObject().put("id", row.id).put("text", row.text).put("isOwn", row.own)
+        .put("timestamp", row.timestamp).put("status", row.status).put("author", row.author)
+        .put("authorId", row.authorId).put("media", row.media?.metadata()).put("fx", row.fx?.json())
+        .put("reply", row.reply).put("starred", row.starred).put("edited", row.edited)
+        .put("pinned", row.pinned).put("encrypted", row.encrypted)
+        .put("reactions", JSONArray(row.reactions.map {
+            JSONObject().put("emoji", it.emoji).put("count", it.count).put("mine", it.mine)
+        }))
+}
+
+internal fun decodeEntry(row: JSONObject) = Entry(
+    row.getString("id"), row.getString("text"), row.getBoolean("isOwn"), row.getLong("timestamp"),
+    false, status = row.optString("status"), author = row.optString("author"), authorId = row.optString("authorId"),
+    media = row.optJSONObject("media")?.let { MediaInfo.parse(it) }, fx = parseFx(row.optJSONObject("fx")),
+    reply = row.optString("reply").ifBlank { null }, starred = row.optBoolean("starred"),
+    edited = row.optBoolean("edited"), pinned = row.optBoolean("pinned"), encrypted = row.optBoolean("encrypted"),
+    reactions = row.optJSONArray("reactions")?.rows { Reaction(it.getString("emoji"), it.getInt("count"), it.getBoolean("mine")) }.orEmpty()
+)
 
 internal val Entry.cacheable get() = readable && !recovered && !deleted && !system && expires == 0L &&
     !viewOnce && legacy == null && once == null && card == null && media?.once != true &&
@@ -33,7 +52,7 @@ internal val Entry.cacheable get() = readable && !recovered && !deleted && !syst
 
 internal fun offlineEntries(entries: List<Entry>) = entries.filter { it.cacheable }.takeLast(OFFLINE_ROWS)
 
-// Only serialize metadata into the session-bound Keystore file. Attachment bytes remain ciphertext.
+// N31 snapshot codec for upgrades. N32 stores individually encrypted records.
 internal fun encodeCache(chats: List<CachedChat>): String {
     val result = JSONArray()
     var remaining = 4 * 1024 * 1024
@@ -73,69 +92,107 @@ internal class OfflineCache(private val context: Context) {
     private val files = context.noBackupFilesDir.resolve("chat-media")
     private fun store(tag: String) = SealedFile(context, "offline", "bliss.offline.v1", tag)
     fun enabled(tag: String) = prefs.getString("tag", null) == tag
-    private var allowed: Set<String>? = null
-
+    private val revisions = mutableMapOf<String, Long>()
+    @Synchronized fun revision(chat: String) = revisions[chat] ?: 0L
+    private var library: LocalHistory? = null
+    private fun db(tag: String): LocalHistory {
+        require(enabled(tag))
+        return library ?: LocalHistory(context, tag).also { library = it }
+    }
+    @Synchronized fun close() {
+        library?.close()
+        library = null
+        revisions.clear()
+    }
     @Synchronized fun clear() {
-        prefs.edit().clear().apply()
-        allowed = null
+        close()
+        prefs.edit().remove("tag").apply()
         files.deleteRecursively()
+        android.database.sqlite.SQLiteDatabase.deleteDatabase(context.noBackupFilesDir.resolve("library.db"))
+        SealedFile(context, "library-key", "bliss.library.v1", "").clear()
         store("").clear()
     }
-    @Synchronized fun enable(tag: String) {
+    @Synchronized fun disable() {
+        prefs.edit().putBoolean("disabled", true).apply()
         clear()
-        prefs.edit().putString("tag", tag).apply()
     }
-    @Synchronized fun read(tag: String): List<CachedChat> {
+    @Synchronized fun enable(tag: String) {
+        if (!enabled(tag)) clear()
+        prefs.edit().putString("tag", tag).remove("disabled").apply()
+    }
+    @Synchronized fun prepare(tag: String) {
+        if (!enabled(tag) && !prefs.getBoolean("disabled", false)) enable(tag)
+    }
+    @Synchronized fun home(tag: String, value: LocalHome) {
+        if (!enabled(tag)) return
+        val previous = get(tag, "home", LocalHome::class.java)
+        if (previous == null) {
+            val old = store(tag).snapshot()
+            if (old != null) {
+                val chats = value.chats.associateBy { it.id }
+                for (saved in decodeCache(old)) {
+                    val chat = chats[saved.id] ?: continue
+                    update(tag, chat, saved.entries)
+                }
+                store(tag).clear()
+            }
+        }
+        val removed = previous?.chats.orEmpty().map { it.id }.toSet() - value.chats.map { it.id }.toSet()
+        forget(tag, removed)
+        if (value != previous) db(tag).put("home", value)
+    }
+    @Synchronized fun put(tag: String, name: String, value: Any) {
+        if (enabled(tag)) db(tag).put(name, value)
+    }
+    @Synchronized fun <T> get(tag: String, name: String, type: Class<T>): T? =
+        if (enabled(tag)) db(tag).get(name, type) else null
+
+    @Synchronized fun read(tag: String, summary: Boolean = false): List<CachedChat> {
         if (!enabled(tag)) return emptyList()
-        return store(tag).read()?.let(::decodeCache).orEmpty()
+        return if (get(tag, "home", LocalHome::class.java) != null) db(tag).copies(summary)
+            else store(tag).snapshot()?.let(::decodeCache).orEmpty()
     }
-    fun bytes() = context.noBackupFilesDir.resolve("offline.bin").length() +
+    @Synchronized fun messages(tag: String, chat: String, before: String? = null): List<Entry> =
+        if (enabled(tag)) db(tag).messages(chat, before) else emptyList()
+
+    fun bytes() = context.noBackupFilesDir.resolve("library.db").length() +
         files.listFiles().orEmpty().sumOf { it.length() }
 
-    private fun index(tag: String, chats: List<CachedChat>) {
-        val keys = chats.flatMap { chat -> chat.entries.mapNotNull { row ->
-            row.media?.let { mediaCacheKey(tag, chat.id, row.id, it) }
-        } }.toSet()
-        allowed = keys
-        files.listFiles()?.filterNot { it.name in keys }?.forEach { it.delete() }
-    }
-
-    private fun write(tag: String, chats: List<CachedChat>) {
-        val raw = encodeCache(chats)
-        store(tag).write(raw)
-        index(tag, decodeCache(raw))
+    @Synchronized fun removeRows(tag: String, chat: String, ids: List<String>) {
+        if (!enabled(tag)) return
+        revisions[chat] = revision(chat) + 1
+        ids.forEach { id ->
+            db(tag).media(chat, id)?.let { files.resolve(it).delete() }
+            db(tag).remove(chat, id)
+        }
     }
 
     @Synchronized fun forget(tag: String, ids: Set<String>) {
-        if (!enabled(tag) || ids.isEmpty()) return
-        write(tag, read(tag).withoutCopies(ids))
+        if (!enabled(tag)) return
+        for (id in ids) {
+            revisions[id] = revision(id) + 1
+            db(tag).forget(id).forEach { files.resolve(it).delete() }
+        }
     }
 
-    @Synchronized fun update(tag: String, chat: Chat, rows: List<Entry>) {
+    @Synchronized fun update(tag: String, chat: Chat, rows: List<Entry>, before: String? = null,
+                             complete: Boolean = rows.size < 100, cursor: SyncCursor? = null) {
         if (!enabled(tag)) return
-        val previous = read(tag)
-        val next = previous.filter { it.id != chat.id }.toMutableList()
-        val entries = offlineEntries(rows)
-        if (entries.isNotEmpty()) {
-            val saved = CachedChat(chat.id, chat.name, System.currentTimeMillis(), entries)
-            if (previous.firstOrNull()?.copy(saved = saved.saved) == saved) return
-            next.add(0, saved)
-        }
-        write(tag, next)
+        revisions[chat.id] = revision(chat.id) + 1
+        db(tag).replace(chat, rows, before, complete, cursor).forEach { files.resolve(it).delete() }
     }
 
     private fun location(tag: String, chat: String, row: Entry): java.io.File? {
         val media = row.media ?: return null
         if (!enabled(tag) || !row.cacheable) return null
-        if (allowed == null) index(tag, read(tag))
         val key = mediaCacheKey(tag, chat, row.id, media)
-        return files.resolve(key).takeIf { key in allowed.orEmpty() }
+        return files.resolve(key).takeIf { key == db(tag).media(chat, row.id) }
     }
 
     @Synchronized fun encrypted(tag: String, chat: String, row: Entry): ByteArray? {
         val file = location(tag, chat, row) ?: return null
         if (file.length() != row.media?.cipherSize?.toLong()) return null
-        return file.readBytes().also { file.setLastModified(System.currentTimeMillis()) }
+        return file.readBytes()
     }
 
     @Synchronized fun save(tag: String, chat: String, row: Entry, bytes: ByteArray) {
@@ -147,11 +204,7 @@ internal class OfflineCache(private val context: Context) {
             temp.writeBytes(bytes)
             check(temp.renameTo(file))
         } finally { temp.delete() }
-        var used = 0L
-        for (entry in files.listFiles().orEmpty().sortedByDescending { it.lastModified() }) {
-            used += entry.length()
-            if (used > OFFLINE_MEDIA_BYTES) entry.delete()
-        }
+
     }
 }
 

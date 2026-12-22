@@ -92,7 +92,9 @@ internal fun History(s: Screen, model: BlissModel) {
     val draft = drafts[chat.id] ?: Draft()
     val sendingMedia by model.sendingMedia.collectAsStateWithLifecycle()
     val pending by model.localTexts.collectAsStateWithLifecycle()
-    val local = remember(pending, chat.id) { pending.filter { it.chat == chat.id }.asReversed() }
+    val local = remember(pending, chat.id, s.bubbleKeys) {
+        pending.filter { it.chat == chat.id && it.id !in s.bubbleKeys.values }.asReversed()
+    }
     val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
     var design by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, 24).coerceIn(0, maxDesign)) }
@@ -157,6 +159,9 @@ internal fun History(s: Screen, model: BlissModel) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     val entries = remember(s.entries, now) { s.entries.filter { it.expires == 0L || it.expires > now } }
     val byId = remember(entries) { entries.associateBy { it.id } }
+    val byBubble = remember(entries, s.bubbleKeys) {
+        if (s.bubbleKeys.isEmpty()) byId else entries.associateBy { s.bubbleKeys[it.id] ?: it.id }
+    }
     LaunchedEffect(thumbnails, byId, s.opening) {
         if (s.opening) return@LaunchedEffect
         thumbnails.snapshot().keys.forEach { id ->
@@ -187,10 +192,14 @@ internal fun History(s: Screen, model: BlissModel) {
     val largest = sortBySize && filter.isNotEmpty() && filter != "Pinned"
     val browsing = search != null || filter.isNotEmpty()
     val results = remember(entries, search, filter) { historyMatches(entries, search.orEmpty(), filter) }
-    val displayed = remember(results, largest) { displayRows(results, largest) }
+    val displayed = remember(results, largest, local, browsing) {
+        val rows = displayRows(results, largest)
+        if (browsing || local.isEmpty()) rows else local.map { it.bubble() } + rows
+    }
     val selection = remember(results, selected) {
         if (selected.isEmpty()) emptyList() else results.filter { it.id in selected && !it.deleted }
     }
+    var exposed by remember(chat.id) { mutableStateOf<String?>(null) }
     var picking by remember(chat.id) { mutableStateOf(false) }
     val selecting = picking || selection.isNotEmpty()
     val active = selection.singleOrNull()
@@ -248,7 +257,8 @@ internal fun History(s: Screen, model: BlissModel) {
         if (!ready || selection.isNotEmpty() || draft.text.isEmpty()) activity.edited(false)
     }
     val reply = byId[draft.reply]?.takeUnless { it.deleted }
-    BackHandler { if (selecting) { picking = false; selected = emptySet() } else if (search != null) search = null else if (filter.isNotEmpty()) filter = "" else model.navigate(Page.Chats) }
+    LaunchedEffect(selecting, browsing) { exposed = null }
+    BackHandler { if (exposed != null) exposed = null else if (selecting) { picking = false; selected = emptySet() } else if (search != null) search = null else if (filter.isNotEmpty()) filter = "" else model.navigate(Page.Chats) }
     if (selecting) {
         Row(Modifier.fillMaxWidth().background(webCard).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -559,6 +569,9 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val timeline = key(chat.id) { rememberLazyListState() }
     val list = if (browsing) key(chat.id, filter, search, largest) { rememberLazyListState() } else timeline
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.collectLatest { if (it) exposed = null }
+    }
     val playingId = s.preview?.takeIf { it.playback != null && byId[it.id]?.media?.video != true }?.id
     LaunchedEffect(playingId, s.busy, list) {
         if (playingId != null && !s.busy) {
@@ -608,6 +621,7 @@ internal fun History(s: Screen, model: BlissModel) {
             timeline.scrollToItem(0)
         }
     }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave), dim)
@@ -632,27 +646,8 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                     }
                 }
-                if (!browsing) items(local, key = { it.id }) { item ->
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
-                        horizontalAlignment = Alignment.End) {
-                        Surface(color = Color(palette.bg), contentColor = Color(palette.fg),
-                            shape = bubbleShape(true, false), border = BorderStroke(1.dp, Color(palette.border))) {
-                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                item.draft.reply?.let { Text(byId[it]?.label ?: "Reply", maxLines = 1, style = webType.bodySmall) }
-                                TimedMessage(androidx.compose.ui.text.AnnotatedString(item.draft.text.trim()), chatTime(item.time),
-                                    Color(palette.muted), item.bubble().status, Color(palette.read))
-                                if (item.failure != null) {
-                                    Text(item.failure, style = webType.bodySmall)
-                                    Row {
-                                        TextButton({ model.editFailed(item, false) }) { Text("Edit draft") }
-                                        TextButton({ model.editFailed(item, true) }) { Text("Dismiss") }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                itemsIndexed(displayed, key = { _, row -> row.id }) { index, entry ->
+                itemsIndexed(displayed, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
+                    val sending = local.firstOrNull { it.id == entry.id }
                     val before = displayed.getOrNull(if (largest) index - 1 else index + 1)
                     val day = remember(entry.timestamp, today) { messageDay(entry.timestamp) }
                     // reverseLayout reverses sibling placeables too. Keep each date above its first bubble.
@@ -661,24 +656,26 @@ internal fun History(s: Screen, model: BlissModel) {
                             MessageDate(day)
                         }
                         val quoted = entry.reply?.let { id -> byId[id]?.label ?: "Tap to find original message" }
-                        ReplyGesture(ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
+                        ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
                             entry.readable && draft.file?.once != true && s.preview == null, { beginReply(entry) }) {
                             val fx = entry.fx?.effect
-                            if (fx != null && !browsing) LaunchedEffect(entry.id) {
+                            if (sending == null && fx != null && !browsing) LaunchedEffect(entry.id) {
                                 if (played.add(entry.id) && System.currentTimeMillis() / 1000 - entry.timestamp in 0L..44L)
                                     effect = PlaybackEffect(fx, entry.text)
                             }
                             var menuOpen by remember(entry.id) { mutableStateOf(false) }
-                            MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy, palette, search.orEmpty(),
-                                selecting = selecting, showActions = (!selecting || picking) && !entry.deleted && !entry.system,
+                            MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy || sending != null, palette, search.orEmpty(),
+                                selecting = selecting && sending == null, showActions = sending == null && !selecting && exposed == entry.id && !entry.deleted && !entry.system,
                                 options = {
                                     MessageOptions(entry, chat, !s.busy && !selecting,
                                         ready && entry.readable && draft.file?.once != true, sec?.linked == true && entry.canForward,
                                         reminders.any { it.message == entry.id }, ready, highlight = { menuOpen = it }) { command ->
+                                        exposed = null
                                         chooseMessage(entry, command)
                                     }
                                 },
                                 react = if (!ready || !entry.readable) null else { emoji ->
+                                    exposed = null
                                     model.react(entry.id, reactionValue(entry.reactions, emoji))
                                 },
                                 author = { if (chat.group && s.members.any { !it.self && it.id == entry.authorId }) contact = entry.authorId },
@@ -704,10 +701,20 @@ internal fun History(s: Screen, model: BlissModel) {
                                     saving = entry.id
                                     save.launch(checkNotNull(entry.media).name)
                                 }) {
-                                selected = when {
+                                if (!selecting) exposed = entry.id.takeUnless { exposed == it }
+                                else selected = when {
                                     entry.id in selected -> selected - entry.id
                                     selected.size < 500 -> selected + entry.id
                                     else -> selected
+                                }
+                            }
+                        }
+                        if (sending?.failure != null) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.End) {
+                                Text(sending.failure, style = webType.bodySmall, color = colors.error)
+                                Row {
+                                    TextButton({ model.editFailed(sending, false) }) { Text("Edit draft") }
+                                    TextButton({ model.editFailed(sending, true) }) { Text("Dismiss") }
                                 }
                             }
                         }
@@ -719,8 +726,8 @@ internal fun History(s: Screen, model: BlissModel) {
                     }
                 }
             }
-            effect?.let { EffectLayer(it) { effect = null } }
-            if (!largest) FloatingDate(list, byId, today, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+
+            if (!largest) FloatingDate(list, byBubble, today, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
             LatestButton(timeline, entries, !browsing && selection.isEmpty(),
                 Modifier.align(Alignment.BottomEnd).padding(12.dp))
         }
@@ -769,7 +776,7 @@ internal fun History(s: Screen, model: BlissModel) {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
             s.opening -> Spacer(Modifier.height(64.dp))
-            sec == null -> Text("Refresh to check encryption.", Modifier.padding(16.dp))
+            sec == null -> Text("Offline · reconnect to verify encryption.", Modifier.padding(16.dp))
             !ready -> Column(Modifier.padding(12.dp)) {
                 Text(sec.warning ?: "Check the safety number before sending.", style = MaterialTheme.typography.bodySmall)
                 TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
@@ -778,8 +785,11 @@ internal fun History(s: Screen, model: BlissModel) {
                 HorizontalDivider()
                 if (draft.fx != null && draft.file == null && draft.card == null) {
                     Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(R.drawable.ic_sparkles, size = 16, color = Color(0xffd97706))
-                        Text(draft.fx.label, Modifier.weight(1f).padding(start = 8.dp), style = webType.bodySmall)
+                        val previewId = draft.fx.effect
+                        if (previewId != null) Tool(R.drawable.ic_sparkles, "Preview effect", !s.busy, 16, 32,
+                            Color(0xffd97706)) { effect = PlaybackEffect(previewId, draft.text) }
+                        else Glyph(R.drawable.ic_sparkles, size = 16, color = Color(0xffd97706))
+                        Text(draft.text.ifBlank { draft.fx.label }, Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium.merge(fxSpan(draft.fx.style)))
                         Tool(R.drawable.ic_x, "Remove style and effect", !s.busy, 16, 32) { model.styleDraft(chat.id, null) }
                     }
                 }
@@ -829,7 +839,10 @@ internal fun History(s: Screen, model: BlissModel) {
                                 Box {
                                     Tool(R.drawable.ic_sparkles, "Text style and effects", !s.busy, 18, 28,
                                         if (draft.fx != null) Color(0xffd97706) else subtle) { fxOpen = true }
-                                    if (fxOpen) FxMenu(draft.fx, { fxOpen = false }) { model.styleDraft(chat.id, it) }
+                                    if (fxOpen) FxMenu(draft.fx, { fxOpen = false }, preview = { id ->
+                                        effect = PlaybackEffect(id, draft.text)
+                                        fxOpen = false
+                                    }) { next -> model.styleDraft(chat.id, next) }
                                 }
                                 Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28, colors.onSurface) { expressionTab = 0; expressions = true }
                             }
@@ -849,6 +862,8 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }
         }
+    }
+    effect?.let { playing -> EffectLayer(playing) { if (effect === playing) effect = null } }
     }
 }
 
@@ -891,18 +906,18 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 outgoing -> Alignment.CenterEnd
                 else -> Alignment.CenterStart
             }) {
-            val actionWidth = if (showActions) (if (react == null) 32.dp else 64.dp) else 0.dp
+            val actionWidth = if (entry.system || entry.deleted || selectable) 0.dp else 64.dp
             Row(if (selectable) Modifier.clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Top) {
                 if (showActions && outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
-                Surface(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .96f - actionWidth - if (showActions) 8.dp else 0.dp),
+                Surface(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .96f - actionWidth),
                     shape = bubbleShape(outgoing, grouped || entry.system),
                     border = BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
                     color = if (outgoing) Color(palette.bg) else webCard,
                     contentColor = if (outgoing) Color(palette.fg) else colors.onSurface) {
                     Column(Modifier.semantics { this.selected = selected }.combinedClickable(
                         enabled = !busy && !entry.system && !entry.deleted,
-                        onLongClickLabel = "Select message", onLongClick = toggle,
-                        onClickLabel = if (selected) "Deselect message" else "Select message", onClick = toggle)
+                        onLongClickLabel = "Message actions", onLongClick = toggle,
+                        onClickLabel = if (showActions) "Hide actions" else "Message actions", onClick = toggle)
                         .padding(horizontal = if (outgoing) 12.dp else 13.dp, vertical = if (outgoing) 8.dp else 9.dp)) {
                         if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author,
                             Modifier.clickable(enabled = !busy && entry.authorId.isNotBlank(), onClick = author).padding(bottom = 4.dp),
@@ -956,7 +971,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 pop()
                             }
                             TimedMessage(body, if (showTime) time else "", if (outgoing) Color(palette.muted) else subtle,
-                                if (ticks.isEmpty()) "" else entry.status, Color(palette.read))
+                                if (outgoing && !entry.deleted) entry.status else "", Color(palette.read))
                         }
                         entry.fx?.effect?.let { id ->
                             Tool(R.drawable.ic_sparkles, "Replay " + sendEffects[id], !busy, 16, 28, color = teal, click = replay)
