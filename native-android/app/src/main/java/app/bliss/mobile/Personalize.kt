@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.sp
 import app.bliss.prototype.design.BlissTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayOutputStream
 import java.text.DateFormat
 import java.util.Date
@@ -236,35 +238,54 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close
     }, confirmButton = { TextButton(close) { Text("Close") } })
 }
 
+internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+}
+
+private val previewSlots = Semaphore(2)
+
+internal fun Entry.autoPreview(enabled: Boolean): Boolean {
+    val file = media ?: return false
+    return category == "Photos" && file.size <= 512 * 1024 && (file.kind == "sticker" || enabled)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery: Boolean, timestamp: String): Boolean {
+internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: ChatThumbnails,
+                            automatic: Boolean, timestamp: String, interactive: Boolean,
+                            open: () -> Unit, select: () -> Unit): Boolean {
     val file = entry.media ?: return false
-    val sticker = file.kind == "sticker" && file.size <= 512 * 1024
-    if ((file.video && android.os.Build.VERSION.SDK_INT < 27) || file.once || entry.once != null || (!sticker && (!gallery || !(file.image || file.video)))) return false
-    var requested by remember(chat.id, entry.id) { mutableStateOf(sticker) }
-    var image by remember(chat.id, entry.id) { mutableStateOf<Bitmap?>(null) }
+    if (entry.category !in listOf("Photos", "Videos") || file.video && android.os.Build.VERSION.SDK_INT < 27)
+        return false
+    val sticker = file.kind == "sticker"
+    var requested by remember(chat.id, entry.id) { mutableStateOf(false) }
+    var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id)) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
-    if (!requested) {
-        TextButton({ requested = true }) { Text("Load thumbnail") }
+    if (image == null && !requested && !entry.autoPreview(automatic)) {
+        TextButton({ requested = true }, enabled = interactive) { Text("Load thumbnail") }
         return false
     }
-    LaunchedEffect(chat.id, entry.id) {
-        image = withContext(Dispatchers.IO) {
-            runCatching {
-                val plain = model.callApi().download(chat, entry.id, file)
-                try {
-                    if (file.image) scaledPhoto(plain, 384)
-                    else if (android.os.Build.VERSION.SDK_INT < 27) null
-                    else {
-                        val retriever = android.media.MediaMetadataRetriever()
-                        try {
-                            retriever.setDataSource(MemorySource(plain))
-                            retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 384)
-                        } finally { retriever.release() }
-                    }
-                } finally { plain.fill(0) }
-            }.getOrNull()
+    LaunchedEffect(cache, entry.id) {
+        if (image != null) return@LaunchedEffect
+        image = previewSlots.withPermit {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val plain = model.callApi().download(chat, entry.id, file)
+                    try {
+                        if (file.image) scaledPhoto(plain, 384)
+                        else if (android.os.Build.VERSION.SDK_INT < 27) null
+                        else {
+                            val retriever = android.media.MediaMetadataRetriever()
+                            try {
+                                retriever.setDataSource(MemorySource(plain))
+                                retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 384)
+                            } finally { retriever.release() }
+                        }
+                    } finally { plain.fill(0) }
+                }.getOrNull()
+            }
         }
+        image?.let { cache.put(entry.id, it) }
         failed = image == null
     }
     val bitmap = image
@@ -273,9 +294,16 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, gallery
         return false
     }
     val width = if (sticker) 132.dp else 220.dp
-    Box(Modifier.width(width).aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceIn(.8f, 1.8f))) {
+    val gesture = if (interactive) Modifier.combinedClickable(
+        onClickLabel = if (file.video) "Play video" else "View photo", onClick = open,
+        onLongClickLabel = "Select message", onLongClick = select
+    ) else Modifier
+    Box(Modifier.width(width).aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceIn(.8f, 1.8f))
+        .then(gesture)) {
         Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
+        if (file.video) Text("▶", Modifier.align(Alignment.Center)
+            .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
         if (timestamp.isNotEmpty()) Text(timestamp, Modifier.align(Alignment.BottomEnd)
             .padding(4.dp).background(Color.Black.copy(alpha = .64f), CircleShape)
             .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)

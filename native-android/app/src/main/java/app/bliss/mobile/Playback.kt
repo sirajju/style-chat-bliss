@@ -204,10 +204,12 @@ internal fun VoiceButton(enabled: Boolean, onDraft: (ByteArray) -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); cancel() }
     }
-    TextButton({
+    FilledIconButton({
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
             start() else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }, enabled = enabled) { Text("Voice") }
+    }, enabled = enabled) {
+        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_voice), "Record voice message")
+    }
     if (capture != null) {
         LaunchedEffect(capture) {
             while (seconds < 300) { delay(1000); seconds++ }
