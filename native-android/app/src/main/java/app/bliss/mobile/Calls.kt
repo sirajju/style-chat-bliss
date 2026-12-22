@@ -316,7 +316,10 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         }
     }
     if (locked) return
-    if (target != null && call == null && !session.busy) {
+    val chosen = target?.video
+    // Voice or video already chosen (the header buttons): call straight away, like WhatsApp.
+    if (target != null && call == null && !session.busy && chosen != null) LaunchedEffect(target) { join(chosen) }
+    else if (target != null && call == null && !session.busy) {
         AlertDialog(onDismissRequest = { model.callTarget.value = null },
             title = { Text("Call ${target?.chat?.name}?") },
             text = { Text("Once connected, audio continues in the background. The camera pauses. Direct connections may reveal your network address to your contact.") },
@@ -380,7 +383,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
 
 private val LocalCallButtonSize = compositionLocalOf { 56 }
 
-internal fun callButtonSize(width: Int) = ((width - 24) / 4).coerceIn(48, 56)
+internal fun callButtonSize(width: Int) = ((width - 24) / 4).coerceIn(48, 64)
 
 @Composable
 private fun CallButton(icon: Int, label: String, bg: Color = webCard, click: () -> Unit) {
@@ -392,11 +395,14 @@ private fun CallButton(icon: Int, label: String, bg: Color = webCard, click: () 
 @Composable
 private fun CallLayout(name: String, status: String, close: () -> Unit,
                        video: @Composable BoxScope.() -> Unit, controls: @Composable RowScope.() -> Unit) {
+    // A dialog window may not receive system bar insets, which pushed the controls under the
+    // navigation bar. Measure them in the activity window and apply them inside the dialog.
+    val bars = WindowInsets.safeDrawing.asPaddingValues()
     Dialog(onDismissRequest = close, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val gradient = Brush.verticalGradient(listOf(Color(0xff102d35), Color(0xff0f172a), Color(0xff030712)))
-        BoxWithConstraints(Modifier.fillMaxSize().background(gradient).safeDrawingPadding().imePadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(gradient).padding(bars)
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 28.dp)) {
             val compact = maxHeight < 430.dp
             val side = callButtonSize(maxWidth.value.toInt() - 16)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
@@ -869,7 +870,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (chat.encrypted && !chat.group && !chat.self)
             runCatching { offline.put(service.sessionTag(), "directory:${chat.id}", directory.snapshot) }
         val members = if (chat.group) service.members(chat).also(directory::checkMembers) else emptyList()
-        val security = directory.security(me, keys.approved(chat.id))
+        var security = directory.security(me, keys.approved(chat.id))
+        // Trust on first use, as on the web: the first device list seen for a chat is
+        // accepted without a prompt. Later changes still ask before the next send.
+        if (keys.approved(chat.id) == null && security.canApprove) {
+            keys.approve(chat.id, security.fingerprint)
+            security = directory.security(me, security.fingerprint)
+        }
         // Re-read the visible history window so older deletions and edits propagate.
         val same = current.selected?.id == chat.id
         val pages = if (same) maxOf(1, (current.entries.size + 99) / 100) else 1
@@ -900,7 +907,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun rememberRows(tag: String, chat: Chat, rows: List<Entry>, complete: Boolean) {
-        recentRows.put(chat.id, offlineEntries(rows).takeLast(100))
+        // Memory only: keep every row (system notes, view once) so reopening doesn't reshuffle the list.
+        recentRows.put(chat.id, rows.takeLast(100))
         runCatching { offline.update(tag, chat, rows, complete = complete) }
     }
 
@@ -1252,6 +1260,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             Envelope.recover(owner(), result.getString("deviceId"), code, result.getJSONObject("sealed"))
         } catch (_: Exception) { throw MessagingError("Unable to unlock history. Check the 24-character recovery key.") }
         load(checkNotNull(state.value.selected)).copy(notice = "History unlocked for this session where the key matches.")
+    }
+
+    /** After a device change: accept the current devices once, then send the waiting draft. */
+    internal fun approveAndSend(fingerprint: String) {
+        val chat = state.value.selected?.id ?: return
+        approve(fingerprint)
+        viewModelScope.launch {
+            state.first { !it.busy }
+            val now = state.value
+            if (now.selected?.id == chat && now.security?.approved == true && now.security.warning == null) send()
+        }
     }
 
     fun approve(fingerprint: String) = runRequest {

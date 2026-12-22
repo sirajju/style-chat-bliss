@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -193,7 +194,9 @@ internal fun History(s: Screen, model: BlissModel) {
     val browsing = search != null || filter.isNotEmpty()
     val results = remember(entries, search, filter) { historyMatches(entries, search.orEmpty(), filter) }
     val displayed = remember(results, largest, local, browsing) {
-        val rows = displayRows(results, largest)
+        val rows = displayRows(results, largest).let { all ->
+            all.filterIndexed { i, row -> !(row.system && i > 0 && all[i - 1].system && all[i - 1].text == row.text) }
+        }
         if (browsing || local.isEmpty()) rows else local.map { it.bubble() } + rows
     }
     val selection = remember(results, selected) {
@@ -208,7 +211,15 @@ internal fun History(s: Screen, model: BlissModel) {
         if (selection.isEmpty()) action = ""
         selected = selection.map { it.id }.toSet()
     }
-    val ready = !chat.blocked && sec?.linked == true && sec.approved && sec.warning == null
+    val ready = !chat.blocked && sec?.linked == true && (sec.approved && sec.warning == null || sec.canApprove)
+    // Devices changed since the last send (a reinstall, a new phone): ask once at send time.
+    val needsApproval = ready && sec?.approved != true
+    var confirmDevices by remember(chat.id) { mutableStateOf(false) }
+    if (confirmDevices && sec != null) AlertDialog(onDismissRequest = { confirmDevices = false },
+        title = { Text("Security code changed") },
+        text = { Text("The devices in this chat changed, for example after a reinstall or a new phone. Send to the current devices?") },
+        confirmButton = { TextButton({ confirmDevices = false; model.approveAndSend(sec.fingerprint) }) { Text("Send") } },
+        dismissButton = { TextButton({ confirmDevices = false; review = true }) { Text("Review") } })
     val activity = rememberChatActivity(chat, model, !chat.blocked && viewing == null && s.preview == null)
     val focus = LocalFocusManager.current
     val composer = remember(chat.id) { FocusRequester() }
@@ -323,7 +334,6 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
                 Text(when {
                     chat.blocked -> "Blocked"
-                    sec != null && !ready -> "Encryption setup"
                     chat.self -> "Private notes & files"
                     activity.typing -> "Typing…"
                     chat.group -> groupSubtitle(s.members)
@@ -762,7 +772,7 @@ internal fun History(s: Screen, model: BlissModel) {
             activity.edited(false)
             picking = false
             selected = emptySet()
-            model.send()
+            if (needsApproval) confirmDevices = true else model.send()
         }
         if (ready) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
         val byteLimit = if (draft.file == null && draft.card == null) 16000 else 2048
@@ -775,14 +785,36 @@ internal fun History(s: Screen, model: BlissModel) {
         when {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
-            s.opening -> Spacer(Modifier.height(64.dp))
+            // Same size and look as the composer, so nothing jumps when the chat finishes loading.
+            s.opening -> Column {
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glyph(R.drawable.ic_paperclip, size = 20, color = subtle)
+                    Text("Type a message…", Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp),
+                        color = subtle, style = webType.bodyMedium)
+                    Glyph(R.drawable.ic_mic, size = 20, color = subtle)
+                }
+            }
             sec == null -> Text("Offline · reconnect to verify encryption.", Modifier.padding(16.dp))
-            !ready -> Column(Modifier.padding(12.dp)) {
-                Text(sec.warning ?: "Check the safety number before sending.", style = MaterialTheme.typography.bodySmall)
-                TextButton({ review = true }, enabled = !s.busy) { Text("Review encryption") }
+            !ready -> Surface(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(14.dp), color = webCard,
+                border = BorderStroke(1.dp, edge)) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Glyph(R.drawable.ic_lock, size = 18, color = emerald)
+                    Text(sec.warning ?: "Check the safety number before sending.", Modifier.weight(1f),
+                        style = webType.bodyMedium, color = colors.onSurface)
+                    TextButton({ review = true }, enabled = !s.busy) { Text("Details") }
+                }
             }
             else -> Column {
                 HorizontalDivider()
+                if (needsApproval) Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { review = true }
+                    .background(Color(0x1Ff59e0b)).padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Glyph(R.drawable.ic_lock, size = 14, color = Color(0xfff59e0b))
+                    Text("Security code changed. Tap to review.", style = webType.bodySmall, color = colors.onSurfaceVariant)
+                }
                 if (draft.fx != null && draft.file == null && draft.card == null) {
                     Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val previewId = draft.fx.effect
@@ -856,7 +888,7 @@ internal fun History(s: Screen, model: BlissModel) {
                             activity.edited(false)
                             picking = false
                             selected = emptySet()
-                            model.send()
+                            if (needsApproval) confirmDevices = true else model.send()
                         }
                     }
                 }
@@ -896,6 +928,19 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
                        palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    if (entry.system) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(10.dp), color = webCard.copy(alpha = .92f), border = BorderStroke(1.dp, edge)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (entry.text.contains("security code", true)) Glyph(R.drawable.ic_lock, size = 12, color = Color(0xfff59e0b))
+                    Text(entry.text.replace(Regex("\\s+"), " ").removeSuffix(" Tap to verify."), textAlign = TextAlign.Center,
+                        style = webType.labelMedium, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        return
+    }
     val outgoing = entry.own && !entry.system
     val selectable = selecting && !entry.system && !entry.deleted
     Box(Modifier.fillMaxWidth().padding(top = if (grouped) 3.dp else if (selectable) 9.dp else 13.dp)
@@ -909,6 +954,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
             val actionWidth = if (entry.system || entry.deleted || selectable) 0.dp else 64.dp
             Row(if (selectable) Modifier.clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Top) {
                 if (showActions && outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
+                Box {
                 Surface(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .96f - actionWidth),
                     shape = bubbleShape(outgoing, grouped || entry.system),
                     border = BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
@@ -940,7 +986,12 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         }
                         entry.card?.let { CardBubble(it, !busy && !selected, message, query, matchStyle) }
                         var overlay = false
-                        entry.media?.let { file ->
+                        val voice = entry.media?.let { it.playable && !it.video && !it.image } == true
+                        if (voice) entry.media?.let { file ->
+                            VoiceNote(file, playback, !busy, if (outgoing) Color(0xff10b981) else Color(0xff0f766e),
+                                if (outgoing) Color(palette.muted) else subtle, preview, close, save)
+                        }
+                        if (!voice) entry.media?.let { file ->
                             overlay = thumbnail(if (entry.text.isBlank()) time + ticks else "", preview, toggle)
                             if (!overlay || query.isNotBlank() && file.name.contains(query.trim(), true)) {
                                 Text(highlighted(file.name, query, matchStyle), maxLines = 2,
@@ -973,11 +1024,18 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             TimedMessage(body, if (showTime) time else "", if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read))
                         }
-                        entry.fx?.effect?.let { id ->
-                            Tool(R.drawable.ic_sparkles, "Replay " + sendEffects[id], !busy, 16, 28, color = teal, click = replay)
-                        }
                         if (entry.reactions.isNotEmpty()) ReactionChips(entry, model, if (busy || selecting) null else react)
                     }
+                }
+                entry.fx?.effect?.let { id ->
+                    Box(Modifier.align(if (outgoing) Alignment.TopStart else Alignment.TopEnd)
+                        .offset(x = if (outgoing) (-10).dp else 10.dp, y = (-8).dp).size(26.dp)
+                        .background(Color(0xff0f172a), CircleShape).border(1.dp, Color(0xfff59e0b), CircleShape)
+                        .clip(CircleShape).clickable(enabled = !busy, onClickLabel = "Replay " + sendEffects[id], onClick = replay),
+                        contentAlignment = Alignment.Center) {
+                        Glyph(R.drawable.ic_sparkles, size = 14, color = Color(0xfff59e0b))
+                    }
+                }
                 }
 
                 if (showActions && !outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)

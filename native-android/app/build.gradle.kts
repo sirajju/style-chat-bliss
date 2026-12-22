@@ -25,10 +25,12 @@ android {
             resValue("string", "project_id", project["project_id"] as String)
             resValue("string", "gcm_defaultSenderId", project["project_number"] as String)
         }
+        // Optional: -PblissIdSuffix=.ux installs a side-by-side copy (separate data and device key).
+        (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.32-n32"
+        versionCode = 33
+        versionName = "0.33-n33"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
