@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N27 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
+The N28 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -25,11 +25,29 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 8. Open **Profile → Edit profile** to update the name, about, phone, location and photo. **Save** updates the server. Profile data follows server visibility rules and is separate from encrypted messages. System, Light and Dark apply immediately on this phone. Sign out is available here and in the chat list’s **More** menu.
 9. Tap the microphone with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after five minutes. Supported audio plays inline and video opens full screen after the complete file authenticates.
 10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward selected readable, non-disappearing texts and attachments between approved direct chats, groups and personal notes.
-11. In a direct conversation open **More** → **Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and choose **More → Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
+11. In a direct conversation open **Chat options → More tools → Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and choose **More → Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
 12. Open **Settings → Privacy** for presence, photo and profile visibility and read receipts. Use **Settings → Message alerts** for alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
 13. In a direct conversation tap the phone or video icon in the header. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N28 chat actions and archives
+
+The 0.28-n28 debug build follows N27. The signed-in conversation menu adapts to the phone width. **More tools** expands the native actions within the menu. Authentication and server behavior are unchanged.
+
+- **Chat options → Select messages** keeps the composer visible and shows a circle beside each eligible row. Tap a row to toggle it. Test Forward, Delete, Cancel and system Back. A normal tap on a bubble outside this mode retains the extra single-message actions. The delete confirmation shows the count and explains the scope. Delete for everyone still requires eligible messages within 60 hours.
+- **Attach file → View once** opens the document picker for images and videos in direct conversations without a caption. Verify the draft indicator, picker cancellation and invalid-file rejection. The regular photo picker and Camera remain available. Test opening one-time media with a separate account.
+- **Chat options → Export chat** and **Settings → Chat backup** show the media option and unencrypted ZIP warning before the download action. Android confirms the destination separately. **Import ZIP** opens the Android document picker before asking for a passphrase. Test cancellation, unlock and deletion with disposable files.
+- **Offline history** uses the list and conversation styling for read-only copies. Check saved timestamps, search, the stale-copy warning, reconnect and sign-out. The web app has no separate equivalent offline reader. Use the online chat views only as style references.
+- **Call history → Call history options** contains the Missed filter and Refresh. **Edit profile** reserves space below the save row. Check scrolling with the keyboard open.
+
+Generate the new web references from the repository root with Vite on port 4183 and Playwright configured. The Chromium fixture uses test data and stops before deleting or exporting anything.
+
+```sh
+BLISS_UI_PART=android-actions BLISS_UI_SCREENSHOTS=../bliss-reference node tests/ui-redesign.browser.mjs
+```
+
+The run covers the list, attachments, chat options, export, selection, delete confirmation and backup at 320, 360 and 390 × 844 in both themes. Use the N26 and N27 commands below for the standard conversation, profile editor and call history.
 
 ## N27 signed-in panels
 
@@ -88,7 +106,7 @@ Use the [visual acceptance checklist](#visual-acceptance-still-pending) before a
 
 Start with **+ → New Group**. Enter a group name and comma-separated registered emails. The creator is the first admin. Names are limited to 120 UTF-8 bytes and the group can contain 100 people including the creator.
 
-Open the people icon in a group header, tap the group name or select **More → Group info**. The scrollable dialog follows the mobile web group settings. Tap another member’s name to open their contact details.
+Open the people icon in a group header, tap the group name or select **Chat options → More tools → Group info**. The scrollable dialog follows the mobile web group settings. Tap another member’s name to open their contact details.
 
 - Admins can change or remove the photo, rename the group, add registered members, and promote, demote or remove another member inline. Confirm changes to roles, removals and leaving. The last admin must promote a successor before leaving other members behind.
 - **Reports** loads for admins when the dialog opens. Refresh the list, inspect the author, reason, time and excerpt, then dismiss a report or confirm message removal for everyone. Encrypted excerpts come from the reporter. Check the context before removal.
@@ -102,7 +120,7 @@ This build combines the N22 mobile UI with the conversation improvements from de
 
 - Scroll through a conversation to see the date at the top. The **Latest messages** button sits above the composer and shows the number of new incoming messages in loaded history while you are away from the bottom. This count is local to the current visit.
 - Use **Find messages** to highlight matches in loaded messages, filenames and cards. Close search to restore the conversation position. Select a result and choose **More → Show in chat** to jump to its context. Check both chronological and largest-first media views.
-- Use **Load thumbnail** for photos and videos. **More → Auto-load photos up to 512 KiB** opts in for this chat. Small stickers still preview automatically. Previews download the full encrypted file. View-once media stays excluded. In-memory thumbnails use a 6 MiB cache per open conversation, with at most two simultaneous preview transfers.
+- Use **Load thumbnail** for photos and videos. **Chat options → More tools → Auto-load photos up to 512 KiB** opts in for this chat. Small stickers still preview automatically. Previews download the full encrypted file. View-once media stays excluded. In-memory thumbnails use a 6 MiB cache per open conversation, with at most two simultaneous preview transfers.
 - Tap a preview to open it or long-press to select it. Use **More → Save file** to export a copy. Verify captionless time overlays, cancel and retry, selection actions and app lock during a download.
 
 ## N22 mobile UI
@@ -145,7 +163,7 @@ During an attachment upload or ordinary encrypted download, tap **Cancel** to st
 
 - **Retry send** restarts a cancelled or interrupted upload with the unchanged draft and repeats the recipient checks. A successful upload still needs message acknowledgement. Once the file transfer finishes, the cancel action expires. If message submission is unconfirmed, refresh and check the conversation before sending again.
 - **Retry download** starts a fresh request. Cancellation also prevents the automatic range retry. The app authenticates the complete attachment before playback or saving. Android's document picker may already have created an empty destination. View-once reads, status updates and backup jobs keep their separate flows.
-- **More → Media and files** opens **All media** across loaded history. Filter by category, search filenames and captions, or choose **Largest first**. Shared totals count repeated attachments each time. Load earlier pages to include older files. Selection for forwarding keeps conversation order.
+- **Chat options → More tools → Media and files** opens **All media** across loaded history. Filter by category, search filenames and captions, or choose **Largest first**. Shared totals count repeated attachments each time. Load earlier pages to include older files. Selection for forwarding keeps conversation order.
 - **Settings → Privacy → Storage on this phone** shows offline history usage and links to the current account’s imported archive when present. Select one or more chats to remove their offline copies, or clear all with confirmation. Opening a chat again while caching is enabled can save a new snapshot. Exported ZIPs and downloads are managed through Android Files.
 
 ### Device checks
@@ -187,7 +205,7 @@ During an accepted call, **Reconnecting…** appears on the call screen and in t
 
 ## N17 message alerts
 
-Long-press a chat and tap **Manage chat** or choose **More → Manage chat**. Under **Message alerts on this phone**, choose **Default**, **Quiet** or **Off**. Quiet uses a separate Android channel with sound and vibration disabled by default. Android channel settings still apply. These choices survive switching background alerts off and on. Signing out or switching servers clears them.
+Long-press a chat and tap **Manage chat** or choose **Chat options → More tools → Manage chat**. Under **Message alerts on this phone**, choose **Default**, **Quiet** or **Off**. Quiet uses a separate Android channel with sound and vibration disabled by default. Android channel settings still apply. These choices survive switching background alerts off and on. Signing out or switching servers clears them.
 
 A generic Firebase message wake triggers a signed-in chat list request with a six-second timeout. The phone groups up to eight recent unread conversations, skipping muted, archived, blocked, self, visible and locally disabled chats. A repeated incoming message ID does not trigger another alert while its ticket is current. Notifications show generic text and unread counts. When the network is unavailable, the app can show a generic alert only if no chat is visible and no local overrides exist.
 
@@ -251,7 +269,7 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 ## N10 features and device checks
 
 - Swipe a readable message right and release after the haptic cue to reply. Confirm that existing draft text stays in place. Tap or long-press a message to select it, then tap others to extend the selection. Check the highlighted rows, count and Back behavior. For one selected message, **More** contains the available actions.
-- Long-press a conversation or open **More → Manage chat**. Pin up to three conversations, archive or mute them for 8 hours, a week or indefinitely. Pinning restores an archived chat. Archiving unpins it. The chat list also supports a private unread marker. Verify changes from a second session on the same account.
+- Long-press a conversation or open **Chat options → More tools → Manage chat**. Pin up to three conversations, archive or mute them for 8 hours, a week or indefinitely. Pinning restores an archived chat. Archiving unpins it. The chat list also supports a private unread marker. Verify changes from a second session on the same account.
 - Direct chats show typing activity and online status when available. Online reflects a connected event stream. Hidden presence has no online label. **Privacy & devices → Share typing on this phone** controls the outgoing boolean signal independently of online visibility. This device setting defaults to on. No draft text is sent by the typing endpoint. Check idle, send, lock, switching chats and going offline with two test accounts.
 - **View photo** opens a full-screen viewer. Double-tap or pinch to zoom up to 5×, drag to pan and use **Reset zoom** to fit. Check video rotation, seeking and playback pause on backgrounding. View-once files retain their separate protected viewer. Captionless gallery thumbnails show the time over the image.
 - Check light and dark colors, selection actions and the reply composer on narrow screens and with a large text size. Physical acceptance remains pending.
@@ -263,12 +281,12 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 - With **BLISS_EXPERIMENTAL_SCHEDULED=1** on the server, type plain text in a direct chat and choose **More → Schedule this message**. The server receives an encrypted envelope and due time. Manage entries under **More → Scheduled messages**. Review the devices again after key changes. If confirmation is lost, check the list before scheduling again.
 - With **BLISS_EXPERIMENTAL_OUTBOX=1** on the server, open an already encrypted direct chat while online and approve its devices. Type a message or reply and choose **More → Queue for delivery**. This explicit option can work after connectivity drops in the open chat. It stores up to 50 signed envelopes in a session-bound Keystore-encrypted file. Retries run in the unlocked foreground and reuse the same operation ID. The server confirms cancellation or reports that the message was already sent. Changed keys stop delivery. Cancel the old item and compose again for the new recipients. Signing out clears the local queue. Ordinary Send, files, groups and self chats do not use this queue.
 - Both experimental flags default to disabled. The client checks capabilities while online. No server settings change when installing the APK.
-- Group admins can open **More → Group info** to update the photo or review reports. An encrypted message report discloses the selected text to the operator and eligible group admins. A reported excerpt is supplied by the reporter. Confirm context before removing a message.
+- Group admins can open **Chat options → More tools → Group info** to update the photo or review reports. An encrypted message report discloses the selected text to the operator and eligible group admins. A reported excerpt is supplied by the reporter. Confirm context before removing a message.
 - Check the unread, group and archive filters, draft previews, day separators, reminder navigation, device lock during retries and recovery after a dropped connection on physical devices.
 
 ## N8 features and device checks
 
-- Choose **+ → New Group**, name it and enter registered email addresses. The server counts the creator toward the 100-member limit. **More → Group info** shows members and roles. Admins can rename the group, add or remove members and grant or dismiss admin rights. Promote a successor before leaving a group with other members.
+- Choose **+ → New Group**, name it and enter registered email addresses. The server counts the creator toward the 100-member limit. **Chat options → More tools → Group info** shows members and roles. Admins can rename the group, add or remove members and grant or dismiss admin rights. Promote a successor before leaving a group with other members.
 - Review the member list and verify the safety number. Every member needs a linked device. Changes to active recipients require approval. Test text, replies, reactions, attachments, pins and edits from separate accounts. New members cannot decrypt earlier messages unless their keys were recipients. Messages from former members can become unreadable because the server only returns current members’ signing keys. Group calls, group view-once sends and group offline snapshots remain unavailable.
 - **Attach → Take a photo** opens the phone camera. Check permission denial, cancellation and returning through the app lock. Bliss stages a JPEG in its private cache and removes it after import or cancellation. Use the Android share sheet to send text or a single file to **Bliss Dev**. Choose a chat without an existing draft, review the draft and tap **Send**. File access depends on the source app’s temporary URI permission.
 - **More → Media and files → Load thumbnail** downloads and authenticates the full encrypted photo or video on demand. Video frame previews need Android 8.1 or later and device codec support. The progress bar tracks ordinary encrypted attachment transfers. Completion of the upload still requires a message acknowledgement.
@@ -277,9 +295,9 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 ## N7 features and device checks
 
 - In **Privacy & devices**, enable **Lock Bliss on this phone**. Android 11+ offers strong biometrics or device credentials. Earlier versions use device credentials. Authentication is required to enable or disable this setting. Check cancellation, cold start, app switching, recent-app privacy, document picker return and unlock after a screen lock. This protects access to the UI on this installation. It does not expire the session or remove in-memory keys.
-- Select one of your encrypted text messages and tap **More → Edit**. Changes use the current approved device list. Confirm that changes appear on a second client and a device change stops an edit until reviewed. Attachment captions cannot be edited. **Pin** shares a pin with the chat. Browse shared pins in **More → Pinned messages**.
+- Select one of your encrypted text messages and tap **More → Edit**. Changes use the current approved device list. Confirm that changes appear on a second client and a device change stops an edit until reviewed. Attachment captions cannot be edited. **Pin** shares a pin with the chat. Browse shared pins in **Chat options → More tools → Pinned messages**.
 - Select received text or a caption and tap **More → Report**. Review the exact plaintext that will go to the server with the selected reason. Only test with synthetic messages. **More → Block** stops direct messages and calls. Unblock from the same chat or from **Privacy & devices** for contacts on the current chat list.
-- **More → Media and files** filters loaded history by photos, videos, audio or files. Load earlier pages for older matches. Shared byte totals describe these messages, including repeated files. View-once content is excluded. In **Privacy & devices**, check the encrypted offline history size and remove one chat or clear all local snapshots. Opening chats can repopulate the cache while enabled. Exports saved with Android’s picker are unaffected.
+- **Chat options → More tools → Media and files** filters loaded history by photos, videos, audio or files. Load earlier pages for older matches. Shared byte totals describe these messages, including repeated files. View-once content is excluded. In **Privacy & devices**, check the encrypted offline history size and remove one chat or clear all local snapshots. Opening chats can repopulate the cache while enabled. Exports saved with Android’s picker are unaffected.
 - After connecting a call, switch apps and lock the screen. The microphone foreground service keeps audio active and pauses local video until you return and unlock. Check mute state, camera recovery, remote hangup and **End call** from the ongoing notification. Android 13+ can hide notifications if permission is denied. Removing the task, activity recreation, process death and interruption during setup can end calls. The service cannot answer incoming calls in the background.
 
 ## N6 features

@@ -45,9 +45,22 @@ internal fun CallsScreen(s: Screen, model: BlissModel) {
     var missed by remember { mutableStateOf(false) }
     fun close() { if (!s.busy) model.navigate(Page.Chats) }
     PanelDialog(12, 16, ::close) {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 12.dp)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp)) {
             item {
-                PanelHeading("Call history", !s.busy, ::close)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (missed) "Missed calls" else "Call history", Modifier.weight(1f),
+                        style = webText(18,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
+                    Box {
+                        var showMenu by remember { mutableStateOf(false) }
+                        Tool(R.drawable.ic_ellipsisvertical, "Call history options", !s.busy, 16, 32) { showMenu = true }
+                        DropdownMenu(showMenu, { showMenu = false }) {
+                            DropdownMenuItem({ Text(if (missed) "All calls" else "Missed") },
+                                { showMenu = false; missed = !missed })
+                            DropdownMenuItem({ Text("Refresh") }, { showMenu = false; model.calls() }, enabled = !s.busy)
+                        }
+                    }
+                    Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
+                }
                 Spacer(Modifier.height(8.dp))
             }
             val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
@@ -81,12 +94,6 @@ internal fun CallsScreen(s: Screen, model: BlissModel) {
                             modifier = Modifier.border(1.dp, edge, RoundedCornerShape(6.dp))) {
                             model.requestCall(chat, call.video)
                         }
-                }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton({ missed = !missed }) { Text(if (missed) "All calls" else "Missed") }
-                    Tool(R.drawable.ic_refreshcw, "Refresh", !s.busy, 16, click = model::calls)
                 }
             }
         }

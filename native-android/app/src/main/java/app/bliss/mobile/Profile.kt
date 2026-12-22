@@ -141,7 +141,7 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
         }
         if (editing) {
             HorizontalDivider(color = edge)
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
                 OutlinedButton(::close, enabled = !s.busy, border = BorderStroke(1.dp, edge),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) { Text("Cancel") }

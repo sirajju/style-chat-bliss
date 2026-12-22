@@ -119,18 +119,18 @@ internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
 }
 
 @Composable
-internal fun AttachPicker(camera: () -> Unit, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
-    DropdownMenu(true, close, Modifier.width(208.dp), shape = RoundedCornerShape(16.dp),
-        containerColor = webCard, border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
+    ActionMenu(close, 208, 16, above = true) {
         AttachmentChoice("Photos & Videos", R.drawable.ic_image, Color(0xffa855f7)) {
             close()
             choose(arrayOf("image/*", "video/*"))
         }
-        AttachmentChoice("Camera", R.drawable.ic_camera, Color(0xff0f766e)) { close(); camera() }
         AttachmentChoice("Document", R.drawable.ic_filetext, Color(0xff3b82f6)) { close(); choose(arrayOf("*/*")) }
         AttachmentChoice("Audio", R.drawable.ic_mic, Color(0xffef4444)) { close(); choose(arrayOf("audio/*")) }
-        AttachmentChoice("Contact", R.drawable.ic_user, Color(0xff2563eb)) { close(); card("contact") }
-        AttachmentChoice("Location", R.drawable.ic_mappin, Color(0xff059669)) { close(); card("location") }
+        if (viewOnce != null) AttachmentChoice("View once", R.drawable.ic_eye, Color(0xff0d9488)) { close(); viewOnce() }
+        AttachmentChoice("Location", R.drawable.ic_mappin, Color(0xffef4444)) { close(); card("location") }
+        AttachmentChoice("Contact", R.drawable.ic_user, Color(0xff0284c7)) { close(); card("contact") }
+        AttachmentChoice("Camera", R.drawable.ic_camera, Color(0xff0f766e)) { close(); camera() }
     }
 }
 
@@ -142,7 +142,7 @@ private fun AttachmentChoice(label: String, icon: Int, color: Color, choose: () 
         Box(Modifier.size(32.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
             Glyph(icon, size = 16, color = Color.White)
         }
-        Text(label, style = webType.labelLarge)
+        Text(label, style = webType.bodyMedium.webLine())
     }
 }
 

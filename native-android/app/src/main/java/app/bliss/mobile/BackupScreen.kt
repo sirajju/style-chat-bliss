@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
@@ -128,24 +130,12 @@ private fun BackupContent(s: Screen, model: BlissModel, scope: String) {
         }
     }
 
-    PanelTitle(when {
-        selected != null -> selected!!.title
-        book != null -> "Imported chats"
-        target != null -> "Export chat"
-        else -> "Chat backup"
-    }, ::back, !busy) {
-        if (book != null) Tool(R.drawable.ic_lock, "Lock", !busy, 16) { book = null; selected = null; notice = "" }
-    }
-    if (busy) {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stage, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            TextButton({ operation?.cancel() }) { Text("Cancel") }
-        }
-    }
-    if (notice.isNotEmpty()) Text(notice, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
     val opened = book
     if (opened != null) {
+        PanelTitle(selected?.title ?: "Imported chats", ::back, !busy) {
+            Tool(R.drawable.ic_lock, "Lock", !busy, 16) { book = null; selected = null; notice = "" }
+        }
+        BackupProgress(busy, stage, notice) { operation?.cancel() }
         Text("Private copy · Read only", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary)
         val chat = selected
         if (chat == null) {
@@ -160,47 +150,70 @@ private fun BackupContent(s: Screen, model: BlissModel, scope: String) {
             pendingFile = opened.reference(path)
             createFile.launch(zipName(path.substringAfterLast('/')))
         }
-    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(44.dp).background(teal.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) {
-                Glyph(R.drawable.ic_filearchive, size = 22, color = teal)
-            }
+    } else PanelDialog(if (target == null) 12 else 0, if (target == null) 16 else 0, ::back,
+        maxWidthDp = if (target == null) 512 else 384) {
+        val gap = if (target == null) 12.dp else 16.dp
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(if (target == null) 17.dp else 25.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
             Column {
-                Text(if (target == null) "Back up all chats" else "Export chat", style = webType.titleMedium)
-                Text(target?.name ?: "One ZIP with a folder for each chat", color = subtle, style = webType.bodyMedium)
-            }
-        }
-        Text("Save chat.txt and chat.json with up to 50,000 recent messages per chat. View-once media is excluded.",
-            style = webType.bodyMedium, color = subtle)
-        Text("The ZIP is not encrypted. Anyone with the file can read it.",
-            Modifier.fillMaxWidth().background(Color(0xfff59e0b).copy(alpha = .14f), RoundedCornerShape(12.dp)).padding(12.dp),
-            color = if (night) Color(0xfffde68a) else Color(0xff92400e), style = webType.bodyMedium)
-        Row(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp))
-            .clickable(enabled = !busy) { includeMedia = !includeMedia }.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(includeMedia, null, enabled = !busy)
-            Text("Include media · up to 500 MiB", Modifier.padding(start = 12.dp), style = webType.bodyMedium)
-        }
-        Button({ prompt = Prompt.Export }, enabled = !busy, shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xff059669), contentColor = Color.White)) {
-            Glyph(R.drawable.ic_download, size = 16, color = Color.White)
-            Text(if (target == null) "Download backup" else "Export chat", Modifier.padding(start = 8.dp))
-        }
-        if (target == null) {
-            HorizontalDivider()
-            Text("Private archive", style = MaterialTheme.typography.titleMedium)
-            Text("Import a Bliss ZIP as a passphrase-protected copy on this phone. It stays separate from live chats. The original ZIP remains unencrypted.")
-            if (existing) {
-                Text("On this phone · " + android.text.format.Formatter.formatFileSize(context, store.bytes()))
-                Button({ prompt = Prompt.Unlock }, enabled = !busy) { Text("Unlock imported chats") }
-                TextButton({ prompt = Prompt.Delete }, enabled = !busy) {
-                    Text("Delete private archive", color = MaterialTheme.colorScheme.error)
+                if (target == null) {
+                    PanelHeading("Chat backup", !busy, ::back)
+                    Text("Back up all chats", Modifier.padding(top = 8.dp), style = webType.titleSmall.webLine())
+                    Text("Downloads every chat into one ZIP, a folder per chat, each with chat.txt and chat.json. Includes up to 50,000 recent messages per chat that this phone can decrypt.",
+                        style = webType.bodySmall.webLine(), color = subtle)
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Box(Modifier.size(44.dp).background(emerald.copy(alpha = .14f), CircleShape), contentAlignment = Alignment.Center) {
+                            Glyph(R.drawable.ic_filearchive, size = 20, color = emerald)
+                        }
+                        Tool(R.drawable.ic_x, "Close", !busy, 16, 32, click = ::back)
+                    }
+                    Text("Export chat", Modifier.padding(top = 10.dp), style = webText(18,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
+                    Text("Download your chat with ${target.name} as a ZIP with a readable text file and a JSON copy.",
+                        Modifier.padding(top = 6.dp), style = webType.bodyMedium.webLine(), color = subtle)
                 }
             }
-            OutlinedButton({ pick.launch(arrayOf("application/zip", "application/x-zip-compressed")) }, enabled = !busy) {
-                Glyph(R.drawable.ic_upload, size = 16, color = teal)
-                Text(if (existing) "Replace from ZIP" else "Import ZIP", Modifier.padding(start = 8.dp))
+            Row(Modifier.fillMaxWidth().border(1.dp, if (includeMedia) emerald else edge, RoundedCornerShape(8.dp))
+                .toggleable(includeMedia, !busy, Role.Checkbox) { includeMedia = it }.padding(13.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Checkbox(includeMedia, null, Modifier.padding(top = 4.dp).size(16.dp), enabled = !busy)
+                Column {
+                    Text("Include media", style = webType.bodyMedium.webLine())
+                    Text("Photos, videos, voice messages and documents, up to 500 MiB in total. View once media is never exported.",
+                        style = webType.bodySmall.webLine(), color = subtle)
+                }
+            }
+            val warning = if (night) Color(0xfffde68a) else Color(0xff78350f)
+            Row(Modifier.fillMaxWidth().background(if (night) Color(0x66451a03) else Color(0xfffffbeb),
+                RoundedCornerShape(8.dp)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Glyph(R.drawable.ic_shield, size = 16, color = warning)
+                Text("Messages are decrypted on this device to make the export. The file isn’t encrypted. Anyone who gets it can read it.",
+                    style = webType.bodySmall.webLine(), color = warning)
+            }
+            BackupProgress(busy, stage, notice) { operation?.cancel() }
+            Button({ prompt = Prompt.Export }, if (target == null) Modifier else Modifier.fillMaxWidth(),
+                enabled = !busy, shape = RoundedCornerShape(6.dp), contentPadding = PaddingValues(16.dp, 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xff059669), contentColor = Color.White)) {
+                Glyph(R.drawable.ic_download, size = 16, color = Color.White)
+                Text(if (target == null) "Download backup" else "Export", Modifier.padding(start = 8.dp))
+            }
+            if (target == null) {
+                HorizontalDivider(color = edge)
+                Text("Imported chats", style = webType.titleMedium.webLine())
+                Text("Restore a Bliss ZIP as a read-only archive on this phone. One import per account. Messages stay separate from live chats. Keep your original ZIP and passphrase.",
+                    style = webType.bodyMedium.webLine(), color = subtle)
+                if (existing) {
+                    Text("On this phone · " + android.text.format.Formatter.formatFileSize(context, store.bytes()))
+                    Button({ prompt = Prompt.Unlock }, enabled = !busy) { Text("Unlock imported chats") }
+                    TextButton({ prompt = Prompt.Delete }, enabled = !busy) {
+                        Text("Delete private archive", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                OutlinedButton({ pick.launch(arrayOf("application/zip", "application/x-zip-compressed")) },
+                    Modifier.fillMaxWidth(), enabled = !busy, border = BorderStroke(1.dp, edge), shape = RoundedCornerShape(6.dp)) {
+                    Glyph(R.drawable.ic_upload, size = 16, color = teal)
+                    Text(if (existing) "Replace from ZIP" else "Import ZIP", Modifier.padding(start = 8.dp))
+                }
             }
         }
     }
@@ -237,6 +250,18 @@ private fun BackupContent(s: Screen, model: BlissModel, scope: String) {
             }
         }
     }
+}
+
+@Composable
+private fun BackupProgress(busy: Boolean, stage: String, notice: String, cancel: () -> Unit) {
+    if (busy) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stage, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TextButton(cancel) { Text("Cancel") }
+        }
+    }
+    if (notice.isNotEmpty()) Text(notice, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
