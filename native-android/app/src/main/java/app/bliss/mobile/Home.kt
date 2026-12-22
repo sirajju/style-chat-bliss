@@ -52,6 +52,7 @@ internal fun chatCountText(count: Int, searching: Boolean) = when {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatList(s: Screen, model: BlissModel) {
+    val chatScroll = rememberLazyListState()
     var query by remember { mutableStateOf("") }
     var view by remember { mutableStateOf("") }
     var panel by remember { mutableStateOf("") }
@@ -59,9 +60,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     var options by remember { mutableStateOf<String?>(null) }
     var quick by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf("") }
-    var profile by remember(s.account?.id) { mutableStateOf<Profile?>(null) }
+    var profile by remember(s.account?.id) { mutableStateOf(model.homeProfile) }
     LaunchedEffect(s.account?.id) {
-        if (s.account != null) profile = withContext(Dispatchers.IO) { runCatching { model.callApi().profile() }.getOrNull() }
+        if (s.account != null) profile = withContext(Dispatchers.IO) { runCatching { model.homeProfile ?: model.loadHomeProfile() }.getOrNull() ?: profile }
     }
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
     s.chats.find { it.id == managing }?.let { chat -> ChatControls(chat, model, true) { managing = null } }
@@ -89,8 +90,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
     }
     val drafts by model.draftState.collectAsStateWithLifecycle()
+    val pending by model.localTexts.collectAsStateWithLifecycle()
     val archived = s.chats.filter { it.archived }
-    val visible = homeChats(s.chats, query, view)
+    val visible = homeChats(s.chats.map { it.namedFor(s.account) }, query, view)
     val searching = query.isNotBlank()
     val enabled = !s.busy && s.account != null
     BackHandler(query.isNotEmpty() || view.isNotEmpty()) { if (query.isNotEmpty()) query = "" else view = "" }
@@ -121,7 +123,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
         HorizontalDivider()
         Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
+            LazyColumn(Modifier.fillMaxSize(), state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (s.account != null && !searching && view.isEmpty()) item(key = "status-updates") {
                     StatusShortcut(model, enabled)
@@ -167,7 +169,10 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val draft = drafts[chat.id]?.takeIf { it.text.isNotBlank() || it.file != null || it.card != null || it.reply != null }
-                                val preview = if (draft == null) chat.preview.ifBlank { if (chat.self) "Private notes and files" else "" }
+                                val local = pending.lastOrNull { it.chat == chat.id }
+                                if (local != null && draft == null) Glyph(if (local.failure == null) R.drawable.ic_clock else R.drawable.ic_x,
+                                    if (local.failure == null) "Sending" else "Not sent", 14, subtle)
+                                val preview = if (draft == null) local?.draft?.text ?: chat.preview.ifBlank { if (chat.self) "Private notes and files" else "" }
                                     else draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
                                 Text(buildAnnotatedString {
                                     if (draft == null) append(preview) else {
@@ -277,7 +282,7 @@ internal fun QuickSwitch(s: Screen, model: BlissModel, close: () -> Unit) {
                 }
                 Text("Find a chat by name. Your drafts stay in their conversations.", color = subtle, style = webType.bodyMedium)
                 WebInput(text, "Search chats", Modifier.fillMaxWidth(), icon = R.drawable.ic_search) { text = it }
-                val rows = s.chats.filter { it.name.contains(text.trim(), true) }
+                val rows = s.chats.map { it.namedFor(s.account) }.filter { it.name.contains(text.trim(), true) }
                 if (rows.isEmpty()) Text("No matches", color = subtle)
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(rows, key = { it.id }) { chat ->
@@ -285,6 +290,7 @@ internal fun QuickSwitch(s: Screen, model: BlissModel, close: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Avatar(model, chat.name, chat.avatar, 40)
                             Text(chat.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (chat.self) SelfBadge()
                             if (chat.archived) Glyph(R.drawable.ic_archive, "Archived", 16)
                             if (chat.pinned) Glyph(R.drawable.ic_pin, "Pinned", 16)
                         }
@@ -315,7 +321,7 @@ private fun NewChat(s: Screen, model: BlissModel, back: () -> Unit) {
             }
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Message yourself", style = webType.titleMedium)
+                    Text(s.account?.name.orEmpty().ifBlank { "Message yourself" }, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.titleMedium)
                     SelfBadge()
                 }
                 Text("Private notes and files", color = subtle, style = webType.bodyMedium)

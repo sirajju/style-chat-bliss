@@ -85,21 +85,31 @@ private fun SecurityDialog(sec: Security, self: Boolean, members: List<Member>, 
 
 @Composable
 internal fun History(s: Screen, model: BlissModel) {
-    val chat = checkNotNull(s.selected)
+    val chat = checkNotNull(s.selected).namedFor(s.account)
     val colors = MaterialTheme.colorScheme
     val sec = s.security
     val drafts by model.draftState.collectAsStateWithLifecycle()
     val draft = drafts[chat.id] ?: Draft()
+    val sendingMedia by model.sendingMedia.collectAsStateWithLifecycle()
+    val pending by model.localTexts.collectAsStateWithLifecycle()
+    val local = remember(pending, chat.id) { pending.filter { it.chat == chat.id }.asReversed() }
     val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
     var design by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, 24).coerceIn(0, maxDesign)) }
     var dim by remember(appearanceKey) { mutableIntStateOf(appearance.getInt("dim.$appearanceKey", 30).coerceIn(0, 80)) }
     val palette = bubble(design % 6)
     var autoPhotos by remember(appearanceKey) {
-        mutableStateOf(appearance.getBoolean("photos.$appearanceKey", false))
+        mutableStateOf(appearance.getBoolean("photos.$appearanceKey", true))
     }
-    val thumbnails = remember(appearanceKey) { ChatThumbnails() }
-    DisposableEffect(thumbnails) { onDispose { thumbnails.evictAll() } }
+    val thumbnails = remember(appearanceKey) { model.thumbnails(chat.id) }
+    val currentEntries by rememberUpdatedState(s.entries)
+    DisposableEffect(thumbnails) {
+        onDispose {
+            thumbnails.snapshot().keys.forEach { id ->
+                if (currentEntries.none { it.id == id && it.cacheable }) thumbnails.remove(id)
+            }
+        }
+    }
     var customizing by remember { mutableStateOf(false) }
     var fxOpen by remember { mutableStateOf(false) }
     var effect by remember { mutableStateOf<PlaybackEffect?>(null) }
@@ -147,7 +157,8 @@ internal fun History(s: Screen, model: BlissModel) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     val entries = remember(s.entries, now) { s.entries.filter { it.expires == 0L || it.expires > now } }
     val byId = remember(entries) { entries.associateBy { it.id } }
-    LaunchedEffect(thumbnails, byId) {
+    LaunchedEffect(thumbnails, byId, s.opening) {
+        if (s.opening) return@LaunchedEffect
         thumbnails.snapshot().keys.forEach { id ->
             if (byId[id]?.category !in listOf("Photos", "Videos")) thumbnails.remove(id)
         }
@@ -285,7 +296,7 @@ internal fun History(s: Screen, model: BlissModel) {
     var switching by remember(chat.id) { mutableStateOf(false) }
     if (switching) QuickSwitch(s, model) { switching = false }
     if (!selecting) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tool(R.drawable.ic_arrowleft, "Back to chats", !s.busy, 16, 36, colors.onSurface) { model.navigate(Page.Chats) }
+        Tool(R.drawable.ic_arrowleft, "Back to chats", !s.busy || s.opening, 16, 36, colors.onSurface) { model.navigate(Page.Chats) }
         Spacer(Modifier.width(8.dp))
         fun showContact() { if (chat.group) groupInfo = true else contact = "" }
         Row(Modifier.weight(1f).clickable(enabled = !s.busy && !chat.self) { showContact() },
@@ -396,7 +407,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     MenuAction(R.drawable.ic_pin, "Pinned messages") { menu = false; filter = "Pinned"; search = null }
                     MenuAction(R.drawable.ic_search, "Find messages") { menu = false; search = "" }
                     MenuAction(R.drawable.ic_settings, "Manage chat") { menu = false; planner = "manage" }
-                    DropdownMenuItem({ Text("Auto-load photos up to 512 KiB", style = webType.bodyMedium) }, {
+                    DropdownMenuItem({ Text("Auto-download photo and video previews", style = webType.bodyMedium) }, {
                         autoPhotos = !autoPhotos
                         appearance.edit().putBoolean("photos.$appearanceKey", autoPhotos).apply()
                         menu = false
@@ -576,6 +587,9 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     // Sample the old position before Compose anchors the new rows by key.
     val latest = entries.lastOrNull()?.id
+    LaunchedEffect(local.firstOrNull()?.id, sendingMedia) {
+        if ((local.isNotEmpty() || sendingMedia) && !browsing && !selecting) timeline.scrollToItem(0)
+    }
     val follow = remember(timeline, latest) {
         !timeline.canScrollBackward && !timeline.isScrollInProgress && selection.isEmpty() && !browsing
     }
@@ -587,7 +601,7 @@ internal fun History(s: Screen, model: BlissModel) {
             val index = entries.asReversed().indexOfFirst { it.id == focus }
             if (index >= 0) {
                 selected = setOf(focus)
-                timeline.scrollToItem(index)
+                timeline.scrollToItem(index + local.size)
             }
             model.clearFocus()
         } else if (follow && latest != null && selection.isEmpty() && !browsing) {
@@ -597,9 +611,47 @@ internal fun History(s: Screen, model: BlissModel) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave), dim)
-            if (results.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = !largest,
                 contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
+                if (sendingMedia && draft.file != null && !browsing) item(key = "upload") {
+                    val transfer by model.transfer.collectAsStateWithLifecycle()
+                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.CenterEnd) {
+                        Surface(shape = bubbleShape(true, false), color = Color(palette.bg), contentColor = Color(palette.fg)) {
+                            Column(Modifier.widthIn(max = 240.dp).padding(12.dp, 8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Glyph(R.drawable.ic_clock, "Sending", 14, Color(palette.muted))
+                                    Text(if (draft.file.once) "View once" else draft.file.name,
+                                        Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Tool(R.drawable.ic_x, "Stop sending", size = 16, box = 32, click = model::stopSending)
+                                }
+                                if (transfer.first.isNotBlank()) LinearProgressIndicator({ transfer.second / 100f }, Modifier.fillMaxWidth())
+                                if (draft.remaining.isNotEmpty() || draft.sentCount > 0)
+                                    Text("${draft.sentCount} sent · ${draft.remaining.size + 1} remaining", style = webType.bodySmall)
+                            }
+                        }
+                    }
+                }
+                if (!browsing) items(local, key = { it.id }) { item ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+                        horizontalAlignment = Alignment.End) {
+                        Surface(color = Color(palette.bg), contentColor = Color(palette.fg),
+                            shape = bubbleShape(true, false), border = BorderStroke(1.dp, Color(palette.border))) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                item.draft.reply?.let { Text(byId[it]?.label ?: "Reply", maxLines = 1, style = webType.bodySmall) }
+                                TimedMessage(androidx.compose.ui.text.AnnotatedString(item.draft.text.trim()), chatTime(item.time),
+                                    Color(palette.muted), item.bubble().status, Color(palette.read))
+                                if (item.failure != null) {
+                                    Text(item.failure, style = webType.bodySmall)
+                                    Row {
+                                        TextButton({ model.editFailed(item, false) }) { Text("Edit draft") }
+                                        TextButton({ model.editFailed(item, true) }) { Text("Dismiss") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(displayed, key = { _, row -> row.id }) { index, entry ->
                     val before = displayed.getOrNull(if (largest) index - 1 else index + 1)
                     val day = remember(entry.timestamp, today) { messageDay(entry.timestamp) }
@@ -669,9 +721,9 @@ internal fun History(s: Screen, model: BlissModel) {
             }
             effect?.let { EffectLayer(it) { effect = null } }
             if (!largest) FloatingDate(list, byId, today, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+            LatestButton(timeline, entries, !browsing && selection.isEmpty(),
+                Modifier.align(Alignment.BottomEnd).padding(12.dp))
         }
-        LatestButton(timeline, entries, !browsing && selection.isEmpty(),
-            Modifier.align(Alignment.End).padding(horizontal = 12.dp, vertical = 4.dp))
         if (!picking && active != null && ready) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (active.readable && draft.file?.once != true)
@@ -698,7 +750,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 Tool(R.drawable.ic_x, "Cancel reply", !s.busy, 16, color = colors.onSurface) { model.editDraft(draft.text, null) }
             }
         }
-        if (ready && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model, s.notice,
+        if (ready && !sendingMedia && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model, s.notice,
             draft.card == null && (draft.reply == null || reply != null)) {
             activity.edited(false)
             picking = false
@@ -716,6 +768,7 @@ internal fun History(s: Screen, model: BlissModel) {
         when {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
+            s.opening -> Spacer(Modifier.height(64.dp))
             sec == null -> Text("Refresh to check encryption.", Modifier.padding(16.dp))
             !ready -> Column(Modifier.padding(12.dp)) {
                 Text(sec.warning ?: "Check the safety number before sending.", style = MaterialTheme.typography.bodySmall)
@@ -968,8 +1021,13 @@ internal fun TimedMessage(body: androidx.compose.ui.text.AnnotatedString, time: 
         if (time.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(time, color = muted, style = webType.bodySmall.webLine(), maxLines = 1)
-            if (status.isNotEmpty()) Glyph(if (status == "sent") R.drawable.ic_check else R.drawable.ic_checkcheck,
-                status, 14, if (status == "read") read else muted)
+            receiptIcon(status)?.let { icon ->
+                Glyph(icon, status, 14, when (status) {
+                    "read" -> read
+                    "failed" -> MaterialTheme.colorScheme.error
+                    else -> muted
+                })
+            }
         }
     }) { children, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)

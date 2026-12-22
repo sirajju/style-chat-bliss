@@ -204,7 +204,6 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         return
     }
     if (file.visual && file.kind == null) {
-        val sending by model.sendingMedia.collectAsStateWithLifecycle()
         fun move(to: Int) {
             selected = media
             val reordered = items.toMutableList()
@@ -290,16 +289,16 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
                         Text("${current.caption.trim().toByteArray().size} / 2048 bytes", style = webType.bodySmall, color = subtle)
                     }
                 }
-                if (draft.sentCount > 0 || sending) Text("${draft.sentCount} sent · ${items.size} remaining",
+                if (draft.sentCount > 0) Text("${draft.sentCount} sent · ${items.size} remaining",
                     style = webType.bodySmall, color = subtle)
                 if (draft.unconfirmed != null) Text("Delivery uncertain for ${draft.unconfirmed.name}. Remove it before continuing.",
                     style = webType.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (!notice.isNullOrBlank()) Text(notice, style = webType.bodySmall, color = MaterialTheme.colorScheme.error)
                 HorizontalDivider(color = edge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    OutlinedButton({ if (sending) model.stopSending() else cancel() }, enabled = !busy || sending, shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text(if (sending) "Stop sending" else "Cancel") }
-                    if (!sending) Button({ playing = false; send() }, enabled = !busy && canSend && draft.readyToUpload && (!file.once || draft.text.isBlank()),
+                    OutlinedButton(::cancel, enabled = !busy, shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Cancel") }
+                    Button({ playing = false; send() }, enabled = !busy && canSend && draft.readyToUpload && (!file.once || draft.text.isBlank()),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xff0f766e), contentColor = Color.White),
                         shape = RoundedCornerShape(6.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
                         Glyph(R.drawable.ic_send, size = 16, color = LocalContentColor.current)

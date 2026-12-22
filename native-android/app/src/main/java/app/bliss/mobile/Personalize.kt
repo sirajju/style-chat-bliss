@@ -342,7 +342,7 @@ private val previewSlots = Semaphore(2)
 
 internal fun Entry.autoPreview(enabled: Boolean): Boolean {
     val file = media ?: return false
-    return category == "Photos" && file.size <= 512 * 1024 && (file.kind == "sticker" || enabled)
+    return category in listOf("Photos", "Videos") && (file.kind == "sticker" || enabled)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -371,7 +371,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         image = previewSlots.withPermit {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val plain = model.callApi().also { it.control = control }.download(chat, entry.id, file)
+                    val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
                         if (file.image) scaledPhoto(plain, 384)
                         else if (android.os.Build.VERSION.SDK_INT < 27) null

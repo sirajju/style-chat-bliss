@@ -78,7 +78,7 @@ internal fun profileJpeg(bytes: ByteArray): ByteArray {
 internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pending: ByteArray? = null, own: Boolean = false) {
     val fill = if (own) selectedBg else Color(if (night) 0xff042f2e else 0xffccfbf1)
     val ink = if (own) selectedInk else Color(if (night) 0xff99f6e4 else 0xff115e59)
-    var image by remember(path, pending) { mutableStateOf<Bitmap?>(null) }
+    var image by remember(path, pending) { mutableStateOf(if (pending == null) model.cachedAvatar(path) else null) }
     LaunchedEffect(path, pending) {
         image = when {
             pending != null -> BitmapFactory.decodeByteArray(pending, 0, pending.size)

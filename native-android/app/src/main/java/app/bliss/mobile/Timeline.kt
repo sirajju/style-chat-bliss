@@ -1,6 +1,7 @@
 package app.bliss.mobile
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -43,29 +44,36 @@ internal fun arrivalsAfter(rows: List<Entry>, seen: Long): Int {
 @Composable
 internal fun LatestButton(list: LazyListState, rows: List<Entry>, enabled: Boolean, modifier: Modifier) {
     val scope = rememberCoroutineScope()
-    val latest = rows.lastOrNull()?.id?.toLong() ?: return
+    val latest = rows.lastOrNull()?.id?.toLongOrNull() ?: return
     var seen by remember(list) { mutableLongStateOf(latest) }
-    val away by remember(list) { derivedStateOf { list.canScrollBackward } }
-    LaunchedEffect(away, latest) {
-        if (!away) seen = latest
-    }
-    if (!away || !enabled) return
+    var jumping by remember(list) { mutableStateOf(false) }
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.roundToPx() }
+    val away by remember(list, threshold) { derivedStateOf {
+        list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > threshold
+    } }
+    LaunchedEffect(away, latest) { if (!away) seen = latest }
+    if (!away || !enabled || jumping) return
     val arrivals = remember(rows, seen) { arrivalsAfter(rows, seen) }
-    val label = when (arrivals) {
-        0 -> "Latest messages"
-        1 -> "1 new message"
-        else -> "$arrivals new messages"
-    }
-    OutlinedButton(
-        shape = CircleShape, border = BorderStroke(1.dp, edge),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = webCard, contentColor = selectedInk),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        onClick = { scope.launch { list.animateScrollToItem(0) } },
-        modifier = modifier.heightIn(min = 44.dp).semantics { contentDescription = "Jump to latest messages" }
-    ) {
-        Glyph(R.drawable.ic_arrowdown, color = selectedInk)
-        Spacer(Modifier.width(8.dp))
-        Text(label)
+    Box(modifier) {
+        OutlinedIconButton(onClick = {
+            jumping = true
+            scope.launch {
+                try {
+                    // Bound the animation to a single viewport even in long histories.
+                    val height = list.layoutInfo.viewportSize.height.coerceAtLeast(1)
+                    if (list.firstVisibleItemIndex > 4 || list.firstVisibleItemScrollOffset > height)
+                        list.scrollToItem(0, height / 2)
+                    list.animateScrollToItem(0)
+                } finally { jumping = false }
+            }
+        }, modifier = Modifier.size(44.dp).semantics { contentDescription = "Jump to latest message" },
+            border = BorderStroke(1.dp, edge), shape = CircleShape,
+            colors = IconButtonDefaults.outlinedIconButtonColors(containerColor = webCard, contentColor = selectedInk)) {
+            Glyph(R.drawable.ic_arrowdown, color = selectedInk)
+        }
+        if (arrivals > 0) Badge(Modifier.align(Alignment.TopEnd), containerColor = teal) {
+            Text(if (arrivals > 99) "99+" else arrivals.toString())
+        }
     }
 }
 
