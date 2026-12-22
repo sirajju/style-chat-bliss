@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N25 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
+The N26 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -31,6 +31,26 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N26 rendered comparison
+
+N26 uses N25 as its baseline. A separate test application rendered the Compose components on an Android 14 x86_64 emulator at 160 dpi. The fixture supplies local sample conversations, a ready composer and contact details. The normal debug APK contains no fixture account, API replacements or capture hooks. Authentication screens are unchanged.
+
+From the repository root with the local Vite server running at port 4183, generate the mobile web reference screens using a Playwright installation with Chromium.
+
+```sh
+BLISS_UI_PART=android-reference BLISS_UI_SCREENSHOTS=../bliss-reference node tests/ui-redesign.browser.mjs
+```
+
+This captures three screens in light and dark mode at 320, 360 and 390 CSS pixels by 844. Touch mode matters because the web UI shows both message controls without hovering. Use the same time zone (UTC), US English, normal font scale, default wallpaper and matching conversation data for comparisons.
+
+| Screen | Check |
+| --- | --- |
+| Chats | Compare the header, search, status row, avatar centres, draft and unread labels, time column and options button. Check a long title and a large unread count separately. |
+| Conversation | Check the day label above the first bubble, including after loading older pages. Compare outgoing and incoming control order, header, caption, composer and wallpaper. On narrow screens the timestamp and receipt must stay together. Groups use first names followed by You. |
+| Contact info | Check the avatar, copy actions, separators, counts and notification selector. The speaker button tests the Android notification channel. It needs notification permission and can play a sound. Off disables the test. |
+
+The fixture is a rendering check. Real account navigation, encryption setup, live actions, accessibility, keyboard resizing, scroll position, physical-device acceptance and the other signed-in screens still need verification. Android system fonts and notification controls differ from Chromium.
+
 ## N25 signed-in UI
 
 N25 starts from N24 and leaves authentication unchanged. The reference is the signed-in React client at mobile width. Run `node scripts/native-ui-icons.cjs` at the repository root after changing Lucide or the web doodle artwork. Run `node --test tests/native-ui.test.mjs` to check the shared assets and style catalog.
@@ -45,7 +65,7 @@ N25 starts from N24 and leaves authentication unchanged. The reference is the si
 | Settings | Change visibility and read receipts under **Quick Settings** and verify them in Privacy. Check notification permission, call history, redial, starred messages and profile navigation. |
 | Status and local data | Check audience limits, media preview and expiry. Search saved text offline. Export a ZIP, check the plaintext warning, then unlock and browse a private archive. |
 
-Use the [visual acceptance checklist](#visual-acceptance-still-pending) before approving a release. Native fonts and effect motion are approximations. Wallpapers are local, with no web photo upload or account sync. Android notification controls, security prompts, file pickers and some secondary dialogs retain platform layouts. No native screenshot comparison has been completed.
+Use the [visual acceptance checklist](#visual-acceptance-still-pending) before approving a release. Native fonts and effect motion are approximations. Wallpapers are local, with no web photo upload or account sync. Android notification controls, security prompts, file pickers and some secondary dialogs retain platform layouts. N26 starts the [rendered comparison](#n26-rendered-comparison) for the list, thread and contact sheet.
 
 ## N24 group settings and moderation
 

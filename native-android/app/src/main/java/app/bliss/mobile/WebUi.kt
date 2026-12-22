@@ -34,6 +34,12 @@ internal val actionBrush get() = Brush.horizontalGradient(listOf(Color(0xff10b98
 
 internal fun webText(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontSize = size.sp, lineHeight = height.sp, fontWeight = weight, letterSpacing = 0.sp)
+// CSS keeps the entire line box, including the leading on single-line text.
+internal fun TextStyle.webLine() = copy(lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+    androidx.compose.ui.text.style.LineHeightStyle.Trim.None
+))
+
 internal val webType = Typography(
     bodySmall = webText(12,16), bodyMedium = webText(14,20), bodyLarge = webText(16,24),
     titleSmall = webText(14,20,FontWeight.SemiBold), titleMedium = webText(16,24,FontWeight.SemiBold),
