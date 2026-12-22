@@ -19,6 +19,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -52,6 +54,8 @@ class MainActivity : ComponentActivity() {
         model.receiveShare(intent, this)
     }
 
+    private val askAlerts = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
@@ -59,6 +63,10 @@ class MainActivity : ComponentActivity() {
             model.receiveShare(intent, this)
         }
         lock.protect()
+        // Ask for notification permission at launch when it isn't granted (Android 13+).
+        if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -138,11 +146,27 @@ class MainActivity : ComponentActivity() {
                     screen.account?.let { CallHost(it, model, lock) }
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     if (lock.locked) {
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                        // Ask straight away, like WhatsApp; the button retries after a cancel.
+                        LaunchedEffect(Unit) { lock.authenticate(true) }
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text("Bliss is locked", style = MaterialTheme.typography.headlineSmall)
-                            if (lock.error.isNotEmpty()) Text(lock.error)
-                            Button({ lock.authenticate(true) }) { Text("Unlock") }
+                            BlissMark(72)
+                            Spacer(Modifier.height(24.dp))
+                            Text("Bliss is locked", style = webText(22, 30, FontWeight.Bold))
+                            Text("Use your fingerprint, face or screen lock to open your chats.",
+                                Modifier.padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = webType.bodyMedium)
+                            Spacer(Modifier.height(40.dp))
+                            Box(Modifier.size(76.dp).clip(CircleShape).background(Color(0xff0f766e))
+                                .clickable(onClickLabel = "Unlock Bliss") { lock.authenticate(true) },
+                                contentAlignment = Alignment.Center) {
+                                Glyph(R.drawable.ic_lock, size = 30, color = Color.White)
+                            }
+                            Text("Tap to unlock", Modifier.padding(top = 12.dp), style = webType.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (lock.error.isNotEmpty()) Text(lock.error, Modifier.padding(top = 16.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = MaterialTheme.colorScheme.error, style = webType.bodySmall)
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)

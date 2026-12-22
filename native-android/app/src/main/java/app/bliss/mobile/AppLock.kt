@@ -41,9 +41,13 @@ internal class AppLock(private val activity: MainActivity) {
         error = ""
     }
 
+    // Debug builds only: `adb shell setprop debug.bliss.capture 1` allows screenshots for UI testing.
+    private fun debugCapture() = (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+        runCatching { Runtime.getRuntime().exec(arrayOf("getprop", "debug.bliss.capture")).inputStream.bufferedReader().readText().trim() == "1" }.getOrDefault(false)
+
     fun protect() {
         val flag = WindowManager.LayoutParams.FLAG_SECURE
-        if (enabled) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        if (enabled && !debugCapture()) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
     fun background() {
