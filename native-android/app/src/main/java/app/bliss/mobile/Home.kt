@@ -282,7 +282,7 @@ private fun NewChat(s: Screen, model: BlissModel, back: () -> Unit) {
     var email by remember { mutableStateOf("") }
     var create by remember { mutableStateOf(false) }
     val enabled = !s.busy && s.account != null
-    if (create) GroupForm(null, "create", 0, model) { create = false }
+    if (create) NewGroup(s, model) { create = false }
     BackHandler { back() }
     Row(Modifier.fillMaxWidth().background(actionBrush).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {

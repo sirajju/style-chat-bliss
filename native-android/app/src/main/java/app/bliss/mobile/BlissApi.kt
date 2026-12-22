@@ -256,7 +256,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun reports(chat: Chat): List<Report> {
         require(chat.group)
         return JSONArray(request("groups/${chat.id}/reports")).rows {
-            Report(it.getString("id"), it.getString("author"), it.getString("reason"), it.getString("text"))
+            Report(it.getString("id"), it.getString("author"), it.getString("reason"), it.getString("text"), it.optLong("created"))
         }
     }
 

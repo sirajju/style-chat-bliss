@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N23 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N24 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
 
 ## Build
 
@@ -31,6 +31,18 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N24 group settings and moderation
+
+Start with **+ → New Group**. Enter a group name and comma-separated registered emails. The creator is the first admin. Names are limited to 120 UTF-8 bytes and the group can contain 100 people including the creator.
+
+Open the people icon in a group header, tap the group name or select **More → Group info**. The scrollable dialog follows the mobile web group settings. Tap another member’s name to open their contact details.
+
+- Admins can change or remove the photo, rename the group, add registered members, and promote, demote or remove another member inline. Confirm changes to roles, removals and leaving. The last admin must promote a successor before leaving other members behind.
+- **Reports** loads for admins when the dialog opens. Refresh the list, inspect the author, reason, time and excerpt, then dismiss a report or confirm message removal for everyone. Encrypted excerpts come from the reporter. Check the context before removal.
+- Android retains the 25 MiB picker limit, adds confirmation for promotion and explains the encryption limits on earlier history. Recheck device approvals after a membership change.
+
+For device acceptance compare admin and member accounts against `GroupSettings.tsx`, `NewChatPanel.tsx` and `MessageReports.tsx`. Check both themes, narrow displays with the keyboard up, long names, large text, a full group, photo picker return, dropped permissions, failed updates, stale confirmations and cancellation. Confirm ordinary members cannot see report contents or admin actions.
+
 ## N23 conversation UI
 
 This build combines the N22 mobile UI with the conversation improvements from development. The two histories used N14 for different work. Contact and location cards remain part of the native client.
@@ -58,7 +70,7 @@ Compare the same test account and messages in mobile web and Android at 320, 360
 | Account | SettingsPanel, Profile, starred messages | Navigation, avatar, editing and cancel, empty and populated lists |
 | Calls | VideoCall | Incoming and connected calls, video surfaces, controls and landscape |
 
-N22 is a partial visual migration. The sparkles button opens chat appearance. Per-message effects are still missing. Security prompts, secondary dialogs, group management, backup, status, offline history and device settings still use native layouts. Android requires server selection, device approval and permission prompts. The tests cover behavior and source artwork, not rendered screenshots.
+N22 is a partial visual migration. The sparkles button opens chat appearance. Per-message effects are still missing. Security prompts, secondary dialogs, backup, status, offline history and device settings still use native layouts. Android requires server selection, device approval and permission prompts. The tests cover behavior and source artwork, not rendered screenshots.
 
 ## N21 cross-chat search
 
@@ -203,7 +215,7 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 
 ## N8 features and device checks
 
-- Choose **New → New group**, name it and enter registered email addresses. The server counts the creator toward the 100-member limit. **More → Group info** shows members and roles. Admins can rename the group, add or remove members and grant or dismiss admin rights. Promote a successor before leaving a group with other members.
+- Choose **+ → New Group**, name it and enter registered email addresses. The server counts the creator toward the 100-member limit. **More → Group info** shows members and roles. Admins can rename the group, add or remove members and grant or dismiss admin rights. Promote a successor before leaving a group with other members.
 - Review the member list and verify the safety number. Every member needs a linked device. Changes to active recipients require approval. Test text, replies, reactions, attachments, pins and edits from separate accounts. New members cannot decrypt earlier messages unless their keys were recipients. Messages from former members can become unreadable because the server only returns current members’ signing keys. Group calls, group view-once sends and group offline snapshots remain unavailable.
 - **Attach → Take a photo** opens the phone camera. Check permission denial, cancellation and returning through the app lock. Bliss stages a JPEG in its private cache and removes it after import or cancellation. Use the Android share sheet to send text or a single file to **Bliss Dev**. Choose a chat without an existing draft, review the draft and tap **Send**. File access depends on the source app’s temporary URI permission.
 - **More → Media and files → Load thumbnail** downloads and authenticates the full encrypted photo or video on demand. Video frame previews need Android 8.1 or later and device codec support. The progress bar tracks ordinary encrypted attachment transfers. Completion of the upload still requires a message acknowledgement.
