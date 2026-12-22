@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SignedInUiTest {
+    @Test fun groupHeaderUsesFirstNamesAndPutsYouLast() {
+        fun member(name: String, self: Boolean = false) = Member(name, name, false, self, "")
+        assertEquals("Group", groupSubtitle(emptyList()))
+        assertEquals("You", groupSubtitle(listOf(member("Test User", true))))
+        assertEquals("Ben, Chitra, You", groupSubtitle(listOf(member("Test User", true),
+            member(" Ben Example "), member(""), member("Chitra Singh"))))
+    }
+
     @Test fun effectsUseWebIdentifiersAndIgnoreUnsupportedValues() {
         assertEquals(16, textStyles.size)
         assertEquals(14, sendEffects.size)

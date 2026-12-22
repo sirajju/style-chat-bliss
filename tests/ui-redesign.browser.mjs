@@ -164,7 +164,7 @@ async function preview(viewport) {
   await p.context().close();
 }
 
-async function authenticated() {
+async function authenticated(reference = null) {
   const user = {id:"100",name:"Test User",email:"test@example.invalid",about:"Example only",phone:"1234",location:"Test City",avatar:""};
   const contact = {id:"200",name:"Fixture Contact",email:"contact@example.invalid",about:"A fixture contact",phone:"555",location:"Test City",avatar:"",blocked:false,commonGroups:[{id:"2",name:"Fixture Group"}]};
   const direct = {id:"1",name:contact.name,avatar:"",lastMessage:"Fixture message",timestamp:1700000000,unreadCount:0,encrypted:false,mutedUntil:0,archived:false,blocked:false};
@@ -172,7 +172,7 @@ async function authenticated() {
   let groupAdmin = true;
   let msgs = [{id:"10",text:"First fixture message",timestamp:1700000000,isOwn:true,status:"read"},{id:"11",text:"Fixture message",timestamp:1700000100,isOwn:false,status:"read"}];
   const changes=[]; let clearPending=false; let releaseClear; let releaseSend; let failSend=false;
-  const p = await page({width:1024,height:576},async (r,path)=>{
+  const p = await page(reference?.viewport ?? {width:1024,height:576},async (r,path)=>{
     const method=r.request().method(); const data=r.request().postDataJSON();
     const send=(body,status=200)=>r.fulfill({status,json:body});
     if(path==="/auth/get-session")return send(user);
@@ -197,19 +197,37 @@ async function authenticated() {
     if(path==="/chats/1/prefs"){changes.push([path,method,data]);if("mute" in data)direct.mutedUntil=data.mute;if("archived" in data)direct.archived=data.archived;return send({});}
     if(path==="/chats/1/block"){changes.push([path,method,data]);direct.blocked=contact.blocked=method==="POST";return send({});}
     if(path==="/chats/1/delete-messages"){changes.push([path,method,data]);if(clearPending) await new Promise(resolve=>releaseClear=resolve);msgs=msgs.filter(m=>BigInt(m.id)>BigInt(data.through));return send({});}
-    if(path==="/appearance")return send({theme:"light",accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/appearance")return send({theme:reference?.theme ?? "light",accent:"emerald",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
     if(path==="/privacy")return send({showPresence:true});
     if(path==="/privacy/read-receipts")return send({enabled:true});
     if(path.endsWith("/presence"))return send({connected:true});
     if(path==="/calls"||path==="/appearance/wallpapers"||path.startsWith("/groups/"))return send([]);
     if(path==="/events")return r.abort();
     return send({}, path.startsWith("/e2ee/") ? 503 : 200);
-  });
-  await p.goto(new URL("/chat",base).href); await p.getByText(contact.name,{exact:true}).click(); await visibleMessageText(p,"First fixture message");
+  }, reference ? {hasTouch:true, timezoneId:"UTC"} : {});
+  const capture = async name => {
+    if (!reference) return;
+    await p.evaluate(() => document.fonts.ready);
+    await p.waitForTimeout(600);
+    await shot(p, `${reference.viewport.width}-${reference.theme}-${name}`);
+  };
+  await p.goto(new URL("/chat",base).href);
+  const row = p.getByText(contact.name,{exact:true});
+  await row.waitFor();
+  await capture("list");
+  await row.click();
+  await visibleMessageText(p,"First fixture message");
+  await capture("chat");
   await p.getByRole("button",{name:"Contact information"}).click();
   const sheet=p.getByRole("dialog",{name:"Contact info"});
   await sheet.waitFor(); await sheet.getByText("A fixture contact",{exact:true}).waitFor();
   for(const text of ["Encryption","Disappearing messages","Media, links and docs","1 group in common","Safety"]) await sheet.getByText(text,{exact:true}).waitFor();
+  if (reference) {
+    await capture("contact");
+    await fits(sheet,p);
+    await p.context().close();
+    return;
+  }
   await p.waitForTimeout(550); await fits(sheet,p); await shot(p,"contact-light"); await sheet.getByRole("button",{name:"Close"}).click(); await sheet.waitFor({state:"hidden"});
   await theme(p,"Dark"); await p.getByRole("button",{name:"Contact information"}).click(); await sheet.getByText("A fixture contact",{exact:true}).waitFor();
   await p.waitForTimeout(550); await fits(sheet,p); await shot(p,"contact-dark"); await p.keyboard.press("Escape"); await sheet.waitFor({state:"hidden"});
@@ -2505,6 +2523,12 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "preview") {
     await preview({width:1024,height:576});
     await preview({width:390,height:640});
+  }
+  if (process.env.BLISS_UI_PART === "android-reference") {
+    assert.ok(screenshotDir, "Set BLISS_UI_SCREENSHOTS for Android comparison");
+    for (const width of [390,360,320]) for (const theme of ["light","dark"]) {
+      await authenticated({viewport:{width,height:844},theme});
+    }
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "fixture") await authenticated();
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "media") {

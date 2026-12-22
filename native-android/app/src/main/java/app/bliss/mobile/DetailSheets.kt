@@ -47,11 +47,11 @@ internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -
                 Column {
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f), style = webText(18, 28, FontWeight.SemiBold))
+                        Text(title, Modifier.weight(1f), style = webText(18, 28, FontWeight.Bold))
                         Tool(R.drawable.ic_x, "Close", box = 44, color = LocalContentColor.current, click = close)
                     }
                     if (full) HorizontalDivider()
-                    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = if (full) 0.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when {
                             failed -> Column {
                                 Text("Details unavailable. Check your connection and try again.")
@@ -82,14 +82,23 @@ internal fun sharedItems(entries: List<Entry>, memberId: String?): SharedItems {
 @Composable
 private fun ContactField(icon: Int, label: String, value: String) {
     val clipboard = LocalClipboardManager.current
-    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+    var copied by remember(value) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500)
+            copied = false
+        }
+    }
+    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Glyph(icon)
         Column(Modifier.weight(1f)) {
-            Text(label, color = subtle, style = webType.bodyMedium)
-            SelectionContainer { Text(value) }
+            Text(label, color = subtle, style = webType.bodyMedium.webLine())
+            SelectionContainer { Text(value, style = webText(16,24,FontWeight.Medium).webLine()) }
         }
-        Tool(R.drawable.ic_copy, "Copy $label", size = 16, color = LocalContentColor.current) {
+        Tool(if (copied) R.drawable.ic_check else R.drawable.ic_copy, if (copied) "Copied" else "Copy $label",
+            size = 16, box = 44, color = if (copied) teal else LocalContentColor.current) {
+            copied = true
             clipboard.setText(AnnotatedString(value))
         }
     }
@@ -104,25 +113,36 @@ private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean
     var mode by remember(tag) { mutableStateOf(alerts.mode(tag)) }
     var show by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Notification sound", style = webType.labelLarge)
-        Box {
-            Row(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp))
-                .clickable(enabled = enabled) { show = true }.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(mode.label, Modifier.weight(1f), style = webType.bodyMedium)
-                Glyph(R.drawable.ic_chevrondown, size = 16)
-            }
-            DropdownMenu(show, { show = false }) {
-                AlertMode.entries.forEach { value ->
-                    DropdownMenuItem({ Text(value.label) }, {
-                        alerts.change(tag, value)
-                        mode = value
-                        show = false
-                    })
+        Text("Notification sound", style = webType.labelLarge.webLine())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp))
+                    .clickable(enabled = enabled) { show = true }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (mode == AlertMode.Normal) "Use default (Android)" else mode.label, Modifier.weight(1f), style = webType.bodyMedium.webLine())
+                    Glyph(R.drawable.ic_chevrondown, size = 16)
+                }
+                DropdownMenu(show, { show = false }) {
+                    AlertMode.entries.forEach { value ->
+                        DropdownMenuItem({ Text(value.label) }, {
+                            alerts.change(tag, value)
+                            mode = value
+                            show = false
+                        })
+                    }
                 }
             }
+            Tool(if (mode == AlertMode.Normal) R.drawable.ic_volume2 else R.drawable.ic_volumex,
+                "Test notification", enabled && mode != AlertMode.Off, 16, 44, LocalContentColor.current,
+                modifier = Modifier.border(1.dp, edge, RoundedCornerShape(8.dp))) {
+                val service = Alerts(context)
+                service.channels()
+                val sent = service.preview(if (mode == AlertMode.Quiet) QUIET_CHANNEL else "messages")
+                if (!sent) android.widget.Toast.makeText(context, "Allow notifications in Android settings to test this channel.",
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
-        Text("Saved on this device. Android channel settings still apply.", color = subtle, style = webType.bodySmall)
+        Text("Saved on this device.", color = subtle, style = webType.bodySmall.webLine())
     }
     HorizontalDivider()
 }
@@ -142,10 +162,10 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                 Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Box(Modifier.clickable(enabled = person.avatar.isNotBlank()) { photo = true }) {
-                            Avatar(model, person.name, person.avatar, 80, own = true)
+                            Avatar(model, person.name, person.avatar, 80, own = !night)
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(person.name, style = webText(24,32,FontWeight.SemiBold))
+                            Text(person.name, style = webText(24,32,FontWeight.Bold))
                             if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error)
                             if (chat.group && !person.blocked) {
                                 val direct = s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self }
@@ -157,26 +177,32 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                         }
                     }
                     if (person.email.isNotBlank()) Column {
-                        Text("Email", color = subtle, style = webType.bodyMedium)
-                        SelectionContainer { Text(person.email) }
+                        Text("Email", color = subtle, style = webType.bodyMedium.webLine())
+                        SelectionContainer { Text(person.email, style = webType.bodyLarge.webLine()) }
                     }
                 }
                 HorizontalDivider()
                 if (person.about.isNotBlank() || person.hidden) {
                     Column(Modifier.padding(vertical = 16.dp)) {
-                        Text("About", color = subtle, style = webType.titleSmall)
-                        SelectionContainer { Text(person.about.ifBlank { "${person.name} keeps their details private." }) }
+                        Text("About", color = subtle, style = webType.titleSmall.webLine())
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer { Text(person.about.ifBlank { "${person.name} keeps their details private." }, style = webType.bodyLarge.webLine()) }
                     }
                     HorizontalDivider()
                 }
-                if (person.phone.isNotBlank()) ContactField(R.drawable.ic_phone, "Phone", person.phone)
-                if (person.location.isNotBlank()) ContactField(R.drawable.ic_mappin, "Location", person.location)
+                if (person.phone.isNotBlank() || person.location.isNotBlank()) {
+                    Spacer(Modifier.height(16.dp))
+                    if (person.phone.isNotBlank()) ContactField(R.drawable.ic_phone, "Phone", person.phone)
+                    if (person.location.isNotBlank()) ContactField(R.drawable.ic_mappin, "Location", person.location)
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                }
             }
             item {
                 val total = shared.visuals.size + shared.docs + shared.links
                 Row(Modifier.padding(top = 16.dp)) {
-                    Text("Media, links and docs", Modifier.weight(1f), style = webType.titleSmall, color = subtle)
-                    Text(if (total == 0) "None" else total.toString(), color = subtle, style = webType.bodyMedium)
+                    Text("Media, links and docs", Modifier.weight(1f), style = webType.titleSmall.webLine(), color = subtle)
+                    Text(if (total == 0) "None" else total.toString(), color = subtle, style = webType.bodyMedium.webLine())
                 }
                 shared.visuals.take(8).chunked(4).forEach { chunk ->
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,26 +216,20 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                         }
                     }
                 }
-                Row(Modifier.padding(vertical = 12.dp).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Glyph(R.drawable.ic_filetext, size = 16)
-                    Text("${shared.docs} docs", style = webType.bodyMedium, color = subtle)
-                    Glyph(R.drawable.ic_link2, size = 16)
-                    Text("${shared.links} links", style = webType.bodyMedium, color = subtle)
-                    Text("From loaded messages", style = webType.bodySmall, color = subtle)
-                }
+                SharedCounts(shared.docs, shared.links)
                 if (shared.visuals.isNotEmpty() || shared.docs > 0)
                     OutlinedButton({ close(); gallery() }, Modifier.fillMaxWidth(), enabled = !s.busy,
                         shape = RoundedCornerShape(8.dp)) { Text("Browse media gallery") }
                 HorizontalDivider()
-                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); verify() }.padding(vertical = 16.dp),
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); verify() }.padding(8.dp, 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Glyph(if (chat.encrypted) R.drawable.ic_lock else R.drawable.ic_shieldcheck,
                         color = if (chat.encrypted) emerald else subtle)
                     Column(Modifier.weight(1f)) {
-                        Text("Encryption", fontWeight = FontWeight.Medium)
+                        Text("Encryption", style = webType.bodyLarge.webLine())
                         Text(if (chat.encrypted) "Messages are end-to-end encrypted. Tap to verify." else "Not encrypted yet. Tap to see why.",
-                            style = webType.bodyMedium, color = subtle)
+                            style = webType.bodyMedium.webLine(), color = subtle)
                     }
                     Glyph(R.drawable.ic_chevronright)
                 }
@@ -220,8 +240,8 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Glyph(R.drawable.ic_timer)
                         Column {
-                            Text("Disappearing messages", fontWeight = FontWeight.Medium)
-                            Text(timers[chat.timer] ?: "Off", color = subtle, style = webType.bodyMedium)
+                            Text("Disappearing messages", style = webType.bodyLarge.webLine())
+                            Text(timers[chat.timer] ?: "Off", color = subtle, style = webType.bodyMedium.webLine())
                         }
                     }
                     HorizontalDivider()
@@ -230,7 +250,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
             if (person.groups.isNotEmpty()) item {
                 val count = person.groups.size
                 Text(if (count == 1) "1 group in common" else "$count groups in common",
-                    Modifier.padding(vertical = 16.dp), style = webType.titleSmall, color = subtle)
+                    Modifier.padding(vertical = 16.dp), style = webType.titleSmall.webLine(), color = subtle)
             }
             items(person.groups) { group ->
                 val other = s.chats.find { it.group && it.id == group.id }
@@ -245,7 +265,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
             }
             if (!chat.group) item {
                 HorizontalDivider()
-                Text("Safety", Modifier.padding(top = 16.dp), style = webType.titleSmall, color = subtle)
+                Text("Safety", Modifier.padding(top = 16.dp), style = webType.titleSmall.webLine(), color = subtle)
                 Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); block() }.padding(vertical = 16.dp)) {
                     val ink = if (chat.blocked) LocalContentColor.current else MaterialTheme.colorScheme.error
                     Glyph(R.drawable.ic_ban, color = ink)
@@ -384,4 +404,33 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
             Text(if (target?.group == true) "Review group" else "Forward")
         } },
         dismissButton = { TextButton({ close(false) }) { Text("Cancel") } })
+}
+
+
+@Composable
+private fun SharedCounts(docs: Int, links: Int) {
+    val style = webType.bodyMedium.webLine()
+    androidx.compose.ui.layout.Layout(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Glyph(R.drawable.ic_filetext, size = 16)
+                Text("$docs docs", style = style, color = subtle)
+                Spacer(Modifier.width(8.dp))
+                Glyph(R.drawable.ic_link2, size = 16)
+                Text("$links links", style = style, color = subtle)
+            }
+            Text("From loaded messages", style = style, color = subtle)
+        }
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0)
+        val counts = children.first().measure(loose)
+        val note = children.last().measure(loose)
+        val wrap = counts.width + 16.dp.roundToPx() + note.width > constraints.maxWidth
+        val top = if (wrap) counts.height + 8.dp.roundToPx() else 0
+        layout(constraints.maxWidth, maxOf(counts.height, top + note.height)) {
+            counts.placeRelative(0, 0)
+            note.placeRelative(constraints.maxWidth - note.width, top)
+        }
+    }
 }

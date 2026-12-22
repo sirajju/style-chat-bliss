@@ -112,7 +112,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WebInput(query, "Search conversations", Modifier.weight(1f), icon = R.drawable.ic_search, height = 40) { query = it }
                 Tool(R.drawable.ic_bell, "Message reminders", enabled) { panel = "reminders" }
-                Tool(R.drawable.ic_arrowleftright, "Switch conversation", enabled, box = 44, color = LocalContentColor.current,
+                Tool(R.drawable.ic_arrowleftright, "Switch conversation", enabled, size = 16, box = 44, color = LocalContentColor.current,
                     modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
                         .border(1.dp, edge, RoundedCornerShape(12.dp))) { quick = true }
             }
@@ -152,14 +152,15 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                         onClick = { model.open(chat) }, onLongClickLabel = "Manage chat", onLongClick = { options = chat.id })
                         .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         PresenceAvatar(model, chat, sidebar)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(Modifier.heightIn(min = 24.dp).padding(end = 32.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(chat.name, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = webText(15,22,FontWeight.SemiBold))
+                                    style = webText(15,22,FontWeight.Bold).webLine())
                                     if (chat.self) SelfBadge()
                                 }
-                                if (chat.timestamp > 0) Text(chatTime(chat.timestamp), color = if ((chat.marked || chat.unread > 0) && !chat.muted(now)) teal else subtle, style = webText(13,19,FontWeight.Medium))
+                                if (chat.timestamp > 0) Text(chatTime(chat.timestamp), color = if ((chat.marked || chat.unread > 0) && !chat.muted(now)) teal else subtle, style = webText(13,19))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val draft = drafts[chat.id]?.takeIf { it.text.isNotBlank() || it.file != null || it.card != null || it.reply != null }
@@ -178,7 +179,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                 if (chat.unread > 0) Text(if (chat.unread > 99) "99+" else chat.unread.toString(), Modifier.background(marker, CircleShape).padding(8.dp,2.dp),
                                     color = Color.White, style = webText(12,16,FontWeight.Bold))
                                 else if (chat.marked) Box(Modifier.size(12.dp).background(marker, CircleShape))
-                                Box {
+                                Box(Modifier.offset(x = 4.dp)) {
                                     Tool(R.drawable.ic_chevrondown, "Options for ${chat.name}", enabled, 16, 24) { options = chat.id }
                                     if (options == chat.id) ChatOptions(chat, now, model, { options = null }) { managing = chat.id }
                                 }
@@ -440,7 +441,8 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
     Box {
         Avatar(model, chat.name, chat.avatar, 44)
         if ((connected ?: online) && !chat.blocked && !chat.group && !chat.self)
-            Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(14.dp)
+            Box(Modifier.align(Alignment.BottomEnd).offset(if (connected == null) 2.dp else 4.dp, if (connected == null) 2.dp else 4.dp)
+                .size(if (connected == null) 14.dp else 12.dp)
                 .background(Color(0xff22c55e), CircleShape).border(2.dp, background, CircleShape))
     }
 }
@@ -463,13 +465,13 @@ private fun StatusShortcut(model: BlissModel, enabled: Boolean) {
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(enabled = enabled) { model.navigate(Page.Updates) }.padding(horizontal = 12.dp),
+        .clickable(enabled = enabled) { model.navigate(Page.Updates) }.padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             Glyph(R.drawable.ic_circledashed, size = 24, color = if (count > 0) teal else subtle)
             if (count > 0) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(teal, CircleShape))
         }
-        Text("Status updates", Modifier.weight(1f), style = webType.labelLarge)
+        Text("Status updates", Modifier.weight(1f).padding(start = 2.dp), style = webType.bodyMedium, color = LocalContentColor.current.copy(alpha = .8f))
         if (count > 0) Text("$count active", Modifier.background(selectedBg, CircleShape).padding(8.dp,2.dp),
             style = webType.labelMedium, color = selectedInk)
     }
