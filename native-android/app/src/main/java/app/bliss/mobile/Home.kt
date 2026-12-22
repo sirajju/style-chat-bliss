@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -120,9 +122,10 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         HorizontalDivider()
         Box(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (s.account != null && !searching && view.isEmpty()) item(key = "status-updates") {
                     StatusShortcut(model, enabled)
+                    Spacer(Modifier.height(2.dp))
                 }
                 if (s.account == null) item { TextButton(model::refresh, enabled = !s.busy) { Text("Retry loading chats") } }
                 if (searching) item { TextButton({ section = "Search" }, enabled = enabled) { Text("Search messages") } }
@@ -360,12 +363,18 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { model.profile() }.padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             val name = profile?.name ?: s.account?.name.orEmpty()
-            Avatar(model, name, profile?.avatar.orEmpty(), 64, own = true)
+            Avatar(model, name, profile?.avatar.orEmpty(), 64)
             Column(Modifier.weight(1f)) {
-                Text(name, style = webText(20,28,FontWeight.SemiBold))
-                profile?.about?.takeIf { it.isNotBlank() }?.let { Text(it, color = subtle) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f, fill = false), style = webText(20,28,FontWeight.Bold).webLine(),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.width(20.dp))
+                    Glyph(R.drawable.ic_pencil, "Edit profile", 16)
+                }
+                profile?.about?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, Modifier.padding(top = 8.dp), style = webType.bodyLarge.webLine(), color = subtle)
+                }
             }
-            Glyph(R.drawable.ic_pencil, "Edit profile")
         }
         SettingsHeading("Quick Settings")
         SettingLink(R.drawable.ic_bell, "Message alerts", "Manage Android notifications", enabled) { model.notifications() }
@@ -400,8 +409,8 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
 
 @Composable
 private fun SettingsHeading(label: String) {
-    HorizontalDivider(Modifier.padding(vertical = 16.dp))
-    Text(label, Modifier.padding(start = 16.dp, bottom = 12.dp), color = subtle, style = webType.titleSmall)
+    HorizontalDivider(Modifier.padding(bottom = 16.dp), color = edge)
+    Text(label, Modifier.padding(start = 16.dp, bottom = 12.dp), color = subtle, style = webType.titleSmall.webLine())
 }
 
 @Composable
@@ -502,17 +511,26 @@ private fun QuickPreference(model: BlissModel, enabled: Boolean, field: String, 
             pending = null
         }
     }
-    HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = edge)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+    val checked = pending ?: (value == true)
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = edge)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        .then(if (value == null) Modifier else Modifier.toggleable(checked, enabled && pending == null, Role.Switch) {
+            pending = it
+            request++
+        }).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = webType.titleMedium)
-            Text(description, style = webType.bodyMedium, color = subtle)
+            Text(title, style = webType.bodyLarge.webLine())
+            Text(description, style = webType.bodyMedium.webLine(), color = subtle)
         }
         when {
             failed -> TextButton({ request++ }) { Text("Retry") }
             value == null -> Text("Loading…", color = subtle)
-            else -> Switch(pending ?: (value == true), { pending = it; request++ }, enabled = enabled && pending == null)
+            else -> Box(Modifier.size(44.dp, 24.dp).background(
+                if (checked) teal else Color(0xff657d7b), CircleShape).padding(2.dp),
+                contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
+                Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.surface, CircleShape))
+            }
         }
     }
 }

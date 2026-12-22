@@ -3,7 +3,6 @@ package app.bliss.mobile
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,42 +38,56 @@ data class RecentCall(val id: String, val chat: String, val name: String, val vi
                       val started: Long, val outcome: String, val outgoing: Boolean)
 data class GifChoice(val id: String, val title: String, val preview: String)
 
+internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") "unanswered" else outcome
+
 @Composable
 internal fun CallsScreen(s: Screen, model: BlissModel) {
     var missed by remember { mutableStateOf(false) }
-    BackHandler { model.navigate(Page.Chats) }
-    PanelTitle("Calls", { model.navigate(Page.Chats) }, !s.busy) {
-        Tool(R.drawable.ic_refreshcw, "Refresh", !s.busy, 16, click = model::calls)
-    }
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PickerTabs(listOf("All", "Missed"), if (missed) 1 else 0) { missed = it == 1 }
-    }
-    val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
-    if (rows.isEmpty()) Text(if (missed) "No missed calls" else "No recent calls", Modifier.padding(24.dp))
-    LazyColumn {
-        items(rows, key = { it.id }) { call ->
-            val chat = s.chats.find { it.id == call.chat }
-            val incoming = !call.outgoing
-            val label = when {
-                call.outcome == "missed" && call.outgoing -> "No answer"
-                else -> call.outcome.replaceFirstChar { it.uppercase() }
+    fun close() { if (!s.busy) model.navigate(Page.Chats) }
+    PanelDialog(12, 16, ::close) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 12.dp)) {
+            item {
+                PanelHeading("Call history", !s.busy, ::close)
+                Spacer(Modifier.height(8.dp))
             }
-            Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
-                .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(model, call.name, chat?.avatar.orEmpty(), 44)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(call.name, color = if (incoming && call.outcome == "missed") MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-                    Text((if (incoming) "↙ " else "↗ ") + label + if (call.video) " · Video" else " · Voice",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.started * 1000)),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
-                    Tool(if (call.video) R.drawable.ic_video else R.drawable.ic_phone,
-                        if (call.video) "Video call" else "Voice call", !s.busy, 18, color = teal) {
-                        model.requestCall(chat, call.video)
+            val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
+            if (rows.isEmpty()) item {
+                Text(if (missed) "No missed calls" else "No recent calls", style = webType.bodyMedium, color = subtle)
+            }
+            items(rows, key = { it.id }) { call ->
+                val chat = s.chats.find { it.id == call.chat }
+                if (call != rows.first()) HorizontalDivider(color = edge)
+                Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
+                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(call.name, style = webType.bodyLarge.webLine(), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        val direction = if (call.outgoing) "Outgoing" else "Incoming"
+                        val mode = if (call.video) "video" else "audio"
+                        val outcomeColor = if (call.outcome == "missed") MaterialTheme.colorScheme.error else subtle
+                        Text(androidx.compose.ui.text.buildAnnotatedString {
+                            append("$direction $mode · ")
+                            val start = length
+                            append(call.displayOutcome())
+                            addStyle(androidx.compose.ui.text.SpanStyle(color = outcomeColor), start, length)
+                        }, style = webType.bodyMedium.webLine(), color = subtle)
+                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(call.started * 1000)),
+                            Modifier.padding(top = 4.dp), style = webType.bodySmall.webLine(), color = subtle)
                     }
+                    if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
+                        Tool(if (call.video) R.drawable.ic_video else R.drawable.ic_phone,
+                            "Call " + call.name + " again", !s.busy, 17, color = LocalContentColor.current,
+                            modifier = Modifier.border(1.dp, edge, RoundedCornerShape(6.dp))) {
+                            model.requestCall(chat, call.video)
+                        }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton({ missed = !missed }) { Text(if (missed) "All calls" else "Missed") }
+                    Tool(R.drawable.ic_refreshcw, "Refresh", !s.busy, 16, click = model::calls)
+                }
             }
         }
     }

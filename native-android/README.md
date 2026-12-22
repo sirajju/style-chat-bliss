@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N26 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
+The N27 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -30,6 +30,23 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation tap the phone or video icon in the header. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N27 signed-in panels
+
+The 0.27-n27 debug build follows N26. Authentication, the web app, API and encryption protocol are unchanged. From the repository root with Vite running on port 4183 and Playwright configured, capture the six additional mobile web views at 320, 360 and 390 × 844 in both themes.
+
+```sh
+BLISS_UI_PART=android-panels BLISS_UI_SCREENSHOTS=../bliss-reference node tests/ui-redesign.browser.mjs
+```
+
+| Screen | Review on Android |
+| --- | --- |
+| Chats, conversation and contact | Check row spacing, narrow composer wrapping and the separator between phone and location. |
+| Profile and Edit profile | Compare photo actions, field spacing and the multiline About field. Scroll with the keyboard open and check Cancel and Save changes. Android accepts up to 25 MiB before processing. |
+| Settings | Compare the profile header and the read receipt and connection switches. Tap the entire row and verify TalkBack reports the checked state. Android uses system notification settings and omits browser installation. |
+| Call history | Check incoming missed and outgoing unanswered labels, timestamp, redial and return to settings. Android retains the missed filter and manual refresh. |
+| Status updates | Start typing or attach media to reveal the audience picker. Sharing still requires eligible recipients and confirmation. Check cancellation, refresh and return to the launching view. |
+| Group settings | Check the centred title, photo controls, moderation report and inline rename and invite fields. Verify member actions and destructive confirmations. Android retains device and encryption guidance. |
 
 ## N26 rendered comparison
 

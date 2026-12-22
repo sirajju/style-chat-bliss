@@ -102,7 +102,6 @@ private fun ContactField(icon: Int, label: String, value: String) {
             clipboard.setText(AnnotatedString(value))
         }
     }
-    HorizontalDivider()
 }
 
 @Composable
@@ -176,7 +175,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                             }
                         }
                     }
-                    if (person.email.isNotBlank()) Column {
+                    if (person.email.isNotBlank()) Column(Modifier.padding(bottom = 2.dp)) {
                         Text("Email", color = subtle, style = webType.bodyMedium.webLine())
                         SelectionContainer { Text(person.email, style = webType.bodyLarge.webLine()) }
                     }
@@ -193,6 +192,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                 if (person.phone.isNotBlank() || person.location.isNotBlank()) {
                     Spacer(Modifier.height(16.dp))
                     if (person.phone.isNotBlank()) ContactField(R.drawable.ic_phone, "Phone", person.phone)
+                    if (person.phone.isNotBlank() && person.location.isNotBlank()) HorizontalDivider()
                     if (person.location.isNotBlank()) ContactField(R.drawable.ic_mappin, "Location", person.location)
                     Spacer(Modifier.height(16.dp))
                     HorizontalDivider()
