@@ -31,9 +31,9 @@ data class Entry(val id: String, val text: String, val own: Boolean, val timesta
                  val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false,
                  val once: MediaInfo? = null, val recovered: Boolean = false,
                  val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null,
-                 val viewOnce: Boolean = false, val legacy: BackupFile? = null)
+                 val viewOnce: Boolean = false, val legacy: BackupFile? = null, val authorId: String = "", val fx: MessageFx? = null)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
-                   val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null)
+                   val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null, val fx: MessageFx? = null)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
 data class Form(val email: String, val password: String, val name: String, val code: String, val surname: String = "")
@@ -65,7 +65,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         !it.isNull("card") -> runCatching {
             Content(it.optString("text"), card = MessageCard.parse(it.getJSONObject("card")))
         }.getOrDefault(Content("Invalid card", readable = false))
-        else -> Content(it.optString("text"))
+        else -> Content(it.optString("text"), fx = parseFx(it.optJSONObject("fx")))
     }
     val reactions = it.optJSONArray("reactions")?.rows { r ->
         Reaction(r.getString("emoji"), r.getInt("count"), r.optBoolean("mine"))
@@ -74,7 +74,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
         content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card,
-        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy)
+        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy, it.optString("authorId"), content.fx)
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a

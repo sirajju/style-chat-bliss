@@ -17,6 +17,9 @@ internal class StatusRow(val author: String, val name: String, val chat: String,
     fun active(now: Long) = created > now - 86400
 }
 
+internal fun activePeerCount(rows: List<StatusRow>, now: Long) = rows.asSequence()
+    .filter { !it.own && it.author.isNotBlank() && it.active(now) }.map { it.author }.distinct().count()
+
 internal fun statusRow(item: JSONObject) = StatusRow(item.getString("author"), item.getString("name"),
     item.getString("chat"), item.getLong("created"), item.getBoolean("own"), item.getJSONObject("envelope"),
     if (item.has("media")) item.getString("media") else null)

@@ -27,7 +27,7 @@ class Document(val uri: Uri?, val name: String, val mime: String, val size: Long
                     val once: Boolean = false, val kind: String? = null) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
-data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null)
+data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null, val fx: MessageFx? = null)
 class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
 data class Screen(
@@ -184,7 +184,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val row = org.json.JSONObject().put("isOwn", true).put("e2ee", checkNotNull(item.envelope))
             val content = dir.decrypt(row, me, recovery)
             require(content.readable && content.card == null && content.media == null && content.once == null)
-            dir.encrypt(me, keys.approved(chat.id), content.text)
+            dir.encrypt(me, keys.approved(chat.id), content.text, fx = content.fx)
         }
         service.schedule(chat, item.id, due, item.revision, envelope)
         s.copy(scheduled = null, notice = if (due == 0L) "Schedule cancelled." else "Message rescheduled.")
@@ -202,7 +202,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val directory = if (due == 0L) recentDirectory?.takeIf { it.chat.id == chat.id && it.owner == owner() }
             ?: throw MessagingError("Refresh the chat first.") else service.directory(owner(), chat)
         val approved = keys.approved(chat.id)
-        val envelope = directory.encrypt(me, approved, text)
+        val envelope = directory.encrypt(me, approved, text, fx = draft.fx)
         if (envelope.toString().toByteArray().size > 65000) throw MessagingError("Message too large.")
         val id = java.util.UUID.randomUUID().toString()
         if (due == 0L) {
@@ -1048,6 +1048,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.value.copy(security = latest)
     }
 
+    fun styleDraft(chatId: String, value: MessageFx?) {
+        if (state.value.busy || state.value.selected?.id != chatId) return
+        drafts.update { map ->
+            val draft = map[chatId] ?: Draft()
+            map + (chatId to draft.copy(fx = value))
+        }
+    }
+
     fun editDraft(text: String, reply: String?) {
         val chat = state.value.selected ?: return
         if (state.value.busy) return
@@ -1092,7 +1100,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
-        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card)
+        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card, draft.fx)
         try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first) }
         catch (e: ApiFailure) { throw e }
         catch (_: java.io.IOException) { throw MessagingError("Send unconfirmed. Refresh before retrying.") }

@@ -18,6 +18,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
 import kotlinx.coroutines.*
 
 internal fun homeChats(rows: List<Chat>, input: String, view: String): List<Chat> {
@@ -115,6 +121,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         Box(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (s.account != null && !searching && view.isEmpty()) item(key = "status-updates") {
+                    StatusShortcut(model, enabled)
+                }
                 if (s.account == null) item { TextButton(model::refresh, enabled = !s.busy) { Text("Retry loading chats") } }
                 if (searching) item { TextButton({ section = "Search" }, enabled = enabled) { Text("Search messages") } }
                 else if (view.isNotEmpty()) item {
@@ -142,7 +151,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(enabled = enabled,
                         onClick = { model.open(chat) }, onLongClickLabel = "Manage chat", onLongClick = { options = chat.id })
                         .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(model, chat.name, chat.avatar, 44)
+                        PresenceAvatar(model, chat, sidebar)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -150,18 +159,23 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                     style = webText(15,22,FontWeight.SemiBold))
                                     if (chat.self) SelfBadge()
                                 }
-                                if (chat.timestamp > 0) Text(chatTime(chat.timestamp), color = subtle, style = webText(13,19,FontWeight.Medium))
+                                if (chat.timestamp > 0) Text(chatTime(chat.timestamp), color = if ((chat.marked || chat.unread > 0) && !chat.muted(now)) teal else subtle, style = webText(13,19,FontWeight.Medium))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val draft = drafts[chat.id]?.takeIf { it != Draft() }
+                                val draft = drafts[chat.id]?.takeIf { it.text.isNotBlank() || it.file != null || it.card != null || it.reply != null }
                                 val preview = if (draft == null) chat.preview.ifBlank { if (chat.self) "Private notes and files" else "" }
-                                    else "Draft · " + draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
-                                Text(preview, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium,
+                                    else draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
+                                Text(buildAnnotatedString {
+                                    if (draft == null) append(preview) else {
+                                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Draft · ") }
+                                        append(preview)
+                                    }
+                                }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium,
                                     color = if (night) subtle else Color(0xff4b5563))
                                 if (chat.muted(now)) Glyph(R.drawable.ic_belloff, "Muted", 14)
                                 if (chat.pinned) Box(Modifier.rotate(45f)) { Glyph(R.drawable.ic_pin, "Pinned", 14) }
                                 val marker = if (chat.muted(now)) subtle else Color(0xff0f766e)
-                                if (chat.unread > 0) Text(chat.unread.toString(), Modifier.background(marker, CircleShape).padding(8.dp,2.dp),
+                                if (chat.unread > 0) Text(if (chat.unread > 99) "99+" else chat.unread.toString(), Modifier.background(marker, CircleShape).padding(8.dp,2.dp),
                                     color = Color.White, style = webText(12,16,FontWeight.Bold))
                                 else if (chat.marked) Box(Modifier.size(12.dp).background(marker, CircleShape))
                                 Box {
@@ -347,15 +361,22 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
             val name = profile?.name ?: s.account?.name.orEmpty()
             Avatar(model, name, profile?.avatar.orEmpty(), 64, own = true)
             Column(Modifier.weight(1f)) {
-                Text(name, style = webType.titleLarge)
+                Text(name, style = webText(20,28,FontWeight.SemiBold))
                 profile?.about?.takeIf { it.isNotBlank() }?.let { Text(it, color = subtle) }
             }
             Glyph(R.drawable.ic_pencil, "Edit profile")
         }
+        SettingsHeading("Quick Settings")
+        SettingLink(R.drawable.ic_bell, "Message alerts", "Manage Android notifications", enabled) { model.notifications() }
+        if (s.account != null) key(s.account.id, s.server) {
+            QuickPreference(model, enabled, "enabled", "Read receipts",
+                "Let senders see when you read messages. Your unread counts still update when disabled.")
+            QuickPreference(model, enabled, "showPresence", "Show connection status",
+                "Allow chat contacts to see whether your app is connected. Typing and read receipts are separate.")
+        }
         SettingsHeading("Account")
         SettingLink(R.drawable.ic_user, "Profile", "Name, about, phone number", enabled, model::profile)
         SettingLink(R.drawable.ic_shield, "Privacy", "Profile photo, blocked contacts, devices, app lock", enabled, model::preferences)
-        SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts on Android", enabled) { model.notifications() }
         SettingsHeading("Chats")
         SettingLink(R.drawable.ic_search, "Local search", "Search messages on this phone", enabled) { section("Search") }
         SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled, model::calls)
@@ -394,5 +415,102 @@ private fun SettingLink(icon: Int, label: String, detail: String, enabled: Boole
             Text(detail, style = webType.bodyMedium, color = subtle)
         }
         Glyph(R.drawable.ic_chevronright)
+    }
+}
+
+@Composable
+internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, connected: Boolean? = null) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var online by remember(chat.id, chat.blocked) { mutableStateOf(false) }
+    if (connected == null && !chat.self && !chat.group && !chat.blocked) {
+        LaunchedEffect(chat.id, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    delay(500) // Avoid requests for rows scrolled past quickly.
+                    while (isActive) {
+                        online = withContext(Dispatchers.IO) {
+                            runCatching { model.callApi().connected(chat) }.getOrNull() == true
+                        }
+                        delay(30000)
+                    }
+                } finally { online = false }
+            }
+        }
+    }
+    Box {
+        Avatar(model, chat.name, chat.avatar, 44)
+        if ((connected ?: online) && !chat.blocked && !chat.group && !chat.self)
+            Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(14.dp)
+                .background(Color(0xff22c55e), CircleShape).border(2.dp, background, CircleShape))
+    }
+}
+
+@Composable
+private fun StatusShortcut(model: BlissModel, enabled: Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var count by remember { mutableIntStateOf(0) }
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                count = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val now = System.currentTimeMillis() / 1000
+                        activePeerCount(model.callApi().statuses(), now)
+                    }.getOrDefault(0)
+                }
+                delay(30000)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+        .clickable(enabled = enabled) { model.navigate(Page.Updates) }.padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Glyph(R.drawable.ic_circledashed, size = 24, color = if (count > 0) teal else subtle)
+            if (count > 0) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(teal, CircleShape))
+        }
+        Text("Status updates", Modifier.weight(1f), style = webType.labelLarge)
+        if (count > 0) Text("$count active", Modifier.background(selectedBg, CircleShape).padding(8.dp,2.dp),
+            style = webType.labelMedium, color = selectedInk)
+    }
+}
+
+
+@Composable
+private fun QuickPreference(model: BlissModel, enabled: Boolean, field: String, title: String, description: String) {
+    var value by remember { mutableStateOf<Boolean?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var request by remember { mutableIntStateOf(0) }
+    var pending by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(request) {
+        failed = false
+        val change = pending
+        try {
+            val service = model.callApi()
+            value = withContext(Dispatchers.IO) {
+                if (change != null) service.preference(field, change)
+                if (field == "enabled") service.receipts() else service.privacy().getBoolean("showPresence")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+            value = null
+        } finally {
+            pending = null
+        }
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 8.dp), color = edge)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = webType.titleMedium)
+            Text(description, style = webType.bodyMedium, color = subtle)
+        }
+        when {
+            failed -> TextButton({ request++ }) { Text("Retry") }
+            value == null -> Text("Loading…", color = subtle)
+            else -> Switch(pending ?: (value == true), { pending = it; request++ }, enabled = enabled && pending == null)
+        }
     }
 }

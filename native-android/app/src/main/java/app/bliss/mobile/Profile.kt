@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -75,7 +76,8 @@ internal fun profileJpeg(bytes: ByteArray): ByteArray {
 
 @Composable
 internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pending: ByteArray? = null, own: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
+    val fill = if (own) selectedBg else Color(if (night) 0xff042f2e else 0xffccfbf1)
+    val ink = if (own) selectedInk else Color(if (night) 0xff99f6e4 else 0xff115e59)
     var image by remember(path, pending) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(path, pending) {
         image = when {
@@ -84,12 +86,10 @@ internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pe
             else -> null
         }
     }
-    Box(Modifier.size(size.dp).clip(CircleShape).background(if (own) selectedBg else colors.surfaceVariant)
-        .border(1.dp, edge, CircleShape), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
         val photo = image
         if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-        else Text(initials(name), color = if (own) selectedInk else colors.onSurface,
-            style = when { size > 80 -> webType.headlineLarge; size <= 36 -> webType.labelMedium; else -> webType.bodyMedium })
+        else Glyph(R.drawable.ic_userround, name, size / 2, ink)
     }
 }
 

@@ -294,6 +294,8 @@ async function authenticated() {
     groupAdmin = admin;
     await settingsButton.click();
     await settings.getByRole("heading", {name:"2 members"}).waitFor();
+    // Measure the group dialog after its entrance transform has settled.
+    await settings.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
     await fits(settings, p);
     for (const name of ["Rename", "Add", "Promote", "Remove"]) {
       assert.equal(await settings.getByRole("button", {name, exact:true}).count(), admin ? 1 : 0, name);
