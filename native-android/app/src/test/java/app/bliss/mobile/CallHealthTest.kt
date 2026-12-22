@@ -6,6 +6,13 @@ import java.net.SocketTimeoutException
 import javax.net.ssl.SSLHandshakeException
 
 class CallHealthTest {
+    @Test fun callHistoryDistinguishesMissedFromUnanswered() {
+        val call = RecentCall("id", "chat", "Test", false, 1, "missed", false)
+        assertEquals("missed", call.displayOutcome())
+        assertEquals("unanswered", call.copy(outgoing = true).displayOutcome())
+        assertEquals("answered", call.copy(outgoing = true, outcome = "answered").displayOutcome())
+    }
+
     @Test fun failedSetupHasDeadline() {
         val link = CallHealth(100)
         assertEquals("Connecting…", link.label)

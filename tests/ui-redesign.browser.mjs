@@ -176,6 +176,11 @@ async function authenticated(reference = null) {
     const method=r.request().method(); const data=r.request().postDataJSON();
     const send=(body,status=200)=>r.fulfill({status,json:body});
     if(path==="/auth/get-session")return send(user);
+    if (reference?.panels && path === "/updates") return send([]);
+    if (reference?.panels && path === "/call-history") return send([
+      {id:"1",chat:direct.id,name:contact.name,started:1700000100,outcome:"missed",mode:"audio",outgoing:false},
+      {id:"2",chat:direct.id,name:contact.name,started:1700000000,outcome:"answered",mode:"video",outgoing:true},
+    ]);
     if(path==="/chats")return send([direct,group]);
     if(path==="/chats/1/devices")return send({encrypted:false,members:[{userId:user.id,name:user.name,me:true},{userId:contact.id,name:contact.name,me:false}],devices:[]});
     if(path==="/chats/1/messages" && method==="POST") {
@@ -214,6 +219,43 @@ async function authenticated(reference = null) {
   await p.goto(new URL("/chat",base).href);
   const row = p.getByText(contact.name,{exact:true});
   await row.waitFor();
+  if (reference?.panels) {
+    const button = name => p.getByRole("button",{name,exact:true});
+    const reset = async () => {
+      await p.goto(new URL("/chat",base).href);
+      await row.waitFor();
+    };
+    await button("Profile").click();
+    await button("Edit profile").waitFor();
+    await p.getByText(user.about,{exact:true}).waitFor();
+    await capture("profile");
+    await button("Edit profile").click();
+    await p.getByLabel("Display name",{exact:true}).waitFor();
+    await fits(button("Save changes"),p);
+    await capture("edit");
+    await reset();
+    await button("Settings").click();
+    await p.getByText("Quick Settings",{exact:true}).waitFor();
+    await p.getByText("Read receipts",{exact:true}).waitFor();
+    await capture("settings");
+    await p.getByText("Call history",{exact:true}).click();
+    await button("Call Fixture Contact again").nth(1).waitFor();
+    await capture("calls");
+    await reset();
+    await p.getByRole("button",{name:/Status updates/}).click();
+    await p.getByText("Active updates",{exact:true}).waitFor();
+    await p.getByText("No active updates.",{exact:true}).waitFor();
+    assert.ok(await button("Share status").isDisabled());
+    await capture("status");
+    await reset();
+    await p.getByText(group.name,{exact:true}).click();
+    await button("Group settings").click();
+    await p.getByRole("heading",{name:"2 members"}).waitFor();
+    await p.getByText("Fixture report",{exact:true}).waitFor();
+    await capture("group");
+    await p.context().close();
+    return;
+  }
   await capture("list");
   await row.click();
   await visibleMessageText(p,"First fixture message");
@@ -2524,10 +2566,11 @@ try {
     await preview({width:1024,height:576});
     await preview({width:390,height:640});
   }
-  if (process.env.BLISS_UI_PART === "android-reference") {
+  const panels = process.env.BLISS_UI_PART === "android-panels";
+  if (panels || process.env.BLISS_UI_PART === "android-reference") {
     assert.ok(screenshotDir, "Set BLISS_UI_SCREENSHOTS for Android comparison");
     for (const width of [390,360,320]) for (const theme of ["light","dark"]) {
-      await authenticated({viewport:{width,height:844},theme});
+      await authenticated({viewport:{width,height:844},theme,panels});
     }
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "fixture") await authenticated();

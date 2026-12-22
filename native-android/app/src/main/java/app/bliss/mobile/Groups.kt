@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,8 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 data class Member(val id: String, val name: String, val admin: Boolean, val self: Boolean, val avatar: String)
 
@@ -43,22 +40,11 @@ internal fun canManage(members: List<Member>, member: Member?, action: String): 
 
 @Composable
 private fun GroupDialog(title: String, busy: Boolean, close: () -> Unit, content: LazyListScope.() -> Unit) {
-    Dialog({ if (!busy) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.imePadding().padding(horizontal = 12.dp)) {
-            Surface(Modifier.widthIn(max = 512.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
-                shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.background,
-                border = BorderStroke(1.dp, edge)) {
-                LazyColumn(Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(title, Modifier.weight(1f), style = webType.titleLarge)
-                            Tool(R.drawable.ic_x, "Close", !busy, 16, 32, click = close)
-                        }
-                    }
-                    content()
-                }
-            }
+    PanelDialog(0, 0, { if (!busy) close() }) {
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(25.dp, 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { PanelHeading(title, !busy, close, centered = true) }
+            content()
         }
     }
 }
@@ -69,10 +55,10 @@ internal fun NewGroup(s: Screen, model: BlissModel, close: () -> Unit) {
     var addresses by remember { mutableStateOf("") }
     val emails = groupEmails(addresses)
     GroupDialog("New Group", s.busy, close) {
-        item { WebInput(name, "Group name", Modifier.fillMaxWidth(), !s.busy, height = 40, radius = 6) { name = it } }
+        item { WebInput(name, "Group name", Modifier.fillMaxWidth(), !s.busy, height = 40, radius = 6, font = 16) { name = it } }
         item {
             WebInput(addresses, "Registered emails, comma separated", Modifier.fillMaxWidth(),
-                !s.busy, KeyboardType.Email, 40, radius = 6) { addresses = it }
+                !s.busy, KeyboardType.Email, 40, radius = 6, font = 16) { addresses = it }
             Text("Add up to 99 other registered users. You will be the first admin.",
                 Modifier.padding(top = 8.dp), style = webType.bodySmall, color = subtle)
         }
@@ -126,22 +112,8 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
         if (me.admin) {
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (chat.avatar.isEmpty()) {
-                        Box(Modifier.size(136.dp).background(selectedBg, CircleShape)
-                            .border(4.dp, edge, CircleShape), contentAlignment = Alignment.Center) {
-                            Glyph(R.drawable.ic_user, size = 64, color = selectedInk)
-                        }
-                    } else Avatar(model, chat.name, chat.avatar, 136)
-                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(pickPhoto, enabled = !s.busy, shape = RoundedCornerShape(6.dp)) {
-                            Glyph(R.drawable.ic_camera, size = 16)
-                            Text(if (chat.avatar.isEmpty()) "Add photo" else "Change photo", Modifier.padding(start = 8.dp))
-                        }
-                        if (chat.avatar.isNotEmpty()) TextButton({ pending = GroupChange("photo") },
-                            enabled = !s.busy) { Text("Remove") }
-                    }
-                    Text("JPG, PNG or WebP · Up to 25 MiB", Modifier.padding(bottom = 12.dp),
-                        color = subtle, style = webType.bodySmall)
+                    Avatar(model, chat.name, chat.avatar, 112)
+                    PhotoActions(chat.avatar.isNotEmpty(), !s.busy, pickPhoto) { pending = GroupChange("photo") }
                 }
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,9 +126,9 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
                     style = webType.bodySmall, color = subtle)
             }
             items(reports, key = { "report-" + it.id }) { report ->
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                Column(Modifier.fillMaxWidth().background(if (night) MaterialTheme.colorScheme.surfaceVariant else Color(0xfff1f5f9), RoundedCornerShape(8.dp))
                     .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${report.reason} · ${report.author}", style = webType.titleSmall)
+                    Text("${report.reason} · ${report.author}", style = webType.bodyMedium.webLine())
                     if (report.created > 0) Text(localTime(report.created), color = subtle, style = webType.bodySmall)
                     Text(report.text, Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), style = webType.bodyMedium)
                     GroupActions {
@@ -171,7 +143,7 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
             item {
                 HorizontalDivider()
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WebInput(name, "Group name", Modifier.weight(1f), !s.busy, height = 40, radius = 6) { name = it }
+                    WebInput(name, "Group name", Modifier.weight(1f), !s.busy, height = 40, radius = 6, font = 16) { name = it }
                     Button({ model.group(chat, "rename", name) }, shape = RoundedCornerShape(6.dp),
                         enabled = !s.busy && validGroupName(name) && name.trim() != chat.name) { Text("Rename") }
                 }
@@ -180,7 +152,7 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WebInput(addresses, "Registered emails", Modifier.weight(1f), !s.busy && count < 100,
-                        KeyboardType.Email, 40, radius = 6) { addresses = it }
+                        KeyboardType.Email, 40, radius = 6, font = 16) { addresses = it }
                     Button({ model.group(chat, "add", emails = emails) },
                         enabled = !s.busy && validInvites(emails, count), shape = RoundedCornerShape(6.dp)) { Text("Add") }
                 }

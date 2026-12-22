@@ -162,70 +162,81 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
         }
     }
 
-    PanelTitle("Status updates", ::back, !busy) {
-        Tool(R.drawable.ic_refreshcw, "Refresh", !busy, 16) { refresh++ }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text("Share an encrypted text, photo or video for 24 hours. Posting replaces your previous status.",
-                style = webType.bodyMedium, color = subtle)
-        }
-        item {
-            val file = draft
-            if (file == null) {
-                OutlinedButton({ pick.launch(statusTypes.toTypedArray()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    enabled = !busy, shape = RoundedCornerShape(12.dp)) {
-                    Glyph(R.drawable.ic_imageplus, color = emerald)
-                    Text("Add photo or video", Modifier.weight(1f).padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurface)
-                }
-            } else {
-                StatusPreview(file, { if (!busy) draft = null })
-                TextButton({ draft = null }, enabled = !busy) { Text("Remove media") }
+    PanelDialog(8, 12, ::back) {
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(17.dp, 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                PanelHeading("Status updates", !busy, ::back)
+                Text("Share an encrypted text, photo or video for 24 hours. Posting replaces your previous status.",
+                    style = webType.bodyMedium.webLine(), color = subtle)
             }
-        }
-        item {
-            Text(if (draft == null) "Text update" else "Caption (optional)", style = webType.labelLarge)
-            OutlinedTextField(text, { if (validStatusText(it)) text = it },
-                Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 80.dp), enabled = !busy,
-                placeholder = { Text(if (draft == null) "What’s on your mind?" else "Add a caption…") },
-                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = edge), maxLines = 5)
-        }
-        item { AudiencePicker(contacts, chosen, busy) { chosen = it } }
-        item {
-            if (busy) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(stage)
-                if (!committing) TextButton({ if (!committing) operation?.cancel() }) { Text("Cancel") }
-            } else Button({ confirming = "share" }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
-                enabled = validAudience(audience) &&
-                chosen.size == audience.size && (draft != null || text.isNotBlank())) {
-                Glyph(R.drawable.ic_lock, size = 16, color = LocalContentColor.current)
-                Text("Share status", Modifier.padding(start = 8.dp))
-            }
-            if (notice.isNotEmpty()) Text(notice)
-        }
-        item {
-            HorizontalDivider()
-            Text("Active updates", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-            when {
-                unavailable -> Text("Updates unavailable. Refresh to retry.")
-                rows == null -> LinearProgressIndicator()
-                active.isEmpty() -> Text("No active updates.")
-            }
-        }
-        items(active, key = { it.key }) { row ->
-            Surface(onClick = { opened = row.key }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, edge), shape = RoundedCornerShape(12.dp), color = webCard) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(if (row.own) "My status" else row.name, style = MaterialTheme.typography.titleMedium)
-                    val until = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date((row.created + 86400) * 1000))
-                    Text((if (row.mediaId == null) "Text" else "Photo or video") + " · Expires $until")
+            item {
+                val file = draft
+                if (file == null) {
+                    OutlinedButton({ pick.launch(statusTypes.toTypedArray()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        enabled = !busy, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, edge),
+                        contentPadding = PaddingValues(horizontal = 16.dp)) {
+                        Glyph(R.drawable.ic_imageplus, size = 16, color = emerald)
+                        Text("Add photo or video", Modifier.weight(1f).padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+                    }
+                } else {
+                    StatusPreview(file, { if (!busy) draft = null })
+                    TextButton({ draft = null }, enabled = !busy) { Text("Remove media") }
                 }
             }
-        }
-        if (mine) item {
-            TextButton({ confirming = "delete" }, enabled = !busy) { Text("Delete my status", color = MaterialTheme.colorScheme.error) }
+            item {
+                Text(if (draft == null) "Text update" else "Caption (optional)", style = webType.labelLarge)
+                OutlinedTextField(text, { if (validStatusText(it)) text = it },
+                    Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 80.dp), enabled = !busy,
+                    placeholder = { Text(if (draft == null) "What’s on your mind?" else "Add a caption…", style = webType.bodyMedium, color = subtle) },
+                    textStyle = webType.bodyMedium, shape = RoundedCornerShape(6.dp),
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = edge), maxLines = 5)
+            }
+            if (draft != null || text.isNotBlank() || chosen.isNotEmpty()) item {
+                AudiencePicker(contacts, chosen, busy) { chosen = it }
+            }
+            item {
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(stage)
+                    if (!committing) TextButton({ if (!committing) operation?.cancel() }) { Text("Cancel") }
+                } else Button({ confirming = "share" }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = MaterialTheme.colorScheme.surface,
+                        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f),
+                        disabledContentColor = MaterialTheme.colorScheme.surface),
+                    enabled = validAudience(audience) &&
+                    chosen.size == audience.size && (draft != null || text.isNotBlank())) {
+                    Glyph(R.drawable.ic_lock, size = 16, color = LocalContentColor.current)
+                    Text("Share status", Modifier.padding(start = 8.dp))
+                }
+                if (notice.isNotEmpty()) Text(notice)
+            }
+            item {
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Active updates", Modifier.weight(1f), style = webType.titleSmall)
+                    Tool(R.drawable.ic_refreshcw, "Refresh", !busy, 16, 36) { refresh++ }
+                }
+                when {
+                    unavailable -> Text("Updates unavailable. Refresh to retry.")
+                    rows == null -> LinearProgressIndicator()
+                    active.isEmpty() -> Text("No active updates.", Modifier.padding(vertical = 4.dp), style = webType.bodyMedium.webLine(), color = subtle)
+                }
+            }
+            items(active, key = { it.key }) { row ->
+                Surface(onClick = { opened = row.key }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, edge), shape = RoundedCornerShape(12.dp), color = webCard) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(if (row.own) "My status" else row.name, style = MaterialTheme.typography.titleMedium)
+                        val until = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date((row.created + 86400) * 1000))
+                        Text((if (row.mediaId == null) "Text" else "Photo or video") + " · Expires $until")
+                    }
+                }
+            }
+            if (mine) item {
+                TextButton({ confirming = "delete" }, enabled = !busy) { Text("Delete my status", color = MaterialTheme.colorScheme.error) }
+            }
         }
     }
 

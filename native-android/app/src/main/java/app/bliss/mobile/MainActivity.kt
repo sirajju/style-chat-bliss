@@ -143,14 +143,16 @@ class MainActivity : ComponentActivity() {
                             if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
                                 DeliveryBar(screen, model)
                             when (screen.page) {
-                                Page.Chats -> ChatList(screen, model)
-                                Page.Calls -> CallsScreen(screen, model)
+                                Page.Chats, Page.Calls, Page.Updates -> {
+                                    ChatList(screen, model)
+                                    if (screen.page == Page.Calls) CallsScreen(screen, model)
+                                    if (screen.page == Page.Updates) UpdatesScreen(screen, model)
+                                }
                                 Page.Offline -> OfflineScreen(screen, model)
                                 Page.Stars -> StarsScreen(screen, model)
                                 Page.Settings -> SettingsScreen(screen, model, lock)
                                 Page.Profile -> ProfileScreen(screen, model)
                                 Page.Backup -> BackupScreen(screen, model)
-                                Page.Updates -> UpdatesScreen(screen, model)
                                 Page.History -> key(screen.selected?.id) { History(screen, model) }
                                 else -> Access(screen, model)
                             }

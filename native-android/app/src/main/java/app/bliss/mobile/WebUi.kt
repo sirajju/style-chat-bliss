@@ -106,7 +106,7 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
             Spacer(Modifier.width(12.dp))
         }
         val style = webText(font, if (font == 16) 24 else 20)
-        BasicTextField(value, change, Modifier.weight(1f).padding(vertical = 10.dp), enabled = enabled,
+        BasicTextField(value, change, Modifier.weight(1f).padding(vertical = if (height == 40) 8.dp else 10.dp), enabled = enabled,
             singleLine = true, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(keyboardType = type,
                 imeAction = if (search != null) ImeAction.Search else ImeAction.Default),
@@ -130,5 +130,29 @@ internal fun ActionButton(text: String, enabled: Boolean, action: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(actionBrush)
         .clickable(enabled = enabled, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
         Text(text, color = Color.White, style = webType.labelLarge)
+    }
+}
+
+// Keep the launching screen mounted so closing a sheet restores its scroll position.
+@Composable
+internal fun PanelDialog(inset: Int, radius: Int, close: () -> Unit, content: @Composable () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.imePadding().padding(horizontal = inset.dp)) {
+            Surface(Modifier.widthIn(max = 512.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
+                shape = RoundedCornerShape(radius.dp), color = MaterialTheme.colorScheme.background,
+                border = BorderStroke(1.dp, edge)) { content() }
+        }
+    }
+}
+
+@Composable
+internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, centered: Boolean = false) {
+    Box(Modifier.fillMaxWidth()) {
+        Text(title, Modifier.align(if (centered) Alignment.Center else Alignment.CenterStart)
+            .padding(start = if (centered) 24.dp else 0.dp, end = 24.dp),
+            style = webText(18, 20, FontWeight.Bold).webLine(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Tool(R.drawable.ic_x, "Close", enabled, 16, 32, modifier = Modifier.align(Alignment.CenterEnd)
+            .offset(x = 8.dp), click = close)
     }
 }
