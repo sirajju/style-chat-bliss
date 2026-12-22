@@ -9,6 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
@@ -98,7 +101,7 @@ internal fun fxSpan(id: String?): SpanStyle {
 }
 
 @Composable
-internal fun FxMenu(value: MessageFx?, close: () -> Unit, change: (MessageFx?) -> Unit) {
+internal fun FxMenu(value: MessageFx?, close: () -> Unit, preview: (String) -> Unit, change: (MessageFx?) -> Unit) {
     DropdownMenu(true, close, Modifier.width(352.dp).heightIn(max = 480.dp), shape = RoundedCornerShape(16.dp),
         containerColor = webCard, border = BorderStroke(1.dp, edge)) {
         Column(Modifier.padding(horizontal = 12.dp)) {
@@ -120,9 +123,10 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, change: (MessageFx?) -
                                 Column(Modifier.weight(1f).padding(2.dp).background(if (active) selectedBg else Color.Transparent, shape)
                                     .border(1.dp, if (active) emerald else Color.Transparent, shape)
                                     .clickable {
-                                        val next = id.takeUnless { active }
+                                        val next = id.takeUnless { styles && active }
                                         val fx = if (styles) MessageFx(next, value?.effect) else MessageFx(value?.style, next)
                                         change(fx.takeIf { it.style != null || it.effect != null })
+                                        if (!styles) preview(id)
                                     }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     if (styles) Text("Aa", style = webType.bodyLarge.merge(fxSpan(id)))
                                     else Text(choice.value.substringBefore(' '), style = webType.headlineSmall)
@@ -134,50 +138,145 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, change: (MessageFx?) -
                     }
                 }
             }
-            Text("Tap ✨ on a message to replay its effect.", Modifier.padding(vertical = 8.dp), color = subtle, style = webType.bodySmall)
+            Text("Tap an effect to preview. Tap ✨ to replay.", Modifier.padding(vertical = 8.dp), color = subtle, style = webType.bodySmall)
         }
     }
 }
 
 internal class PlaybackEffect(val id: String, val text: String)
 
+internal fun effectCount(id: String) = when (id) {
+    "confetti" -> 497
+    "popper" -> 300
+    "fireworks" -> 6
+    "balloons" -> 19
+    "kiss" -> 36
+    "stars", "emoji" -> 51
+    "petals" -> 31
+    "bubbles" -> 37
+    "snow" -> 262
+    "rain" -> 505
+    "lasers" -> 8
+    else -> 34
+}
+
+private val fxColors = listOf(0xfff43f5e, 0xfff59e0b, 0xfffacc15, 0xff22c55e,
+    0xff06b6d4, 0xff3b82f6, 0xffa855f7, 0xffec4899).map { Color(it) }
+
 @Composable
 internal fun EffectLayer(effect: PlaybackEffect, done: () -> Unit) = key(effect) {
     val progress = remember { Animatable(0f) }
+    val id = effect.id
     LaunchedEffect(effect) {
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) progress.animateTo(1f, tween(2400, easing = LinearEasing))
+        if (android.animation.ValueAnimator.areAnimatorsEnabled())
+            progress.animateTo(1f, tween(if (id in listOf("kiss", "lasers", "popper")) 2300 else 4300, easing = LinearEasing))
         done()
     }
-    val brush = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-    val icon = remember(effect) {
-        val first = effect.text.codePoints().filter { it in 0x1f300..0x1faff }.findFirst()
-        if (effect.id == "emoji" && first.isPresent) String(Character.toChars(first.asInt))
-        else sendEffects.getValue(effect.id).substringBefore(' ')
+    val brush = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+    } }
+    val symbols = remember(effect) {
+        when (id) {
+            "hearts" -> listOf("❤️","💖","💕","💗","💘")
+            "kiss" -> listOf("💋","😘","💕")
+            "stars" -> listOf("⭐","✨","🌟","💫")
+            "petals" -> listOf("🌸","🌺","🌷","💮")
+            "money" -> listOf("💸","💵","💰","🪙")
+            "emoji" -> listOf(String(Character.toChars(effect.text.codePoints()
+                .filter { it in 0x1f300..0x1faff || it in 0x2600..0x27bf }.findFirst().orElse(0x1f602))))
+            else -> listOf("🎉")
+        }
     }
     Canvas(Modifier.fillMaxSize()) {
+        val p = progress.value
+        val w = size.width
+        val h = size.height
         val canvas = drawContext.canvas.nativeCanvas
-        val rise = effect.id in listOf("hearts", "kiss", "balloons", "bubbles")
-        repeat(54) { i ->
-            val t = (progress.value * 1.6f - (i % 13) * .045f)
+        val count = effectCount(id)
+        if (id == "fireworks" || id == "lasers")
+            drawRect(Color(0xff020617).copy(alpha = .36f * sin(PI.toFloat() * p).coerceAtLeast(0f)))
+        fun glyph(s: String, x: Float, y: Float, px: Float, opacity: Float, angle: Float) {
+            brush.textSize = px
+            brush.alpha = (opacity * 255).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.rotate(angle, x, y)
+            canvas.drawText(s, x, y + px * .35f, brush)
+            canvas.restore()
+        }
+        repeat(count) { i ->
+            val t = when (id) {
+                "popper", "kiss", "lasers" -> p
+                "fireworks" -> p * 2.35f - i * .264f
+                "rain" -> p * 4.5f - i * 3.45f / count
+                else -> p * 1.94f - i * .92f / count
+            }
             if (t !in 0f..1f) return@repeat
-            val angle = i * 2.4f
-            val x = (i * .618f % 1f) * size.width + sin(t * 8 + i) * 14.dp.toPx()
-            val y = (if (rise) 1 - t else t) * (size.height + 120f) - 60f
-            val color = Color.hsv(i * 47f % 360, .75f, .98f, min(1f, (1 - t) * 5))
-            when (effect.id) {
-                "lasers" -> drawLine(color, Offset(size.width / 2, size.height), Offset(x, y), 2.dp.toPx())
-                "popper", "fireworks" -> {
-                    val radius = t * size.width * .6f
-                    drawCircle(color, 4.dp.toPx(), Offset(size.width / 2 + cos(angle) * radius,
-                        size.height * .45f + sin(angle) * radius + 110f * t * t))
+            val a = i * 2.4f
+            val seed = (i * .618034f + .32f) % 1f
+            val fade = min(1f, (1f - t) * 6)
+            val color = fxColors[i % fxColors.size].copy(alpha = fade)
+            val r = (i * 13 % 19 + 22).dp.toPx()
+            val x = seed * w + sin(t * 8 + i) * 24.dp.toPx()
+            val y = (h + 2 * r) * t - r
+            when (id) {
+                "lasers" -> {
+                    val origin = Offset(if (i % 2 == 0) 0f else w, h)
+                    val end = Offset(w * (.5f + .7f * sin(7 * t + i)), 0f)
+                    drawLine(color.copy(alpha = fade * .18f), origin, end, 11.dp.toPx())
+                    drawLine(color, origin, end, 2.dp.toPx())
                 }
-                "rain" -> drawLine(Color(0xff38bdf8), Offset(x,y), Offset(x - 4f, y + 26f), 3f)
-                "confetti" -> drawRect(color, Offset(x,y), androidx.compose.ui.geometry.Size(8.dp.toPx(), 4.dp.toPx()))
-                else -> {
-                    brush.textSize = (18 + i % 16).dp.toPx()
-                    brush.alpha = (color.alpha * 255).toInt()
-                    canvas.drawText(icon, x, y, brush)
+                "fireworks" -> {
+                    val cx = w * (.18f + seed * .64f)
+                    val cy = h * (.18f + (i % 3) * .13f)
+                    if (t < .35f) {
+                        val tip = Offset(cx, h - (h - cy) * (t / .35f))
+                        drawLine(color, tip, tip + Offset(0f, 32.dp.toPx()), 2.dp.toPx())
+                        drawCircle(Color.White, 3.dp.toPx(), tip)
+                    } else {
+                        val u = (t - .35f) / .65f
+                        repeat(72) { j ->
+                            val angle = j * 2.4f
+                            val radius = min(w,h) * (.22f + j % 7 * .034f) * (2*u - u*u)
+                            val ray = Offset(cos(angle), sin(angle)) * radius
+                            val center = Offset(cx, cy + u*u*h*.22f)
+                            drawLine(if (j % 4 == 0) Color.White.copy(alpha = fade) else color,
+                                center + ray * .9f, center + ray, 2.dp.toPx(), StrokeCap.Round)
+                        }
+                    }
                 }
+                "popper", "confetti" -> {
+                    val side = i % 2 == 0
+                    val point = if (id == "popper") {
+                        if (i < 2) glyph("🎉", if (side) r else w-r, h-r, 52.dp.toPx(), (1-3*t).coerceAtLeast(0f), if (side) 0f else -90f)
+                        val dx = w * (.1f + seed * 1.1f) * (1 - exp(-5*t))
+                        Offset(if (side) dx else w-dx, h * (.95f - (1.6f + i % 13 * .16f)*t + 3.1f*t*t))
+                    } else Offset(x, h * (.65f*t + .6f*t*t) - 18.dp.toPx())
+                    if (id == "popper" && i % 3 == 0) drawCircle(color, 3.dp.toPx(), point)
+                    else rotate(t * 750 + i, point) {
+                        drawRect(color, point, Size((6 + i%6).dp.toPx(), (2 + i%4).dp.toPx()))
+                    }
+                }
+                "rain" -> drawLine(Color(0xff60a5fa).copy(alpha = .78f*fade), Offset(x,y),
+                    Offset(x-3.dp.toPx(),y+(10+i%11).dp.toPx()), 1.6.dp.toPx())
+                "snow" -> drawCircle(Color(0xffdbeafe).copy(alpha = fade), (2+i%5).dp.toPx(), Offset(x,y))
+                "bubbles" -> {
+                    drawCircle(color.copy(alpha = .6f * fade), r*.65f, Offset(x,h-y), style = Stroke(2.dp.toPx()))
+                    drawCircle(Color.White.copy(alpha = fade), r*.1f, Offset(x-r*.23f,h-y-r*.29f))
+                }
+                "balloons" -> {
+                    val center = Offset(x, h-y)
+                    val string = Path().apply {
+                        moveTo(x, center.y + r)
+                        quadraticTo(x + r*.45f, center.y + r*1.7f, x - r*.1f, center.y + r*2.55f)
+                    }
+                    drawPath(string, Color.Gray.copy(alpha = fade), style = Stroke(1.dp.toPx()))
+                    drawOval(color, center-Offset(.85f*r,r), Size(1.7f*r,2*r))
+                    drawOval(Color.White.copy(alpha = .45f*fade), center-Offset(.45f*r,.66f*r), Size(.31f*r,.54f*r))
+                }
+                "kiss" -> glyph(symbols[i%3], w/2 + cos(a)*t*w*(.3f+seed*.6f),
+                    h/2 + sin(a)*h*.58f*t, r, fade, 80f*t*sin(a))
+                else -> glyph(symbols[i%symbols.size], if (id == "stars") x + (t-.5f)*w*.4f else x,
+                    if (id == "hearts") h-y else y, r, fade, sin(a + t*5)*26)
             }
         }
     }

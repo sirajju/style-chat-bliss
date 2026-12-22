@@ -152,7 +152,7 @@ private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean
 internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel, thumbnails: ChatThumbnails,
                          autoPhotos: Boolean, verify: () -> Unit, timer: () -> Unit, block: () -> Unit,
                          gallery: () -> Unit, close: () -> Unit) = key(chat.id, user) {
-    DetailSheet("Contact info", model, close, { it.contact(chat, user) }, full = true) { person ->
+    DetailSheet("Contact info", model, close, { model.contactDetails(it, chat, user) }, full = true) { person ->
         val shared = remember(s.entries, user) { sharedItems(s.entries, user) }
         var photo by remember { mutableStateOf(false) }
         if (photo) Dialog({ photo = false }) {
@@ -167,12 +167,27 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                         }
                         Column(Modifier.weight(1f)) {
                             Text(person.name, style = webText(24,32,FontWeight.Bold))
-                            if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error)
+                            if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(top = 8.dp).background(MaterialTheme.colorScheme.errorContainer,
+                                    CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = webType.labelMedium)
                             if (chat.group && !person.blocked) {
                                 val direct = s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self }
                                 if (direct != null) Row(Modifier.horizontalScroll(rememberScrollState())) {
                                     OutlinedButton({ close(); model.open(direct) }, enabled = !s.busy) { Text("Message") }
                                     Tool(R.drawable.ic_phone, "Call", !s.busy) { close(); model.requestCall(direct) }
+                                }
+                            }
+                        }
+                    }
+                    if (!chat.group && !chat.self && !chat.blocked && !person.blocked) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(false, true).forEach { video ->
+                                OutlinedButton({ close(); model.requestCall(chat, video) },
+                                    Modifier.weight(1f).heightIn(min = 44.dp), enabled = !s.busy,
+                                    shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(6.dp)) {
+                                    Glyph(if (video) R.drawable.ic_video else R.drawable.ic_phone, size = 18, color = teal)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (video) "Video" else "Voice", color = teal)
                                 }
                             }
                         }
@@ -280,7 +295,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
 
 @Composable
 internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, close: () -> Unit) = key(chat.id, row.id) {
-    DetailSheet("Message info", model, close, { it.messageInfo(chat, row) }) { info ->
+    DetailSheet("Message info", model, close, { model.receiptDetails(it, chat, row) }) { info ->
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text((if (chat.self) "Saved " else "Sent ") + localTime(info.sent), style = webType.bodyMedium, color = subtle)

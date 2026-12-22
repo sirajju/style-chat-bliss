@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N31 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
+The N32 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -31,6 +31,19 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N32 offline history
+
+Version 0.32-n32 enables offline history by default. Use a separate test account. While the app is open and unlocked it downloads the chat list, profile, privacy and notification preferences, chat avatars, direct contact profiles, group members and readable history. Watch the chat and message counts on the Chats screen. Each page of up to 100 messages commits with a resume position. Link the phone to read encrypted messages addressed to its key. Linking restarts the history scan. Cached data may be stale until refreshed.
+
+The app uses session-bound encrypted records in an app-private SQLite database. Android Keystore protects the database key. Message IDs and opaque indexes remain visible in the database. Eligible N31 copies migrate after connecting. The old limits of 32 chats, 500 rows and 256 MiB of media no longer apply. Downloads consume data and device storage. Opening a visual preview downloads the full encrypted file unless auto-preview is disabled. Other files are stored when downloaded. First sync does not fetch every attachment. Expiring, view-once, deleted, unreadable, system, legacy attachment, card and recovery-unlocked messages remain excluded. **Settings → Privacy → Offline history** disables future sync and removes stored copies. Signing out clears this session's library. Exports and private archives are separate.
+
+### Device checks
+
+- Interrupt the first sync, reopen Bliss, let the progress indicator finish, then restart in airplane mode with a valid session. Check the normal chat list, older pages in a chat with more than 500 messages, profile photos, direct contact details, privacy settings and a downloaded file. Compare an attachment never opened. Reconnect and check edits, deletion, sign-out and storage removal.
+- With server outbox support, a linked phone and a previously approved encrypted direct chat, try sending a text after a cold start offline. Confirm the clock changes to checks after delivery and that a device change prevents automatic submission. Calls, media uploads, group and self sends and server preference changes require connectivity.
+- Compare the conversation against the web client. Tap and long-press bubbles to reveal actions. Scroll to dismiss. Send a styled reply over a slow connection and check its position through acknowledgement and receipt changes. Select each of the 14 effects before sending and use the sparkle to replay. With system animations disabled effects are skipped.
+- Check incoming and active voice and video calls with large text, gesture and three-button navigation, portrait and landscape. Check Flip, audio route and End call. On exceptionally narrow windows scroll the control row horizontally. Check Voice and Video from a direct contact sheet.
+
 ## N31 chat continuity
 
 Version 0.31-n31 follows N30. The debug APK is intended for separate test accounts. For live checks use a linked phone and approved recipient devices. Never use real sensitive conversations for acceptance testing.
@@ -41,7 +54,7 @@ Version 0.31-n31 follows N30. The debug APK is intended for separate test accoun
 - Scroll down the conversation list, visit Settings, then go back. Check the list position and cached profile pictures. Open a chat and immediately go back while history loads. Check that a late response cannot reopen it. Verify your account name and YOU badge in the list and chat header. Scroll far up in a chat and jump to the newest message with the floating arrow. Check for a stable composer position, with and without the keyboard.
 - Enable **Settings → Privacy → Offline history** while connected. Open chats and download media. Restart in airplane mode with a valid session. Search by filename, open photos, play audio and video, and export a previously downloaded document. Compare a file that was never downloaded. Reconnect to refresh stale messages and deletions. Check local storage after removing a chat, disabling storage and signing out.
 
-Offline history keeps up to 500 eligible loaded messages in each of 32 recent chats, including groups. A shared 4 MiB row budget can reduce these limits. Authenticated attachment ciphertext uses up to 256 MiB in app-private storage. Least recently used files can be evicted. Metadata and file keys are in the session-bound Android Keystore-protected snapshot. Expiring, view-once, deleted, unreadable, system, legacy attachment, card and recovery-unlocked entries are excluded. The cache cannot import existing Android Files exports or recover media that was never downloaded. Local copies may be stale until the relevant chat refreshes.
+In N31, offline history kept up to 500 eligible loaded messages in each of 32 recent chats, including groups. A shared 4 MiB row budget can reduce these limits. Authenticated attachment ciphertext uses up to 256 MiB in app-private storage. Least recently used files can be evicted. Metadata and file keys are in the session-bound Android Keystore-protected snapshot. Expiring, view-once, deleted, unreadable, system, legacy attachment, card and recovery-unlocked entries are excluded. The cache cannot import existing Android Files exports or recover media that was never downloaded. Local copies may be stale until the relevant chat refreshes.
 
 ## N30 attachment review
 
@@ -348,7 +361,7 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 - **More → Chat appearance** in a conversation changes the wallpaper and bubble color for that account, server and chat on this phone.
 - The smile button opens emoji, generated emoji stickers, saved stickers and GIF search. Searches go to the server and its configured GIF provider. Downloaded stickers and GIFs are encrypted before sending. Search requires server GIF configuration.
 - Attach a supported photo or video to a direct chat with an empty caption and select **View once**. Confirming an open consumes the view on the server even if the download fails. The secure viewer closes when interrupted. It does not offer export, replay or forwarding. This uses the existing cross-client protocol. It cannot prevent external cameras or modified clients from copying content.
-- See [N31 offline storage and device checks](#n31-chat-continuity) for the current limits, privacy exclusions and controls.
+- See [N32 offline storage and device checks](#n32-offline-history) for the current limits, privacy exclusions and controls.
 
 ## Optional background alerts
 

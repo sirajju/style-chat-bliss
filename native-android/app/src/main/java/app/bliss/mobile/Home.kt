@@ -505,8 +505,7 @@ private fun QuickPreference(model: BlissModel, enabled: Boolean, field: String, 
         try {
             val service = model.callApi()
             value = withContext(Dispatchers.IO) {
-                if (change != null) service.preference(field, change)
-                if (field == "enabled") service.receipts() else service.privacy().getBoolean("showPresence")
+                model.quickPreference(service, field, change)
             }
         } catch (e: CancellationException) {
             throw e

@@ -176,21 +176,21 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
         Text("Manage exported files and ZIPs separately in Android Files.",
             style = MaterialTheme.typography.bodySmall)
         Toggle("Offline history", s.cacheEnabled, !s.busy, model::cacheEnabled)
-        Text("Save up to 500 recent messages per chat across 32 chats, including groups. Encrypted downloads use up to 256 MiB. Turning this off or signing out erases copies.",
+        Text("Save readable history, settings and downloaded media encrypted on this phone. Storage grows with usage. Turning this off or signing out erases copies.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         if (s.cacheEnabled) {
             var checked by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             var erase by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             Text("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes))
-            Text("Opening a chat saves its recent messages again while offline history is enabled.",
+            Text("Removed chats can sync again. Turn this off to prevent future downloads.",
                 style = MaterialTheme.typography.bodySmall)
             s.cached.forEach { chat ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) {
                     checked = if (chat.id in checked) checked - chat.id else checked + chat.id
                 }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(chat.id in checked, null, enabled = !s.busy)
-                    Text("${chat.name} · ${chat.entries.size} messages", Modifier.padding(start = 12.dp))
+                    Text("${chat.name} · ${chat.count} messages", Modifier.padding(start = 12.dp))
                 }
             }
             if (s.cached.isNotEmpty()) TextButton({
@@ -202,7 +202,7 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
                 val copies = s.cached.filter { it.id in erase }
                 AlertDialog(onDismissRequest = { erase = emptySet() },
                     title = { Text(if (copies.size == s.cached.size) "Clear all offline copies?" else "Remove selected copies?") },
-                    text = { Text("Remove ${copies.sumOf { it.entries.size }} saved texts from this phone? Server messages, private archives and exported files stay intact.") },
+                    text = { Text("Remove ${copies.sumOf { it.count }} saved texts from this phone? Server messages, private archives and exported files stay intact.") },
                     confirmButton = { TextButton({ model.forgetOffline(erase); erase = emptySet() },
                         enabled = !s.busy) { Text("Remove") } },
                     dismissButton = { TextButton({ erase = emptySet() }) { Text("Cancel") } })

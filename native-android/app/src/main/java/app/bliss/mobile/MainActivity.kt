@@ -116,6 +116,13 @@ class MainActivity : ComponentActivity() {
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer); alerts.foreground(null) }
             }
+            val syncEpoch by model.syncEpoch.collectAsStateWithLifecycle()
+            LaunchedEffect(screen.account, screen.server, lock.locked, screen.cacheEnabled, syncEpoch) {
+                val user = screen.account ?: return@LaunchedEffect
+                if (!lock.locked && screen.cacheEnabled) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    model.synchronize(user)
+                }
+            }
             LaunchedEffect(screen.account, screen.server, lock.locked) {
                 if (lock.locked) return@LaunchedEffect
                 val user = screen.account ?: return@LaunchedEffect
@@ -144,6 +151,7 @@ class MainActivity : ComponentActivity() {
                             if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TransferBar(screen, model)
+                            if (screen.page == Page.Chats) DownloadProgress(model)
                             if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
                                 DeliveryBar(screen, model)
                             when (screen.page) {
@@ -318,6 +326,7 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
         val sending by model.sendingMedia.collectAsStateWithLifecycle()
         if (screen.opening || sending) return
         val (label, percent) = progress
+        if (screen.page == Page.History && ticket == null && label.isBlank()) return
         if (ticket != null || label.isNotBlank()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (label.isBlank()) "Transferring…" else "$label · $percent%", Modifier.weight(1f),
@@ -337,5 +346,15 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
                     Text(if (request.draft == null) "Retry download" else "Retry send")
                 }
         }
+    }
+}
+
+@Composable
+private fun DownloadProgress(model: BlissModel) {
+    val sync by model.syncProgress.collectAsStateWithLifecycle()
+    sync?.let {
+        Text("Saving chats offline · ${it.completed}/${it.total} chats · ${it.messages} messages",
+            Modifier.padding(12.dp), style = webType.labelMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }

@@ -390,21 +390,22 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         failed = image == null
     }
     val bitmap = image
+    val width = if (sticker) 132.dp else 220.dp
+    val frame = Modifier.width(width).aspectRatio(if (sticker) 1f else 1.2f)
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
-        else Row(verticalAlignment = Alignment.CenterVertically) {
+        else Row(frame.background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
             CircularProgressIndicator(Modifier.size(24.dp))
             ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
         }
-        return false
+        return !failed
     }
-    val width = if (sticker) 132.dp else 220.dp
     val gesture = if (interactive) Modifier.combinedClickable(
         onClickLabel = if (file.video) "Play video" else "View photo", onClick = open,
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
-    Box(Modifier.width(width).aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceIn(.8f, 1.8f))
-        .then(gesture)) {
+    Box(frame.then(gesture)) {
         Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
         if (file.video) Text("▶", Modifier.align(Alignment.Center)

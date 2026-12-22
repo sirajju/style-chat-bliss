@@ -60,6 +60,7 @@ data class Security(val fingerprint: String, val number: String, val count: Int,
                     val approved: Boolean, val warning: String?, val linked: Boolean, val canApprove: Boolean)
 
 internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
+    val snapshot = data.toString()
     private val users = data.getJSONArray("members").rows { it.getString("userId") }
     private val devices = data.getJSONArray("devices").rows {
         Device(it.getString("id"), it.getString("userId"), it.getString("enc"), it.getString("sig"),
