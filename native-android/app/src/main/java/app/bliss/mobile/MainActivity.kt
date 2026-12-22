@@ -169,8 +169,14 @@ class MainActivity : ComponentActivity() {
                                 Page.Backup -> BackupScreen(screen, model)
                                 Page.History -> key(screen.selected?.id) {
                                     val enter = remember { MutableTransitionState(false).apply { targetState = true } }
-                                    AnimatedVisibility(enter, enter = slideInHorizontally(tween(210)) { it }) {
-                                        Column(Modifier.fillMaxSize()) { History(screen, model) }
+                                    // Keep the list underneath while the chat slides in, so no blank frame shows.
+                                    Box(Modifier.fillMaxSize()) {
+                                        if (!enter.isIdle) holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
+                                            ChatList(screen.copy(page = Page.Chats), model)
+                                        }
+                                        androidx.compose.animation.AnimatedVisibility(enter, enter = slideInHorizontally(tween(210)) { it }) {
+                                            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { History(screen, model) }
+                                        }
                                     }
                                 }
                                 else -> Access(screen, model)

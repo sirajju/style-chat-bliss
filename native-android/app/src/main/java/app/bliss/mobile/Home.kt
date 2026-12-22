@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
@@ -495,7 +496,10 @@ private fun StatusShortcut(model: BlissModel, enabled: Boolean) {
 
 @Composable
 private fun QuickPreference(model: BlissModel, enabled: Boolean, field: String, title: String, description: String) {
-    var value by remember { mutableStateOf<Boolean?>(null) }
+    // Start from the last known value so the switch doesn't flip when the server answers.
+    val store = LocalContext.current.getSharedPreferences("bliss-quick-settings", android.content.Context.MODE_PRIVATE)
+    val storeKey = (model.screen.value.account?.id ?: "") + ":" + field
+    var value by remember { mutableStateOf(if (store.contains(storeKey)) store.getBoolean(storeKey, false) else null) }
     var failed by remember { mutableStateOf(false) }
     var request by remember { mutableIntStateOf(0) }
     var pending by remember { mutableStateOf<Boolean?>(null) }
@@ -506,12 +510,12 @@ private fun QuickPreference(model: BlissModel, enabled: Boolean, field: String, 
             val service = model.callApi()
             value = withContext(Dispatchers.IO) {
                 model.quickPreference(service, field, change)
-            }
+            }.also { store.edit().putBoolean(storeKey, it).apply() }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             failed = true
-            value = null
+            if (!store.contains(storeKey)) value = null
         } finally {
             pending = null
         }
