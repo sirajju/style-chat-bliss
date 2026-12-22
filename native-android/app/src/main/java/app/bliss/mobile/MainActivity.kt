@@ -1,6 +1,10 @@
 package app.bliss.mobile
 
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.ComponentActivity
@@ -144,7 +148,9 @@ class MainActivity : ComponentActivity() {
                                 DeliveryBar(screen, model)
                             when (screen.page) {
                                 Page.Chats, Page.Calls, Page.Updates -> {
-                                    ChatList(screen, model)
+                                    holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
+                                        ChatList(screen, model)
+                                    }
                                     if (screen.page == Page.Calls) CallsScreen(screen, model)
                                     if (screen.page == Page.Updates) UpdatesScreen(screen, model)
                                 }
@@ -153,7 +159,12 @@ class MainActivity : ComponentActivity() {
                                 Page.Settings -> SettingsScreen(screen, model, lock)
                                 Page.Profile -> ProfileScreen(screen, model)
                                 Page.Backup -> BackupScreen(screen, model)
-                                Page.History -> key(screen.selected?.id) { History(screen, model) }
+                                Page.History -> key(screen.selected?.id) {
+                                    val enter = remember { MutableTransitionState(false).apply { targetState = true } }
+                                    AnimatedVisibility(enter, enter = slideInHorizontally(tween(210)) { it }) {
+                                        Column(Modifier.fillMaxSize()) { History(screen, model) }
+                                    }
+                                }
                                 else -> Access(screen, model)
                             }
                         }
@@ -304,6 +315,8 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
     val ticket = active
     val request = retry
     if (screen.busy) {
+        val sending by model.sendingMedia.collectAsStateWithLifecycle()
+        if (screen.opening || sending) return
         val (label, percent) = progress
         if (ticket != null || label.isNotBlank()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -43,7 +43,7 @@ internal fun <T> JSONArray.rows(map: (JSONObject) -> T) = List(length()) { map(g
 
 internal fun chatsFrom(json: String) = JSONArray(json).rows {
     val preview = if (!it.isNull("lastE2ee")) "Encrypted message" else it.optString("lastMessage")
-    Chat(it.getString("id"), if (it.optBoolean("self")) "Message yourself" else it.getString("name"),
+    Chat(it.getString("id"), it.getString("name"),
         preview, it.optLong("timestamp"), it.optInt("unreadCount"), it.optBoolean("pinned"),
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
@@ -636,12 +636,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         throw IOException("Interrupted attachment")
     }
 
-    internal fun download(chat: Chat, id: String, media: MediaInfo): ByteArray {
+    internal fun download(chat: Chat, id: String, media: MediaInfo, verified: (ByteArray) -> Unit = {}): ByteArray {
         require(id.toLong() > 0 && !media.once && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id)
             .addPathSegments("messages/$id/media").build()
         val bytes = try { controlled { attachmentBytes(url, media.cipherSize, it) } } finally { progress?.invoke("", 0) }
-        return try { media.open(bytes) }
+        return try { media.open(bytes).also { verified(bytes) } }
         catch (_: Exception) { throw MessagingError("Could not verify this attachment. Nothing was saved.") }
     }
 

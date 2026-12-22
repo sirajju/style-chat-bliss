@@ -173,24 +173,24 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
         if (archive > 0) TextButton({ model.backup() }, enabled = !s.busy) {
             Text("Manage private archive · " + android.text.format.Formatter.formatFileSize(context, archive))
         }
-        Text("Chat attachments open in memory. Manage exported files and ZIPs in Android Files.",
+        Text("Manage exported files and ZIPs separately in Android Files.",
             style = MaterialTheme.typography.bodySmall)
         Toggle("Offline history", s.cacheEnabled, !s.busy, model::cacheEnabled)
-        Text("Save up to 50 recent texts in each of 8 chats you open. Turning this off or signing out erases copies.",
+        Text("Save up to 500 recent messages per chat across 32 chats, including groups. Encrypted downloads use up to 256 MiB. Turning this off or signing out erases copies.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         if (s.cacheEnabled) {
             var checked by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             var erase by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             Text("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes))
-            Text("Opening a chat saves its recent texts again while offline history is enabled.",
+            Text("Opening a chat saves its recent messages again while offline history is enabled.",
                 style = MaterialTheme.typography.bodySmall)
             s.cached.forEach { chat ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) {
                     checked = if (chat.id in checked) checked - chat.id else checked + chat.id
                 }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(chat.id in checked, null, enabled = !s.busy)
-                    Text("${chat.name} · ${chat.entries.size} texts", Modifier.padding(start = 12.dp))
+                    Text("${chat.name} · ${chat.entries.size} messages", Modifier.padding(start = 12.dp))
                 }
             }
             if (s.cached.isNotEmpty()) TextButton({
