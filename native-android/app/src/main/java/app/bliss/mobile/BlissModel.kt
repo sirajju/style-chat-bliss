@@ -24,7 +24,7 @@ import javax.net.ssl.SSLException
 enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Backup, Profile, Settings, Stars, Calls, Offline }
 
 class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
-                    val once: Boolean = false, val kind: String? = null) {
+                    val once: Boolean = false, val kind: String? = null, val recording: Boolean = false) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
 internal fun Document.forViewOnce(chat: Chat, text: String): Document {
@@ -584,7 +584,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun voice(chat: String, bytes: ByteArray) {
         if (state.value.selected?.id != chat || state.value.busy) return
-        val voice = Document(null, "Voice message.m4a", "audio/mp4", bytes.size.toLong(), bytes)
+        val voice = Document(null, "Voice message.m4a", "audio/mp4", bytes.size.toLong(), bytes, recording = true)
         drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = voice)) }
     }
 
@@ -884,6 +884,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         } finally {
             photo.delete()
         }
+    }
+
+    internal fun saveMessageText(chat: String, id: String, uri: Uri) = runRequest {
+        val current = state.value
+        val row = current.entries.singleOrNull { it.id == id }
+        if (current.selected?.id != chat || row?.canExportText != true || uri.scheme != "content")
+            throw MessagingError("Message is no longer available to save.")
+        checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(row.text.toByteArray()) }
+        current.copy(notice = "Saved an unencrypted text copy.")
     }
 
     fun removeFile() {

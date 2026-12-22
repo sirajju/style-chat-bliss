@@ -319,6 +319,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             it.getString("mode") == "video", it.getLong("started"), it.getString("outcome"), it.getBoolean("outgoing"))
     }
 
+    internal fun reactionSticker(key: String): ByteArray {
+        require(key.matches(Regex("[0-9a-f]{20}")))
+        val url = origin.newBuilder().addPathSegments("api/reaction-stickers").addPathSegment(key).build()
+        return binary(url, null, 1 shl 20)
+    }
+
     internal fun stickers(): List<String> {
         val ids = JSONArray(request("stickers"))
         return List(ids.length()) { ids.getString(it) }.filter { it.matches(Regex("[a-f0-9]{32}")) }

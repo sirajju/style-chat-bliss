@@ -7,7 +7,8 @@ const base = new URL(process.env.BLISS_UI_URL || "http://127.0.0.1:4183");
 assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname), "Use an isolated loopback server only");
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}),
-  args: ["--no-sandbox", "--disable-gpu"],
+  args: ["--no-sandbox", "--disable-gpu", ...(process.env.BLISS_UI_PART === "android-interactions"
+    ? ["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"] : [])],
 });
 const screenshotDir = process.env.BLISS_UI_SCREENSHOTS;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -259,6 +260,45 @@ async function authenticated(reference = null) {
   await capture("list");
   await row.click();
   await visibleMessageText(p,"First fixture message");
+  if (reference?.interactions) {
+    const button = name => p.getByRole("button",{name,exact:true});
+    const first = p.locator('[data-message="10"]');
+    const openActions = async () => {
+      await first.getByRole("button",{name:"Message actions"}).click();
+      await item(p,"Reply").waitFor();
+    };
+    await openActions();
+    await capture("message");
+    await fits(p.getByRole("menu"),p);
+    await item(p,"Reply").click();
+    await button("Cancel reply").waitFor();
+    await capture("reply");
+    await button("Cancel reply").click();
+    await first.getByRole("button",{name:"React",exact:true}).click();
+    await button("More reactions").waitFor();
+    await capture("reactions");
+    await button("More reactions").click();
+    await button("React with 🔥").waitFor();
+    await capture("expanded");
+    await p.keyboard.press("Escape");
+    await openActions();
+    await item(p,"Forward").click();
+    await p.getByRole("heading",{name:"Forward message"}).waitFor();
+    await capture("forward");
+    await p.keyboard.press("Escape");
+    await button("Record voice message").click();
+    await button("Stop").waitFor();
+    await capture("record");
+    await button("Discard").click();
+    await button("Attach file").click();
+    const chooser = p.waitForEvent("filechooser");
+    await button("Photos & Videos").click();
+    await (await chooser).setFiles({name:"sample.png",mimeType:"image/png",buffer:brightPng});
+    await p.getByRole("heading",{name:"Preview attachments"}).waitFor();
+    await capture("preview");
+    await p.context().close();
+    return;
+  }
   if (reference?.actions) {
     const button = name => p.getByRole("button",{name,exact:true});
     await button("Attach file").click();
@@ -2601,10 +2641,11 @@ try {
   }
   const panels = process.env.BLISS_UI_PART === "android-panels";
   const actions = process.env.BLISS_UI_PART === "android-actions";
-  if (actions || panels || process.env.BLISS_UI_PART === "android-reference") {
+  const interactions = process.env.BLISS_UI_PART === "android-interactions";
+  if (interactions || actions || panels || process.env.BLISS_UI_PART === "android-reference") {
     assert.ok(screenshotDir, "Set BLISS_UI_SCREENSHOTS for Android comparison");
     for (const width of [390,360,320]) for (const theme of ["light","dark"]) {
-      await authenticated({viewport:{width,height:844},theme,panels,actions});
+      await authenticated({viewport:{width,height:844},theme,panels,actions,interactions});
     }
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "fixture") await authenticated();

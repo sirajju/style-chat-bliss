@@ -130,6 +130,12 @@ internal fun History(s: Screen, model: BlissModel) {
         saving = null
         if (uri != null && id != null) model.fetchMedia(chat.id, id, uri)
     }
+    var savingText by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    val saveText = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val id = savingText
+        savingText = null
+        if (uri != null && id != null) model.saveMessageText(chat.id, id, uri)
+    }
     var review by remember(chat.id, sec?.fingerprint) { mutableStateOf(false) }
     var selected by remember(chat.id) { mutableStateOf(setOf<String>()) }
     var action by remember(chat.id) { mutableStateOf("") }
@@ -201,6 +207,27 @@ internal fun History(s: Screen, model: BlissModel) {
         filter = ""
         model.editDraft(draft.text, entry.id)
         focusReply = true
+    }
+    fun chooseMessage(entry: Entry, command: String) {
+        if (s.busy) return
+        if (s.preview != null && command != "save") model.closePreview()
+        when (command) {
+            "reply" -> beginReply(entry)
+            "star" -> model.toggleStar(chat, entry)
+            "save" -> if (entry.category != null) {
+                saving = entry.id
+                save.launch(checkNotNull(entry.media).name)
+            } else if (entry.canExportText) {
+                savingText = entry.id
+                saveText.launch("message.txt")
+            }
+            else -> {
+                picking = command == "select"
+                selected = setOf(entry.id)
+                action = if (picking) "" else command
+                focus.clearFocus()
+            }
+        }
     }
     LaunchedEffect(selection.isNotEmpty(), draft.text.isEmpty(), ready) {
         if (selection.isNotEmpty()) focus.clearFocus()
@@ -491,6 +518,13 @@ internal fun History(s: Screen, model: BlissModel) {
         if (row == null) LaunchedEffect(shown.id) { model.closePreview() }
         else if (shown.bitmap != null || row.media?.video == true)
             MediaViewer(row, shown, galleryItems(if (largest) displayed else results, now), s.busy, { TransferBar(s, model) },
+                sender = if (row.own) "You" else row.author.ifBlank { chat.name },
+                actions = {
+                    MessageOptions(row, chat, !s.busy, ready && row.readable && draft.file?.once != true,
+                        sec?.linked == true && row.canForward, reminders.any { it.message == row.id }, ready,
+                        inViewer = true) { chooseMessage(row, it) }
+                },
+                download = { chooseMessage(row, "save") },
                 open = { model.fetchMedia(chat.id, it.id) },
                 close = {
                     if (s.busy) {
@@ -579,10 +613,17 @@ internal fun History(s: Screen, model: BlissModel) {
                                 if (played.add(entry.id) && System.currentTimeMillis() / 1000 - entry.timestamp in 0L..44L)
                                     effect = PlaybackEffect(fx, entry.text)
                             }
-                            MessageRow(entry, groupedWith(before, entry), quoted, entry.id in selected, s.busy, palette, search.orEmpty(),
+                            MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, s.busy, palette, search.orEmpty(),
                                 selecting = selecting, showActions = (!selecting || picking) && !entry.deleted && !entry.system,
+                                options = {
+                                    MessageOptions(entry, chat, !s.busy && !selecting,
+                                        ready && entry.readable && draft.file?.once != true, sec?.linked == true && entry.canForward,
+                                        reminders.any { it.message == entry.id }, ready) { command ->
+                                        chooseMessage(entry, command)
+                                    }
+                                },
                                 react = if (!ready || !entry.readable) null else { emoji ->
-                                    model.react(entry.id, if (entry.reactions.any { it.mine && it.emoji == emoji }) "" else emoji)
+                                    model.react(entry.id, reactionValue(entry.reactions, emoji))
                                 },
                                 author = { if (chat.group && s.members.any { !it.self && it.id == entry.authorId }) contact = entry.authorId },
                                 replay = { if (fx != null) effect = PlaybackEffect(fx, entry.text) },
@@ -631,7 +672,7 @@ internal fun History(s: Screen, model: BlissModel) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (active.readable && draft.file?.once != true)
                     TextButton({ beginReply(active) }, enabled = !s.busy) { Text("Reply") }
-                listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                quickReactions.forEach { emoji ->
                     val mine = active.reactions.any { it.emoji == emoji && it.mine }
                     TextButton({
                         selected = emptySet()
@@ -645,19 +686,21 @@ internal fun History(s: Screen, model: BlissModel) {
         }
         if (selecting && !picking) return@Column
         if (draft.reply != null && ready) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                .background(colors.surfaceVariant, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (reply?.own == true) "You" else reply?.author?.ifBlank { chat.name } ?: chat.name,
-                        style = MaterialTheme.typography.labelLarge, color = colors.primary, maxLines = 1)
-                    Text(reply?.label ?: "Original unavailable", maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton({ model.editDraft(draft.text, null) }) { Text("Cancel reply") }
+            HorizontalDivider(color = edge)
+            Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                QuotePreview(reply?.label ?: "Original unavailable", Modifier.weight(1f),
+                    if (reply?.own == true) "You" else reply?.author?.ifBlank { chat.name } ?: chat.name)
+                Tool(R.drawable.ic_x, "Cancel reply", !s.busy, 16, color = colors.onSurface) { model.editDraft(draft.text, null) }
             }
         }
-        if (ready && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model)
+        if (ready && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model, s.notice,
+            draft.card == null && (draft.reply == null || reply != null)) {
+            activity.edited(false)
+            picking = false
+            selected = emptySet()
+            model.send()
+        }
         if (ready) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
         val byteLimit = if (draft.file == null && draft.card == null) 16000 else 2048
         val byteCount = draft.text.trim().toByteArray().size
@@ -683,65 +726,68 @@ internal fun History(s: Screen, model: BlissModel) {
                         Tool(R.drawable.ic_x, "Remove style and effect", !s.busy, 16, 32) { model.styleDraft(chat.id, null) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val plain = draft.file == null && draft.card == null
-                    if (plain) Box {
-                        Tool(R.drawable.ic_paperclip, "Attach file", !s.busy, 16, 36, colors.onSurface) { attaching = true }
-                        if (attaching && !s.busy) AttachPicker(camera,
-                            if (!chat.group && !chat.self && draft.text.isBlank()) {
-                                { oncePicker.launch(arrayOf("image/*", "video/*")) }
-                            } else null, { cardPicker = it }, { picker.launch(it) }) {
-                            attaching = false
-                        }
-                    }
-                    if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", !s.busy, 16, 36, colors.onSurface) {
-                        expressionTab = 1
-                        expressions = true
-                    }
-                    LaunchedEffect(focusReply, s.busy) {
-                        if (focusReply && !s.busy) {
-                            composer.requestFocus()
-                            focusReply = false
-                        }
-                    }
-                    Box(Modifier.weight(1f).heightIn(min = 40.dp).background(colors.background, RoundedCornerShape(12.dp))) {
-                        androidx.compose.foundation.text.BasicTextField(draft.text, {
-                            model.editDraft(it, draft.reply)
-                            activity.edited(it.isNotBlank())
-                        }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
-                            .padding(start = 12.dp, end = if (plain) 72.dp else 12.dp, top = 8.dp, bottom = 8.dp),
-                            enabled = !s.busy && draft.file?.once != true, maxLines = 7,
-                            textStyle = webType.bodyLarge.copy(color = colors.onSurface),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
-                            decorationBox = { field ->
-                                if (draft.text.isEmpty()) Text(when {
-                                    plain -> "Type a message..."
-                                    draft.file?.once == true -> "View once"
-                                    else -> "Caption"
-                                }, maxLines = 3, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
-                                field()
-                            })
-                        if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Box {
-                                Tool(R.drawable.ic_sparkles, "Text style and effects", !s.busy, 18, 28,
-                                    if (draft.fx != null) Color(0xffd97706) else subtle) { fxOpen = true }
-                                if (fxOpen) FxMenu(draft.fx, { fxOpen = false }) { model.styleDraft(chat.id, it) }
+                VoiceComposer(!s.busy && draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null,
+                    { model.voice(chat.id, it) }) { microphone ->
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val plain = draft.file == null && draft.card == null
+                        if (plain) Box {
+                            Tool(R.drawable.ic_paperclip, "Attach file", !s.busy, 16, 36, colors.onSurface) { attaching = true }
+                            if (attaching && !s.busy) AttachPicker(camera,
+                                if (!chat.group && !chat.self && draft.text.isBlank()) {
+                                    { oncePicker.launch(arrayOf("image/*", "video/*")) }
+                                } else null, { cardPicker = it }, { picker.launch(it) }) {
+                                attaching = false
                             }
-                            Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28, colors.onSurface) { expressionTab = 0; expressions = true }
                         }
-                    }
-                    if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
-                        VoiceButton(!s.busy) { model.voice(chat.id, it) }
-                    else Tool(R.drawable.ic_send, "Send", enabled = !s.busy && !invalid &&
-                        (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
-                        size = 16, color = Color.White,
-                        modifier = Modifier.background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
-                        activity.edited(false)
-                        picking = false
-                        selected = emptySet()
-                        model.send()
+                        if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", !s.busy, 16, 36, colors.onSurface) {
+                            expressionTab = 1
+                            expressions = true
+                        }
+                        LaunchedEffect(focusReply, s.busy) {
+                            if (focusReply && !s.busy) {
+                                composer.requestFocus()
+                                focusReply = false
+                            }
+                        }
+                        Box(Modifier.weight(1f).heightIn(min = 40.dp).background(colors.background, RoundedCornerShape(12.dp))) {
+                            androidx.compose.foundation.text.BasicTextField(draft.text, {
+                                model.editDraft(it, draft.reply)
+                                activity.edited(it.isNotBlank())
+                            }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
+                                .padding(start = 12.dp, end = if (plain) 72.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                                enabled = !s.busy && draft.file?.once != true, maxLines = 7,
+                                textStyle = webType.bodyLarge.copy(color = colors.onSurface),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
+                                decorationBox = { field ->
+                                    if (draft.text.isEmpty()) Text(when {
+                                        plain -> "Type a message..."
+                                        draft.file?.once == true -> "View once"
+                                        else -> "Caption"
+                                    }, maxLines = 3, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
+                                    field()
+                                })
+                            if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box {
+                                    Tool(R.drawable.ic_sparkles, "Text style and effects", !s.busy, 18, 28,
+                                        if (draft.fx != null) Color(0xffd97706) else subtle) { fxOpen = true }
+                                    if (fxOpen) FxMenu(draft.fx, { fxOpen = false }) { model.styleDraft(chat.id, it) }
+                                }
+                                Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28, colors.onSurface) { expressionTab = 0; expressions = true }
+                            }
+                        }
+                        if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
+                            microphone()
+                        else Tool(R.drawable.ic_send, "Send", enabled = !s.busy && !invalid &&
+                            (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
+                            size = 16, color = Color.White,
+                            modifier = Modifier.background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
+                            activity.edited(false)
+                            picking = false
+                            selected = emptySet()
+                            model.send()
+                        }
                     }
                 }
             }
@@ -775,8 +821,8 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageRow(entry: Entry, grouped: Boolean, quoted: String?, selected: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
+private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, busy: Boolean,
+                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outgoing = entry.own && !entry.system
     val selectable = selecting && !entry.system && !entry.deleted
@@ -790,7 +836,7 @@ private fun MessageRow(entry: Entry, grouped: Boolean, quoted: String?, selected
             }) {
             val actionWidth = if (showActions) (if (react == null) 32.dp else 64.dp) else 0.dp
             Row(if (selectable) Modifier.clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Top) {
-                if (showActions && outgoing) BubbleActions(busy, react, toggle, outgoing)
+                if (showActions && outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
                 Surface(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .96f - actionWidth - if (showActions) 8.dp else 0.dp),
                     shape = bubbleShape(outgoing, grouped || entry.system),
                     border = BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
@@ -858,13 +904,11 @@ private fun MessageRow(entry: Entry, grouped: Boolean, quoted: String?, selected
                         entry.fx?.effect?.let { id ->
                             Tool(R.drawable.ic_sparkles, "Replay " + sendEffects[id], !busy, 16, 28, color = teal, click = replay)
                         }
-                        if (entry.reactions.isNotEmpty()) Text(entry.reactions.joinToString("  ") {
-                            it.emoji + if (it.count > 1) " ${it.count}" else ""
-                        }, style = MaterialTheme.typography.bodySmall)
+                        if (entry.reactions.isNotEmpty()) ReactionChips(entry, model, if (busy || selecting) null else react)
                     }
                 }
 
-                if (showActions && !outgoing) BubbleActions(busy, react, toggle, outgoing)
+                if (showActions && !outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
             }
         }
         if (selectable) Box(Modifier.matchParentSize().semantics { this.selected = selected; contentDescription = entry.label }
@@ -880,23 +924,15 @@ private fun MessageRow(entry: Entry, grouped: Boolean, quoted: String?, selected
 }
 
 @Composable
-private fun BubbleActions(busy: Boolean, react: ((String) -> Unit)?, select: () -> Unit, outgoing: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    if (outgoing) Tool(R.drawable.ic_ellipsisvertical, "Message actions", !busy, 16, 24, click = select)
+private fun BubbleActions(entry: Entry, model: BlissModel, busy: Boolean, react: ((String) -> Unit)?,
+                          options: @Composable () -> Unit, outgoing: Boolean) {
+    if (outgoing) options()
     Spacer(Modifier.width(8.dp))
-    if (react != null) Box {
-        Tool(R.drawable.ic_smileplus, "React", !busy, 16, 24) { open = true }
-        DropdownMenu(open, { open = false }, shape = CircleShape, containerColor = webCard) {
-            Row(Modifier.padding(horizontal = 6.dp)) {
-                listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
-                    Text(emoji, Modifier.clickable(enabled = !busy) { open = false; react(emoji) }.padding(7.dp),
-                        style = webType.titleLarge)
-                }
-            }
-        }
+    if (react != null) {
+        ReactionButton(entry, model, !busy, react)
+        Spacer(Modifier.width(8.dp))
     }
-    if (react != null) Spacer(Modifier.width(8.dp))
-    if (!outgoing) Tool(R.drawable.ic_ellipsisvertical, "Message actions", !busy, 16, 24, click = select)
+    if (!outgoing) options()
 }
 
 internal fun chatMenuWidth(screenWidth: Int) = (screenWidth - 152).coerceIn(168, 320)

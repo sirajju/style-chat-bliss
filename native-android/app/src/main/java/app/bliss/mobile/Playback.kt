@@ -11,7 +11,12 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -174,9 +179,11 @@ private class VoiceCapture(private val recorder: MediaRecorder, private val data
 }
 
 @Composable
-internal fun VoiceButton(enabled: Boolean, onDraft: (ByteArray) -> Unit) {
+internal fun VoiceComposer(enabled: Boolean, onDraft: (ByteArray) -> Unit,
+                           content: @Composable (@Composable () -> Unit) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestDraft by rememberUpdatedState(onDraft)
     var capture by remember { mutableStateOf<VoiceCapture?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var seconds by remember { mutableIntStateOf(0) }
@@ -193,7 +200,7 @@ internal fun VoiceButton(enabled: Boolean, onDraft: (ByteArray) -> Unit) {
     fun finish() {
         val active = capture ?: return
         capture = null
-        try { onDraft(active.finish()) }
+        try { latestDraft(active.finish()) }
         catch (_: Exception) { error = "Could not finish recording. Try a longer message." }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -204,22 +211,49 @@ internal fun VoiceButton(enabled: Boolean, onDraft: (ByteArray) -> Unit) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); cancel() }
     }
-    Tool(R.drawable.ic_mic, "Record voice message", enabled, 16, 36, MaterialTheme.colorScheme.onSurface) {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            start() else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-    if (capture != null) {
-        LaunchedEffect(capture) {
+    val recording = capture
+    if (recording == null) {
+        content {
+            Tool(R.drawable.ic_mic, "Record voice message", enabled, 16, 36, MaterialTheme.colorScheme.onSurface) {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    start() else permission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    } else {
+        BackHandler { cancel() }
+        LaunchedEffect(recording) {
             while (seconds < 300) { delay(1000); seconds++ }
             finish()
         }
-        AlertDialog(onDismissRequest = ::cancel, title = { Text("Recording · ${clock(seconds)}") },
-            text = { Text("Stop to attach this voice message. Leaving the app discards the recording.") },
-            confirmButton = { Button(::finish, enabled = seconds > 0) { Text("Stop") } },
-            dismissButton = { TextButton(::cancel) { Text("Discard") } })
+        RecordingBar(seconds, ::finish, ::cancel)
     }
     error?.let { message ->
         AlertDialog(onDismissRequest = { error = null }, text = { Text(message) },
             confirmButton = { TextButton({ error = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+internal fun RecordingBar(seconds: Int, stop: () -> Unit, discard: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tool(R.drawable.ic_paperclip, "Attach file", false, 16, 36) {}
+            Text("Type a message...", Modifier.weight(1f).padding(start = 12.dp),
+                color = subtle.copy(alpha = .55f), maxLines = 1)
+            Glyph(R.drawable.ic_sparkles, size = 16)
+            Glyph(R.drawable.ic_smile, size = 16)
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_mic, size = 16, color = Color(0xffef4444))
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f),
+            RoundedCornerShape(12.dp)).border(1.dp, edge, RoundedCornerShape(12.dp)).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Recording · ${seconds}s / 300s", Modifier.weight(1f), style = webType.bodyMedium.webLine())
+            OutlinedButton(stop, enabled = seconds > 0, shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Stop") }
+            TextButton(discard, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Discard") }
+        }
     }
 }

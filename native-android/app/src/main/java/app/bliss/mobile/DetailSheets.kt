@@ -2,6 +2,8 @@ package app.bliss.mobile
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -369,41 +371,58 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
         }
         return
     }
-    AlertDialog(onDismissRequest = { close(false) }, title = { Text("Forward to") },
-        text = {
-            Column {
-                if (changed) Text("Selection changed. Select messages again.", color = MaterialTheme.colorScheme.error)
-                else Text(if (original.size == 1) original.first().text.ifBlank { original.first().media?.name.orEmpty() }
-                    else "${original.size} messages · ${original.count { it.media != null }} attachments",
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                OutlinedTextField(query, { query = it }, label = { Text("Find a chat") }, singleLine = true)
-                if (targets.isEmpty()) Text("No matching chats or groups.")
-                LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                    items(targets, key = { it.id }) { other ->
-                        Row(Modifier.fillMaxWidth().clickable { targetId = other.id }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(model, other.name, other.avatar, 36)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(other.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (other.group) Text("Group", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary)
-                            }
-                            RadioButton(targetId == other.id, onClick = null)
+    PanelDialog(0, 16, { close(false) }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(25.dp, 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PanelHeading("Forward message", true, { close(false) }, centered = true)
+            if (changed) Text("Selection changed. Select messages again.", color = MaterialTheme.colorScheme.error)
+            else QuotePreview(if (original.size == 1) original.first().text.ifBlank { original.first().media?.name.orEmpty() }
+                else "${original.size} messages", Modifier.fillMaxWidth())
+            WebInput(query, "Search conversations", Modifier.fillMaxWidth(), icon = R.drawable.ic_search, height = 40, font = 16) {
+                query = it
+                targetId = ""
+            }
+            if (targets.isEmpty()) Text("No matching chats or groups.", style = webType.bodyMedium, color = subtle)
+            LazyColumn(Modifier.heightIn(max = 256.dp)) {
+                items(targets, key = { it.id }) { other ->
+                    val chosen = other.id == targetId
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(if (chosen) selectedBg else Color.Transparent)
+                        .clickable(enabled = !changed && !s.busy) {
+                            targetId = other.id
+                            if (other.group) reviewing = other
+                        }.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(40.dp).background(actionBrush, CircleShape), contentAlignment = Alignment.Center) {
+                            Text(initials(other.name), color = Color.White, style = webType.titleMedium)
                         }
+                        Text(other.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium)
+                        Glyph(if (chosen) R.drawable.ic_check else R.drawable.ic_forward, size = 16, color = emerald)
                     }
                 }
             }
-        },
-        confirmButton = { Button({
-            if (target?.group == true) reviewing = target
-            else if (target != null) {
+            if (target != null && !target.group) Button({
                 model.forward(original, target, emptyList())
                 close(true)
+            }, Modifier.fillMaxWidth(), enabled = !changed && !s.busy, shape = RoundedCornerShape(6.dp)) {
+                Text("Forward to " + target.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }, enabled = target != null && !changed && !s.busy) {
-            Text(if (target?.group == true) "Review group" else "Forward")
-        } },
-        dismissButton = { TextButton({ close(false) }) { Text("Cancel") } })
+        }
+    }
+}
+
+@Composable
+internal fun QuotePreview(text: String, modifier: Modifier, author: String? = null) {
+    Row(modifier.clip(RoundedCornerShape(if (author == null) 12.dp else 4.dp))
+        .background(if (night) Color(0x66022c22) else Color(0xffecfdf5)).height(IntrinsicSize.Min)) {
+        Spacer(Modifier.width(4.dp).fillMaxHeight().background(Color(0xff10b981)))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = if (author == null) 12.dp else 8.dp)) {
+            if (author != null) Text(author, color = emerald, style = webType.labelMedium.webLine(), maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(text, style = webType.bodyMedium.webLine(), color = if (author == null) LocalContentColor.current else subtle,
+                maxLines = if (author == null) 3 else 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 

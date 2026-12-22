@@ -33,7 +33,7 @@ internal fun detailsFrom(data: JSONObject) = MessageDetails(data.getLong("sentAt
             it.optLong("readAt").takeIf { time -> read && time > 0 })
     })
 
-internal val Entry.canForward get() = readable && !deleted && !system && expires == 0L &&
+internal val Entry.canForward get() = readable && !deleted && !system && !viewOnce && expires == 0L &&
     card == null && once == null && media?.once != true && (media != null || text.isNotBlank())
 
 internal fun forwardRows(entries: List<Entry>, ids: Set<String>): List<Entry> {

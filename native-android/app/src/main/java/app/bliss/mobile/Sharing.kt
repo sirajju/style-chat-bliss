@@ -2,6 +2,8 @@ package app.bliss.mobile
 
 import android.Manifest
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -146,25 +148,98 @@ private fun AttachmentChoice(label: String, icon: Int, color: Color, choose: () 
     }
 }
 
+internal fun validCaption(text: String) = '\u0000' !in text && text.trim().toByteArray().size <= 2048
+
 @Composable
-internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boolean, model: BlissModel) {
+internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boolean, model: BlissModel,
+                             notice: String?, canSend: Boolean, send: () -> Unit) {
     val context = LocalContext.current
+    var reviewing by remember(file.uri, file.bytes) { mutableStateOf(file.visual && file.kind == null) }
+    var playing by remember(file.bytes) { mutableStateOf(false) }
     var preview by remember(file.uri, file.bytes) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(file.uri, file.bytes) {
         if (!file.visual) return@LaunchedEffect
         preview = withContext(Dispatchers.IO) {
             runCatching {
                 when {
-                    file.mime.startsWith("image/") && file.bytes != null -> scaledPhoto(file.bytes, 180)
+                    file.mime.startsWith("image/") && file.bytes != null -> scaledPhoto(file.bytes, 720)
                     file.uri != null && android.os.Build.VERSION.SDK_INT >= 29 ->
-                        context.contentResolver.loadThumbnail(file.uri, android.util.Size(180, 180), null)
+                        context.contentResolver.loadThumbnail(file.uri, android.util.Size(720, 720), null)
+                    file.uri != null && file.mime.startsWith("image/") ->
+                        context.contentResolver.openInputStream(file.uri)?.use {
+                            scaledPhoto(readDocument(it, file.size), 720)
+                        }
                     else -> null
                 }
             }.getOrNull()
         }
     }
+    if (file.recording && file.bytes != null) {
+        Column(Modifier.fillMaxWidth().padding(12.dp).border(1.dp, edge, RoundedCornerShape(12.dp)).padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Voice message ready", style = webType.bodyMedium)
+            if (playing) InlinePlayer(file.bytes, false, { playing = false })
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (!playing) TextButton({ playing = true }, enabled = !busy) { Text("Play") }
+                Button({ playing = false; send() }, enabled = !busy && canSend && validCaption(draft.text),
+                    shape = RoundedCornerShape(6.dp)) { Text("Send recording") }
+                TextButton(model::removeFile, enabled = !busy) { Text("Discard") }
+            }
+        }
+        return
+    }
+    if (reviewing) {
+        fun cancel() { if (!busy) model.removeFile() }
+        PanelDialog(12, 16, ::cancel) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(17.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column {
+                    PanelHeading(if (file.once) "Preview view once media" else "Preview attachments", !busy, ::cancel)
+                    Text("To: " + chat.name, style = webType.bodyMedium.webLine(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (file.once) "This photo or video can only be opened once."
+                        else "Review the file and add a caption before sending. Nothing uploads until you confirm.",
+                        style = webType.bodyMedium.webLine(), color = subtle)
+                }
+                Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .7f)), contentAlignment = Alignment.Center) {
+                    val bitmap = preview
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    else Text("No preview available", style = webType.bodyMedium, color = subtle)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(file.name, style = webType.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val size = file.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
+                        Text(listOfNotNull("1 of 1", size).joinToString(" · "), style = webType.bodySmall, color = subtle)
+                    }
+                    Tool(R.drawable.ic_trash2, "Remove attachment", !busy, 16, click = ::cancel)
+                }
+                if (!chat.group && !chat.self) FilterChip(file.once, { model.once(!file.once) },
+                    enabled = !busy && draft.text.isBlank(), label = { Text(if (file.once) "✓ View once" else "View once") })
+                if (!file.once) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Caption (optional)", style = webType.bodyMedium)
+                    OutlinedTextField(draft.text, { model.editDraft(it, draft.reply) }, Modifier.fillMaxWidth().heightIn(min = 66.dp),
+                        enabled = !busy, maxLines = 4, placeholder = { Text("Add a caption…") },
+                        shape = RoundedCornerShape(6.dp), isError = !validCaption(draft.text))
+                    Text("${draft.text.trim().toByteArray().size} / 2048 bytes", style = webType.bodySmall, color = subtle)
+                }
+                if (!notice.isNullOrBlank()) Text(notice, style = webType.bodySmall, color = MaterialTheme.colorScheme.error)
+                HorizontalDivider(color = edge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    OutlinedButton(::cancel, enabled = !busy, shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Cancel") }
+                    Button(send, enabled = !busy && canSend && validCaption(draft.text) && (!file.once || draft.text.isBlank()),
+                        shape = RoundedCornerShape(6.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Glyph(R.drawable.ic_send, size = 16, color = LocalContentColor.current)
+                        Text(if (file.once) "Send view once" else "Send attachment", Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(8.dp),
+        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+        .clickable(enabled = !busy && file.visual && file.kind == null) { reviewing = true }.padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         preview?.let {
             Image(it.asImageBitmap(), "Attachment preview", Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),

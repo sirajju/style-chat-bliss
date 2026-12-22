@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N28 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
+The N29 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -30,6 +30,24 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 13. In a direct conversation tap the phone or video icon in the header. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N29 message interactions
+
+The 0.29-n29 debug build follows N28. Use two separate test accounts for the following checks.
+
+- Open **Message actions** beside a bubble. Select, reply, forward, pin, star, add a reminder, inspect receipts, edit, report or delete when eligible. Tap the bubble itself to use the existing selection toolbar. Verify that jumping to the original reply works. Copy Text, Share and text-file export require readable, non-expiring text outside view-once messages. Clipboard, shared text and exported files leave the app’s protected storage.
+- Tap **React** to choose a quick emoji, browse 48 more or pick a saved sticker. Tap your own reaction to remove it. Check the saved-sticker empty state and a reaction from the other phone. The Android picker uses the account’s saved sticker library. Web-only built-in sticker art is absent.
+- **Forward message** shows the original text or count. Search conversations, select a direct chat and confirm the recipient. Selecting a group opens the member review first. Verify that a changed selection or membership prevents the original batch from being sent.
+- **Attach file → Photos & Videos** opens a single-file preview with a caption limit of 2,048 UTF-8 bytes. Check Cancel, removal, invalid captions, failed transfers and view once. The Android picker shows thumbnails when available. Web multi-file reordering and video playback inside the draft preview are still pending. In a received photo or video, check the sender, gallery count, download, actions, zoom, swipe and Back.
+- **Record voice message** shows an inline timer. Stop to stage the recording, then Play, Discard or Send recording. Android retains its five-minute maximum. The web timer runs to 60 seconds. Verify permission denial, background cancellation, automatic stop, playback and recipient audio on a phone.
+
+Generate the web references from the repository root with Vite on port 4183 and Playwright configured.
+
+```sh
+BLISS_UI_PART=android-interactions BLISS_UI_SCREENSHOTS=../bliss-reference node tests/ui-redesign.browser.mjs
+```
+
+This mode uses Chromium’s simulated microphone and a local PNG. It captures the list, message menu, reply composer, collapsed and expanded reactions, forwarding, recording and attachment preview in both themes at 320, 360 and 390 × 844. It closes the fixture without sending or forwarding.
 
 ## N28 chat actions and archives
 
