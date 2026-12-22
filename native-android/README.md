@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N29 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
+The N30 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -20,16 +20,28 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 3. Tap the **+** button and enter a contact email or select **Message yourself**. Open **Review encryption**, then **Link phone**. Linking registers a new pair of public keys. Private keys stay in Android Keystore. This changes the safety number on other clients.
 4. Compare the safety number with your contact over a separate channel before approving. Changes to the active device list pause sends until reviewed again. Tap a message to reply or react. Message text is encrypted. Reaction emoji and reply IDs are visible to the server.
 5. For older history, open **More → Encryption** and **Unlock older messages**. Enter an existing 24-character encryption recovery key locally. Only messages addressed to that key can be unlocked. The unlocked key and drafts are held in memory until logout or process exit. Device identity and approvals persist per server and account.
-6. Select **Attach** to send one photo, video or file up to 25 MiB with an optional caption. Use **View photo** for an in-memory preview or **Save file** to export a decrypted copy to a destination you choose. Saved copies remain there after logout or message expiry.
+6. Select **Attach** to send up to 30 supported photos and videos or one document, up to 25 MiB per file with an optional caption. Use **View photo** for an in-memory preview or **Save file** to export a decrypted copy to a destination you choose. Saved copies remain there after logout or message expiry.
 7. Scroll up and tap **Load earlier messages** for another 100 messages. Direct chats acknowledge the latest readable incoming message when visible in the foreground. The server applies the account’s read receipt preference.
 8. Open **Profile → Edit profile** to update the name, about, phone, location and photo. **Save** updates the server. Profile data follows server visibility rules and is separate from encrypted messages. System, Light and Dark apply immediately on this phone. Sign out is available here and in the chat list’s **More** menu.
-9. Tap the microphone with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after five minutes. Supported audio plays inline and video opens full screen after the complete file authenticates.
+9. Tap the microphone with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after 60 seconds. Supported audio plays inline and video opens full screen after the complete file authenticates.
 10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward selected readable, non-disappearing texts and attachments between approved direct chats, groups and personal notes.
 11. In a direct conversation open **Chat options → More tools → Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and choose **More → Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
 12. Open **Settings → Privacy** for presence, photo and profile visibility and read receipts. Use **Settings → Message alerts** for alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
 13. In a direct conversation tap the phone or video icon in the header. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N30 attachment review
+
+Version 0.30-n30 builds on N29. Use separate test accounts and compare with the web app in both themes.
+
+1. Open **Attach file → Photos & Videos**. Pick two photos and a video. Each file must be at most 25 MiB. Tap **+** to append more, up to 30 total. An invalid selection leaves the previous draft in place. The batch picker supports JPEG, PNG, WebP, MP4, WebM and QuickTime. Device codec support varies.
+2. Enter different captions, move files in both directions and remove one. Check the selected file, send order, filename, counter and 2,048-byte UTF-8 limit per trimmed caption. Try a long emoji caption on a different file and verify that sending is disabled. Play a video before sending. Check pause, seek, switching files, backgrounding and Back. The preview reads a local file into memory on Play.
+3. Confirm the order on the recipient phone. Stop during a transfer and check the remaining count. An in-flight message may still complete. Repeat with a network interruption after the first acknowledgement. Only unsent files should remain. If delivery is uncertain, remove the flagged item and check the conversation before sending it again. Cancel discards the attachment queue. Drafts are in memory and do not survive process exit.
+4. Use **Attach file → View once** separately in a direct chat with an empty composer. This path accepts a single photo or video without a caption. Documents, audio, camera capture and incoming Android shares still start with one file.
+5. Open a message menu and check the row highlight, Share icon and dark background. Try expanded reactions on the first and last visible messages. Verify scrolling, dismissal and keyboard behavior. Record a voice message through automatic stop at 60 seconds and play the draft before sending.
+
+The N29 browser command below now also exercises adding, reordering and removing a second photo with a separate caption. The browser run supplies visual references. Android rendering and live transfer checks require separate verification.
 
 ## N29 message interactions
 
@@ -38,8 +50,8 @@ The 0.29-n29 debug build follows N28. Use two separate test accounts for the fol
 - Open **Message actions** beside a bubble. Select, reply, forward, pin, star, add a reminder, inspect receipts, edit, report or delete when eligible. Tap the bubble itself to use the existing selection toolbar. Verify that jumping to the original reply works. Copy Text, Share and text-file export require readable, non-expiring text outside view-once messages. Clipboard, shared text and exported files leave the app’s protected storage.
 - Tap **React** to choose a quick emoji, browse 48 more or pick a saved sticker. Tap your own reaction to remove it. Check the saved-sticker empty state and a reaction from the other phone. The Android picker uses the account’s saved sticker library. Web-only built-in sticker art is absent.
 - **Forward message** shows the original text or count. Search conversations, select a direct chat and confirm the recipient. Selecting a group opens the member review first. Verify that a changed selection or membership prevents the original batch from being sent.
-- **Attach file → Photos & Videos** opens a single-file preview with a caption limit of 2,048 UTF-8 bytes. Check Cancel, removal, invalid captions, failed transfers and view once. The Android picker shows thumbnails when available. Web multi-file reordering and video playback inside the draft preview are still pending. In a received photo or video, check the sender, gallery count, download, actions, zoom, swipe and Back.
-- **Record voice message** shows an inline timer. Stop to stage the recording, then Play, Discard or Send recording. Android retains its five-minute maximum. The web timer runs to 60 seconds. Verify permission denial, background cancellation, automatic stop, playback and recipient audio on a phone.
+- **Attach file → Photos & Videos** opens a single-file preview with a caption limit of 2,048 UTF-8 bytes. Check Cancel, removal, invalid captions, failed transfers and view once. The Android picker shows thumbnails when available. N30 extends this to batches and video playback. In a received photo or video, check the sender, gallery count, download, actions, zoom, swipe and Back.
+- **Record voice message** shows an inline timer. Stop to stage the recording, then Play, Discard or Send recording. N29 used a five-minute maximum. N30 follows the 60-second web timer. Verify permission denial, background cancellation, automatic stop, playback and recipient audio on a phone.
 
 Generate the web references from the repository root with Vite on port 4183 and Playwright configured.
 

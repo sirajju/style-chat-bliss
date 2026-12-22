@@ -222,7 +222,7 @@ internal fun VoiceComposer(enabled: Boolean, onDraft: (ByteArray) -> Unit,
     } else {
         BackHandler { cancel() }
         LaunchedEffect(recording) {
-            while (seconds < 300) { delay(1000); seconds++ }
+            while (seconds < 60) { delay(1000); seconds++ }
             finish()
         }
         RecordingBar(seconds, ::finish, ::cancel)
@@ -250,10 +250,10 @@ internal fun RecordingBar(seconds: Int, stop: () -> Unit, discard: () -> Unit) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .4f),
             RoundedCornerShape(12.dp)).border(1.dp, edge, RoundedCornerShape(12.dp)).padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Recording · ${seconds}s / 300s", Modifier.weight(1f), style = webType.bodyMedium.webLine())
+            Text("Recording · ${seconds}s / 60s", Modifier.weight(1f), style = webType.bodyMedium.webLine())
             OutlinedButton(stop, enabled = seconds > 0, shape = RoundedCornerShape(6.dp),
                 border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Stop") }
-            TextButton(discard, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Discard") }
+            OutlinedButton(discard, shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Discard") }
         }
     }
 }

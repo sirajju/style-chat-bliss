@@ -5,11 +5,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
@@ -154,20 +157,32 @@ internal fun validCaption(text: String) = '\u0000' !in text && text.trim().toByt
 internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boolean, model: BlissModel,
                              notice: String?, canSend: Boolean, send: () -> Unit) {
     val context = LocalContext.current
-    var reviewing by remember(file.uri, file.bytes) { mutableStateOf(file.visual && file.kind == null) }
-    var playing by remember(file.bytes) { mutableStateOf(false) }
-    var preview by remember(file.uri, file.bytes) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(file.uri, file.bytes) {
-        if (!file.visual) return@LaunchedEffect
+    val items = draft.attachments
+    var selected by remember(chat.id) { mutableStateOf<Document?>(null) }
+    var previousSize by remember(chat.id) { mutableIntStateOf(items.size) }
+    LaunchedEffect(items.size) {
+        if (items.size > previousSize) selected = items[previousSize].file
+        previousSize = items.size
+    }
+    val index = items.indexOfFirst { it.file === selected }.coerceAtLeast(0)
+    val current = items[index]
+    val media = current.file
+    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) model.attachMedia(chat.id, uris, append = true)
+    }
+    var playing by remember(media) { mutableStateOf(false) }
+    var preview by remember(media) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(media.uri, media.bytes) {
+        if (!media.visual) return@LaunchedEffect
         preview = withContext(Dispatchers.IO) {
             runCatching {
                 when {
-                    file.mime.startsWith("image/") && file.bytes != null -> scaledPhoto(file.bytes, 720)
-                    file.uri != null && android.os.Build.VERSION.SDK_INT >= 29 ->
-                        context.contentResolver.loadThumbnail(file.uri, android.util.Size(720, 720), null)
-                    file.uri != null && file.mime.startsWith("image/") ->
-                        context.contentResolver.openInputStream(file.uri)?.use {
-                            scaledPhoto(readDocument(it, file.size), 720)
+                    media.mime.startsWith("image/") && media.bytes != null -> scaledPhoto(media.bytes, 720)
+                    media.uri != null && android.os.Build.VERSION.SDK_INT >= 29 ->
+                        context.contentResolver.loadThumbnail(media.uri, android.util.Size(720, 720), null)
+                    media.uri != null && media.mime.startsWith("image/") ->
+                        context.contentResolver.openInputStream(media.uri)?.use {
+                            scaledPhoto(readDocument(it, media.size), 720)
                         }
                     else -> null
                 }
@@ -188,7 +203,14 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         }
         return
     }
-    if (reviewing) {
+    if (file.visual && file.kind == null) {
+        val sending by model.sendingMedia.collectAsStateWithLifecycle()
+        fun move(to: Int) {
+            selected = media
+            val reordered = items.toMutableList()
+            reordered.add(to, reordered.removeAt(index))
+            model.reviewAttachments(chat.id, draft, reordered)
+        }
         fun cancel() { if (!busy) model.removeFile() }
         PanelDialog(12, 16, ::cancel) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(17.dp),
@@ -197,49 +219,100 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
                     PanelHeading(if (file.once) "Preview view once media" else "Preview attachments", !busy, ::cancel)
                     Text("To: " + chat.name, style = webType.bodyMedium.webLine(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(if (file.once) "This photo or video can only be opened once."
-                        else "Review the file and add a caption before sending. Nothing uploads until you confirm.",
+                        else "Review files and add captions before sending. Nothing uploads until you confirm.",
                         style = webType.bodyMedium.webLine(), color = subtle)
                 }
-                Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(12.dp))
+                val video = media.mime.startsWith("video/")
+                if (video && playing && !busy) {
+                    DraftVideo(media) { playing = false }
+                } else Box(Modifier.fillMaxWidth().height((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * .34f)
+                    .coerceIn(100f, 280f).dp).clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .7f)), contentAlignment = Alignment.Center) {
                     val bitmap = preview
-                    if (bitmap != null) Image(bitmap.asImageBitmap(), file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    else Text("No preview available", style = webType.bodyMedium, color = subtle)
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    else if (!video) Text("No preview available", style = webType.bodyMedium, color = subtle)
+                    if (video) Button({ playing = true }, enabled = !busy) { Text("Play video") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(file.name, style = webType.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val size = file.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
-                        Text(listOfNotNull("1 of 1", size).joinToString(" · "), style = webType.bodySmall, color = subtle)
+                        Text(media.name, style = webType.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val size = media.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
+                        Text(listOfNotNull("${index + 1} of ${items.size}", size).joinToString(" · "), style = webType.bodySmall, color = subtle)
                     }
-                    Tool(R.drawable.ic_trash2, "Remove attachment", !busy, 16, click = ::cancel)
+                    if (!file.once) {
+                        Tool(R.drawable.ic_arrowleft, "Move attachment earlier", !busy && index > 0, 16, 40) { move(index - 1) }
+                        Tool(R.drawable.ic_arrowright, "Move attachment later", !busy && index < items.lastIndex, 16, 40) { move(index + 1) }
+                    }
+                    Tool(R.drawable.ic_trash2, "Remove attachment", !busy, 16, 40) {
+                        if (items.size == 1) cancel() else {
+                            val rest = items.filterIndexed { i, _ -> i != index }
+                            selected = rest[index.coerceAtMost(rest.lastIndex)].file
+                            model.reviewAttachments(chat.id, draft, rest)
+                        }
+                    }
                 }
-                if (!chat.group && !chat.self) FilterChip(file.once, { model.once(!file.once) },
-                    enabled = !busy && draft.text.isBlank(), label = { Text(if (file.once) "✓ View once" else "View once") })
-                if (!file.once) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Caption (optional)", style = webType.bodyMedium)
-                    OutlinedTextField(draft.text, { model.editDraft(it, draft.reply) }, Modifier.fillMaxWidth().heightIn(min = 66.dp),
-                        enabled = !busy, maxLines = 4, placeholder = { Text("Add a caption…") },
-                        shape = RoundedCornerShape(6.dp), isError = !validCaption(draft.text))
-                    Text("${draft.text.trim().toByteArray().size} / 2048 bytes", style = webType.bodySmall, color = subtle)
+                if (!file.once) {
+                    val strip = rememberScrollState()
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    LaunchedEffect(index) { strip.scrollTo(with(density) { (102 * index).dp.roundToPx() }) }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(strip), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items.forEachIndexed { i, item ->
+                            val active = index == i
+                            val shape = RoundedCornerShape(8.dp)
+                            Row(Modifier.size(96.dp, 48.dp).clip(shape)
+                                .background(if (active) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                                .border(if (active) 2.dp else 1.dp, when {
+                                    !validCaption(item.caption) -> MaterialTheme.colorScheme.error
+                                    active -> MaterialTheme.colorScheme.onSurface
+                                    else -> edge
+                                }, shape).semantics {
+                                    contentDescription = "Select attachment ${i + 1}: ${item.file.name}"
+                                }.clickable(enabled = !busy) { selected = item.file }.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Glyph(if (item.file.mime.startsWith("video/")) R.drawable.ic_video else R.drawable.ic_filetext, size = 16)
+                                Text(item.file.name, style = webType.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Tool(R.drawable.ic_plus, "Add photos or videos", !busy && items.size < MAX_ATTACHMENTS, 20, 48,
+                            modifier = Modifier.border(1.dp, edge, RoundedCornerShape(6.dp))) {
+                            add.launch(arrayOf("image/*", "video/*"))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Caption (optional)", style = webType.bodyMedium)
+                        key(media) {
+                            OutlinedTextField(current.caption, { value ->
+                                model.editCaption(chat.id, media, value)
+                            }, Modifier.fillMaxWidth().heightIn(min = 66.dp), enabled = !busy && draft.unconfirmed !== media,
+                                maxLines = 4, placeholder = { Text("Add a caption…") },
+                                shape = RoundedCornerShape(6.dp), isError = !validCaption(current.caption))
+                        }
+                        Text("${current.caption.trim().toByteArray().size} / 2048 bytes", style = webType.bodySmall, color = subtle)
+                    }
                 }
+                if (draft.sentCount > 0 || sending) Text("${draft.sentCount} sent · ${items.size} remaining",
+                    style = webType.bodySmall, color = subtle)
+                if (draft.unconfirmed != null) Text("Delivery uncertain for ${draft.unconfirmed.name}. Remove it before continuing.",
+                    style = webType.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (!notice.isNullOrBlank()) Text(notice, style = webType.bodySmall, color = MaterialTheme.colorScheme.error)
                 HorizontalDivider(color = edge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    OutlinedButton(::cancel, enabled = !busy, shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Cancel") }
-                    Button(send, enabled = !busy && canSend && validCaption(draft.text) && (!file.once || draft.text.isBlank()),
+                    OutlinedButton({ if (sending) model.stopSending() else cancel() }, enabled = !busy || sending, shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(horizontal = 12.dp)) { Text(if (sending) "Stop sending" else "Cancel") }
+                    if (!sending) Button({ playing = false; send() }, enabled = !busy && canSend && draft.readyToUpload && (!file.once || draft.text.isBlank()),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xff0f766e), contentColor = Color.White),
                         shape = RoundedCornerShape(6.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
                         Glyph(R.drawable.ic_send, size = 16, color = LocalContentColor.current)
-                        Text(if (file.once) "Send view once" else "Send attachment", Modifier.padding(start = 8.dp))
+                        Text(if (file.once) "Send view once" else if (draft.sentCount > 0) "Send remaining" else if (items.size > 1) "Send ${items.size} attachments" else "Send attachment", Modifier.padding(start = 8.dp))
                     }
                 }
             }
         }
+        return
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
-        .clickable(enabled = !busy && file.visual && file.kind == null) { reviewing = true }.padding(8.dp),
+        .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         preview?.let {
             Image(it.asImageBitmap(), "Attachment preview", Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
@@ -250,11 +323,28 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
             val size = file.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
             Text(listOfNotNull(file.mime.substringBefore('/').uppercase(), size).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!chat.group && !chat.self && file.visual && file.kind == null) {
-                FilterChip(file.once, { model.once(!file.once) }, enabled = !busy && draft.text.isBlank(),
-                    label = { Text(if (file.once) "✓ View once" else "View once") })
-            }
         }
         TextButton(model::removeFile, enabled = !busy) { Text("Remove") }
+    }
+}
+
+@Composable
+private fun DraftVideo(file: Document, close: () -> Unit) {
+    val resolver = LocalContext.current.contentResolver
+    var bytes by remember(file) { mutableStateOf(file.bytes) }
+    var failed by remember(file) { mutableStateOf(false) }
+    LaunchedEffect(file) {
+        if (bytes == null) {
+            bytes = withContext(Dispatchers.IO) {
+                runCatching { resolver.openInputStream(checkNotNull(file.uri))?.use { readDocument(it, file.size) } }.getOrNull()
+            }
+            failed = bytes == null
+        }
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val data = bytes
+        if (data != null) InlinePlayer(data, true, close)
+        else if (failed) TextButton(close) { Text("Cannot open video. Close preview") }
+        else CircularProgressIndicator()
     }
 }
