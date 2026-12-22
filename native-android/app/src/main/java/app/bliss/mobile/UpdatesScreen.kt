@@ -308,8 +308,9 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, clos
 private fun StatusPreview(file: StatusDraft, close: () -> Unit) = key(file) {
     if (file.mime.startsWith("video/")) InlinePlayer(file.bytes, true, close)
     else {
-        val photo by produceState<Result<android.graphics.Bitmap>?>(null, file) {
-            value = withContext(Dispatchers.IO) { runCatching { scaledPhoto(file.bytes, 1280) } }
+        var photo by remember(file) { mutableStateOf<Result<android.graphics.Bitmap>?>(null) }
+        LaunchedEffect(file) {
+            photo = withContext(Dispatchers.IO) { runCatching { scaledPhoto(file.bytes, 1280) } }
         }
         if (photo == null) LinearProgressIndicator()
         else photo?.getOrNull()?.let { Image(it.asImageBitmap(), "Status photo", Modifier.fillMaxWidth().heightIn(max = 340.dp)) }

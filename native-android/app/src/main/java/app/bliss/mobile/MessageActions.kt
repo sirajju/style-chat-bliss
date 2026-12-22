@@ -25,14 +25,15 @@ internal val Entry.category: String? get() {
     }
 }
 
-internal fun historyMatches(rows: List<Entry>, query: String, filter: String) = rows.filter {
-    it.matchesSearch(query) && when (filter) {
-        "" -> true
-        "Pinned" -> it.pinned && !it.deleted
-        "All media" -> it.category != null
-        else -> it.category == filter
+internal fun historyMatches(rows: List<Entry>, query: String, filter: String) =
+    if (query.isBlank() && filter.isEmpty()) rows else rows.filter {
+        it.matchesSearch(query) && when (filter) {
+            "" -> true
+            "Pinned" -> it.pinned && !it.deleted
+            "All media" -> it.category != null
+            else -> it.category == filter
+        }
     }
-}
 
 // Keep actions in conversation order even when the display is sorted by size.
 internal fun displayRows(rows: List<Entry>, largest: Boolean) =
