@@ -518,8 +518,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val previews = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** The last readable preview found for this chat, without disk access (avoids flicker). */
+    internal fun cachedPreview(chat: Chat): String? =
+        if (chat.preview != "Encrypted message") null else previews[chat.id]?.takeIf { it.first >= chat.timestamp }?.second
+
     /** Newest readable message saved for a chat, if it is the chat's latest message. */
-    internal fun readablePreview(chat: Chat): String? {
+    internal fun readablePreview(chat: Chat): String? = findPreview(chat)?.also { previews[chat.id] = chat.timestamp to it }
+        ?: cachedPreview(chat)
+
+    private fun findPreview(chat: Chat): String? {
         val service = api ?: return null
         val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() }
             ?: runCatching { offline.messages(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
@@ -1556,10 +1565,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal fun contactDetails(client: BlissApi, chat: Chat, user: String?): ContactDetails =
+    internal fun contactDetails(client: BlissApi, chat: Chat, user: String?): ContactDetails = try {
         if (user != null) cachedRequest(client, "member:${chat.id}:$user", ContactDetails::class.java) {
             client.contact(chat, user)
         } else cachedRequest(client, "contact:${chat.id}", ContactDetails::class.java) { client.contact(chat, null) }
+    } catch (e: ApiFailure) {
+        // Not found (yourself, or details hidden): still show who it is instead of an error.
+        if (e.status != 404) throw e
+        val member = state.value.members.find { it.id == user }
+        ContactDetails(user.orEmpty(), member?.name ?: chat.name, if (user == null) chat.avatar else "", "", "", "", "",
+            hidden = true, blocked = chat.blocked, direct = "", groups = emptyList())
+    }
             .let { person ->
                 if (!chat.blocked) person else person.copy(blocked = true, hidden = true, avatar = "", email = "",
                     phone = "", location = "", about = "")

@@ -152,7 +152,9 @@ private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean
 internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel, thumbnails: ChatThumbnails,
                          autoPhotos: Boolean, verify: () -> Unit, timer: () -> Unit, block: () -> Unit,
                          gallery: () -> Unit, close: () -> Unit) = key(chat.id, user) {
-    DetailSheet("Contact info", model, close, { model.contactDetails(it, chat, user) }, full = true) { person ->
+    // Your own name in a group opens your profile, like WhatsApp.
+    if (user != null && user == s.account?.id) LaunchedEffect(Unit) { close(); model.profile() }
+    else DetailSheet("Contact info", model, close, { model.contactDetails(it, chat, user) }, full = true) { person ->
         val shared = remember(s.entries, user) { sharedItems(s.entries, user) }
         var photo by remember { mutableStateOf(false) }
         if (photo) Dialog({ photo = false }) {

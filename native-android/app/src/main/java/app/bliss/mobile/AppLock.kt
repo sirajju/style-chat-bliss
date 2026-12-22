@@ -14,7 +14,8 @@ internal class AppLock(private val activity: MainActivity) {
     private val prefs = activity.getSharedPreferences("app-lock", 0)
     var enabled by mutableStateOf(prefs.getBoolean("enabled", false))
         private set
-    var locked by mutableStateOf(enabled)
+    // Survives activity recreation (rotation), so turning the phone never re-locks.
+    var locked by mutableStateOf(enabled && !unlocked)
         private set
     var error by mutableStateOf("")
         private set
@@ -38,6 +39,7 @@ internal class AppLock(private val activity: MainActivity) {
         prefs.edit().putBoolean("enabled", next).apply()
         protect()
         locked = false
+        unlocked = true
         error = ""
     }
 
@@ -50,13 +52,31 @@ internal class AppLock(private val activity: MainActivity) {
         if (enabled && !debugCapture()) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
+    /** Leaving the screen. Rotation isn't leaving; pickers and the camera return within the grace period. */
     fun background() {
-        if (enabled) locked = true
+        if (activity.isChangingConfigurations) return
+        leftAt = android.os.SystemClock.elapsedRealtime()
         signal?.let {
             signal = null
             pending = null
             it.cancel()
         }
+    }
+
+    /** Back on screen: lock only after more than a minute away, like WhatsApp's "after 1 minute". */
+    fun foreground() {
+        val away = leftAt
+        leftAt = 0L
+        if (enabled && away > 0 && android.os.SystemClock.elapsedRealtime() - away > GRACE_MS) {
+            unlocked = false
+            locked = true
+        }
+    }
+
+    companion object {
+        private const val GRACE_MS = 60_000L
+        @Volatile private var unlocked = false
+        @Volatile private var leftAt = 0L
     }
 
     @Suppress("DEPRECATION")
