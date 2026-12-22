@@ -518,6 +518,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Newest readable message saved for a chat, if it is the chat's latest message. */
+    internal fun readablePreview(chat: Chat): String? {
+        val service = api ?: return null
+        val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() }
+            ?: runCatching { offline.messages(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
+        val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
+        if (last.timestamp < chat.timestamp) return null
+        val text = last.text.takeIf { it.isNotBlank() && !it.startsWith("Encrypted message") }
+            ?: last.media?.let { if (it.image) "📷 Photo" else if (it.video) "🎥 Video" else if (it.playable) "🎤 Voice message" else "📎 " + it.name }
+            ?: last.card?.title ?: return null
+        return if (last.own) "You: $text" else text
+    }
+
     private fun signedIn(service: BlissApi): Screen {
         try {
             val user = service.session()
