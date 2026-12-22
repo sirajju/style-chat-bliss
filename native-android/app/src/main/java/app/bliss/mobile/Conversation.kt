@@ -117,6 +117,7 @@ internal fun History(s: Screen, model: BlissModel) {
     var fxOpen by remember { mutableStateOf(false) }
     var effect by remember { mutableStateOf<PlaybackEffect?>(null) }
     val played = remember(chat.id) { mutableSetOf<String>() }
+    val context = LocalContext.current
     var expressionTab by remember { mutableIntStateOf(0) }
     var expressions by remember { mutableStateOf(false) }
     var viewing by remember(chat.id) { mutableStateOf<Entry?>(null) }
@@ -669,9 +670,12 @@ internal fun History(s: Screen, model: BlissModel) {
                         ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
                             entry.readable && draft.file?.once != true && s.preview == null, { beginReply(entry) }) {
                             val fx = entry.fx?.effect
-                            if (sending == null && fx != null && !browsing) LaunchedEffect(entry.id) {
-                                if (played.add(entry.id) && System.currentTimeMillis() / 1000 - entry.timestamp in 0L..44L)
-                                    effect = PlaybackEffect(fx, entry.text)
+                            // Like the web: an effect plays once, the first time it's seen on this phone.
+                            // Your own messages play when sent (the pending bubble), not again on reopening.
+                            val pendingOwn = entry.id.startsWith("local") || s.bubbleKeys.containsKey(entry.id)
+                            if (sending == null && fx != null && !browsing && (!entry.own || pendingOwn)) LaunchedEffect(entry.id) {
+                                val key = chat.id + ":" + (s.bubbleKeys[entry.id] ?: entry.id)
+                                if (played.add(key) && EffectHistory.first(context, key)) effect = PlaybackEffect(fx, entry.text)
                             }
                             var menuOpen by remember(entry.id) { mutableStateOf(false) }
                             MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy || sending != null, palette, search.orEmpty(),

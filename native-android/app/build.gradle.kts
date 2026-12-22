@@ -32,6 +32,14 @@ android {
         versionCode = 33
         versionName = "0.33-n33"
     }
+    buildTypes {
+        // Optimised, non-debuggable build: debuggable apps run interpreted, which made Compose lag.
+        // Signed with the local debug key so it installs over the debug copy and keeps its data.
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

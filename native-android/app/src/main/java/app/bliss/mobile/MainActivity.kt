@@ -48,13 +48,21 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onStart() {
+        super.onStart()
+        lock.foreground()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
     }
 
-    private val askAlerts = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    private val askAlerts by lazy {
+        activityResultRegistry.register("bliss.alerts-permission", this,
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +71,7 @@ class MainActivity : ComponentActivity() {
             model.receiveShare(intent, this)
         }
         lock.protect()
+        askAlerts
         // Ask for notification permission at launch when it isn't granted (Android 13+).
         if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)

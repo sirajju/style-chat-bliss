@@ -281,3 +281,15 @@ internal fun EffectLayer(effect: PlaybackEffect, done: () -> Unit) = key(effect)
         }
     }
 }
+
+/** Effects already played on this phone, so reopening a chat doesn't replay them. */
+internal object EffectHistory {
+    private const val KEY = "played"
+    @Synchronized fun first(context: android.content.Context, id: String): Boolean {
+        val prefs = context.getSharedPreferences("bliss-effects", android.content.Context.MODE_PRIVATE)
+        val seen = prefs.getString(KEY, "").orEmpty().split('\n').filter { it.isNotEmpty() }
+        if (id in seen) return false
+        prefs.edit().putString(KEY, (seen + id).takeLast(800).joinToString("\n")).apply()
+        return true
+    }
+}
