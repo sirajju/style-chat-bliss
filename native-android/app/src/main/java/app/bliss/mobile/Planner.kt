@@ -179,15 +179,8 @@ internal fun DeliveryBar(s: Screen, model: BlissModel) {
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
 }
 
-internal fun chatTime(seconds: Long): String {
-    val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
-    val today = java.time.LocalDate.now()
-    return when (date.toLocalDate()) {
-        today -> date.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
-    }
-}
+internal fun chatTime(seconds: Long): String = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
 internal fun messageDay(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -195,6 +188,6 @@ internal fun messageDay(seconds: Long): String {
     return when (date) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
-        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
     }
 }

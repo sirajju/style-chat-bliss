@@ -18,12 +18,12 @@ import kotlinx.coroutines.*
 internal fun Chat.muted(now: Long) = mutedUntil == -1L || mutedUntil > now
 
 @Composable
-internal fun ChatControls(chat: Chat, model: BlissModel, inList: Boolean, close: () -> Unit) {
+internal fun ChatControls(chat: Chat, model: BlissModel, inList: Boolean, muteOnly: Boolean = false, close: () -> Unit) {
     val context = LocalContext.current
     val alerts = remember(context) { MessageAlerts(context) }
     val tag = remember(chat.id) { model.notificationTag(chat) }
     var mode by remember(tag) { mutableStateOf(tag?.let(alerts::mode)) }
-    var durations by remember(chat.id) { mutableStateOf(false) }
+    var durations by remember(chat.id, muteOnly) { mutableStateOf(muteOnly) }
     val muted = chat.muted(System.currentTimeMillis() / 1000)
     fun apply(key: String, value: Any) {
         model.chatPreference(chat, key, value)

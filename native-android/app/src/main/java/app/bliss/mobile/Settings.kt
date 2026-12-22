@@ -20,6 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
@@ -66,37 +69,52 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         val amber = androidx.compose.ui.graphics.Color(0xfff59e0b)
-        Box(Modifier.size(64.dp).background(amber.copy(alpha = .12f), androidx.compose.foundation.shape.CircleShape),
-            contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_star, size = 32, color = amber) }
+        Box(Modifier.size(56.dp).background(amber.copy(alpha = .12f), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_star, size = 24, color = amber) }
         Text(if (query.isBlank()) "No starred messages" else "No matches", style = webType.titleMedium)
         if (query.isBlank()) Text("Open a message’s menu and choose Star to find it here later.",
             style = webType.bodyMedium, color = subtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
     LazyColumn {
-        items(filtered, key = { it.entry.id }) { (chat, entry) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable(enabled = !s.busy) { model.open(chat) }) {
-                    Text(chat.name, color = MaterialTheme.colorScheme.primary)
-                    entry.media?.let { Text(it.name) }
-                    entry.card?.let { Text(it.title) }
-                    if (entry.text.isNotBlank()) Text(entry.text)
-                    Text(DateFormat.getDateTimeInstance().format(Date(entry.timestamp * 1000)),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        items(filtered, key = { it.chat.id + ":" + it.entry.id }) { (chat, entry) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f).clickable(enabled = !s.busy) { model.open(chat) }.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val who = when {
+                        entry.own -> "You"
+                        chat.group -> entry.author.ifBlank { "Someone" }
+                        else -> chat.name
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (chat.group) Glyph(R.drawable.ic_users, size = 12)
+                        Text(if (entry.own || chat.group) "$who · ${chat.name}" else who, Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.labelMedium)
+                        Text(messageDay(entry.timestamp), style = webType.bodySmall, color = subtle)
+                    }
+                    val palette = bubble(0)
+                    Surface(Modifier.align(if (entry.own) Alignment.End else Alignment.Start),
+                        shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp,
+                        color = if (entry.own) Color(palette.bg) else webCard,
+                        contentColor = if (entry.own) Color(palette.fg) else LocalContentColor.current) {
+                        Text(entry.text.ifBlank { entry.media?.name ?: entry.card?.title ?: "Attachment" },
+                            Modifier.padding(12.dp, 8.dp), style = webType.bodyMedium,
+                            maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                TextButton({ model.toggleStar(chat, entry) }, enabled = !s.busy) { Text("Unstar") }
+                Tool(R.drawable.ic_staroff, "Unstar", !s.busy, 16, 32) { model.toggleStar(chat, entry) }
             }
-            HorizontalDivider()
         }
     }
 }
 
 @Composable
 private fun Toggle(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = webType.titleMedium)
         Switch(checked, change, enabled = enabled)
     }
+    HorizontalDivider(color = edge)
 }
 
 @Composable
@@ -126,7 +144,7 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
             NotificationControls(p, model, s.busy)
             return@Column
         }
-        Text("Privacy", style = MaterialTheme.typography.titleMedium)
+        Text("Privacy", style = webType.titleSmall, color = subtle)
         Toggle("Lock Bliss on this phone", lock.enabled, !s.busy, lock::authenticate)
         Text("Use your Android screen lock when you return. Active call audio continues.",
             style = MaterialTheme.typography.bodySmall)
@@ -148,7 +166,7 @@ internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
             TextButton({ contact = chat }, enabled = !s.busy) { Text("Unblock ${chat.name}") }
         }
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text("Storage on this phone", style = MaterialTheme.typography.titleMedium)
+        Text("Storage on this phone", style = webType.titleSmall, color = subtle)
         val archive = remember(s.server, s.account?.id) {
             ArchiveStore(context.noBackupFilesDir, "${s.server}|${s.account?.id}").bytes()
         }

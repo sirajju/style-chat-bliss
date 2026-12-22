@@ -2,7 +2,9 @@ package app.bliss.mobile
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -103,33 +105,51 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
         Text(chat?.name ?: "Offline history", Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
         Tool(R.drawable.ic_refreshcw, "Reconnect", !s.busy, 16, click = model::refresh)
     }
-    Text("Read-only copies may be outdated, including edited or deleted messages.", Modifier.padding(12.dp),
-        style = MaterialTheme.typography.bodySmall)
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().padding(12.dp).background(selectedBg, RoundedCornerShape(12.dp)).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_wifioff, color = selectedInk)
+        Text("Read-only copies may be outdated, including edited or deleted messages.", color = selectedInk, style = webType.bodySmall)
+    }
     if (s.account == null) TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out and erase copies") }
     if (chat == null) {
-        if (s.cached.isEmpty()) Text("Enable offline history in Privacy & devices, then open a chat to save recent text.", Modifier.padding(16.dp))
-        if (s.cached.isNotEmpty()) OutlinedTextField(query, { query = it.take(150) },
-            label = { Text("Search saved chats and text") }, singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Clear") } })
+        if (s.cached.isEmpty()) Text("Enable offline history in Settings → Privacy, then open a chat to save recent text.", Modifier.padding(16.dp))
+        if (s.cached.isNotEmpty()) WebInput(query, "Search saved chats and text",
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp), icon = R.drawable.ic_search) { query = it.take(150) }
         if (s.cached.isNotEmpty() && results.isEmpty()) Text("No saved matches.", Modifier.padding(16.dp))
         LazyColumn {
             items(results, key = { it.id }) { row ->
-                ListItem(headlineContent = { Text(row.name) },
-                    supportingContent = {
-                        Text(DateFormat.getDateTimeInstance().format(Date(row.saved)))
-                        if (query.isNotBlank()) Text("${row.entries.size} saved messages shown")
-                    },
-                    modifier = Modifier.clickable { selected = row.id })
+                Row(Modifier.fillMaxWidth().clickable { selected = row.id }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(model, row.name, "", 44)
+                    Column(Modifier.weight(1f)) {
+                        Text(row.name, style = webType.titleMedium)
+                        Text(DateFormat.getDateTimeInstance().format(Date(row.saved)), color = subtle, style = webType.bodySmall)
+                        if (query.isNotBlank()) Text("${row.entries.size} saved messages shown", style = webType.bodyMedium)
+                    }
+                    Glyph(R.drawable.ic_chevronright, size = 16)
+                }
             }
         }
     } else {
         if (query.isNotBlank()) Text("Showing results for “$query”", Modifier.padding(12.dp), maxLines = 2)
-        LazyColumn(reverseLayout = true) {
-            items(chat.entries.asReversed(), key = { it.id }) {
-                ListItem(headlineContent = { Text(it.text) }, overlineContent = {
-                    Text((if (it.own) "You" else chat.name) + " · " + DateFormat.getDateTimeInstance().format(Date(it.timestamp * 1000)))
-                })
+        val palette = bubble(0)
+        Box(Modifier.fillMaxSize()) {
+            Paper(4, Color(palette.wave))
+            LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top)) {
+                items(chat.entries.asReversed(), key = { it.id }) { entry ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = if (entry.own) Alignment.CenterEnd else Alignment.CenterStart) {
+                        Surface(color = if (entry.own) Color(palette.bg) else webCard,
+                            border = BorderStroke(1.dp, if (entry.own) Color(palette.border) else edge),
+                            shape = bubbleShape(entry.own, false)) {
+                            Column(Modifier.padding(12.dp,8.dp)) {
+                                Text(entry.text, style = webType.bodyMedium)
+                                Text(localTime(entry.timestamp), style = webType.bodySmall, color = subtle)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

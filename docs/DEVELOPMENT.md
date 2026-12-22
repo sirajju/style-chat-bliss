@@ -524,3 +524,16 @@ Started from the merged N23 development commit (`11381a1`). The Android group he
 The signed-in Chromium fixture now waits for the Block confirmation and for the preceding menu to unmount before reopening it. It checks both admin and member views against mock data. The fixture and 390×640 and 1024×576 light/dark web previews passed. All 26 selected Node tests and five Go group, photo and report checks passed.
 
 A clean JDK 17 and SDK 35 build passed 115 Android JVM tests, including membership, invitation capacity, stale role checks and HTTPS group and moderation requests. Android lint reported zero errors and seven warnings. Verified the Bliss Dev 0.24-n24 debug signature against the N22 signing certificate. No Android device was attached. Native screenshots, keyboard behavior and multi-account device acceptance remain pending.
+
+## N25 — Signed-in Android redesign
+
+Continues N24 on `android/n25-signed-in-ui`. The reference is the mobile React UI, including signed-in chat list, thread and contact captures at 390×844 using fixture data. See the [screen checklist and known differences](../native-android/README.md#n25-signed-in-ui). Login and registration are unchanged.
+
+- Reworked chat rows, presence, status count, header actions, date labels, receipts, message controls, composer, contact details, shared items, alerts and message info. Shared counts use loaded history. Visible direct rows refresh presence while resumed.
+- Added 16 text styles and 14 send effects. The client reads the web identifiers from plain history or the optional encrypted text payload field `x`. Android text sends and scheduling carry the optional metadata. Key agreement and envelope algorithms are unchanged.
+- Regenerate Lucide icons and the doodle from the web sources with `node scripts/native-ui-icons.cjs`. The wallpaper picker keeps existing local choices and adds web solids, gradients, bubble swatches and dimming.
+- Updated quick settings, call history, expression tabs, starred messages, status publishing, offline reading and ZIP export. Android permissions, file access and archive protection still use native controls.
+
+The group browser fixture now waits for the opening animation before measuring the dialog. The signed-in fixture and light/dark web previews at 390×640 and 1024×576 passed. All 32 selected Node checks passed, including comparisons of icons, wallpaper geometry, colours and effect identifiers with the web sources.
+
+The JDK 17 and Android SDK 35 build passed 118 JVM tests. Android lint reported zero errors and eight warnings, including the 240 dp vector tile size and unused resources. Verified the 0.25-n25 debug APK signature against N24. No Android phone or emulator was attached. Side-by-side rendering at 320, 360 and 390 logical pixels, keyboard and scroll behavior, live device interoperability and accessibility remain unverified. Do not treat the web previews as Android acceptance.

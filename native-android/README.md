@@ -1,6 +1,6 @@
 # Bliss Dev for Android
 
-The N24 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. Its only cross-project source input is the generated Kotlin design tokens in `shared/generated`.
+The N25 debug client uses Kotlin and Jetpack Compose. It runs alongside the existing Bliss Android app under `app.bliss.messenger.native.dev`. It connects directly to the Go server using OkHttp. It uses design tokens in `shared/generated` and checked-in Android vectors generated from the web artwork.
 
 ## Build
 
@@ -19,17 +19,33 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 2. Sign in or register. Servers configured for email verification prompt for a code. **Forgot password?** supports email codes and saved recovery codes.
 3. Tap the **+** button and enter a contact email or select **Message yourself**. Open **Review encryption**, then **Link phone**. Linking registers a new pair of public keys. Private keys stay in Android Keystore. This changes the safety number on other clients.
 4. Compare the safety number with your contact over a separate channel before approving. Changes to the active device list pause sends until reviewed again. Tap a message to reply or react. Message text is encrypted. Reaction emoji and reply IDs are visible to the server.
-5. For older history, open **More → Encryption and devices** and **Unlock older messages**. Enter an existing 24-character encryption recovery key locally. Only messages addressed to that key can be unlocked. The unlocked key and drafts are held in memory until logout or process exit. Device identity and approvals persist per server and account.
+5. For older history, open **More → Encryption** and **Unlock older messages**. Enter an existing 24-character encryption recovery key locally. Only messages addressed to that key can be unlocked. The unlocked key and drafts are held in memory until logout or process exit. Device identity and approvals persist per server and account.
 6. Select **Attach** to send one photo, video or file up to 25 MiB with an optional caption. Use **View photo** for an in-memory preview or **Save file** to export a decrypted copy to a destination you choose. Saved copies remain there after logout or message expiry.
 7. Scroll up and tap **Load earlier messages** for another 100 messages. Direct chats acknowledge the latest readable incoming message when visible in the foreground. The server applies the account’s read receipt preference.
 8. Open **Profile → Edit profile** to update the name, about, phone, location and photo. **Save** updates the server. Profile data follows server visibility rules and is separate from encrypted messages. System, Light and Dark apply immediately on this phone. Sign out is available here and in the chat list’s **More** menu.
 9. Tap the microphone with an empty composer, grant microphone access and tap **Stop** to attach a draft. Tap **Send** or **Remove**. Leaving the app during recording cancels it. Recordings stop after five minutes. Supported audio plays inline and video opens full screen after the complete file authenticates.
 10. Tap one or more messages to delete them for yourself. Eligible sent messages can be deleted for everyone for 60 hours. Use **More** → **Clear chat** to clear your own history through the confirmation snapshot. Forward selected readable, non-disappearing texts and attachments between approved direct chats, groups and personal notes.
 11. In a direct conversation open **More** → **Find messages**. Search runs locally over loaded text, captions and filenames. Load earlier pages to extend the search. Tap one message and choose **More → Star** to bookmark it. The chat list’s **More** → **Starred messages** lists up to 200 recent bookmarks. The server stores bookmark IDs.
-12. Open **Settings → Privacy** for presence, photo and profile visibility and read receipts. Use **Settings → Notifications** for alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
-13. In a direct conversation open **More** → **Voice or video call**. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
+12. Open **Settings → Privacy** for presence, photo and profile visibility and read receipts. Use **Settings → Message alerts** for alerts. Unlink an old encryption device only after checking its ID. This leaves its login intact and changes the safety number. This phone and recovery keys cannot be removed here.
+13. In a direct conversation tap the phone or video icon in the header. Allow the microphone and, for video, the camera. Test answering, declining, muting, speaker routing and camera switching on two phones. Keep Bliss visible until the call connects. See the N7 background checks below. Direct WebRTC may reveal the peer network address. NAT traversal uses the server’s configured TURN service. There is no bundled public STUN server.
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
+
+## N25 signed-in UI
+
+N25 starts from N24 and leaves authentication unchanged. The reference is the signed-in React client at mobile width. Run `node scripts/native-ui-icons.cjs` at the repository root after changing Lucide or the web doodle artwork. Run `node --test tests/native-ui.test.mjs` to check the shared assets and style catalog.
+
+| Screen | What to verify on Android |
+| --- | --- |
+| Chat list | Check the status count, archived row, avatar fallback, presence dots, draft labels, timestamps and unread badges. Backgrounding should stop presence refreshes. |
+| Conversation | Open a short chat and a long group. Check the header actions, date labels, bubble positions, reaction controls, receipt icons, selection, search, keyboard and scroll restoration. |
+| Composer | Open Attach, Stickers, Emoji and the sparkles picker. Send a styled text with an effect in both directions between Android and web. Verify replay and disabled system animations. Attachments and contact cards do not carry text effects. |
+| Details | Open the contact header and group authors. Check visible fields, copy actions, shared items from loaded history, alerts, disappearing messages and safety controls. Check message info and group forwarding. |
+| Appearance | Open **More → Wallpaper**. Verify the doodle, 12 colours, eight gradients, dark dimming, bubble swatches and preview. Reopen the chat to check persistence. Older local patterns remain available. |
+| Settings | Change visibility and read receipts under **Quick Settings** and verify them in Privacy. Check notification permission, call history, redial, starred messages and profile navigation. |
+| Status and local data | Check audience limits, media preview and expiry. Search saved text offline. Export a ZIP, check the plaintext warning, then unlock and browse a private archive. |
+
+Use the [visual acceptance checklist](#visual-acceptance-still-pending) before approving a release. Native fonts and effect motion are approximations. Wallpapers are local, with no web photo upload or account sync. Android notification controls, security prompts, file pickers and some secondary dialogs retain platform layouts. No native screenshot comparison has been completed.
 
 ## N24 group settings and moderation
 
@@ -70,7 +86,7 @@ Compare the same test account and messages in mobile web and Android at 320, 360
 | Account | SettingsPanel, Profile, starred messages | Navigation, avatar, editing and cancel, empty and populated lists |
 | Calls | VideoCall | Incoming and connected calls, video surfaces, controls and landscape |
 
-N22 is a partial visual migration. The sparkles button opens chat appearance. Per-message effects are still missing. Security prompts, secondary dialogs, backup, status, offline history and device settings still use native layouts. Android requires server selection, device approval and permission prompts. The tests cover behavior and source artwork, not rendered screenshots.
+N25 moves wallpaper controls to the chat menu and uses sparkles for text styles and effects. See the [signed-in checks](#n25-signed-in-ui) for coverage and remaining differences. Authentication is outside this redesign.
 
 ## N21 cross-chat search
 
@@ -142,14 +158,14 @@ Tap a notification to open the conversation after authentication. **Reply** on d
 
 ### Device checks
 
-1. In **Settings → Notifications**, allow notifications and test **Messages** and **Quiet messages**. Local tests only check channel display. Live delivery requires a Firebase-configured build, a matching server, Play services and opt-in.
+1. In **Settings → Message alerts**, allow notifications and test **Messages** and **Quiet messages**. Local tests only check channel display. Live delivery requires a Firebase-configured build, a matching server, Play services and opt-in.
 2. With two sender accounts, send several messages while the recipient is backgrounded. Check grouping, updates, unread counts and lock-screen privacy. Repeat with the recipient viewing one chat, then with Quiet, Off, mute and archive.
 3. Enable app lock, tap Reply from a cold start and verify unlock precedes chat access. Test with an existing draft, a changed encryption identity, a message read on another device and an expired alert. Confirm nothing sends automatically.
 4. Disable alerts, sign out and switch servers. Verify old notifications clear and old actions cannot open another account. Repeat with denied permission and interrupted connectivity.
 
 ## N16 chat exports and private archive
 
-- In a conversation use **More → Export chat**. From the chat list use **Settings → Chat backup → Back up all chats**. Choose whether to include media, then choose a destination with the Android file picker. **The ZIP is plaintext**, including any readable messages and media decrypted on the phone. Use a private destination. Files can outlive message deletion and expiry.
+- In a conversation use **More → Export chat**. From the chat list use **Settings → Chat backup → Download backup**. Choose whether to include media, then choose a destination with the Android file picker. **The ZIP is plaintext**, including any readable messages and media decrypted on the phone. Use a private destination. Files can outlive message deletion and expiry.
 - A single chat puts `chat.txt` and `chat.json` at the root. All-chat backups use one folder per conversation. Export uses the most recent 50,000 messages per chat and up to 500 MiB of media per ZIP. It skips expired messages, excludes view-once media, and labels deleted messages, unreadable content and omitted files. Unlock older messages before exporting if necessary. Review the completion counts. Discard partial ZIPs after cancellation or errors.
 - Under **Chat backup → Import ZIP**, select an original uncompressed Bliss ZIP and choose a new passphrase of at least 12 characters. One private archive is kept per account and server in app storage excluded from Android backups. Import validates the ZIP and chat records before replacing an existing archive. Up to 600 MiB per ZIP and 64 MiB per entry are supported. Large imports require free space for both the old and new copies during replacement.
 - **Unlock imported chats** opens a separate read-only viewer in 200-message pages. Nothing is posted to live conversations. Treat all imported names, content and attachments as untrusted. Saving an attachment writes a separate unencrypted file. **Lock** closes the reader. If you forget your passphrase, reimport the original ZIP. **Delete private archive** removes only the local protected copy.
@@ -175,7 +191,7 @@ From the chat list open **Settings → Status updates**. Use separate test accou
 
 ## N13 features and device checks
 
-- Open **Settings → Notifications**. Grant notification permission and tap a channel to change its sound or visibility. Return to Bliss to see the updated status. **Allowed** means Android permits the channel. Remote delivery still requires Firebase and server enrollment.
+- Open **Settings → Message alerts**. Grant notification permission and tap a channel to change its sound or visibility. Return to Bliss to see the updated status. **Allowed** means Android permits the channel. Remote delivery still requires Firebase and server enrollment.
 - Tap **Test** beside Messages or Incoming calls. Each local sample clears after 15 seconds. Test with the channel blocked and with Android notification permission denied. These samples work without Firebase and do not exercise network delivery.
 - In a Firebase-configured build, opt in to **Background alerts** and check token rotation during a loss of connectivity. Android schedules a network job with exponential backoff for temporary errors. The retry window lasts one day. The job stores an opaque ticket and deadline, then reads the current token when it runs. A rejected registration requires manual enrollment. Check **Register again**, sign-out, reboot, switching accounts and turning off alerts while a retry is pending.
 - Connect a call, leave the app and check the elapsed timer. **Mute** should silence the microphone and disappear from the notification. Return to Bliss and unlock to unmute. Verify that **End call** works in both states and that controls from an earlier call cannot affect a later one.

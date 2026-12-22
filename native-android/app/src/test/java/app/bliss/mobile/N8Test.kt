@@ -44,6 +44,9 @@ class N8Test {
         val row = JSONObject().put("isOwn", false).put("authorId", "b")
             .put("e2ee", sender.encrypt(them, approved, "group"))
         assertEquals("group", initial.decrypt(row, me, null).text)
+        val fx = MessageFx("neon", "stars")
+        val styled = JSONObject(row.toString()).put("e2ee", sender.encrypt(them, approved, "styled", fx = fx))
+        assertEquals(fx, initial.decrypt(styled, me, null).fx)
         assertThrows(IllegalArgumentException::class.java) { initial.decrypt(row.put("authorId", "c"), me, null) }
         members.put(JSONObject().put("userId", "c").put("me", false))
         assertThrows(MessagingError::class.java) { directory().encrypt(me, approved, "missing device") }

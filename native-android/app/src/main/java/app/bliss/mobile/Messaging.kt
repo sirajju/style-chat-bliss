@@ -108,9 +108,9 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             approved == fingerprint, warning, linked, blocker == null && approved != fingerprint)
     }
 
-    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null): JSONObject {
+    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null, fx: MessageFx? = null): JSONObject {
         requireApproved(me, approved)
-        return Envelope.encrypt(chat.id, me, active, text, media, card)
+        return Envelope.encrypt(chat.id, me, active, text, media, card, fx)
     }
 
     private fun requireApproved(me: Identity, approved: String?) {
@@ -160,7 +160,7 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             }
             payload.has("c") -> Content(payload.optString("t"),
                 recovered = key === recovery, card = MessageCard.parse(payload.getJSONObject("c")))
-            else -> Content(payload.getString("t"), recovered = key === recovery)
+            else -> Content(payload.getString("t"), recovered = key === recovery, fx = parseFx(payload.optJSONObject("x")))
         }
     }
 

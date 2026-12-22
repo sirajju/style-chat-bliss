@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,7 +46,6 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
     var text by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<StatusDraft?>(null) }
     var chosen by remember { mutableStateOf(setOf<String>()) }
-    var choosing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
     var stage by remember { mutableStateOf("") }
@@ -168,36 +168,41 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Share for 24 hours", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
-            Text("Only the direct contacts you choose can open this encrypted update. Sharing replaces your previous status.",
-                style = MaterialTheme.typography.bodyMedium)
-        }
-        item {
-            OutlinedTextField(text, { if (validStatusText(it)) text = it }, Modifier.fillMaxWidth(), enabled = !busy,
-                label = { Text(if (draft == null) "What’s new?" else "Caption (optional)") },
-                supportingText = { Text("${text.length} / 500") }, maxLines = 5)
+            Text("Share an encrypted text, photo or video for 24 hours. Posting replaces your previous status.",
+                style = webType.bodyMedium, color = subtle)
         }
         item {
             val file = draft
             if (file == null) {
-                OutlinedButton({ pick.launch(statusTypes.toTypedArray()) }, enabled = !busy) { Text("Add photo or video") }
-                Text("Up to 25 MiB", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton({ pick.launch(statusTypes.toTypedArray()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled = !busy, shape = RoundedCornerShape(12.dp)) {
+                    Glyph(R.drawable.ic_imageplus, color = emerald)
+                    Text("Add photo or video", Modifier.weight(1f).padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+                }
             } else {
                 StatusPreview(file, { if (!busy) draft = null })
                 TextButton({ draft = null }, enabled = !busy) { Text("Remove media") }
             }
         }
         item {
-            OutlinedButton({ choosing = true }, enabled = !busy) { Text("Choose contacts · ${chosen.size}/10") }
-            if (audience.isNotEmpty()) Text(audience.joinToString { it.name })
+            Text(if (draft == null) "Text update" else "Caption (optional)", style = webType.labelLarge)
+            OutlinedTextField(text, { if (validStatusText(it)) text = it },
+                Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(min = 80.dp), enabled = !busy,
+                placeholder = { Text(if (draft == null) "What’s on your mind?" else "Add a caption…") },
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = edge), maxLines = 5)
         }
+        item { AudiencePicker(contacts, chosen, busy) { chosen = it } }
         item {
             if (busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(stage)
                 if (!committing) TextButton({ if (!committing) operation?.cancel() }) { Text("Cancel") }
-            } else Button({ confirming = "share" }, enabled = validAudience(audience) &&
-                chosen.size == audience.size && (draft != null || text.isNotBlank())) { Text("Share status") }
+            } else Button({ confirming = "share" }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
+                enabled = validAudience(audience) &&
+                chosen.size == audience.size && (draft != null || text.isNotBlank())) {
+                Glyph(R.drawable.ic_lock, size = 16, color = LocalContentColor.current)
+                Text("Share status", Modifier.padding(start = 8.dp))
+            }
             if (notice.isNotEmpty()) Text(notice)
         }
         item {
@@ -210,7 +215,8 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
             }
         }
         items(active, key = { it.key }) { row ->
-            ElevatedCard(onClick = { opened = row.key }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Surface(onClick = { opened = row.key }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, edge), shape = RoundedCornerShape(12.dp), color = webCard) {
                 Column(Modifier.padding(14.dp)) {
                     Text(if (row.own) "My status" else row.name, style = MaterialTheme.typography.titleMedium)
                     val until = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date((row.created + 86400) * 1000))
@@ -223,7 +229,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
         }
     }
 
-    if (choosing) AudiencePicker(contacts, chosen, { chosen = it }) { choosing = false }
+
     if (confirming.isNotEmpty()) {
         val delete = confirming == "delete"
         AlertDialog(onDismissRequest = { confirming = "" }, title = { Text(if (delete) "Delete current status?" else "Share status?") },
@@ -239,26 +245,27 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
 }
 
 @Composable
-private fun AudiencePicker(contacts: List<Chat>, selected: Set<String>, change: (Set<String>) -> Unit, close: () -> Unit) {
+private fun AudiencePicker(contacts: List<Chat>, selected: Set<String>, busy: Boolean, change: (Set<String>) -> Unit) {
     var query by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = close, title = { Text("Share with · ${selected.size}/10") }, text = {
-        Column {
-            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Find a contact") })
-            if (contacts.isEmpty()) Text("Start a direct chat first.")
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(contacts.filter { it.name.contains(query.trim(), true) }, key = { it.id }) { chat ->
-                    val checked = chat.id in selected
-                    val enabled = checked || selected.size < 10
-                    Row(Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Checkbox) {
-                        change(if (checked) selected - chat.id else selected + chat.id)
-                    }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked, null, enabled = enabled)
-                        Text(chat.name, Modifier.padding(start = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+    Column(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Share with (${selected.size}/10)", style = webType.titleSmall)
+        Text("Only selected contacts can open the update.", style = webType.bodySmall, color = subtle)
+        if (contacts.size > 5) WebInput(query, "Find a contact", Modifier.fillMaxWidth(), icon = R.drawable.ic_search) { query = it }
+        if (contacts.isEmpty()) Text("Start a direct chat to share a status.", style = webType.bodyMedium)
+        LazyColumn(Modifier.heightIn(max = 160.dp)) {
+            items(contacts.filter { it.name.contains(query.trim(), true) }, key = { it.id }) { chat ->
+                val checked = chat.id in selected
+                val enabled = !busy && (checked || selected.size < 10)
+                Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).toggleable(checked, enabled, Role.Checkbox) {
+                    change(if (checked) selected - chat.id else selected + chat.id)
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked, null, enabled = enabled)
+                    Text(chat.name, Modifier.padding(start = 12.dp), style = webType.bodyMedium)
                 }
             }
         }
-    }, confirmButton = { TextButton(close) { Text("Done") } })
+    }
 }
 
 @Composable

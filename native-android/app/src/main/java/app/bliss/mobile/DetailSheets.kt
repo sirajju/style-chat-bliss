@@ -1,6 +1,13 @@
 package app.bliss.mobile
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,7 +26,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -> Unit,
-                                  request: (BlissApi) -> T, content: @Composable (T) -> Unit) {
+                                  request: (BlissApi) -> T, full: Boolean = false, content: @Composable (T) -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var details by remember(attempt) { mutableStateOf<T?>(null) }
     var failed by remember(attempt) { mutableStateOf(false) }
@@ -30,56 +37,219 @@ internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton({ attempt++ }, enabled = failed || details != null) { Text("Refresh") }
-                TextButton(close) { Text("Close") }
-            }
-            when {
-                failed -> Text("Details unavailable. Check your connection and try again.", Modifier.padding(vertical = 16.dp))
-                details == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                else -> content(checkNotNull(details))
+    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+            contentAlignment = if (full) Alignment.CenterEnd else Alignment.Center) {
+            val bounds = if (full) Modifier.widthIn(max = 448.dp).fillMaxSize()
+                else Modifier.padding(12.dp).widthIn(max = 448.dp).fillMaxWidth().heightIn(max = maxHeight * .9f)
+            Surface(bounds, shape = RoundedCornerShape(if (full) 0.dp else 16.dp),
+                color = MaterialTheme.colorScheme.background) {
+                Column {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, Modifier.weight(1f), style = webText(18, 28, FontWeight.SemiBold))
+                        Tool(R.drawable.ic_x, "Close", box = 44, color = LocalContentColor.current, click = close)
+                    }
+                    if (full) HorizontalDivider()
+                    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when {
+                            failed -> Column {
+                                Text("Details unavailable. Check your connection and try again.")
+                                OutlinedButton({ attempt++ }) { Text("Try again") }
+                            }
+                            details == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else -> content(checkNotNull(details))
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+internal data class SharedItems(val visuals: List<Entry>, val docs: Int, val links: Int)
+
+private val link = Regex("""(?i)\b(?:https?://|www\.)\S+""")
+
+internal fun sharedItems(entries: List<Entry>, memberId: String?): SharedItems {
+    val live = entries.filter { it.readable && !it.deleted && !it.system && !it.viewOnce && it.once == null &&
+        it.media?.once != true && it.media?.kind == null && (memberId == null || it.own || it.authorId == memberId) }
+    return SharedItems(live.filter { it.category == "Photos" || it.category == "Videos" }.asReversed(),
+        live.count { it.category == "Files" || it.category == "Audio" },
+        live.count { it.media == null && link.containsMatchIn(it.text) })
+}
+
 @Composable
-internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel, close: () -> Unit) = key(chat.id, user) {
-    DetailSheet("Contact info", model, close, { it.contact(chat, user) }) { person ->
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(model, person.name, person.avatar, 92)
-                    Text(person.name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.headlineSmall)
-                    if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error)
-                    else if (person.hidden) Text("Profile details are private.", style = MaterialTheme.typography.bodySmall)
-                    val direct = s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self }
-                    if (direct != null && !person.blocked) Row {
-                        if (chat.group) TextButton({ close(); model.open(direct) }, enabled = !s.busy) { Text("Message") }
-                        TextButton({ close(); model.requestCall(direct) }, enabled = !s.busy) { Text("Call") }
-                    }
+private fun ContactField(icon: Int, label: String, value: String) {
+    val clipboard = LocalClipboardManager.current
+    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Glyph(icon)
+        Column(Modifier.weight(1f)) {
+            Text(label, color = subtle, style = webType.bodyMedium)
+            SelectionContainer { Text(value) }
+        }
+        Tool(R.drawable.ic_copy, "Copy $label", size = 16, color = LocalContentColor.current) {
+            clipboard.setText(AnnotatedString(value))
+        }
+    }
+    HorizontalDivider()
+}
+
+@Composable
+private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean) {
+    val context = LocalContext.current
+    val tag = remember(chat.id) { model.notificationTag(chat) } ?: return
+    val alerts = remember(context) { MessageAlerts(context) }
+    var mode by remember(tag) { mutableStateOf(alerts.mode(tag)) }
+    var show by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Notification sound", style = webType.labelLarge)
+        Box {
+            Row(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp))
+                .clickable(enabled = enabled) { show = true }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(mode.label, Modifier.weight(1f), style = webType.bodyMedium)
+                Glyph(R.drawable.ic_chevrondown, size = 16)
+            }
+            DropdownMenu(show, { show = false }) {
+                AlertMode.entries.forEach { value ->
+                    DropdownMenuItem({ Text(value.label) }, {
+                        alerts.change(tag, value)
+                        mode = value
+                        show = false
+                    })
                 }
             }
-            items(listOf("About" to person.about, "Email" to person.email, "Phone" to person.phone,
-                "Location" to person.location).filter { it.second.isNotBlank() }) { (label, value) ->
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                SelectionContainer { Text(value) }
+        }
+        Text("Saved on this device. Android channel settings still apply.", color = subtle, style = webType.bodySmall)
+    }
+    HorizontalDivider()
+}
+
+@Composable
+internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel, thumbnails: ChatThumbnails,
+                         autoPhotos: Boolean, verify: () -> Unit, timer: () -> Unit, block: () -> Unit,
+                         gallery: () -> Unit, close: () -> Unit) = key(chat.id, user) {
+    DetailSheet("Contact info", model, close, { it.contact(chat, user) }, full = true) { person ->
+        val shared = remember(s.entries, user) { sharedItems(s.entries, user) }
+        var photo by remember { mutableStateOf(false) }
+        if (photo) Dialog({ photo = false }) {
+            Box(contentAlignment = Alignment.Center) { Avatar(model, person.name, person.avatar, 256) }
+        }
+        LazyColumn {
+            item {
+                Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Box(Modifier.clickable(enabled = person.avatar.isNotBlank()) { photo = true }) {
+                            Avatar(model, person.name, person.avatar, 80, own = true)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(person.name, style = webText(24,32,FontWeight.SemiBold))
+                            if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error)
+                            if (chat.group && !person.blocked) {
+                                val direct = s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self }
+                                if (direct != null) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                    OutlinedButton({ close(); model.open(direct) }, enabled = !s.busy) { Text("Message") }
+                                    Tool(R.drawable.ic_phone, "Call", !s.busy) { close(); model.requestCall(direct) }
+                                }
+                            }
+                        }
+                    }
+                    if (person.email.isNotBlank()) Column {
+                        Text("Email", color = subtle, style = webType.bodyMedium)
+                        SelectionContainer { Text(person.email) }
+                    }
+                }
+                HorizontalDivider()
+                if (person.about.isNotBlank() || person.hidden) {
+                    Column(Modifier.padding(vertical = 16.dp)) {
+                        Text("About", color = subtle, style = webType.titleSmall)
+                        SelectionContainer { Text(person.about.ifBlank { "${person.name} keeps their details private." }) }
+                    }
+                    HorizontalDivider()
+                }
+                if (person.phone.isNotBlank()) ContactField(R.drawable.ic_phone, "Phone", person.phone)
+                if (person.location.isNotBlank()) ContactField(R.drawable.ic_mappin, "Location", person.location)
+            }
+            item {
+                val total = shared.visuals.size + shared.docs + shared.links
+                Row(Modifier.padding(top = 16.dp)) {
+                    Text("Media, links and docs", Modifier.weight(1f), style = webType.titleSmall, color = subtle)
+                    Text(if (total == 0) "None" else total.toString(), color = subtle, style = webType.bodyMedium)
+                }
+                shared.visuals.take(8).chunked(4).forEach { chunk ->
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        repeat(4) { index ->
+                            Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                                chunk.getOrNull(index)?.let { entry ->
+                                    mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
+                                        { close(); model.fetchMedia(chat.id, entry.id) }, { close(); model.jumpTo(entry.id) })
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.padding(vertical = 12.dp).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Glyph(R.drawable.ic_filetext, size = 16)
+                    Text("${shared.docs} docs", style = webType.bodyMedium, color = subtle)
+                    Glyph(R.drawable.ic_link2, size = 16)
+                    Text("${shared.links} links", style = webType.bodyMedium, color = subtle)
+                    Text("From loaded messages", style = webType.bodySmall, color = subtle)
+                }
+                if (shared.visuals.isNotEmpty() || shared.docs > 0)
+                    OutlinedButton({ close(); gallery() }, Modifier.fillMaxWidth(), enabled = !s.busy,
+                        shape = RoundedCornerShape(8.dp)) { Text("Browse media gallery") }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); verify() }.padding(vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Glyph(if (chat.encrypted) R.drawable.ic_lock else R.drawable.ic_shieldcheck,
+                        color = if (chat.encrypted) emerald else subtle)
+                    Column(Modifier.weight(1f)) {
+                        Text("Encryption", fontWeight = FontWeight.Medium)
+                        Text(if (chat.encrypted) "Messages are end-to-end encrypted. Tap to verify." else "Not encrypted yet. Tap to see why.",
+                            style = webType.bodyMedium, color = subtle)
+                    }
+                    Glyph(R.drawable.ic_chevronright)
+                }
+                HorizontalDivider()
+                if (!chat.group) {
+                    ContactNotifications(model, chat, !s.busy)
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); timer() }.padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Glyph(R.drawable.ic_timer)
+                        Column {
+                            Text("Disappearing messages", fontWeight = FontWeight.Medium)
+                            Text(timers[chat.timer] ?: "Off", color = subtle, style = webType.bodyMedium)
+                        }
+                    }
+                    HorizontalDivider()
+                }
             }
             if (person.groups.isNotEmpty()) item {
-                HorizontalDivider()
-                Text("Groups in common", Modifier.padding(top = 14.dp), fontWeight = FontWeight.SemiBold)
+                val count = person.groups.size
+                Text(if (count == 1) "1 group in common" else "$count groups in common",
+                    Modifier.padding(vertical = 16.dp), style = webType.titleSmall, color = subtle)
             }
             items(person.groups) { group ->
                 val other = s.chats.find { it.group && it.id == group.id }
                 Row(Modifier.fillMaxWidth().clickable(enabled = other != null && !s.busy) {
                     close()
                     if (other != null && other.id != chat.id) model.open(other)
-                }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(model, group.name, other?.avatar.orEmpty(), 40)
-                    Text(group.name, Modifier.padding(start = 12.dp))
+                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(model, group.name, other?.avatar.orEmpty(), 44)
+                    Text(group.name, Modifier.weight(1f).padding(start = 12.dp))
+                    Glyph(R.drawable.ic_chevronright)
+                }
+            }
+            if (!chat.group) item {
+                HorizontalDivider()
+                Text("Safety", Modifier.padding(top = 16.dp), style = webType.titleSmall, color = subtle)
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); block() }.padding(vertical = 16.dp)) {
+                    val ink = if (chat.blocked) LocalContentColor.current else MaterialTheme.colorScheme.error
+                    Glyph(R.drawable.ic_ban, color = ink)
+                    Text((if (chat.blocked) "Unblock " else "Block ") + person.name, Modifier.padding(start = 12.dp), color = ink)
                 }
             }
         }
@@ -89,35 +259,59 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
 @Composable
 internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, close: () -> Unit) = key(chat.id, row.id) {
     DetailSheet("Message info", model, close, { it.messageInfo(chat, row) }) { info ->
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(row.text.ifBlank { row.card?.title ?: row.media?.name ?: "Message" }, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text("Sent · " + localTime(info.sent), style = MaterialTheme.typography.bodySmall)
-                HorizontalDivider(Modifier.padding(vertical = 10.dp))
-                if (info.recipients.isEmpty()) Text("No other recipients.")
-                else Text("${info.recipients.count { it.read }} read · ${info.recipients.count { it.delivered }} delivered",
-                    color = MaterialTheme.colorScheme.primary)
+                Text((if (chat.self) "Saved " else "Sent ") + localTime(info.sent), style = webType.bodyMedium, color = subtle)
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f),
+                    RoundedCornerShape(12.dp)).padding(12.dp), contentAlignment = Alignment.CenterEnd) {
+                    Text(row.text.ifBlank { row.card?.title ?: row.media?.name ?: "Message" },
+                        Modifier.widthIn(max = 300.dp).background(selectedBg, RoundedCornerShape(8.dp)).padding(12.dp,8.dp),
+                        color = selectedInk, style = webType.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                }
             }
-            items(info.recipients) { receipt ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(model, receipt.name, receipt.avatar, 40)
-                    Column(Modifier.padding(start = 12.dp)) {
-                        Text(receipt.name, fontWeight = FontWeight.SemiBold)
-                        Text(receiptLabel("Delivered", receipt.delivered, receipt.deliveredAt),
-                            style = MaterialTheme.typography.bodySmall)
-                        Text(receiptLabel("Read", receipt.read, receipt.readAt),
-                            style = MaterialTheme.typography.bodySmall)
+            if (chat.group) {
+                val sections = listOf("Read by" to info.recipients.filter { it.read },
+                    "Delivered to" to info.recipients.filter { it.delivered && !it.read },
+                    "Waiting" to info.recipients.filterNot { it.delivered })
+                sections.forEach { (label, people) ->
+                    if (people.isNotEmpty()) {
+                        item { Text("${label.uppercase()} · ${people.size}", color = subtle, style = webType.labelMedium) }
+                        items(people) { person ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(model, person.name, person.avatar, 36)
+                                Column(Modifier.padding(start = 12.dp)) {
+                                    Text(person.name, style = webType.labelLarge)
+                                    (if (person.read) person.readAt else person.deliveredAt)?.let {
+                                        Text(localTime(it), color = subtle, style = webType.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else info.recipients.firstOrNull()?.let { person ->
+                item {
+                    Column(Modifier.border(1.dp, edge, RoundedCornerShape(12.dp))) {
+                        ReceiptRow("Read", person.read, person.readAt, Color(0xff0ea5e9))
+                        HorizontalDivider()
+                        ReceiptRow("Delivered", person.delivered, person.deliveredAt, subtle)
                     }
                 }
             }
+            item { Text(if (chat.self) "Saved to your private chat. Delivery and read receipts do not apply."
+                else "People who turned off read receipts appear as delivered.", color = subtle, style = webType.bodySmall) }
         }
     }
 }
 
-private fun receiptLabel(label: String, confirmed: Boolean, time: Long?) = when {
-    !confirmed -> "$label · Unconfirmed"
-    time == null -> "$label · Confirmed"
-    else -> "$label · " + localTime(time)
+@Composable
+private fun ReceiptRow(label: String, confirmed: Boolean, time: Long?, color: Color) {
+    Row(Modifier.fillMaxWidth().padding(16.dp,12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_checkcheck, size = 16, color = color)
+        Text(label, Modifier.weight(1f), style = webType.bodyMedium)
+        Text(if (!confirmed) "—" else time?.let(::localTime) ?: "Yes", style = webType.bodySmall, color = subtle)
+    }
 }
 
 @Composable
