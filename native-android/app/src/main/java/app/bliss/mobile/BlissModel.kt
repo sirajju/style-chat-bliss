@@ -33,7 +33,9 @@ internal fun Document.forViewOnce(chat: Chat, text: String): Document {
     return Document(uri, name, mime, size, bytes, true, kind)
 }
 
-data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null, val fx: MessageFx? = null)
+data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null, val fx: MessageFx? = null,
+                 val remaining: List<PendingAttachment> = emptyList(), val unconfirmed: Document? = null,
+                 val sentCount: Int = 0)
 class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
 data class Screen(
@@ -327,21 +329,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.value.copy(page = Page.Calls, calls = checkNotNull(api).calls())
     }
 
-    fun once(enabled: Boolean) {
-        val chat = state.value.selected ?: return
-        if (chat.group || chat.self || state.value.busy) return
-        retry.update { it?.takeIf { request -> request.draft == null } }
-        drafts.update { map ->
-            val draft = map[chat.id] ?: return@update map
-            val file = draft.file ?: return@update map
-            if (!file.visual || file.kind != null || draft.text.isNotBlank()) return@update map
-            map + (chat.id to draft.copy(file = Document(file.uri, file.name, file.mime, file.size, file.bytes, enabled, file.kind)))
-        }
-    }
-
     fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false) = runRequest {
         val s = state.value
         require(s.selected?.id == chat.id && kind in setOf("sticker", "gif"))
+        if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
         val gif = kind == "gif"
         val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
         val doc = Document(null, if (gif) "gif.mp4" else "sticker.png",
@@ -584,6 +575,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     fun voice(chat: String, bytes: ByteArray) {
         if (state.value.selected?.id != chat || state.value.busy) return
+        if (drafts.value[chat]?.file != null) return
         val voice = Document(null, "Voice message.m4a", "audio/mp4", bytes.size.toLong(), bytes, recording = true)
         drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = voice)) }
     }
@@ -829,9 +821,36 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private val resolver get() = getApplication<Application>().contentResolver
 
+    internal fun attachMedia(chat: String, uris: List<Uri>, append: Boolean) = runRequest {
+        val screen = state.value
+        if (screen.selected?.id != chat || uris.isEmpty()) return@runRequest screen
+        val draft = drafts.value[chat] ?: Draft()
+        if (append != (draft.file != null)) throw MessagingError("The draft changed. Select the files again.")
+        if (draft.attachments.size + uris.size > MAX_ATTACHMENTS) throw MessagingError("Choose up to 30 attachments.")
+        val next = draft.appendMedia(uris.map(::document))
+        drafts.update { it + (chat to next) }
+        screen
+    }
+
+    internal fun editCaption(chat: String, file: Document, value: String) {
+        if (state.value.busy || state.value.selected?.id != chat) return
+        retry.value = null
+        drafts.update { map ->
+            val draft = map[chat] ?: return@update map
+            map + (chat to draft.withCaption(file, value))
+        }
+    }
+
+    internal fun reviewAttachments(chat: String, draft: Draft, items: List<PendingAttachment>) {
+        if (state.value.busy || state.value.selected?.id != chat || drafts.value[chat] !== draft) return
+        retry.value = null
+        drafts.update { it + (chat to draft.withAttachments(items)) }
+    }
+
     fun attach(chat: String, uri: Uri, viewOnce: Boolean = false) = runRequest {
         val s = state.value
         if (s.selected?.id != chat || uri.scheme != "content") return@runRequest s
+        if (drafts.value[chat]?.file != null) throw MessagingError("Finish your existing attachment first.")
         val file = document(uri)
         drafts.update { current ->
             val draft = current[chat] ?: Draft()
@@ -877,6 +896,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         try {
             val s = state.value
             require(s.selected?.id == chat)
+            if (drafts.value[chat]?.file != null) throw MessagingError("Finish your existing attachment first.")
             val data = photo.inputStream().use { readDocument(it, photo.length()) }
             val doc = Document(null, "Camera-${System.currentTimeMillis()}.jpg", "image/jpeg", data.size.toLong(), data)
             drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = doc)) }
@@ -899,7 +919,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val chat = state.value.selected ?: return
         if (!state.value.busy) {
             retry.update { it?.takeIf { request -> request.draft == null } }
-            drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = null)) }
+            drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = null, remaining = emptyList(), unconfirmed = null, sentCount = 0)) }
         }
     }
 
@@ -1091,10 +1111,46 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal val sendingMedia = MutableStateFlow(false)
+    @Volatile private var stopBatch = false
+
+    internal fun stopSending() {
+        if (!sendingMedia.value) return
+        stopBatch = true
+        transfers.active.value?.cancel()
+    }
+
     fun send() = runRequest {
         val chat = checkNotNull(state.value.selected)
         if (chat.blocked) throw MessagingError("Unblock this contact first.")
-        val draft = checkNotNull(drafts.value[chat.id])
+        stopBatch = false
+        var draft = checkNotNull(drafts.value[chat.id])
+        if (!draft.readyToUpload) throw MessagingError("Review the remaining attachments before sending.")
+        val service = checkNotNull(api)
+        sendingMedia.value = draft.file?.visual == true
+        try {
+            while (true) {
+                if (stopBatch) return@runRequest state.value.copy(notice = "Sending stopped. Unsent files are still here.")
+                sendOne(chat, draft)?.let { return@runRequest it }
+                // Commit each acknowledgement before reading or uploading the next file.
+                val next = draft.afterAcknowledgement()
+                drafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
+                draft = next ?: break
+            }
+        } finally {
+            sendingMedia.value = false
+        }
+        try {
+            val refreshed = service.chats()
+            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
+        }
+        catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            state.value.copy(notice = "Sent. Refresh to see the latest messages.")
+        }
+    }
+
+    private fun sendOne(chat: Chat, draft: Draft): Screen? {
         val text = draft.text.trim()
         val file = draft.file
         if (file?.once == true && (chat.group || text.isNotEmpty() || chat.self || !file.visual))
@@ -1110,30 +1166,29 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (chat.group) directory.checkMembers(state.value.members)
         val latest = directory.security(me, keys.approved(chat.id))
         if (latest.warning != null || !latest.approved) {
-            return@runRequest state.value.copy(security = latest, notice = "Check encryption before sending.")
+            return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
         val upload = file?.let {
             val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
             val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind) } finally { plain.fill(0) }
+            if (stopBatch) throw TransferStopped()
             info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
         val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card, draft.fx)
+        if (stopBatch) throw TransferStopped()
         try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first) }
-        catch (e: ApiFailure) { throw e }
-        catch (_: java.io.IOException) { throw MessagingError("Send unconfirmed. Refresh before retrying.") }
-        // Commit the draft only after a server acknowledgement. Never resend on a refresh failure.
-        drafts.update { it - chat.id }
-        try {
-            val refreshed = service.chats()
-            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
-        }
         catch (e: Exception) {
-            if (e is ApiFailure && e.status == 401) throw e
-            state.value.copy(notice = "Sent. Refresh to see the latest messages.")
+            if (e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
+            if (file != null && file.visual && file.kind == null) {
+                drafts.update { it + (chat.id to draft.copy(unconfirmed = file)) }
+                throw MessagingError("Delivery unconfirmed. Check the chat before sending again.")
+            }
+            throw MessagingError("Send unconfirmed. Refresh before retrying.")
         }
+        return null
     }
 
     fun react(id: String, emoji: String) = runRequest {

@@ -296,6 +296,22 @@ async function authenticated(reference = null) {
     await (await chooser).setFiles({name:"sample.png",mimeType:"image/png",buffer:brightPng});
     await p.getByRole("heading",{name:"Preview attachments"}).waitFor();
     await capture("preview");
+    const caption = p.locator("#attachment-caption");
+    await caption.fill("First photo");
+    const moreFiles = p.waitForEvent("filechooser");
+    await button("Add photos or videos").click();
+    await (await moreFiles).setFiles({name:"second.png",mimeType:"image/png",buffer:darkPng});
+    await button("Select attachment 2: second.png").waitFor();
+    assert.equal(await caption.inputValue(), "");
+    await caption.fill("Second photo");
+    await button("Move attachment earlier").click();
+    await button("Select attachment 1: second.png").waitFor();
+    assert.equal(await caption.inputValue(), "Second photo");
+    await button("Send 2 attachments").waitFor();
+    await capture("batch");
+    await button("Remove attachment").click();
+    assert.equal(await caption.inputValue(), "First photo");
+    await button("Send attachment").waitFor();
     await p.context().close();
     return;
   }

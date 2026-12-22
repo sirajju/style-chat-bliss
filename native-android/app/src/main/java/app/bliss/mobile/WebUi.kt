@@ -23,6 +23,7 @@ import app.bliss.prototype.design.BlissTokens
 
 internal val night: Boolean @Composable get() = MaterialTheme.colorScheme.surface.luminance() < .5f
 internal val sidebar: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.sidebarBackground else BlissTokens.LightColors.sidebarBackground)
+internal val webPopover: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.popover else BlissTokens.LightColors.popover)
 internal val webCard: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.card else BlissTokens.LightColors.card)
 internal val teal: Color @Composable get() = Color(if (night) 0xff5eead4 else 0xff0f766e)
 internal val emerald: Color @Composable get() = Color(if (night) 0xff34d399 else 0xff059669)
@@ -162,6 +163,6 @@ internal fun ActionMenu(close: () -> Unit, width: Int, radius: Int, above: Boole
                         content: @Composable ColumnScope.() -> Unit) {
     DropdownMenu(true, close, Modifier.width(width.dp),
         offset = DpOffset(0.dp, if (above) 8.dp else 4.dp),
-        shape = RoundedCornerShape(radius.dp), containerColor = webCard,
+        shape = RoundedCornerShape(radius.dp), containerColor = webPopover,
         border = BorderStroke(1.dp, edge), content = content)
 }

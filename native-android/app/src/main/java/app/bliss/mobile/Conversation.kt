@@ -110,6 +110,9 @@ internal fun History(s: Screen, model: BlissModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri)
     }
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) model.attachMedia(chat.id, uris, append = false)
+    }
     val oncePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri, viewOnce = true)
     }
@@ -613,12 +616,13 @@ internal fun History(s: Screen, model: BlissModel) {
                                 if (played.add(entry.id) && System.currentTimeMillis() / 1000 - entry.timestamp in 0L..44L)
                                     effect = PlaybackEffect(fx, entry.text)
                             }
-                            MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, s.busy, palette, search.orEmpty(),
+                            var menuOpen by remember(entry.id) { mutableStateOf(false) }
+                            MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy, palette, search.orEmpty(),
                                 selecting = selecting, showActions = (!selecting || picking) && !entry.deleted && !entry.system,
                                 options = {
                                     MessageOptions(entry, chat, !s.busy && !selecting,
                                         ready && entry.readable && draft.file?.once != true, sec?.linked == true && entry.canForward,
-                                        reminders.any { it.message == entry.id }, ready) { command ->
+                                        reminders.any { it.message == entry.id }, ready, highlight = { menuOpen = it }) { command ->
                                         chooseMessage(entry, command)
                                     }
                                 },
@@ -736,7 +740,7 @@ internal fun History(s: Screen, model: BlissModel) {
                             if (attaching && !s.busy) AttachPicker(camera,
                                 if (!chat.group && !chat.self && draft.text.isBlank()) {
                                     { oncePicker.launch(arrayOf("image/*", "video/*")) }
-                                } else null, { cardPicker = it }, { picker.launch(it) }) {
+                                } else null, { cardPicker = it }, { if (it.size > 1) mediaPicker.launch(it) else picker.launch(it) }) {
                                 attaching = false
                             }
                         }
@@ -821,13 +825,13 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, busy: Boolean,
+private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
                        palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val outgoing = entry.own && !entry.system
     val selectable = selecting && !entry.system && !entry.deleted
     Box(Modifier.fillMaxWidth().padding(top = if (grouped) 3.dp else if (selectable) 9.dp else 13.dp)
-        .background(if (selected) Color(0xff10b981).copy(alpha = .26f) else Color.Transparent)) {
+        .background(if (menuOpen) selectedBg else if (selected) Color(0xff10b981).copy(alpha = .26f) else Color.Transparent)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start = if (selectable) 44.dp else 12.dp, end = 12.dp)
             .padding(vertical = if (selectable) 4.dp else 0.dp), contentAlignment = when {
                 entry.system -> Alignment.Center
