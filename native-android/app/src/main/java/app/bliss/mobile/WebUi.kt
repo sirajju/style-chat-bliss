@@ -135,11 +135,11 @@ internal fun ActionButton(text: String, enabled: Boolean, action: () -> Unit) {
 
 // Keep the launching screen mounted so closing a sheet restores its scroll position.
 @Composable
-internal fun PanelDialog(inset: Int, radius: Int, close: () -> Unit, content: @Composable () -> Unit) {
+internal fun PanelDialog(inset: Int, radius: Int, close: () -> Unit, maxWidthDp: Int = 512, content: @Composable () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = close,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.imePadding().padding(horizontal = inset.dp)) {
-            Surface(Modifier.widthIn(max = 512.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
+            Surface(Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
                 shape = RoundedCornerShape(radius.dp), color = MaterialTheme.colorScheme.background,
                 border = BorderStroke(1.dp, edge)) { content() }
         }
@@ -155,4 +155,13 @@ internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, ce
         Tool(R.drawable.ic_x, "Close", enabled, 16, 32, modifier = Modifier.align(Alignment.CenterEnd)
             .offset(x = 8.dp), click = close)
     }
+}
+
+@Composable
+internal fun ActionMenu(close: () -> Unit, width: Int, radius: Int, above: Boolean = false,
+                        content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(true, close, Modifier.width(width.dp),
+        offset = DpOffset(0.dp, if (above) 8.dp else 4.dp),
+        shape = RoundedCornerShape(radius.dp), containerColor = webCard,
+        border = BorderStroke(1.dp, edge), content = content)
 }

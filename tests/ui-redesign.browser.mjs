@@ -259,6 +259,39 @@ async function authenticated(reference = null) {
   await capture("list");
   await row.click();
   await visibleMessageText(p,"First fixture message");
+  if (reference?.actions) {
+    const button = name => p.getByRole("button",{name,exact:true});
+    await button("Attach file").click();
+    const attachments = p.getByRole("group",{name:"Attach",exact:true});
+    await attachments.waitFor();
+    await capture("attach");
+    await fits(attachments,p);
+    await button("Attach file").click();
+    await menu(p).click();
+    await item(p,"Select messages").waitFor();
+    await capture("menu");
+    await fits(p.getByRole("menu"),p);
+    await item(p,"Export chat").click();
+    await p.getByRole("dialog").waitFor();
+    await capture("export");
+    await p.keyboard.press("Escape");
+    await menu(p).click();
+    await item(p,"Select messages").click();
+    const message = button("Select message First fixture message");
+    await message.click();
+    assert.equal(await message.getAttribute("aria-pressed"),"true");
+    await capture("selection");
+    await button("Delete selected").click();
+    await p.getByRole("dialog",{name:"Delete 1 selected?"}).waitFor();
+    await capture("delete");
+    await p.goto(new URL("/chat",base).href);
+    await button("Settings").click();
+    await p.getByText("Chat backup",{exact:true}).click();
+    await button("Download backup").waitFor();
+    await capture("backup");
+    await p.context().close();
+    return;
+  }
   await capture("chat");
   await p.getByRole("button",{name:"Contact information"}).click();
   const sheet=p.getByRole("dialog",{name:"Contact info"});
@@ -2567,10 +2600,11 @@ try {
     await preview({width:390,height:640});
   }
   const panels = process.env.BLISS_UI_PART === "android-panels";
-  if (panels || process.env.BLISS_UI_PART === "android-reference") {
+  const actions = process.env.BLISS_UI_PART === "android-actions";
+  if (actions || panels || process.env.BLISS_UI_PART === "android-reference") {
     assert.ok(screenshotDir, "Set BLISS_UI_SCREENSHOTS for Android comparison");
     for (const width of [390,360,320]) for (const theme of ["light","dark"]) {
-      await authenticated({viewport:{width,height:844},theme,panels});
+      await authenticated({viewport:{width,height:844},theme,panels,actions});
     }
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "fixture") await authenticated();

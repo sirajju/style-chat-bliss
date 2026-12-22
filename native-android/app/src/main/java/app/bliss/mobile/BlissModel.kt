@@ -27,6 +27,12 @@ class Document(val uri: Uri?, val name: String, val mime: String, val size: Long
                     val once: Boolean = false, val kind: String? = null) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
+internal fun Document.forViewOnce(chat: Chat, text: String): Document {
+    if (chat.group || chat.self || !visual || kind != null || text.isNotBlank())
+        throw MessagingError("Choose a supported photo or video without a caption in a direct chat.")
+    return Document(uri, name, mime, size, bytes, true, kind)
+}
+
 data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null, val fx: MessageFx? = null)
 class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
@@ -823,11 +829,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private val resolver get() = getApplication<Application>().contentResolver
 
-    fun attach(chat: String, uri: Uri) = runRequest {
+    fun attach(chat: String, uri: Uri, viewOnce: Boolean = false) = runRequest {
         val s = state.value
         if (s.selected?.id != chat || uri.scheme != "content") return@runRequest s
         val file = document(uri)
-        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = file)) }
+        drafts.update { current ->
+            val draft = current[chat] ?: Draft()
+            // A view-once request must never silently fall back to a regular attachment.
+            val attachment = if (viewOnce) file.forViewOnce(s.selected, draft.text) else file
+            current + (chat to draft.copy(file = attachment))
+        }
         s
     }
 
