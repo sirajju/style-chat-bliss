@@ -371,51 +371,66 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
             }
         }
     }, confirmButton = { TextButton({ theme = false }) { Text("Done") } })
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { model.profile() }.padding(16.dp),
+    // WhatsApp's settings: your profile on top, then plain rows that open their own pages.
+    var sub by remember { mutableStateOf("") }
+    if (sub.isNotEmpty()) {
+        BackHandler { sub = "" }
+        val title = mapOf("account" to "Account", "chats" to "Chats", "storage" to "Storage and data", "lists" to "Lists")[sub].orEmpty()
+        val top = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+        Dialog({ sub = "" }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            FullScreenWindow()
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top)) {
+                PanelTitle(title, { sub = "" }, true)
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    fun go(action: () -> Unit) { sub = ""; action() }
+                    when (sub) {
+                        "account" -> {
+                            SettingLink(R.drawable.ic_user, "Profile", "Name, about, photo, phone number", enabled) { go(model::profile) }
+                            SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { go(model::preferences) }
+                            SettingLink(R.drawable.ic_server, "Server", s.server, !s.busy) { go(model::refresh) }
+                            SettingLink(R.drawable.ic_logout, "Sign out", "Sign out of Bliss on this phone", !s.busy) { go { model.leave(false) } }
+                        }
+                        "chats" -> {
+                            SettingLink(R.drawable.ic_palette, "Theme", mode.name, enabled) { theme = true }
+                            SettingLink(R.drawable.ic_search, "Search messages", "Search messages saved on this phone", enabled) { go { section("Search") } }
+                            SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { go(model::backup) }
+                            SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled) { go(model::calls) }
+                            SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { go { model.navigate(Page.Updates) } }
+                        }
+                        "storage" -> {
+                            SettingLink(R.drawable.ic_archive, "Offline history", "Read conversations saved on this phone", enabled) { go(model::offlineHistory) }
+                            SettingLink(R.drawable.ic_send, "Outbox", "Messages waiting to send", enabled) { go { section("Outbox") } }
+                        }
+                        "lists" -> {
+                            SettingLink(R.drawable.ic_mail, "Unread", "Chats with unread messages", enabled) { go { section("Unread") } }
+                            SettingLink(R.drawable.ic_users, "Groups", "Group conversations", enabled) { go { section("Groups") } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { model.profile() }.padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             val name = profile?.name ?: s.account?.name.orEmpty()
             Avatar(model, name, profile?.avatar.orEmpty(), 64)
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, Modifier.weight(1f, fill = false), style = webText(20,28,FontWeight.Bold).webLine(),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.width(20.dp))
-                    Glyph(R.drawable.ic_pencil, "Edit profile", 16)
-                }
-                profile?.about?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, Modifier.padding(top = 8.dp), style = webType.bodyLarge.webLine(), color = subtle)
-                }
+                Text(name, style = webText(20, 28, FontWeight.Medium).webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(profile?.about?.takeIf { it.isNotBlank() } ?: "Hey there! I am using Bliss.", Modifier.padding(top = 2.dp),
+                    style = webType.bodyMedium.webLine(), color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        SettingsHeading("Quick Settings")
-        SettingLink(R.drawable.ic_bell, "Message alerts", "Manage Android notifications", enabled) { model.notifications() }
-        if (s.account != null) key(s.account.id, s.server) {
-            QuickPreference(model, enabled, "enabled", "Read receipts",
-                "Let senders see when you read messages. Your unread counts still update when disabled.")
-            QuickPreference(model, enabled, "showPresence", "Show connection status",
-                "Allow chat contacts to see whether your app is connected. Typing and read receipts are separate.")
-        }
-        SettingsHeading("Account")
-        SettingLink(R.drawable.ic_user, "Profile", "Name, about, phone number", enabled, model::profile)
-        SettingLink(R.drawable.ic_shield, "Privacy", "Profile photo, blocked contacts, devices, app lock", enabled, model::preferences)
-        SettingsHeading("Chats")
-        SettingLink(R.drawable.ic_search, "Local search", "Search messages on this phone", enabled) { section("Search") }
-        SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled, model::calls)
-        SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { model.backup() }
-        SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { model.navigate(Page.Updates) }
-        SettingLink(R.drawable.ic_archive, "Offline history", "Read saved conversations", enabled, model::offlineHistory)
-        SettingLink(R.drawable.ic_send, "Outbox", "Manage queued messages", enabled) { section("Outbox") }
-        SettingLink(R.drawable.ic_mail, "Unread", "Chats with unread messages", enabled) { section("Unread") }
-        SettingLink(R.drawable.ic_users, "Groups", "Show group conversations", enabled) { section("Groups") }
-        SettingsHeading("Appearance")
-        SettingLink(R.drawable.ic_palette, "Theme", mode.name, enabled) { theme = true }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        SettingLink(R.drawable.ic_refreshcw, "Refresh", s.server, !s.busy, model::refresh)
-        TextButton({ model.leave(false) }, Modifier.fillMaxWidth().padding(16.dp), enabled = !s.busy) {
-            Glyph(R.drawable.ic_logout, color = MaterialTheme.colorScheme.error)
-            Text("Sign out", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
-        }
+        HorizontalDivider(color = edge)
+        Spacer(Modifier.height(6.dp))
+        SettingLink(R.drawable.ic_user, "Account", "Profile, linked devices, sign out", enabled) { sub = "account" }
+        SettingLink(R.drawable.ic_lock, "Privacy", "Blocked contacts, read receipts, app lock", enabled, model::preferences)
+        SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Theme, backup, call history", enabled) { sub = "chats" }
+        SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts", enabled) { model.notifications() }
+        SettingLink(R.drawable.ic_harddrive, "Storage and data", "Offline history, outbox", enabled) { sub = "storage" }
+        SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { sub = "lists" }
+        Text("Connected to ${s.server.removePrefix("https://").removeSuffix("/")}", Modifier.fillMaxWidth().padding(24.dp),
+            style = webType.bodySmall, color = subtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -427,16 +442,13 @@ private fun SettingsHeading(label: String) {
 
 @Composable
 private fun SettingLink(icon: Int, label: String, detail: String, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(8.dp,12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).background(selectedBg, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-            Glyph(icon, color = selectedInk)
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Glyph(icon, size = 22, color = subtle)
+        Column(Modifier.weight(1f).padding(start = 24.dp)) {
+            Text(label, style = webType.bodyLarge)
+            Text(detail, style = webType.bodyMedium, color = subtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Column(Modifier.weight(1f)) {
-            Text(label, fontWeight = FontWeight.Medium)
-            Text(detail, style = webType.bodyMedium, color = subtle)
-        }
-        Glyph(R.drawable.ic_chevronright)
     }
 }
 

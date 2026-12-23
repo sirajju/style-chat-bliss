@@ -829,7 +829,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private fun readPreferences(service: BlissApi): Preferences {
         val p = service.privacy()
-        val push = service.push()
+        // Older servers have no push endpoint: treat alerts as unavailable instead of failing the whole page.
+        val push = try { service.push() } catch (e: ApiFailure) {
+            if (e.status == 404) org.json.JSONObject().put("available", false) else throw e
+        }
         val alerts = Alerts(getApplication<Application>())
         return Preferences(p.getBoolean("showPresence"), p.getString("photoVisibility") == "chats",
             p.getString("infoVisibility") == "chats", service.receipts(), service.devices(),

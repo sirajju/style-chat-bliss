@@ -14,6 +14,30 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **Native Android N33 (branch `android/n33-ux`, December 23, 2026):** a WhatsApp-parity pass, tested on a real phone (Xiaomi, Android 15) against the live server.
+  - **Composer:** the emoji, GIF and sticker panel docks where the keyboard is and stays open across picks. Editing happens in the composer under an "Edit message" bar.
+  - **Messages:**
+    - 1–3 emoji show large; stickers send on tap with no bubble.
+    - Gift messages unwrap, and effects can play automatically.
+    - Long-press opens the selection bar and a floating reaction bar.
+    - WhatsApp-style quotes, document and contact cards, and a "Forwarded" label (an encrypted `fw` payload flag).
+    - "Edited", pin and star marks sit beside the time.
+    - "You deleted this message"; messages sent before this phone was linked show as a quiet note.
+  - **Attachments:** a WhatsApp-style attachment sheet, the system photo picker, and a full-screen preview with caption and multi-send.
+  - **Actions:** WhatsApp's delete dialog; a full-page "Forward to" with several chats (the current chat included); "Pin message?" and a pinned banner under the header.
+  - **Pages:** Message info and Contact info are full pages (centred photo, Audio/Video/Search tiles, media strip). Settings is rebuilt as Account / Privacy / Chats / Notifications / Storage and data / Lists.
+  - **Fixes:** read receipts are sent for messages this phone can't decrypt, so unread badges clear. The Privacy page no longer fails on servers without `/api/android/push`. Long-pressing a document no longer opens Save.
+  - **Server merge (not deployed):** merge commit 90578c2 brings `phase8b-effects-gifts` into this branch, keeping `development`'s durable outbox and `clientId` validation. The build is on 192.168.1.230 at `~/bliss-n33/backend/bliss`. Deploying it needs your approval: back up, replace `~/bliss/bliss`, then `systemctl --user restart bliss`.
+  - **Still to do:**
+    - Test voice notes; the phone's system microphone toggle is off.
+    - GIFs need a server provider key.
+    - Not yet tested: view once, in-chat video playback, camera, location, calls, receiving a gift.
+    - The Profile page and the remaining Privacy sub-pages need WhatsApp-style restyling.
+    - Chat list bottom tabs (Chats, Updates, Calls) and filter chips.
+    - Link new phones automatically on first login.
+    - Message info and the forward picker could show more WhatsApp detail.
+    - The fx menu moves when "Clear" appears.
+
 - **Native Android:** [N32](../native-android/README.md#n32-offline-history) includes encrypted messaging, groups, calls, status, media, backups and search. Emulator comparisons include the list, conversation, contact details, profile, settings, call history, status and group administration. Keyboard behavior, physical-device acceptance, additional states and production release remain pending.
 
 - **Live:** everything on `development` through Phase 8 runs on `192.168.1.230:8090` and over Tailscale. Every phase PR through #24 is merged into `development`.
