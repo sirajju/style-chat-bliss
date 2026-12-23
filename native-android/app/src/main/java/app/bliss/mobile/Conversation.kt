@@ -120,6 +120,14 @@ internal fun History(s: Screen, model: BlissModel) {
     val context = LocalContext.current
     var expressionTab by remember { mutableIntStateOf(0) }
     var expressions by remember { mutableStateOf(false) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val navBottom = WindowInsets.navigationBars.getBottom(density)
+    var panelHeight by remember { mutableStateOf(300.dp) }
+    if (imeBottom - navBottom > 200) panelHeight = with(density) { (imeBottom - navBottom).toDp() }
+    // Typing (keyboard opened by tapping the box) closes the panel, like WhatsApp.
+    LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) expressions = false }
     var viewing by remember(chat.id) { mutableStateOf<Entry?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri)
@@ -487,7 +495,8 @@ internal fun History(s: Screen, model: BlissModel) {
         appearance.edit().putInt(appearanceKey, next).putInt("dim.$appearanceKey", darkness).apply()
         customizing = false
     }
-    if (expressions && ready) ExpressionPicker(chat, draft, model, expressionTab) { expressions = false }
+    // The expression panel replaces the keyboard (see the composer); Back closes it first.
+    BackHandler(expressions) { expressions = false }
     viewing?.let { item ->
         if (entries.any { it.id == item.id && !it.deleted }) OnceViewer(chat, item, model) { viewing = null }
         else LaunchedEffect(item.id) { viewing = null }
@@ -845,6 +854,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                         if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", !s.busy, 16, 36, colors.onSurface) {
                             expressionTab = 1
+                            keyboard?.hide()
                             expressions = true
                         }
                         LaunchedEffect(focusReply, s.busy) {
@@ -880,7 +890,16 @@ internal fun History(s: Screen, model: BlissModel) {
                                         fxOpen = false
                                     }) { next -> model.styleDraft(chat.id, next) }
                                 }
-                                Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28, colors.onSurface) { expressionTab = 0; expressions = true }
+                                if (expressions) Box(Modifier.size(28.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Keyboard") {
+                                    expressions = false
+                                    composer.requestFocus()
+                                    keyboard?.show()
+                                }, contentAlignment = Alignment.Center) { Text("⌨", fontSize = 18.sp, color = colors.onSurface) }
+                                else Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28, colors.onSurface) {
+                                    expressionTab = 0
+                                    keyboard?.hide()
+                                    expressions = true
+                                }
                             }
                         }
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
@@ -896,6 +915,10 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                     }
                 }
+                if (expressions && ready) ExpressionPanel(chat, model, expressionTab, panelHeight, { expressionTab = it },
+                    insert = { model.editDraft(draft.text + it, draft.reply); activity.edited(true) },
+                    backspace = { model.editDraft(dropLastGrapheme(draft.text), draft.reply) },
+                    attached = { expressions = false })
             }
         }
     }
