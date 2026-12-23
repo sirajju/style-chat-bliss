@@ -388,6 +388,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal val sentThumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
     internal val pendingAlert = MutableStateFlow<AlertRoute?>(null)
@@ -1507,9 +1508,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (latest.warning != null || !latest.approved) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
+        var localThumb: Bitmap? = null
         val upload = file?.let {
             val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
+            // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
+            if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { scaledPhoto(plain, 720) }.getOrNull()
             val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind) } finally { plain.fill(0) }
             if (stopBatch) throw TransferStopped()
             info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
@@ -1532,6 +1536,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val row = Entry(serverId, text, true, timestamp, false, status = "sent",
                 media = upload.first, encrypted = true, reply = draft.reply,
                 expires = if (chat.timer > 0) timestamp + chat.timer else 0L)
+            localThumb?.let { sentThumbs[serverId] = it }
             state.update { it.copy(entries = it.entries + row) }
         }
         return null
