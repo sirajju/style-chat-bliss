@@ -918,7 +918,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 if (expressions && ready) ExpressionPanel(chat, model, expressionTab, panelHeight, { expressionTab = it },
                     insert = { model.editDraft(draft.text + it, draft.reply); activity.edited(true) },
                     backspace = { model.editDraft(dropLastGrapheme(draft.text), draft.reply) },
-                    attached = { expressions = false })
+                    attached = {})
             }
         }
     }
@@ -979,19 +979,24 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 else -> Alignment.CenterStart
             }) {
             val actionWidth = if (entry.system || entry.deleted || selectable) 0.dp else 64.dp
+            // Like WhatsApp: one to three emoji on their own are shown large, without a bubble.
+            val jumbo = remember(entry.text) { jumboEmoji(entry.text) }.takeIf {
+                entry.media == null && entry.card == null && quoted == null && entry.once == null && !entry.deleted && entry.fx?.style == null
+            } ?: 0
+            val bare = jumbo > 0 || entry.media?.kind == "sticker" && entry.text.isBlank() && quoted == null
             Row(if (selectable) Modifier.clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Top) {
                 if (showActions && outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
                 Box {
                 Surface(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .96f - actionWidth),
                     shape = bubbleShape(outgoing, grouped || entry.system),
-                    border = BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
-                    color = if (outgoing) Color(palette.bg) else webCard,
+                    border = if (bare) null else BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
+                    color = if (bare) Color.Transparent else if (outgoing) Color(palette.bg) else webCard,
                     contentColor = if (outgoing) Color(palette.fg) else colors.onSurface) {
                     Column(Modifier.semantics { this.selected = selected }.combinedClickable(
                         enabled = !busy && !entry.system && !entry.deleted,
                         onLongClickLabel = "Message actions", onLongClick = toggle,
                         onClickLabel = if (showActions) "Hide actions" else "Message actions", onClick = toggle)
-                        .padding(horizontal = if (outgoing) 12.dp else 13.dp, vertical = if (outgoing) 8.dp else 9.dp)) {
+                        .padding(horizontal = if (bare) 2.dp else if (outgoing) 12.dp else 13.dp, vertical = if (bare) 2.dp else if (outgoing) 8.dp else 9.dp)) {
                         if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author,
                             Modifier.clickable(enabled = !busy && entry.authorId.isNotBlank(), onClick = author).padding(bottom = 4.dp),
                             style = webType.labelMedium, color = emerald)
@@ -1044,8 +1049,10 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 if (entry.edited) append("Edited · ")
                                 if (entry.starred) append("★ ")
                                 pushStyle(fxSpan(entry.fx?.style))
+                                if (jumbo > 0) pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = when (jumbo) { 1 -> 46.sp; 2 -> 38.sp; else -> 32.sp }))
                                 append(highlighted(if (entry.fx?.style == "strong") entry.text.uppercase() else entry.text,
                                     query, matchStyle))
+                                if (jumbo > 0) pop()
                                 pop()
                             }
                             TimedMessage(body, if (showTime) time else "", if (outgoing) Color(palette.muted) else subtle,
@@ -1144,4 +1151,26 @@ internal fun TimedMessage(body: androidx.compose.ui.text.AnnotatedString, time: 
             stamp?.placeRelative(width - stamp.width, height - line + (line - stamp.height) / 2)
         }
     }
+}
+
+/** How many emoji a message is, when it is only one to three emoji; otherwise 0. */
+internal fun jumboEmoji(text: String): Int {
+    val t = text.trim()
+    if (t.isEmpty() || t.length > 40) return 0
+    val it = java.text.BreakIterator.getCharacterInstance()
+    it.setText(t)
+    var count = 0
+    var start = it.first()
+    var end = it.next()
+    while (end != java.text.BreakIterator.DONE) {
+        val g = t.substring(start, end)
+        if (g.isBlank()) { start = end; end = it.next(); continue }
+        val cp = g.codePointAt(0)
+        val emoji = cp >= 0x1F000 || cp in 0x2300..0x2BFF || cp in 0x3030..0x303D || cp == 0x00A9 || cp == 0x00AE ||
+            cp in 0x2100..0x21FF && g.length > 1 || (cp in 0x30..0x39 || cp == 0x23 || cp == 0x2A) && g.contains('\u20E3')
+        if (!emoji) return 0
+        if (++count > 3) return 0
+        start = end; end = it.next()
+    }
+    return count
 }

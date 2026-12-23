@@ -92,15 +92,16 @@ internal fun ExpressionPanel(chat: Chat, model: BlissModel, tab: Int, height: an
         HorizontalDivider(color = edge)
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            listOf("Emoji" to "😊", "GIF" to "GIF", "Stickers" to "▣").forEachIndexed { index, (label, glyph) ->
+            listOf("Emoji" to "", "GIF" to "GIF", "Stickers" to "").forEachIndexed { index, (label, glyph) ->
                 val selected = index == when (tab) { 0 -> 0; 2 -> 1; else -> 2 }
                 val target = when (index) { 0 -> 0; 1 -> 2; else -> 1 }
                 Box(Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(16.dp))
                     .background(if (selected) colors.secondaryContainer else Color.Transparent)
                     .clickable(onClickLabel = label) { onTab(target) }.padding(horizontal = 14.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(glyph, fontSize = if (index == 1) 13.sp else 18.sp, fontWeight = FontWeight.Bold,
-                        color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                    val ink = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+                    if (index == 1) Text(glyph, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ink)
+                    else Glyph(if (index == 0) R.drawable.ic_smile else R.drawable.ic_sticker, size = 20, color = ink)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -110,6 +111,12 @@ internal fun ExpressionPanel(chat: Chat, model: BlissModel, tab: Int, height: an
             }
         }
     }
+}
+
+@Composable
+private fun PanelHeading(text: String) {
+    Text(text, Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp),
+        style = webType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -163,17 +170,19 @@ private fun EmojiGrid(context: Context, insert: (String) -> Unit) {
 private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: () -> Unit) {
     var saved by remember { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(Unit) { saved = withContext(Dispatchers.IO) { runCatching { api.stickers() }.getOrDefault(emptyList()) } }
-    val list = saved
-    when {
-        list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading stickers…", color = subtle) }
-        list.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("No saved stickers yet. Long-press a sticker in a chat to save it.", color = subtle,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
-        else -> LazyVerticalGrid(GridCells.Adaptive(84.dp), Modifier.fillMaxSize().padding(8.dp)) {
+    val list = saved.orEmpty()
+    LazyVerticalGrid(GridCells.Adaptive(76.dp), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        if (list.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Saved") }
             items(list) { id ->
                 LibraryTile(id, "Sticker", { api.libraryFile(id, false) }) { attached(); model.attachLibrary(chat, "sticker", id) }
             }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Emoji stickers") }
+        items(stickerSymbols) { symbol ->
+            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Send $symbol sticker") {
+                attached(); model.attachLibrary(chat, "sticker", symbol, true)
+            }, contentAlignment = Alignment.Center) { Text(symbol, fontSize = 46.sp) }
         }
     }
 }
