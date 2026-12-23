@@ -31,3 +31,32 @@ test("Native Lucide vectors preserve individual SVG strokes and path origins", (
     });
   }
 });
+
+test("Android message styles and effects use the web identifiers, labels and order", () => {
+  const web = [...read("src/lib/message-fx.ts").matchAll(/\{ id: "(\w+)", label: "([^"]+)"(?:, icon: "([^"]+)")? \}/g)]
+    .map(([, id, label, icon]) => [id, icon ? icon + " " + label : label]);
+  const android = [...read(kotlin + "MessageFx.kt").matchAll(/^    "(\w+)" to "([^"]+)",$/gm)]
+    .map(([, id, label]) => [id, label]);
+  assert.equal(web.length, 30);
+  assert.deepEqual(android, web);
+});
+
+test("Android doodle wallpaper uses the web tile positions and rotations", () => {
+  const web = read("src/components/appearance/ChatWallpaper.tsx");
+  const android = read(drawables + "chat_doodle.xml");
+  const placements = [...web.matchAll(/\["\w+", (\d+), (\d+), (-?\d+)\]/g)];
+  assert.equal(placements.length, 16);
+  const groups = [...android.matchAll(/<group android:translateX="(\d+)" android:translateY="(\d+)" android:rotation="(-?\d+)"/g)];
+  assert.deepEqual(groups.map(match => match.slice(1)), placements.map(match => match.slice(1)));
+  assert.doesNotMatch(android, /NaN|undefined/);
+});
+
+test("Android solid and gradient wallpapers preserve web colours and stops", () => {
+  const source = read("src/lib/appearance.ts");
+  const web = source.slice(source.indexOf("export const WALLPAPER_COLORS"), source.indexOf("export const wallpaperUrl"));
+  const client = read(kotlin + "Personalize.kt");
+  const palette = client.slice(client.indexOf("private val solids"), client.indexOf("private val papers"));
+  const expected = [...web.matchAll(/#([0-9a-f]{6})/g)].map(match => match[1]);
+  assert.equal(expected.length, 29);
+  assert.deepEqual([...palette.matchAll(/0xff([0-9a-f]{6})/g)].map(match => match[1]), expected);
+});

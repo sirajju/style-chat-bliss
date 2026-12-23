@@ -516,3 +516,107 @@ Clean JDK 17 / SDK 35 debug build passed 104 JVM tests. All 17 selected Node che
 Combines the N22 line (`420cf72`) and development’s independent conversation work (`eab5d30`). Both descend from N13. N22 supplies the core screen layouts, Lucide artwork, composer, contact and location cards, and transfer controls. N23 adds in-chat search highlighting, reading-position preservation, a floating date, a latest-message button, inline media previews and the mobile web selection toolbar. The status photo preview now loads through a file-scoped Compose effect.
 
 Keep per-message effects, secondary dialogs, group administration, backup, updates, offline history and device settings on the remaining visual checklist. Confirm physical-device behavior before release.
+
+## N24 — Group settings and moderation
+
+Started from the merged N23 development commit (`11381a1`). The Android group header now opens a scrollable settings dialog with inline admin fields, photos, reports, member actions and leave controls. The new group dialog follows the mobile web form. Android keeps role confirmation, last-admin protection, the native photo limit and an accurate warning about encrypted history. See the [device checklist](../native-android/README.md#n24-group-settings-and-moderation).
+
+The signed-in Chromium fixture now waits for the Block confirmation and for the preceding menu to unmount before reopening it. It checks both admin and member views against mock data. The fixture and 390×640 and 1024×576 light/dark web previews passed. All 26 selected Node tests and five Go group, photo and report checks passed.
+
+A clean JDK 17 and SDK 35 build passed 115 Android JVM tests, including membership, invitation capacity, stale role checks and HTTPS group and moderation requests. Android lint reported zero errors and seven warnings. Verified the Bliss Dev 0.24-n24 debug signature against the N22 signing certificate. No Android device was attached. Native screenshots, keyboard behavior and multi-account device acceptance remain pending.
+
+## N25 — Signed-in Android redesign
+
+Continues N24 on `android/n25-signed-in-ui`. The reference is the mobile React UI, including signed-in chat list, thread and contact captures at 390×844 using fixture data. See the [screen checklist and known differences](../native-android/README.md#n25-signed-in-ui). Login and registration are unchanged.
+
+- Reworked chat rows, presence, status count, header actions, date labels, receipts, message controls, composer, contact details, shared items, alerts and message info. Shared counts use loaded history. Visible direct rows refresh presence while resumed.
+- Added 16 text styles and 14 send effects. The client reads the web identifiers from plain history or the optional encrypted text payload field `x`. Android text sends and scheduling carry the optional metadata. Key agreement and envelope algorithms are unchanged.
+- Regenerate Lucide icons and the doodle from the web sources with `node scripts/native-ui-icons.cjs`. The wallpaper picker keeps existing local choices and adds web solids, gradients, bubble swatches and dimming.
+- Updated quick settings, call history, expression tabs, starred messages, status publishing, offline reading and ZIP export. Android permissions, file access and archive protection still use native controls.
+
+The group browser fixture now waits for the opening animation before measuring the dialog. The signed-in fixture and light/dark web previews at 390×640 and 1024×576 passed. All 32 selected Node checks passed, including comparisons of icons, wallpaper geometry, colours and effect identifiers with the web sources.
+
+The JDK 17 and Android SDK 35 build passed 118 JVM tests. Android lint reported zero errors and eight warnings, including the 240 dp vector tile size and unused resources. Verified the 0.25-n25 debug APK signature against N24. No Android phone or emulator was attached. Side-by-side rendering at 320, 360 and 390 logical pixels, keyboard and scroll behavior, live device interoperability and accessibility remain unverified. Do not treat the web previews as Android acceptance.
+
+## N26 — Rendered Android and web comparison
+
+Started from N25 (`6a41e1c`). Added the [touch-mode web reference workflow](../native-android/README.md#n26-rendered-comparison). The isolated Android test application used a copy of the Compose sources with fixture data, a ready composer, online contact, mocked profile, no live API traffic and window captures via PixelCopy. The capture harness was local to the workspace. It is absent from the normal app and the repository. The test ran on a software-emulated Android 14 x86_64 device at 160 dpi with width-constrained layouts. Emulator performance during startup is unsuitable for latency measurements.
+
+The first render showed the date chip below its message because a reversed lazy item emitted multiple siblings. A column now keeps the date above its bubble. The timestamp and receipt are measured together and move to a trailing line when needed. Other changes align the header, group names, action order, composer, list timestamps, status row and contact fields. Contact copy actions give feedback. Notification previews use the existing Android test channels.
+
+Compared 18 pairs across the chat list, direct conversation and contact sheet at widths 320, 360 and 390 with a height of 844 in both themes. The first outgoing bubble and the first avatar start at the same heights. The composer aligns at 360 and 390. Remaining differences include native font metrics, a 24 px shorter empty composer at 320, the second avatar 2 px lower, contact separators 1–2 px apart, an extra divider below location and platform notification controls. Android dialog captures include a 24 px bottom inset. The fixture does not exercise keyboard interaction, live data, other screens or physical-device behavior.
+
+The signed-in Chromium fixture and 32 selected Node tests passed. The final Android build passed 119 JVM tests, with zero lint errors and seven warnings. The 0.26-n26 debug APK matches the N25 signing certificate. No deployment or changes to authentication.
+
+## N27 — Signed-in Android panels
+
+Based on N26 (`9af342f`) on `android/n27-secondary-screens`. The [panel comparison workflow](../native-android/README.md#n27-signed-in-panels) adds web captures for profile, editing, settings, call history, status and group administration. The browser fixture uses a local call history and an empty updates response. It checks the saved profile, visible save action, settings, two redial actions, disabled empty status submission and group report before capture.
+
+The native client keeps the launching view mounted behind calls and status. Status audience selection appears after starting a draft. Redial eligibility and sharing checks remain in place. Call rows label outgoing missed calls as unanswered. Profile editing keeps the save row visible, uses a multiline About field and shares the photo controls with groups. The settings header and toggle rows follow the web spacing. Group creation and administration use the shared dialog and larger input text. The chat list has tighter row spacing, the empty composer uses wider placeholder lettering and contact fields have one separator between phone and location.
+
+The authenticated Chromium fixture, 36 panel reference captures and 32 selected Node tests passed. The 0.27-n27 debug build passed 120 JVM tests and lint with zero errors and seven warnings. The APK signature matches N26. No server deployment, authentication or cryptographic changes.
+
+On Android 14 at 160 dpi, a separate local fixture captured 18 Compose views across light and dark themes using PixelCopy. All 18 web and Android image pairs loaded in the local overlay report. It used the N26 chat data and web references at 320 × 844. At this width the empty composer now wraps onto three lines with its top at the web position. The second avatar and horizontal contact dividers align in the light sample. Text metrics, icon spacing, search placeholder clipping and native notification settings still differ. The contact capture has a bottom system inset.
+
+The six additional panels use 390 × 844. For group, status and call captures the harness substitutes a plain dark backdrop for the dialog window. This isolates the panel content and leaves window placement, dismissal, keyboard and live navigation for device testing. Profile field dividers match the light reference, but the save row sits 20 pixels lower. Call history retains a filter and refresh row. Platform settings, Android photo limits, group warnings, disabled actions and the extra status refresh control differ from web. No exact-match or physical-device sign-off.
+
+## N28 — Chat actions, attachments and archives
+
+Based on N27 (`7fcab3c`) on `android/n28-chat-actions`. The [Android guide](../native-android/README.md#n28-chat-actions-and-archives) includes the updated paths and the `android-actions` Chromium workflow. No login, server, web runtime or cryptographic changes.
+
+- Chat options now use compact sections and a responsive width. More tools keeps the additional native commands accessible. Explicit Select messages mode shows full-row selection targets and keeps the composer visible. The single-message shortcut retains its extra actions. Delete confirmation shows the count and scope, with the existing eligibility limit for deletion across accounts.
+- Attach file follows the web order and keeps a Camera row. The View once picker is separate from the normal picker. It validates the target conversation, caption and document type before staging the draft. Invalid choices fail without silently attaching a normal file.
+- Backup and export use a dialog with media details, the unencrypted ZIP warning, progress and cancellation. The Android document picker, passphrase prompts, destination confirmation and read-only imported archive remain separate. Offline copies use the list header, search styling and timed message bubbles while retaining saved dates and stale-copy warnings. No offline data format or eligibility changes.
+- The profile save row has a larger bottom inset. Call history moves filtering and refresh into an overflow menu.
+
+The authenticated Chromium fixture, 43 selected Node tests and 42 web captures passed. The latter comprise seven views at widths 320, 360 and 390 in light and dark mode. The native 0.28-n28 build passed 123 JVM tests including three new chat-action tests. Lint reported zero errors and seven warnings. The debug APK signature matches N27.
+
+The Android 14 visual fixture uses isolated sample data and PixelCopy at 390 × 844, 160 dpi. It renders menu content inside the activity and replaces dialog windows with a plain backdrop. The previous web conversation, call and profile captures are reused because those web components did not change. The online list and chat are styling references for the Android-only offline views. The comparison cannot verify actual popup placement, live interactions, system pickers, keyboard or hardware behavior. No deployment or physical-device sign-off.
+
+Review findings at 390 × 844 in the light fixture include a matching selection highlight and composer position, a profile save row aligned after the 20 dp inset change, and a call-history height within a few pixels of web. Native text metrics and wrapping differ. Camera and More tools add menu rows. The separate import workflow shortens the backup dialog. The first offline reader capture lacked the default doodle. The final reader restores it and shares the live conversation date label and timestamp layout.
+
+All 20 light and dark comparison pairs loaded in the local overlay report, including the two recaptured offline reader views.
+
+## N29 — Message interactions
+
+Based on N28 (`3064d5c`) on `android/n29-message-interactions`. The [Android guide](../native-android/README.md#n29-message-interactions) has device checks and the `android-interactions` Chromium capture command. Authentication, the web runtime, server and encryption protocol are unchanged.
+
+- The message ellipsis opens actions beside the bubble. The existing selection toolbar remains available. Reply and forward previews share a quoted-text layout. The forwarding dialog uses search, initials and a target list while retaining direct confirmation, group member review and selection checks. A view-once flag by itself excludes a message from forwarding.
+- Copy Text, Android Share and Save Message for text require readable, non-expiring text outside view-once content. Saving rechecks availability after the document picker returns. The full-screen viewer has a sender header, position, download and actions. File downloads still use the existing transfer path.
+- The reaction picker uses six quick emoji, 48 additional emoji and saved stickers. A reaction from the current account can be removed from the bubble. The client loads sticker reactions through the existing authenticated endpoint with validated keys. Built-in web sticker art and favourite customization remain separate work.
+- Voice recording moves below the composer with an inline timer, Stop and Discard. Android keeps the five-minute limit and stages a playable draft. Visual attachment drafts open a single-file review dialog with caption byte validation, view-once rules and an explicit send action. The web app has a 60-second recording timer, batch ordering and a playable video draft.
+- The authenticated browser fixture and 52 selected Node tests passed. The web reference run produced 48 captures across eight states at three widths and two themes using a simulated microphone and sample PNG. The final Android build passed 128 JVM tests. Lint reported zero errors and five warnings. The 0.29-n29 debug APK signature matches N28.
+
+The isolated Android fixture draws menu content inside the activity, uses a plain background for dialogs, supplies sample message data and renders a simulated recording timer. These checks leave real popup placement, permissions, audio and gallery playback, live sending and physical-device acceptance open. No deployment.
+
+Reviewed 14 Android 14 fixture captures alongside Chromium at 390 × 844 across both themes. The outgoing text menu matched the 224-unit width, labels and order. Android showed a slightly taller menu, a different Share icon, a darker menu surface in dark mode and no highlighted message row in the fixture. The quick picker matched the four-column order. The expanded fixture displayed more rows than the web popover above the first message. Reply and forward previews followed the web layout with differences in text metrics and search focus. Recording controls and the single-file attachment footer still differ. The comparison report passed image decoding, dimensions and overlay checks for all pairs. Exact visual parity remains open.
+
+## N30 — Attachment review and conversation controls
+
+Based on N29 (`5a70970`) on `android/n30-attachment-review`. See the [Android test checklist](../native-android/README.md#n30-attachment-review). The login flow, web runtime, server and message format are unchanged.
+
+- Photos & Videos accepts up to 30 supported files. The review dialog shows the selected file, position and size, arrow controls, removal, an ordered strip, add button and a separate UTF-8 caption counter per item. Video playback uses the existing in-memory player. View once uses its dedicated single-file picker without captions.
+- Sending checks all captions first, then uses the existing recipient checks and upload path for each item. Each acknowledgement advances the in-memory draft immediately. Stopping cancels the active transfer where possible and prevents the next item starting. A pending send may still commit. An uncertain media acknowledgement blocks resending until the flagged item is removed. A failed batch may require refreshing the chat to see earlier successes.
+- Conversation menus use the web popover colors, Lucide Share2 and an open-row highlight. The reaction picker measures space above the trigger, caps the expanded emoji section at 192 dp and allows scrolling. Voice recording now stops at 60 seconds. The Android Stop control remains disabled through the first second.
+- The Chromium interaction test now checks adding a second photo, moving it earlier and removing it while preserving both captions. It passed at 320, 360 and 390 pixels in both themes, producing 54 web references. Fourteen selected Node tests passed. Android passed 135 JVM tests, including seven new attachment queue tests. Lint reported zero errors and four warnings. The 0.30-n30 debug APK signature matches N29.
+
+N30 has no new Android screen captures. Popup placement, keyboard and picker behavior, playback on device, live sending, cancellation and interrupted delivery still need Android acceptance. The web captures alone do not establish visual parity. No deployment.
+
+## N31 — Chat continuity
+
+Based on N30 (`03b9189`) on `android/n31-chat-continuity`. The [Android guide](../native-android/README.md#n31-chat-continuity) covers offline storage, data usage and device checks. This is a development APK. No server, protocol, web runtime or login changes.
+
+- Text, including replies, appears in the timeline immediately. The composer clears at submission and accepts the next draft. A clock precedes server acknowledgement. The returned ID gives a sent check and subsequent server receipts control delivery and read checks. Failed messages offer editing or dismissal. An ambiguous submission is never automatically reposted. The encrypted direct-chat outbox requires server support and a previously approved directory. Pending previews are in memory. Media uploads use inline progress and still serialize transfers.
+- Chat entry slides in from the right. Reopening uses recent rows and session-scoped avatar and thumbnail caches. A request ID prevents late history from overriding Back or a newer chat. The list preserves scroll position through Settings. Self chats display the account name with YOU. Jump to latest is a 44 dp floating control with an arrival count. Long jumps animate only the final stretch.
+- Offline storage remains opt-in. It saves eligible loaded messages and authenticated media ciphertext with session-bound metadata. It can reopen cached media without a network call. The offline reader supports filename search and separate exports. Previously exported Android Files documents are independent. History is bounded, read-only when starting offline and may be stale. The app does not mirror an entire account. Auto-preview downloads the full encrypted photo or video unless disabled. View-once files are excluded and supported video thumbnails require API 27+.
+- All 141 Android JVM tests passed. A full Gradle rerun completed with zero lint errors and four warnings. Verification includes JVM coverage of receipt transitions, self-name parsing, delayed navigation responses, expiration, file metadata round trips, account separation and excluded content. The 23 selected web checks cover scrolling, the outbox and attachment handling. The N31 signing certificate matches N30. Device animation smoothness, live receipt timing, queued delivery, storage eviction and airplane-mode playback remain unverified. No Android device was connected.
+
+## N32 — Offline history and conversation interactions
+
+Based on N31 (`9454878`) on `android/n32-offline-first`. See the [storage model and acceptance checklist](../native-android/README.md#n32-offline-history). Development build only. The server, web app, wire protocol and sign-in screens are unchanged.
+
+- A foreground sync saves eligible messages in encrypted SQLite records with per-chat checkpoints. A valid session opens the normal chat list from local storage. Settings, avatars, group rosters and direct contact profiles can reopen offline. The app keeps downloaded ciphertext and removes superseded files. The new defaults increase data and storage use. Privacy exclusions still apply.
+- Pending and acknowledged text use the same row layout and list key. Refresh retains unchanged rows and reserves thumbnail space. Tap or hold a bubble to reveal reaction and menu controls. Selecting a send effect previews it over the conversation. The contact sheet includes direct voice and video actions.
+- Call controls reserve space above system insets before video layout. Compact windows remove the large caller avatar. Four controls have a minimum 48 dp target with a horizontal fallback.
+- Linked and approved direct chats with a previously available server outbox can queue text from a saved public device directory after offline startup. Outbox delivery fetches the live directory and checks the fingerprint again. Group and self sends still require connectivity. Previously opened member profiles and eligible receipt details have local fallback.
+- All 146 Android JVM tests and 41 selected web tests passed. Android lint reported zero errors and four warnings. A separate host SQLite exercise used 601 synthetic rows to check paging, reopen, checkpoint retention, rollback, partial refresh and receipt cleanup. The N32 APK signature matches N31. The software emulator restarted its system service during boot. Android Keystore and database integration, airplane-mode startup, live calls, animation smoothness, physical layout and web parity still require device checks.

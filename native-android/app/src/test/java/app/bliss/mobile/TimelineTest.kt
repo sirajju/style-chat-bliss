@@ -54,17 +54,17 @@ class TimelineTest {
         assertTrue(historyMatches(rows, "lara", "Photos").isEmpty())
     }
 
-    @Test fun photoPreviewsHonorOptInSizeAndViewOnce() {
+    @Test fun photoAndVideoPreviewsRespectOptOutAndViewOnce() {
         fun photo(size: Int, once: Boolean = false) = MediaInfo.seal("a.jpg", "image/jpeg", ByteArray(size), once).first
         val item = first.copy(media = photo(512 * 1024))
         assertFalse(item.autoPreview(false))
         assertTrue(item.autoPreview(true))
-        assertFalse(item.copy(media = photo(512 * 1024 + 1)).autoPreview(true))
+        assertTrue(item.copy(media = photo(512 * 1024 + 1)).autoPreview(true))
         assertFalse(item.copy(media = photo(1, true)).autoPreview(true))
         assertFalse(item.copy(once = photo(1, true)).autoPreview(true))
         assertFalse(item.copy(viewOnce = true).autoPreview(true))
         assertFalse(item.copy(deleted = true).autoPreview(true))
         assertFalse(item.copy(readable = false).autoPreview(true))
-        assertFalse(item.copy(media = MediaInfo.seal("a.mp4", "video/mp4", byteArrayOf(1)).first).autoPreview(true))
+        assertTrue(item.copy(media = MediaInfo.seal("a.mp4", "video/mp4", byteArrayOf(1)).first).autoPreview(true))
     }
 }

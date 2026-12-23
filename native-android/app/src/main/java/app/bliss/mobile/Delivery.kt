@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 internal val timers = linkedMapOf(0L to "Off", 86400L to "24 hours", 604800L to "7 days", 7776000L to "90 days")
 data class Reminder(val chat: String, val message: String, val due: Long)
-data class Report(val id: String, val author: String, val reason: String, val text: String)
+data class Report(val id: String, val author: String, val reason: String, val text: String, val created: Long = 0)
 class Scheduled(val id: String, val due: Long, val revision: Long, val state: String, val envelope: JSONObject?,
                 val preview: String? = null)
 
