@@ -39,6 +39,35 @@ internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
+    if (full) {
+        // WhatsApp's info pages: full screen, a back arrow and the title, content below.
+        val view = androidx.compose.ui.platform.LocalView.current
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val raw = remember(view) { androidx.core.view.ViewCompat.getRootWindowInsets(view)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+        val top = with(density) { maxOf(WindowInsets.statusBars.getTop(this), raw?.top ?: 0).toDp() }
+        val bottom = with(density) { maxOf(WindowInsets.navigationBars.getBottom(this), raw?.bottom ?: 0).toDp() }
+        Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            FullScreenWindow()
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top, bottom = bottom)) {
+                Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Tool(R.drawable.ic_arrowleft, "Back", true, 22, 48, MaterialTheme.colorScheme.onSurface, click = close)
+                    Text(title, Modifier.weight(1f).padding(start = 8.dp), style = webType.titleMedium)
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        failed -> Column {
+                            Text("Details unavailable. Check your connection and try again.")
+                            OutlinedButton({ attempt++ }) { Text("Try again") }
+                        }
+                        details == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else -> content(checkNotNull(details))
+                    }
+                }
+            }
+        }
+        return
+    }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
             contentAlignment = if (full) Alignment.CenterEnd else Alignment.Center) {
@@ -151,7 +180,7 @@ private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean
 @Composable
 internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel, thumbnails: ChatThumbnails,
                          autoPhotos: Boolean, verify: () -> Unit, timer: () -> Unit, block: () -> Unit,
-                         gallery: () -> Unit, close: () -> Unit) = key(chat.id, user) {
+                         gallery: () -> Unit, search: (() -> Unit)? = null, close: () -> Unit) = key(chat.id, user) {
     // Your own name in a group opens your profile, like WhatsApp.
     if (user != null && user == s.account?.id) LaunchedEffect(Unit) { close(); model.profile() }
     else DetailSheet("Contact info", model, close, { model.contactDetails(it, chat, user) }, full = true) { person ->
@@ -162,41 +191,38 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
         }
         LazyColumn {
             item {
-                Column(Modifier.padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Box(Modifier.clickable(enabled = person.avatar.isNotBlank()) { photo = true }) {
-                            Avatar(model, person.name, person.avatar, 80, own = !night)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(person.name, style = webText(24,32,FontWeight.Bold))
-                            if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(top = 8.dp).background(MaterialTheme.colorScheme.errorContainer,
-                                    CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = webType.labelMedium)
-                            if (chat.group && !person.blocked) {
-                                val direct = s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self }
-                                if (direct != null) Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                    OutlinedButton({ close(); model.open(direct) }, enabled = !s.busy) { Text("Message") }
-                                    Tool(R.drawable.ic_phone, "Call", !s.busy) { close(); model.requestCall(direct) }
-                                }
+                // WhatsApp's contact header: a large centred photo, the name, the email, then action tiles.
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.clip(CircleShape).clickable(enabled = person.avatar.isNotBlank()) { photo = true }) {
+                        Avatar(model, person.name, person.avatar, 120, own = !night)
+                    }
+                    Text(person.name, Modifier.padding(top = 14.dp), style = webText(24, 32, FontWeight.Medium),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (person.email.isNotBlank()) SelectionContainer {
+                        Text(person.email, Modifier.padding(top = 2.dp), style = webType.bodyLarge.webLine(), color = subtle)
+                    }
+                    if (person.blocked) Text("Blocked", color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp).background(MaterialTheme.colorScheme.errorContainer,
+                            CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = webType.labelMedium)
+                    val direct = if (chat.group) s.chats.find { it.id == person.direct && !it.blocked && !it.group && !it.self } else null
+                    val callable = !chat.group && !chat.self && !chat.blocked && !person.blocked
+                    if (callable || direct != null || search != null) Row(Modifier.fillMaxWidth().padding(top = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
+                        @Composable fun Tile(icon: Int, label: String, click: () -> Unit) {
+                            Column(Modifier.width(96.dp).clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                .clickable(enabled = !s.busy, onClick = click).padding(vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Glyph(icon, size = 22, color = teal)
+                                Text(label, Modifier.padding(top = 6.dp), style = webType.labelLarge)
                             }
                         }
-                    }
-                    if (!chat.group && !chat.self && !chat.blocked && !person.blocked) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(false, true).forEach { video ->
-                                OutlinedButton({ close(); model.requestCall(chat, video) },
-                                    Modifier.weight(1f).heightIn(min = 44.dp), enabled = !s.busy,
-                                    shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(6.dp)) {
-                                    Glyph(if (video) R.drawable.ic_video else R.drawable.ic_phone, size = 18, color = teal)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(if (video) "Video" else "Voice", color = teal)
-                                }
-                            }
-                        }
-                    }
-                    if (person.email.isNotBlank()) Column(Modifier.padding(bottom = 2.dp)) {
-                        Text("Email", color = subtle, style = webType.bodyMedium.webLine())
-                        SelectionContainer { Text(person.email, style = webType.bodyLarge.webLine()) }
+                        if (direct != null) Tile(R.drawable.ic_messagesquareplus, "Message") { close(); model.open(direct) }
+                        if (callable) {
+                            Tile(R.drawable.ic_phone, "Audio") { close(); model.requestCall(chat, false) }
+                            Tile(R.drawable.ic_video, "Video") { close(); model.requestCall(chat, true) }
+                        } else if (direct != null) Tile(R.drawable.ic_phone, "Audio") { close(); model.requestCall(direct) }
+                        if (search != null && !chat.group) Tile(R.drawable.ic_search, "Search") { close(); search() }
                     }
                 }
                 HorizontalDivider()
@@ -219,29 +245,24 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
             }
             item {
                 val total = shared.visuals.size + shared.docs + shared.links
-                Row(Modifier.padding(top = 16.dp)) {
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy && total > 0) { close(); gallery() }.padding(top = 16.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Text("Media, links and docs", Modifier.weight(1f), style = webType.titleSmall.webLine(), color = subtle)
                     Text(if (total == 0) "None" else total.toString(), color = subtle, style = webType.bodyMedium.webLine())
+                    if (total > 0) Glyph(R.drawable.ic_chevronright, size = 16)
                 }
-                shared.visuals.take(8).chunked(4).forEach { chunk ->
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        repeat(4) { index ->
-                            Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
-                                chunk.getOrNull(index)?.let { entry ->
-                                    mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
-                                        { close(); model.fetchMedia(chat.id, entry.id) }, { close(); model.jumpTo(entry.id) })
-                                }
-                            }
+                if (shared.visuals.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shared.visuals.take(12).forEach { entry ->
+                        Box(Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                            mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
+                                { close(); model.fetchMedia(chat.id, entry.id) }, { close(); model.jumpTo(entry.id) })
                         }
                     }
                 }
-                SharedCounts(shared.docs, shared.links)
-                if (shared.visuals.isNotEmpty() || shared.docs > 0)
-                    OutlinedButton({ close(); gallery() }, Modifier.fillMaxWidth(), enabled = !s.busy,
-                        shape = RoundedCornerShape(8.dp)) { Text("Browse media gallery") }
                 HorizontalDivider()
                 Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); verify() }.padding(8.dp, 12.dp),
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); verify() }.padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Glyph(if (chat.encrypted) R.drawable.ic_lock else R.drawable.ic_shieldcheck,
                         color = if (chat.encrypted) emerald else subtle)
@@ -297,7 +318,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
 
 @Composable
 internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, close: () -> Unit) = key(chat.id, row.id) {
-    DetailSheet("Message info", model, close, { model.receiptDetails(it, chat, row) }) { info ->
+    DetailSheet("Message info", model, close, { model.receiptDetails(it, chat, row) }, full = true) { info ->
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Text((if (chat.self) "Saved " else "Sent ") + localTime(info.sent), style = webType.bodyMedium, color = subtle)

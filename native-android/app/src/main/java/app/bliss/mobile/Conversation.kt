@@ -469,13 +469,28 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     if (!selecting) HorizontalDivider()
+    // WhatsApp's pinned banner: under the header, the latest pin; tap to jump to it.
+    val pinnedRows = remember(entries) { entries.filter { it.pinned && !it.deleted && !it.system } }
+    pinnedRows.lastOrNull()?.let { pin ->
+        Row(Modifier.fillMaxWidth().background(webCard).clickable(enabled = !s.busy) { model.jumpTo(pin.id) }
+            .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(3.dp).height(30.dp).background(teal, RoundedCornerShape(2.dp)))
+            Box(Modifier.padding(start = 12.dp)) { Glyph(R.drawable.ic_pin, size = 16, color = subtle) }
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                if (pinnedRows.size > 1) Text("${pinnedRows.size} pinned messages", style = webType.labelSmall, color = teal)
+                Text(pin.text.ifBlank { pin.media?.name ?: pin.card?.title ?: "Pinned message" }, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = webType.bodyMedium)
+            }
+        }
+        HorizontalDivider(color = edge)
+    }
     if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) },
         { contact = it }) { model.closePanel(); groupInfo = false }
     contact?.let { id ->
         if (!chat.group || s.members.any { it.id == id && !it.self })
             ContactInfo(chat, id.ifEmpty { null }, s.copy(entries = entries), model, thumbnails, autoPhotos,
                 verify = { review = true }, timer = { planner = "timer" }, block = { blocking = true },
-                gallery = { filter = "All media"; search = null }) { contact = null }
+                gallery = { filter = "All media"; search = null }, search = { search = "" }) { contact = null }
         else LaunchedEffect(id) { contact = null }
     }
     if (s.scheduled != null) DeliveryPanel(s, model, "scheduled", model::closePanel)
@@ -578,7 +593,7 @@ internal fun History(s: Screen, model: BlissModel) {
         action = ""
         if (sent) { picking = false; selected = emptySet() }
     }
-    if (action == "info" && active != null) MessageInfo(chat, active, model) { action = "" }
+    if (action == "info" && active != null) MessageInfo(chat, active, model) { action = ""; selected = emptySet() }
     if (review && sec != null) SecurityDialog(sec, chat.self, s.members, model) { review = false }
     var dismissingMedia by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(dismissingMedia, s.busy) {
@@ -1129,8 +1144,6 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         if (showTime || entry.pinned || entry.starred || entry.edited || entry.expires > 0) {
                             val body = androidx.compose.ui.text.buildAnnotatedString {
                                 if (entry.expires > 0) append("◷ ")
-                                if (entry.pinned) append("📌 ")
-                                if (entry.starred) append("★ ")
                                 // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
                                 val sealed = entry.deleted || (!entry.readable && entry.media == null && entry.text.startsWith("Encrypted message"))
                                 if (sealed) {
@@ -1152,6 +1165,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                             TimedMessage(body, if (!showTime) "" else if (entry.edited) "Edited  $time" else time, if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read),
+                                listOfNotNull(R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.ic_star.takeIf { entry.starred }),
                                 if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
                         }
                     }
@@ -1217,11 +1231,12 @@ private fun MenuAction(icon: Int, label: String, detail: String? = null, danger:
 // Measure the time and receipt together so a narrow bubble never strands a checkmark.
 @Composable
 internal fun TimedMessage(body: androidx.compose.ui.text.AnnotatedString, time: String, muted: Color,
-                         status: String, read: Color, modifier: Modifier = Modifier) {
+                         status: String, read: Color, marks: List<Int> = emptyList(), modifier: Modifier = Modifier) {
     androidx.compose.ui.layout.Layout(modifier = modifier, content = {
         if (body.isNotEmpty()) Text(body, style = webType.bodyMedium.webLine().copy(letterSpacing = .2.sp))
         if (time.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            marks.forEach { Glyph(it, size = 12, color = muted) }
             Text(time, color = muted, style = webType.bodySmall.webLine(), maxLines = 1)
             receiptIcon(status)?.let { icon ->
                 Glyph(icon, status, 14, when (status) {
