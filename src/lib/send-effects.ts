@@ -2,7 +2,8 @@ import type { SendEffect } from "./message-fx";
 
 /** Asks the effect layer (components/effects/SendEffects) to play an effect. */
 export const EFFECT_EVENT = "bliss:send-effect";
-export type EffectRequest = { effect: SendEffect; emoji?: string };
+export type EffectRequest = { effect: SendEffect; emoji?: string; preview?: boolean };
+export const CANCEL_EFFECT_PREVIEW = "bliss:cancel-effect-preview";
 
 const AUTO_KEY = "bliss.effects.auto";
 const PLAYED_KEY = "bliss.effects.played";
@@ -16,9 +17,9 @@ export function setEffectsAuto(on: boolean) {
   try { localStorage.setItem(AUTO_KEY, on ? "on" : "off"); } catch { /* storage unavailable */ }
 }
 
-export function playEffect(effect: SendEffect, emoji?: string) {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<EffectRequest>(EFFECT_EVENT, { detail: { effect, emoji } }));
+export function playEffect(effect: SendEffect, emoji?: string, preview = false) {
+  if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  window.dispatchEvent(new CustomEvent<EffectRequest>(EFFECT_EVENT, { detail: { effect, emoji, preview } }));
 }
 
 // Remembered per device, so each message celebrates once here and never again on scroll or reload.
