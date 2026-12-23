@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -59,8 +62,9 @@ internal fun ContactPicker(s: Screen, model: BlissModel, close: () -> Unit, stag
         if (selected == null) api.profile().let { Fields(it.name, it.phone, it.email) }
         else api.contact(selected, null).let { Fields(it.name, it.phone, it.email) }
     }) { person ->
-        var phone by remember(person) { mutableStateOf(false) }
-        var email by remember(person) { mutableStateOf(false) }
+        // Like WhatsApp, every visible detail is included by default; tap one to leave it out.
+        var phone by remember(person) { mutableStateOf(person.phone.isNotBlank()) }
+        var email by remember(person) { mutableStateOf(person.email.isNotBlank()) }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(person.name, style = MaterialTheme.typography.titleMedium)
             if (person.phone.isBlank() && person.email.isBlank()) Text("No visible phone or email to share.")
@@ -146,6 +150,36 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
                         query: String, matchStyle: androidx.compose.ui.text.SpanStyle) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    if (card is MessageCard.Contact) {
+        // WhatsApp's contact card: avatar and name, then full-width actions under a divider.
+        Column(Modifier.widthIn(min = 230.dp)) {
+            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(Color(0xff64748b), CircleShape), contentAlignment = Alignment.Center) {
+                    Text(card.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" },
+                        color = Color.White, style = MaterialTheme.typography.titleMedium)
+                }
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(highlighted(card.name, query, matchStyle), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(highlighted(card.details, query, matchStyle), style = MaterialTheme.typography.bodySmall,
+                        color = LocalContentColor.current.copy(alpha = .75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                val ink = Color(0xff53bdeb)
+                if (card.email.isNotEmpty()) {
+                    Box(Modifier.weight(1f).clickable(enabled = enabled) { message(card.email) }.padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center) { Text("Message", color = ink, style = MaterialTheme.typography.labelLarge) }
+                    VerticalDivider(color = LocalContentColor.current.copy(alpha = .18f))
+                }
+                Box(Modifier.weight(1f).clickable(enabled = enabled) {
+                    clipboard.setText(AnnotatedString(card.name + "\n" + card.details))
+                    if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) { Text("Copy", color = ink, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+        return
+    }
     Column(Modifier.background(LocalContentColor.current.copy(alpha = .08f), RoundedCornerShape(12.dp)).padding(10.dp)) {
         if (card is MessageCard.Place) LocationTile()
         Text(highlighted(card.title, query, matchStyle), style = MaterialTheme.typography.titleMedium)

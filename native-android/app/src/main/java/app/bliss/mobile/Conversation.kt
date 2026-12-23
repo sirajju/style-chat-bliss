@@ -1064,11 +1064,13 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         }
                         if (!voice) entry.media?.let { file ->
                             overlay = thumbnail(if (entry.text.isBlank()) time + ticks else "", preview, toggle)
-                            if (!overlay || query.isNotBlank() && file.name.contains(query.trim(), true)) {
+                            if ((!overlay || query.isNotBlank() && file.name.contains(query.trim(), true)) && (file.playable || file.image || file.video)) {
                                 Text(highlighted(file.name, query, matchStyle), maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             }
-                            if (!overlay) {
+                            val document = !overlay && !file.playable && !file.image && !file.video
+                            if (document) DocumentCard(file.name, file.size.toLong(), outgoing, !busy, save)
+                            if (!overlay && !document) {
                                 Text(android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.size.toLong()),
                                     style = MaterialTheme.typography.bodySmall)
                                 if (playback != null) InlinePlayer(playback, file.video, close)
@@ -1087,15 +1089,24 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 if (entry.pinned) append("📌 ")
                                 if (entry.edited) append("Edited · ")
                                 if (entry.starred) append("★ ")
+                                // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
+                                val sealed = !entry.readable && entry.media == null && entry.text.startsWith("Encrypted message")
+                                if (sealed) {
+                                    pushStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                        color = (if (outgoing) Color(palette.muted) else subtle)))
+                                    append("🔒 Sent before this phone was linked")
+                                    pop()
+                                }
                                 pushStyle(fxSpan(entry.fx?.style))
                                 if (jumbo > 0) pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = when (jumbo) { 1 -> 46.sp; 2 -> 38.sp; else -> 32.sp }))
-                                append(highlighted(if (entry.fx?.style == "strong") entry.text.uppercase() else entry.text,
+                                if (!sealed) append(highlighted(if (entry.fx?.style == "strong") entry.text.uppercase() else entry.text,
                                     query, matchStyle))
                                 if (jumbo > 0) pop()
                                 pop()
                             }
                             TimedMessage(body, if (showTime) time else "", if (outgoing) Color(palette.muted) else subtle,
-                                if (outgoing && !entry.deleted) entry.status else "", Color(palette.read))
+                                if (outgoing && !entry.deleted) entry.status else "", Color(palette.read),
+                                if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
                         }
                     }
                 }
@@ -1160,8 +1171,8 @@ private fun MenuAction(icon: Int, label: String, detail: String? = null, danger:
 // Measure the time and receipt together so a narrow bubble never strands a checkmark.
 @Composable
 internal fun TimedMessage(body: androidx.compose.ui.text.AnnotatedString, time: String, muted: Color,
-                         status: String, read: Color) {
-    androidx.compose.ui.layout.Layout(content = {
+                         status: String, read: Color, modifier: Modifier = Modifier) {
+    androidx.compose.ui.layout.Layout(modifier = modifier, content = {
         if (body.isNotEmpty()) Text(body, style = webType.bodyMedium.webLine().copy(letterSpacing = .2.sp))
         if (time.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1296,4 +1307,31 @@ private fun ReactionChoice(emoji: String, entry: Entry, react: (String) -> Unit)
     Box(Modifier.size(44.dp).clip(CircleShape).background(if (mine) selectedBg else Color.Transparent)
         .clickable(onClickLabel = if (mine) "Remove $emoji" else "React with $emoji") { react(emoji) },
         contentAlignment = Alignment.Center) { Text(emoji, fontSize = 26.sp) }
+}
+
+/** WhatsApp's document card: a coloured type badge, the name, its type and size, and a download button. */
+@Composable
+private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: Boolean, save: () -> Unit) {
+    val ext = name.substringAfterLast('.', "").uppercase().take(4)
+    val badge = when (ext) {
+        "PDF" -> Color(0xffe53935); "DOC", "DOCX" -> Color(0xff1e88e5); "XLS", "XLSX", "CSV" -> Color(0xff43a047)
+        "PPT", "PPTX" -> Color(0xfffb8c00); "ZIP", "RAR", "7Z" -> Color(0xff8d6e63); else -> Color(0xff607d8b)
+    }
+    val context = LocalContext.current
+    Row(Modifier.widthIn(min = 220.dp).clip(RoundedCornerShape(8.dp))
+        .background(Color.Black.copy(alpha = if (outgoing) .16f else .22f))
+        .clickable(enabled = enabled, onClickLabel = "Save $name", onClick = save).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(36.dp, 42.dp).background(badge, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+            Text(ext.ifEmpty { "FILE" }, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(listOf(ext.ifEmpty { "File" }, android.text.format.Formatter.formatShortFileSize(context, size)).joinToString(" · "),
+                style = webType.bodySmall, color = LocalContentColor.current.copy(alpha = .7f))
+        }
+        Box(Modifier.size(32.dp).border(1.5.dp, LocalContentColor.current.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_download, size = 16, color = LocalContentColor.current)
+        }
+    }
 }
