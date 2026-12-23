@@ -124,6 +124,16 @@ internal fun History(s: Screen, model: BlissModel) {
     val context = LocalContext.current
     var expressionTab by remember { mutableIntStateOf(0) }
     var expressions by remember { mutableStateOf(false) }
+    var editing by remember(chat.id) { mutableStateOf<Entry?>(null) }
+    var stash by remember(chat.id) { mutableStateOf<Draft?>(null) }
+    fun finishEdit(save: Boolean, text: String = "") {
+        val original = editing ?: return
+        editing = null
+        model.editDraft(stash?.text.orEmpty(), stash?.reply)
+        stash = null
+        if (save && validEdit(text) && text.trim() != original.text) model.changeMessage(chat, original, "edit", text)
+    }
+    BackHandler(editing != null) { finishEdit(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -523,7 +533,18 @@ internal fun History(s: Screen, model: BlissModel) {
             selected = emptySet()
         }) { Text("Clear for me", color = colors.error) } },
         dismissButton = { TextButton({ through = "" }) { Text("Cancel") } })
-    if (active != null && action in listOf("pin", "edit", "report")) {
+    // Like WhatsApp, editing happens in the composer: your draft is set aside and comes back afterwards.
+    LaunchedEffect(action, active?.id) {
+        if (action == "edit" && active != null) {
+            stash = draft
+            editing = active
+            model.editDraft(active.text, null)
+            action = ""
+            selected = emptySet()
+            focusReply = true
+        }
+    }
+    if (active != null && action in listOf("pin", "report")) {
         MessageDialog(action, active, s.busy, { action = "" }) { original, value ->
             model.changeMessage(chat, original, action, value)
             action = ""
@@ -618,7 +639,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val incoming = remember(entries) { entries.lastOrNull { !it.own && !it.deleted } }
     val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
-        s.preview == null && (chat.unread > 0 || chat.marked) && incoming?.readable == true
+        s.preview == null && (chat.unread > 0 || chat.marked) && incoming != null
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -797,7 +818,19 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }
         }
-        if (draft.reply != null && ready) {
+        editing?.let { original ->
+            HorizontalDivider(color = edge)
+            Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glyph(R.drawable.ic_pencil, size = 18, color = teal)
+                Column(Modifier.weight(1f)) {
+                    Text("Edit message", style = webType.labelMedium, color = teal)
+                    Text(original.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall, color = subtle)
+                }
+                Tool(R.drawable.ic_x, "Cancel editing", !s.busy, 16, color = colors.onSurface) { finishEdit(false) }
+            }
+        }
+        if (draft.reply != null && ready && editing == null) {
             HorizontalDivider(color = edge)
             Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -893,10 +926,18 @@ internal fun History(s: Screen, model: BlissModel) {
                                 focusReply = false
                             }
                         }
+                        // Keeps the cursor: when the app changes the text (edit, emoji, restored draft) it moves to the end.
+                        var field by remember(chat.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft.text,
+                            androidx.compose.ui.text.TextRange(draft.text.length))) }
+                        if (field.text != draft.text) field = androidx.compose.ui.text.input.TextFieldValue(draft.text,
+                            androidx.compose.ui.text.TextRange(draft.text.length))
                         Box(Modifier.weight(1f).heightIn(min = 40.dp).background(colors.background, RoundedCornerShape(12.dp))) {
-                            androidx.compose.foundation.text.BasicTextField(draft.text, {
-                                model.editDraft(it, draft.reply)
-                                activity.edited(it.isNotBlank())
+                            androidx.compose.foundation.text.BasicTextField(field, {
+                                field = it
+                                if (it.text != draft.text) {
+                                    model.editDraft(it.text, draft.reply)
+                                    activity.edited(it.text.isNotBlank())
+                                }
                             }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
                                 .padding(start = 12.dp, end = if (plain) 72.dp else 12.dp, top = 8.dp, bottom = 8.dp),
                                 enabled = !s.busy && draft.file?.once != true, maxLines = 7,
@@ -933,14 +974,15 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
                             microphone()
-                        else Tool(R.drawable.ic_send, "Send", enabled = !s.busy && !invalid &&
+                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 16, color = Color.White,
                             modifier = Modifier.background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
                             activity.edited(false)
                             picking = false
                             selected = emptySet()
-                            if (needsApproval) confirmDevices = true else model.send()
+                            if (editing != null) finishEdit(true, draft.text)
+                            else if (needsApproval) confirmDevices = true else model.send()
                         }
                     }
                 }
@@ -1087,7 +1129,6 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             val body = androidx.compose.ui.text.buildAnnotatedString {
                                 if (entry.expires > 0) append("◷ ")
                                 if (entry.pinned) append("📌 ")
-                                if (entry.edited) append("Edited · ")
                                 if (entry.starred) append("★ ")
                                 // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
                                 val sealed = !entry.readable && entry.media == null && entry.text.startsWith("Encrypted message")
@@ -1104,7 +1145,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 if (jumbo > 0) pop()
                                 pop()
                             }
-                            TimedMessage(body, if (showTime) time else "", if (outgoing) Color(palette.muted) else subtle,
+                            TimedMessage(body, if (!showTime) "" else if (entry.edited) "Edited  $time" else time, if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read),
                                 if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
                         }
