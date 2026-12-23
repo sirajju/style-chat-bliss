@@ -27,7 +27,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
   - **Actions:** WhatsApp's delete dialog; a full-page "Forward to" with several chats (the current chat included); "Pin message?" and a pinned banner under the header.
   - **Pages:** Message info and Contact info are full pages (centred photo, Audio/Video/Search tiles, media strip). Settings is rebuilt as Account / Privacy / Chats / Notifications / Storage and data / Lists.
   - **Fixes:** read receipts are sent for messages this phone can't decrypt, so unread badges clear. The Privacy page no longer fails on servers without `/api/android/push`. Long-pressing a document no longer opens Save.
-  - **Server merge (not deployed):** merge commit 90578c2 brings `phase8b-effects-gifts` into this branch, keeping `development`'s durable outbox and `clientId` validation. The build is on 192.168.1.230 at `~/bliss-n33/backend/bliss`. Deploying it needs your approval: back up, replace `~/bliss/bliss`, then `systemctl --user restart bliss`.
+  - **Server merge (deployed):** merge commit 90578c2 brings `phase8b-effects-gifts` into this branch, keeping `development`'s durable outbox and `clientId` validation. Deployed to 192.168.1.230 on December 23, 2026 (backup `~/bliss-backups/20261223-172301-pre-n33-merge`).
   - **Still to do (full checklist under [Pending work](#pending-work)):**
     - Test voice notes; the phone's system microphone toggle is off.
     - GIFs need a server provider key.
@@ -473,7 +473,7 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI (Android 15, adb serial `d4063e78`) against `https://sirajju.tail7dc29c.ts.net/`, logged in as the owner's account with the single chat "Sirajudheen mk". Build: `cd native-android && ./gradlew.bat --no-daemon -q :app:assembleRelease -PblissIdSuffix=.ux` (package `app.bliss.messenger.native.dev.ux`).
 
 **Decisions waiting on the owner**
-- [ ] Deploy the merged server. The binary is built from 90578c2 at `~/bliss-n33/backend/bliss` on 192.168.1.230. Steps: back up `~/bliss/bliss` and the data to `~/bliss-backups/<timestamp>-pre-n33-merge`, copy the new binary over, run `systemctl --user restart bliss`, then check LAN and Tailscale. The live server is older: it has no `/api/android/push` (the app now tolerates the 404).
+- [x] Deployed the merged server (90578c2) on December 23, 2026 at 17:23. Backup: `~/bliss-backups/20261223-172301-pre-n33-merge` (binary, `bliss.db`, `.bliss`; `media/` left in place). LAN and Tailscale answer 200, and `/api/android/push` now exists. To roll back: stop the service, copy the backup's `bliss` and `bliss.db` back into `~/bliss`, start the service. Still to check: the phone app against the new server (the phone was disconnected at deploy time).
 - [ ] Test the web side of PR #25 (`phase8b-effects-gifts`). PR #27 contains that branch, so PR #27 can't be merged into `development` until PR #25 is approved.
 - [ ] Known failing node test (unrelated to runtime): "N0 generated design tokens stay in sync with shared/design/*.json". Regenerate the tokens or update the test.
 - [ ] Add a GIF provider key on the server. The GIF tab currently says "GIFs are turned off on this server".
