@@ -85,7 +85,7 @@ export function ShareContactDialog({ open, onOpenChange, chats, onSend }: { open
   useEffect(() => { if (open) { setPicked(null); setCard(null); setQuery(""); setState("idle"); } }, [open]);
 
   const people: Person[] = [{ key: "me", name: "My contact card", source: "me" },
-    ...chats.filter(c => !c.group).map(c => ({ key: c.id, name: c.name, avatar: c.avatar, source: c.id }))]
+    ...chats.filter(c => !c.group && !c.self).map(c => ({ key: c.id, name: c.name, avatar: c.avatar, source: c.id }))]
     .filter(p => p.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   const pick = async (p: Person) => {

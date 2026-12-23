@@ -82,6 +82,7 @@ func (s *server) pushSettings(w http.ResponseWriter, r *http.Request, u user) {
 
 // Coalesce pending notifications per device. No chat content leaves Bliss.
 func (s *server) queuePush(chat, sender string) {
+	s.queueAndroidPush(chat,sender,"message","",time.Now().Add(5*time.Minute).Unix())
 	_, _ = s.db.Exec(`UPDATE push_devices SET pending=?,retry=0,attempts=0 WHERE session IN
  (SELECT s.hash FROM sessions s JOIN participants p ON p.user_id=s.user_id WHERE p.chat_id=? AND s.user_id<>? AND s.expires>unixepoch()
  AND NOT EXISTS(SELECT 1 FROM chat_prefs cp WHERE cp.user_id=s.user_id AND cp.chat_id=p.chat_id AND `+mutedSQL+`))`, token(), chat, sender)

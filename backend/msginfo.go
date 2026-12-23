@@ -37,8 +37,8 @@ func logReceipt(ctx context.Context, db execer, chat, uid, kind string, mid int6
 // GET /starred: the caller's starred messages, newest first, with their chat.
 func (s *server) starred(w http.ResponseWriter, r *http.Request, u user) {
 	ctx := r.Context()
-	rows, err := s.db.QueryContext(ctx, `SELECT m.chat_id,m.id,COALESCE(g.name,(SELECT name FROM users WHERE id=CASE WHEN c.a=? THEN c.b ELSE c.a END)),g.chat_id IS NOT NULL
- FROM message_bookmarks b JOIN messages m ON m.id=b.message_id JOIN chats c ON c.id=m.chat_id LEFT JOIN groups_meta g ON g.chat_id=m.chat_id
+	rows, err := s.db.QueryContext(ctx, `SELECT m.chat_id,m.id,COALESCE(g.name,CASE WHEN sc.owner IS NOT NULL THEN 'Message yourself' ELSE (SELECT name FROM users WHERE id=CASE WHEN c.a=? THEN c.b ELSE c.a END) END),g.chat_id IS NOT NULL
+ FROM message_bookmarks b JOIN messages m ON m.id=b.message_id JOIN chats c ON c.id=m.chat_id LEFT JOIN groups_meta g ON g.chat_id=m.chat_id LEFT JOIN self_chats sc ON sc.chat_id=m.chat_id
  WHERE b.user_id=? AND m.deleted=0 AND EXISTS(SELECT 1 FROM participants p WHERE p.chat_id=m.chat_id AND p.user_id=?) ORDER BY m.id DESC LIMIT 200`, u.ID, u.ID, u.ID)
 	if err != nil {
 		fail(w, 500, "STARRED_FAILED")

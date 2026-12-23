@@ -2,11 +2,13 @@ import { useContext, useEffect, useState } from "react";
 import { AccountIdContext } from "@/auth/Protected";
 import { archiveStore, readArchive, seal, unlock } from "@/lib/archive";
 import { download } from "@/lib/chat-export";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
 export function ImportChats() {
   const owner = useContext(AccountIdContext);
+  const { toast } = useToast();
   const [saved, setSaved] = useState(false),
     [busy, setBusy] = useState(false);
   const [password, setPassword] = useState(""),
@@ -107,7 +109,9 @@ export function ImportChats() {
                 {m.blob && (
                   <button
                     className="underline break-all"
-                    onClick={() => download(m.blob!, m.name)}
+                    onClick={() => void download(m.blob!, m.name).then(result => {
+                      if (result === "saved") toast({ title: "File saved" });
+                    }).catch(err => toast({ title: "Save failed", description: err instanceof Error ? err.message : undefined, variant: "destructive" }))}
                   >
                     Download {m.name}
                   </button>

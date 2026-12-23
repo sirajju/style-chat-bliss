@@ -11,6 +11,7 @@ import (
 )
 
 func TestStandaloneRoutes(t *testing.T) {
+	t.Setenv("BLISS_ANDROID_ASSETLINKS_SHA256", "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF")
 	handler := standaloneHandler(fixture(t).routes(), localAddress)
 	for _, tc := range []struct {
 		path     string
@@ -20,6 +21,7 @@ func TestStandaloneRoutes(t *testing.T) {
 		{"/chat", 200, "<html"},
 		{"/api/health", 200, `"ok":true`},
 		{"/api/chats", 401, "UNAUTHORIZED"},
+		{"/.well-known/assetlinks.json", 200, "delegate_permission/common.get_login_creds"},
 		{"/assets/missing.js", 404, ""},
 		{"/api/missing", 404, ""},
 	} {

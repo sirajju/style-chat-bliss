@@ -1,0 +1,27 @@
+{
+  "spec": "bliss-e2ee-v1-recovery",
+  "sourceRef": "226dfc4",
+  "aad": "bliss-e2ee-v1 recovery|user-alice",
+  "userId": "user-alice",
+  "code": "QHYN-87BC-VW3R-PJXM-RXZK-Y5TK",
+  "normalizedCode": "QHYN87BCVW3RPJXMRXZKY5TK",
+  "encPub": "BEzXKVAO-FCvF6lwmyhjRaP7hcwmiDgVehf1YONydtC833S8u2NxT3k2XjWKyzgcWXbANKDTR_8IZlxDBj0nazE",
+  "sigPub": "BNYPdyupz-w_rk17T2x_lDIKys0-sERj4Pnlh8xGWNBW5JqIH_c3Uevg5rISJhYXe1zBG47sXrJhkml9_Qac3M0",
+  "sealed": {
+    "v": 1,
+    "salt": "wttpgjcgPO1gqIMpJrT7-g",
+    "iter": 300000,
+    "iv": "ES8ISds7obuiXGot",
+    "ct": "-_RjanZXOSF6jsnD4xyxU7Q30CyDyqp4MdqAI-ujrEUX8EoxvX8wNFRBELhKmLf-hTueVdGrM_JRdoODfJfXOW7PIKO4wN5fkkIio3GTkV_EAypIfjAmH9N9RefBmWuORGKfKPR5nw0i64tzhamRdP6F67M75LzN4SO6wolnRpITYDgt50NCiIyLCo8PYTB6dleVCxpgqD6tbv3b1dXXsKfhB9ZHKsEhx2XgmEzFWmfqtQ8DD7kX5GYALmdhw6Sc64TVCHIsXATDViFZH45JB7797Y5nyJPQ0KaQUsDPqFbDdLM3V7GxQ5sBn-WUqONUsIZ28S6EyIsg6jEjBOhwMexytY3b9yN_7Q3kQrh8CFiQpRwbBemSaJv9_QYJLI9mlielniH-QtpCJoZE1eU"
+  },
+  "negativeCases": [
+    {
+      "name": "wrong-user-id",
+      "userId": "user-bob"
+    },
+    {
+      "name": "wrong-code",
+      "code": "0000-0000-0000-0000-0000-0000"
+    }
+  ]
+}

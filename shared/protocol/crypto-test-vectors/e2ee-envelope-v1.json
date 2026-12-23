@@ -1,0 +1,75 @@
+{
+  "spec": "bliss-e2ee-v1",
+  "sourceRef": "226dfc4",
+  "sourceFile": "src/lib/e2ee.ts",
+  "notes": [
+    "Signature uses ECDSA P-256 SHA-256 in IEEE P1363 raw (r||s, 64 bytes), NOT ASN.1 DER. Kotlin/Android must convert between DER and P1363.",
+    "Content AAD: UTF-8 `bliss-e2ee-v1|<chatId>|<senderDeviceId>`.",
+    "Key-wrap HKDF-SHA256 salt: `epkRaw65 || recipientEncPubRaw65`, info: UTF-8 `bliss-e2ee-v1 wrap`.",
+    "Key-wrap AES-256-GCM AAD: UTF-8 `<recipientDeviceId>`.",
+    "Signed input: UTF-8 `bliss-e2ee-v1|<chatId>|<s>|<epk>|<iv>|<ct>|<sorted d.iv.w joined by ,>`."
+  ],
+  "chatId": "chat-vector-001",
+  "devices": {
+    "alice": {
+      "id": "dev-alice-1",
+      "userId": "user-alice",
+      "enc": "BGVkn02HtEZZHucRYNL7uqIMH9WcvtOu8_LhusANiJokuofVGu_QLwBli04Xs3RawtkDN9YsxbD_6QQCsIXgd1o",
+      "sig": "BDdqc_or0dkQQss328HFdhEZa8FIQOwmV39KFcqkEHUtMpoISy1Ub9y2VfkLLo5fQOVpYOBzRZoQrWyPrX1rKK8",
+      "encPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg8e0kQ7CI-dCQlK6di_kfTYff8X8BipFBsvf7Emn1Em-hRANCAARlZJ9Nh7RGWR7nEWDS-7qiDB_VnL7TrvPy4brADYiaJLqH1Rrv0C8AZYtOF7N0WsLZAzfWLMWw_-kEArCF4Hda",
+      "sigPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg7s2u8aveZPdXao5AFXGKPJEbN1xs1tahJB_f09hEWS-hRANCAAQ3anP6K9HZEELLN9vBxXYRGWvBSEDsJld_ShXKpBB1LTKaCEstVG_ctlX5Cy6OX0DlaWDgc0WaEK1sj619ayiv"
+    },
+    "bob": {
+      "id": "dev-bob-1",
+      "userId": "user-bob",
+      "enc": "BLToOVZLOdJAQXwlO0TPsjSH3wr9rG6YoyDAfugHTp9XKkObGHamuoPR0drItKq23wShtKoqJ7GnTR8B_S0bNk0",
+      "sig": "BERZcMlTfV8JDvrcPkVvOvl6DpRsaGy592Gt5bL9OyM2eEAcsLxNXpVrci-qH_Vt6DSLWqWOMGMTWrKoFMsmjWo",
+      "encPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHVI3sA1pySS3mN5wKykHDCPu4d0xqwzCYRlSg2ED2AGhRANCAAS06DlWSznSQEF8JTtEz7I0h98K_axumKMgwH7oB06fVypDmxh2prqD0dHayLSqtt8EobSqKiexp00fAf0tGzZN"
+    }
+  },
+  "expectedPayload": {
+    "t": "Hello Bliss 😀"
+  },
+  "envelope": {
+    "v": 1,
+    "s": "dev-alice-1",
+    "epk": "BAqd124HiWqu6jAbE5TKSxoL7TrZVA54oPhWT6huNLHJ3f9SUemly0CZePTAf3cuXwaGcLhl4ubXoYqvpKJq19E",
+    "iv": "7eyeXP91BOHpvjRv",
+    "ct": "UEjS2UIp8dCyZFzhgrCQmZe84M3f1fOU9rf33CGF43RpdrMpg3tR3w",
+    "k": [
+      {
+        "d": "dev-alice-1",
+        "iv": "VsmcKOflmdPiv3Zs",
+        "w": "62ZqE-2Z8RWbHjJHxkAWtNgIB2FsHB7_Hpw685D6VYGYUtaYnnoH2-YNjuSrwk14"
+      },
+      {
+        "d": "dev-bob-1",
+        "iv": "x48hWy0jFE7vxqJo",
+        "w": "Ap58e31K1AtEELBWezGIb-tcaqqOrKchiXxKsGREk_6J7hUHBzK3M_0dvNLk53uj"
+      }
+    ],
+    "sig": "JAJ0KvWTHuEBf9fdJZlBSlPlae1Msh-rdalQV_5IMJ7_MgJikJ0T0PY5bEQWKkyobVbj1tF9_yeUNKB59rGJOg"
+  },
+  "negativeCases": [
+    {
+      "name": "wrong-chat-id",
+      "chatId": "chat-other-999",
+      "expectedReason": "bad-signature"
+    },
+    {
+      "name": "tampered-ciphertext",
+      "mutate": "ct-flip-byte",
+      "expectedReason": "bad-signature"
+    },
+    {
+      "name": "bad-version",
+      "mutate": "v-2",
+      "expectedReason": "corrupt"
+    },
+    {
+      "name": "missing-recipient-key",
+      "targetDeviceId": "dev-charlie-9",
+      "expectedReason": "not-for-device"
+    }
+  ]
+}

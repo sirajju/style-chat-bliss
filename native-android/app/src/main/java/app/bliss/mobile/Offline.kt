@@ -1,0 +1,343 @@
+package app.bliss.mobile
+
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
+
+data class CachedChat(val id: String, val name: String, val saved: Long, val entries: List<Entry>, val count: Int = entries.size)
+
+internal const val OFFLINE_CHATS = 32
+internal const val OFFLINE_ROWS = 500
+internal fun encodeEntry(row: Entry): JSONObject {
+    require(row.cacheable)
+    return JSONObject().put("id", row.id).put("text", row.text).put("isOwn", row.own)
+        .put("timestamp", row.timestamp).put("status", row.status).put("author", row.author)
+        .put("authorId", row.authorId).put("media", row.media?.metadata()).put("fx", row.fx?.json())
+        .put("reply", row.reply).put("starred", row.starred).put("edited", row.edited)
+        .put("pinned", row.pinned).put("encrypted", row.encrypted).put("forwarded", row.forwarded)
+        .put("reactions", JSONArray(row.reactions.map {
+            JSONObject().put("emoji", it.emoji).put("count", it.count).put("mine", it.mine)
+        }))
+}
+
+internal fun decodeEntry(row: JSONObject) = Entry(
+    row.getString("id"), row.getString("text"), row.getBoolean("isOwn"), row.getLong("timestamp"),
+    false, status = row.optString("status"), author = row.optString("author"), authorId = row.optString("authorId"),
+    media = row.optJSONObject("media")?.let { MediaInfo.parse(it) }, fx = parseFx(row.optJSONObject("fx")),
+    reply = row.optString("reply").ifBlank { null }, starred = row.optBoolean("starred"),
+    edited = row.optBoolean("edited"), pinned = row.optBoolean("pinned"), encrypted = row.optBoolean("encrypted"),
+    forwarded = row.optBoolean("forwarded"),
+    reactions = row.optJSONArray("reactions")?.rows { Reaction(it.getString("emoji"), it.getInt("count"), it.getBoolean("mine")) }.orEmpty()
+)
+
+internal val Entry.cacheable get() = readable && !recovered && !deleted && !system && expires == 0L &&
+    !viewOnce && legacy == null && once == null && card == null && media?.once != true &&
+    text.toByteArray().size <= 16000 && (media != null || text.isNotBlank())
+
+internal fun offlineEntries(entries: List<Entry>) = entries.filter { it.cacheable }.takeLast(OFFLINE_ROWS)
+
+// N31 snapshot codec for upgrades. N32 stores individually encrypted records.
+internal fun encodeCache(chats: List<CachedChat>): String {
+    val result = JSONArray()
+    var remaining = 4 * 1024 * 1024
+    for (chat in chats.take(OFFLINE_CHATS)) {
+        val rows = mutableListOf<JSONObject>()
+        for (entry in offlineEntries(chat.entries).asReversed()) {
+            val row = JSONObject().put("id", entry.id).put("text", entry.text).put("isOwn", entry.own)
+                .put("timestamp", entry.timestamp).put("status", entry.status).put("author", entry.author)
+                .put("media", entry.media?.metadata())
+            remaining -= row.toString().toByteArray().size
+            if (remaining < 0) break
+            rows.add(row)
+        }
+        if (rows.isNotEmpty()) result.put(JSONObject().put("id", chat.id).put("name", chat.name)
+            .put("saved", chat.saved).put("rows", JSONArray(rows.asReversed())))
+        if (remaining < 0) break
+    }
+    return result.toString()
+}
+
+internal fun decodeCache(raw: String) = JSONArray(raw).rows { chat ->
+    val rows = chat.getJSONArray("rows").rows { row ->
+        Entry(row.getString("id"), row.getString("text"), row.getBoolean("isOwn"), row.getLong("timestamp"),
+            false, status = row.optString("status"), author = row.optString("author"),
+            media = row.optJSONObject("media")?.let { MediaInfo.parse(it) })
+    }
+    CachedChat(chat.getString("id"), chat.getString("name"), chat.getLong("saved"), offlineEntries(rows))
+}
+
+internal fun List<CachedChat>.withoutCopies(ids: Set<String>) = filterNot { it.id in ids }
+
+internal fun mediaCacheKey(tag: String, chat: String, id: String, media: MediaInfo) =
+    "$tag|$chat|$id|${media.metadata()}".digest()
+
+internal class OfflineCache(private val context: Context) {
+    private val prefs = context.getSharedPreferences("offline", 0)
+    private val files = context.noBackupFilesDir.resolve("chat-media")
+    private fun store(tag: String) = SealedFile(context, "offline", "bliss.offline.v1", tag)
+    fun enabled(tag: String) = prefs.getString("tag", null) == tag
+    private val revisions = mutableMapOf<String, Long>()
+    @Synchronized fun revision(chat: String) = revisions[chat] ?: 0L
+    private var library: LocalHistory? = null
+    private fun db(tag: String): LocalHistory {
+        require(enabled(tag))
+        return library ?: LocalHistory(context, tag).also { library = it }
+    }
+    @Synchronized fun close() {
+        library?.close()
+        library = null
+        revisions.clear()
+    }
+    @Synchronized fun clear() {
+        close()
+        prefs.edit().remove("tag").apply()
+        files.deleteRecursively()
+        android.database.sqlite.SQLiteDatabase.deleteDatabase(context.noBackupFilesDir.resolve("library.db"))
+        SealedFile(context, "library-key", "bliss.library.v1", "").clear()
+        store("").clear()
+    }
+    @Synchronized fun disable() {
+        prefs.edit().putBoolean("disabled", true).apply()
+        clear()
+    }
+    @Synchronized fun enable(tag: String) {
+        if (!enabled(tag)) clear()
+        prefs.edit().putString("tag", tag).remove("disabled").apply()
+    }
+    @Synchronized fun prepare(tag: String) {
+        if (!enabled(tag) && !prefs.getBoolean("disabled", false)) enable(tag)
+    }
+    @Synchronized fun home(tag: String, value: LocalHome) {
+        if (!enabled(tag)) return
+        val previous = get(tag, "home", LocalHome::class.java)
+        if (previous == null) {
+            val old = store(tag).snapshot()
+            if (old != null) {
+                val chats = value.chats.associateBy { it.id }
+                for (saved in decodeCache(old)) {
+                    val chat = chats[saved.id] ?: continue
+                    update(tag, chat, saved.entries)
+                }
+                store(tag).clear()
+            }
+        }
+        val removed = previous?.chats.orEmpty().map { it.id }.toSet() - value.chats.map { it.id }.toSet()
+        forget(tag, removed)
+        if (value != previous) db(tag).put("home", value)
+    }
+    @Synchronized fun put(tag: String, name: String, value: Any) {
+        if (enabled(tag)) db(tag).put(name, value)
+    }
+    @Synchronized fun <T> get(tag: String, name: String, type: Class<T>): T? =
+        if (enabled(tag)) db(tag).get(name, type) else null
+
+    @Synchronized fun read(tag: String, summary: Boolean = false): List<CachedChat> {
+        if (!enabled(tag)) return emptyList()
+        return if (get(tag, "home", LocalHome::class.java) != null) db(tag).copies(summary)
+            else store(tag).snapshot()?.let(::decodeCache).orEmpty()
+    }
+    @Synchronized fun messages(tag: String, chat: String, before: String? = null): List<Entry> =
+        if (enabled(tag)) db(tag).messages(chat, before) else emptyList()
+
+    fun bytes() = context.noBackupFilesDir.resolve("library.db").length() +
+        files.listFiles().orEmpty().sumOf { it.length() }
+
+    @Synchronized fun removeRows(tag: String, chat: String, ids: List<String>) {
+        if (!enabled(tag)) return
+        revisions[chat] = revision(chat) + 1
+        ids.forEach { id ->
+            db(tag).media(chat, id)?.let { files.resolve(it).delete() }
+            db(tag).remove(chat, id)
+        }
+    }
+
+    @Synchronized fun forget(tag: String, ids: Set<String>) {
+        if (!enabled(tag)) return
+        for (id in ids) {
+            revisions[id] = revision(id) + 1
+            db(tag).forget(id).forEach { files.resolve(it).delete() }
+        }
+    }
+
+    @Synchronized fun update(tag: String, chat: Chat, rows: List<Entry>, before: String? = null,
+                             complete: Boolean = rows.size < 100, cursor: SyncCursor? = null) {
+        if (!enabled(tag)) return
+        revisions[chat.id] = revision(chat.id) + 1
+        db(tag).replace(chat, rows, before, complete, cursor).forEach { files.resolve(it).delete() }
+    }
+
+    private fun location(tag: String, chat: String, row: Entry): java.io.File? {
+        val media = row.media ?: return null
+        if (!enabled(tag) || !row.cacheable) return null
+        val key = mediaCacheKey(tag, chat, row.id, media)
+        return files.resolve(key).takeIf { key == db(tag).media(chat, row.id) }
+    }
+
+    @Synchronized fun encrypted(tag: String, chat: String, row: Entry): ByteArray? {
+        val file = location(tag, chat, row) ?: return null
+        if (file.length() != row.media?.cipherSize?.toLong()) return null
+        return file.readBytes()
+    }
+
+    @Synchronized fun save(tag: String, chat: String, row: Entry, bytes: ByteArray) {
+        val file = location(tag, chat, row) ?: return
+        if (bytes.size != row.media?.cipherSize) return
+        files.mkdirs()
+        val temp = java.io.File.createTempFile("download", ".tmp", files)
+        try {
+            temp.writeBytes(bytes)
+            check(temp.renameTo(file))
+        } finally { temp.delete() }
+
+    }
+}
+
+internal fun List<CachedChat>.searchOffline(query: String): List<CachedChat> {
+    val term = query.trim()
+    if (term.isEmpty()) return this
+    return mapNotNull { chat ->
+        val matches = chat.entries.filter { it.text.contains(term, ignoreCase = true) || it.media?.name?.contains(term, true) == true }
+        when {
+            matches.isNotEmpty() -> chat.copy(entries = matches)
+            chat.name.contains(term, ignoreCase = true) -> chat
+            else -> null
+        }
+    }
+}
+
+@Composable
+internal fun OfflineScreen(s: Screen, model: BlissModel) {
+    var selected by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    val results = remember(s.cached, query) { s.cached.searchOffline(query) }
+    val chat = results.find { it.id == selected }
+    var export by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val target = export
+        export = null
+        if (uri != null && target != null) model.fetchMedia(target.first, target.second, uri)
+    }
+    fun download(row: Entry) {
+        val file = row.media ?: return
+        export = (chat?.id ?: return) to row.id
+        save.launch(file.name)
+    }
+    if (chat != null) s.preview?.let { preview ->
+        val row = chat.entries.find { it.id == preview.id }
+        if (row?.media != null && (preview.bitmap != null || row.media.video)) {
+            MediaViewer(row, preview, galleryItems(chat.entries, System.currentTimeMillis() / 1000), s.busy,
+                { TransferBar(s, model) }, sender = if (row.own) "You" else row.author.ifBlank { chat.name },
+                actions = {}, download = { download(row) }, open = { model.fetchMedia(chat.id, it.id) },
+                close = model::closePreview)
+        }
+    }
+    fun back() {
+        if (s.busy) return
+        if (chat != null) { model.closePreview(); selected = null }
+        else if (s.account != null) model.navigate(Page.Chats) else model.refresh()
+    }
+    BackHandler(chat != null || s.account != null) { back() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (s.account != null || chat != null) Tool(R.drawable.ic_arrowleft, "Back", !s.busy, 16, 36, click = ::back)
+        if (chat != null) Avatar(model, chat.name, "", 44) else BlissMark(40)
+        Column(Modifier.weight(1f)) {
+            Text(chat?.name ?: "Offline history", style = if (chat == null) webType.titleLarge else webType.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (chat != null) "Read only" else chatCountText(results.size, query.isNotBlank()),
+                color = subtle, style = webType.bodySmall.webLine())
+        }
+        Tool(R.drawable.ic_refreshcw, "Reconnect", !s.busy, 16, click = model::refresh)
+    }
+    if (chat == null && s.cached.isNotEmpty()) WebInput(query, "Search saved chats and text",
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp), icon = R.drawable.ic_search, height = 40) { query = it.take(150) }
+    Row(Modifier.fillMaxWidth().padding(12.dp).background(selectedBg, RoundedCornerShape(12.dp)).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_wifioff, color = selectedInk)
+        Text("Read-only copies may be outdated, including edited or deleted messages.", color = selectedInk, style = webType.bodySmall.webLine())
+    }
+    HorizontalDivider(color = edge)
+    if (s.account == null) TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out and erase copies") }
+    if (chat == null) {
+        if (s.cached.isEmpty()) Text("Enable offline history in Settings → Privacy, then open a chat to save recent messages and downloads.", Modifier.padding(16.dp))
+        if (s.cached.isNotEmpty() && results.isEmpty()) Text("No saved matches.", Modifier.padding(16.dp))
+        LazyColumn(Modifier.fillMaxSize().background(sidebar), contentPadding = PaddingValues(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(results, key = { it.id }) { row ->
+                Row(Modifier.fillMaxWidth().clickable { selected = row.id }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(model, row.name, "", 44)
+                    Column(Modifier.weight(1f)) {
+                        Text(row.name, style = webText(15,22,FontWeight.Bold).webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Saved " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(row.saved)),
+                            color = subtle, style = webType.bodyMedium.webLine())
+                        if (query.isNotBlank()) Text("${row.entries.size} saved messages shown", style = webType.bodyMedium)
+                    }
+                    Glyph(R.drawable.ic_chevronright, size = 16)
+                }
+            }
+        }
+    } else {
+        if (query.isNotBlank()) Text("Showing results for “$query”", Modifier.padding(12.dp), maxLines = 2)
+        val palette = bubble(0)
+        Box(Modifier.fillMaxSize()) {
+            Paper(4, Color(palette.wave))
+            val rows = chat.entries.asReversed()
+            LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, contentPadding = PaddingValues(vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
+                itemsIndexed(rows, key = { _, entry -> entry.id }) { index, entry ->
+                    val before = rows.getOrNull(index + 1)
+                    val grouped = groupedWith(before, entry)
+                    val day = messageDay(entry.timestamp)
+                    Column {
+                        if (before == null || messageDay(before.timestamp) != day) MessageDate(day)
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = if (grouped) 3.dp else 13.dp),
+                            contentAlignment = if (entry.own) Alignment.CenterEnd else Alignment.CenterStart) {
+                            Surface(Modifier.fillMaxWidth(.96f).wrapContentWidth(if (entry.own) Alignment.End else Alignment.Start),
+                                contentColor = if (entry.own) Color(palette.fg) else MaterialTheme.colorScheme.onSurface,
+                                color = if (entry.own) Color(palette.bg) else webCard,
+                                border = BorderStroke(1.dp, if (entry.own) Color(palette.border) else edge),
+                                shape = bubbleShape(entry.own, grouped)) {
+                                Column(Modifier.padding(12.dp, 8.dp)) {
+                                    if (!entry.own && entry.author.isNotBlank()) Text(entry.author, style = webType.labelMedium)
+                                    entry.media?.let { file ->
+                                        Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        val audio = s.preview?.takeIf { it.id == entry.id && !file.video }?.playback
+                                        if (audio != null) InlinePlayer(audio, false, model::closePreview)
+                                        Row {
+                                            if ((file.image || file.playable) && audio == null) TextButton(
+                                                { model.fetchMedia(chat.id, entry.id) }, enabled = !s.busy
+                                            ) { Text(if (file.image) "View photo" else "Play") }
+                                            TextButton({ download(entry) }, enabled = !s.busy) { Text("Save copy") }
+                                        }
+                                    }
+                                    TimedMessage(androidx.compose.ui.text.AnnotatedString(entry.text), chatTime(entry.timestamp),
+                                        if (entry.own) Color(palette.muted) else subtle, if (entry.own) entry.status else "", Color(palette.read))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

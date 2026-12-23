@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "sourceRef": "226dfc4",
+  "sourceFile": "src/index.css",
+  "light": {
+    "emerald": { "bg": "#dcf2ec", "fg": "#152827", "muted": "#134e4a", "border": "#b9ddd2", "wave": "#115e59", "receipt": "#115e59", "read": "#0369a1" },
+    "blue":    { "bg": "#e1f1fc", "fg": "#0f2537", "muted": "#0c4a6e", "border": "#beddec", "wave": "#075985", "receipt": "#075985", "read": "#0369a1" },
+    "violet":  { "bg": "#eee6fa", "fg": "#261645", "muted": "#581c87", "border": "#d9c9ef", "wave": "#6b21a8", "receipt": "#6b21a8", "read": "#4338ca" },
+    "rose":    { "bg": "#f9e5ec", "fg": "#3b1022", "muted": "#831843", "border": "#ebc7d5", "wave": "#9d174d", "receipt": "#9d174d", "read": "#0369a1" },
+    "amber":   { "bg": "#fbead9", "fg": "#3a1f07", "muted": "#7c2d12", "border": "#edcfaf", "wave": "#9a3412", "receipt": "#9a3412", "read": "#0369a1" },
+    "slate":   { "bg": "#e8edf3", "fg": "#0f172a", "muted": "#1e293b", "border": "#ccd5e0", "wave": "#334155", "receipt": "#334155", "read": "#0369a1" }
+  },
+  "dark": {
+    "emerald": { "bg": "#0b5446", "fg": "#f1fbf8", "muted": "#ecfdf5", "border": "#10614f", "wave": "#ffffff", "receipt": "#a7f3d0", "read": "#bfdbfe" },
+    "blue":    { "bg": "#133e6e", "fg": "#f0f9ff", "muted": "#e0f2fe", "border": "#1e4f8a", "wave": "#ffffff", "receipt": "#bae6fd", "read": "#93c5fd" },
+    "violet":  { "bg": "#3b2069", "fg": "#f5f3ff", "muted": "#ede9fe", "border": "#4e2d8a", "wave": "#ffffff", "receipt": "#ddd6fe", "read": "#bfdbfe" },
+    "rose":    { "bg": "#6b1a36", "fg": "#fff1f2", "muted": "#ffe4e6", "border": "#882348", "wave": "#ffffff", "receipt": "#fecdd3", "read": "#bfdbfe" },
+    "amber":   { "bg": "#6b3410", "fg": "#fffbeb", "muted": "#fef3c7", "border": "#8a4414", "wave": "#ffffff", "receipt": "#fde68a", "read": "#bfdbfe" },
+    "slate":   { "bg": "#263242", "fg": "#f8fafc", "muted": "#e2e8f0", "border": "#38485e", "wave": "#ffffff", "receipt": "#cbd5e1", "read": "#bfdbfe" }
+  },
+  "geometry": {
+    "cornerRadiusDp": 16,
+    "tailRadiusDp": 4,
+    "maxWidthFraction": 0.82,
+    "groupedGapDp": 6,
+    "unGroupedGapDp": 16
+  }
+}

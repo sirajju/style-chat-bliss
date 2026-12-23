@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { isAndroidDialogEscape } from "@/lib/android-back";
 import { Loader2, X } from "lucide-react";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import type { Message } from "@/pages/Index";
+import { MessageMetadata } from "../MessageMetadata";
 import { decryptBytes, INLINE_TYPES } from "@/lib/e2ee-files";
+import { initialTransfer, transferLabel, type TransferProgress } from "@/lib/media-transfer";
 
 /** The "1" badge used for view-once media. */
 export function OnceIcon({ className = "" }: { className?: string }) {
@@ -20,6 +23,7 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   const { fetch } = useAxios();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<TransferProgress>(initialTransfer);
   const [shown, setShown] = useState<string | null>(null);
   const [openedHere, setOpenedHere] = useState(false);
   const opened = a.opened || openedHere;
@@ -27,19 +31,22 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   useEffect(() => () => { if (shown) URL.revokeObjectURL(shown); }, [shown]);
   useEffect(() => {
     if (!shown) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !isAndroidDialogEscape(e)) { e.preventDefault(); close(); } };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
 
   const open = async () => {
     if (!chatId || busy) return;
+    setProgress(initialTransfer);
     setBusy(true);
     try {
-      const r = await fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/view`, { method: "POST", responseType: "blob", timeout: 180000 });
+      const r = await fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(message.id)}/view`, { method: "POST", responseType: "blob", timeout: 180000,
+        onDownloadProgress: e => setProgress({ phase: "downloading", loaded: e.loaded, total: e.total }) });
       setOpenedHere(true);
       let blob = r.status === 200 && r.data instanceof Blob ? r.data : null;
       if (blob && a.encrypted) {
+        setProgress({ phase: "decrypting", loaded: blob.size });
         try {
           blob = new Blob([await decryptBytes(await blob.arrayBuffer(), a.e2ee!.file)], { type: a.mime && INLINE_TYPES.has(a.mime) ? a.mime : "application/octet-stream" });
         } catch {
@@ -62,19 +69,23 @@ export function ViewOnceBubble({ message, chatId }: { message: Message; chatId?:
   const hint = message.isOwn ? `View once ${what.toLowerCase()}` : opened ? "View once" : "Tap to view · View once";
   return (
     <>
-      <button type="button" onClick={() => void open()} disabled={message.isOwn || opened || busy || !chatId}
-        aria-label={message.isOwn ? `View once ${what.toLowerCase()} you sent${a.openedCount ? ", opened" : ""}` : opened ? `View once ${what.toLowerCase()}, opened` : `Open view once ${what.toLowerCase()}`}
-        className={`flex w-56 max-w-full min-w-0 items-center gap-3 rounded-xl p-2.5 text-left disabled:cursor-default ${message.isOwn ? "bg-white/15" : "bg-muted/70 enabled:hover:bg-muted"} focus-visible:outline focus-visible:outline-2`}>
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${spent ? (message.isOwn ? "bg-white/15" : "bg-muted text-muted-foreground") : "bg-emerald-600 text-white"}`}>
-          {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <OnceIcon />}
+      <div data-message-body data-bliss-switch-blocked={busy ? true : undefined} className={`relative flex w-64 max-w-full min-w-0 items-center gap-2.5 rounded-xl p-2.5 ${message.isOwn ? "bliss-own-inset" : "bg-muted/70"}`}>
+        <button type="button" onClick={() => void open()} disabled={message.isOwn || opened || busy || !chatId}
+          aria-label={message.isOwn ? `View once ${what.toLowerCase()} you sent${a.openedCount ? ", opened" : ""}` : opened ? `View once ${what.toLowerCase()}, opened` : `Open view once ${what.toLowerCase()}`}
+          className="absolute inset-0 rounded-xl enabled:hover:bg-foreground/5 disabled:cursor-default focus-visible:outline focus-visible:outline-2" />
+        <span className={`pointer-events-none relative grid h-10 w-10 shrink-0 place-items-center rounded-full ${spent ? (message.isOwn ? "bliss-own-inset" : "bg-muted text-muted-foreground") : "bg-emerald-600 text-white"}`}>
+          {busy ? <Loader2 className="h-5 w-5 motion-safe:animate-spin" /> : <OnceIcon />}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className={`block truncate text-sm font-medium ${spent && !message.isOwn ? "text-muted-foreground" : ""}`}>{label}</span>
-          <span className={`block text-xs ${message.isOwn ? "text-emerald-100" : "text-muted-foreground"}`}>{hint}</span>
+        <span className="pointer-events-none relative min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline justify-between gap-x-1.5">
+            <span data-message-content className={`max-w-full break-words text-sm font-medium ${spent && !message.isOwn ? "text-muted-foreground" : ""}`}>{label}</span>
+            <MessageMetadata message={message} className="ml-auto" />
+          </span>
+          <span role={busy ? "status" : undefined} className={`block text-xs ${message.isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>{busy ? transferLabel(progress) : hint}</span>
         </span>
-      </button>
+      </div>
       {shown && (
-        <div role="dialog" aria-modal="true" aria-label={`View once ${what.toLowerCase()}`} className="fixed inset-0 z-50 flex flex-col bg-black/95"
+        <div role="dialog" aria-modal="true" data-bliss-escape-layer="true" aria-label={`View once ${what.toLowerCase()}`} className="fixed inset-0 z-50 flex flex-col bg-black/95"
           onContextMenu={e => e.preventDefault()}>
           <div className="flex items-center justify-between p-3 text-white">
             <span className="flex items-center gap-2 text-sm"><OnceIcon />{message.isOwn ? "You" : message.author || "View once"}</span>

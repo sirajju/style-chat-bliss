@@ -1,0 +1,20 @@
+{
+  "spec": "bliss-safety-number-v1",
+  "sourceRef": "226dfc4",
+  "iterations": 1024,
+  "hash": "SHA-512",
+  "a": {
+    "userId": "user-alice",
+    "keys": [
+      "BDdqc_or0dkQQss328HFdhEZa8FIQOwmV39KFcqkEHUtMpoISy1Ub9y2VfkLLo5fQOVpYOBzRZoQrWyPrX1rKK8"
+    ]
+  },
+  "b": {
+    "userId": "user-bob",
+    "keys": [
+      "BERZcMlTfV8JDvrcPkVvOvl6DpRsaGy592Gt5bL9OyM2eEAcsLxNXpVrci-qH_Vt6DSLWqWOMGMTWrKoFMsmjWo"
+    ]
+  },
+  "expected": "985062136103330087713239075701801446940945044225693457238137",
+  "symmetricCheck": true
+}

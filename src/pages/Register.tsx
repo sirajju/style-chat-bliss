@@ -1,3 +1,4 @@
+import { useAndroidBack } from "@/hooks/use-android-back";
 
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -9,6 +10,9 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp
 import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
 import { useAxios } from '@/hooks/use-axios';
 import { toast } from '@/hooks/use-toast';
+import { ServerAddressField } from '@/components/android/ServerAddressField';
+import { apiServerOrigin } from '@/lib/api-base';
+import { apiErrorMessage } from '@/lib/api-errors';
 
 const Register = () => {
   const {fetch} = useAxios();
@@ -78,7 +82,8 @@ const Register = () => {
       if(status===201) navigate("/chat");
       else if(status===202){
         setStep("otp");setChallenge(data.challenge);setOtp("");setTimeLeft(60);setCanResend(false);
-      } else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send email":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
+      } else if(status===0||status>=500||(status===403&&["CROSS_SITE_REQUEST","ORIGIN_NOT_ALLOWED"].includes(data?.code))) toast({title:"Couldn't create your account",description:apiErrorMessage({status,code:data?.code,detail:data?.detail},apiServerOrigin()),variant:"destructive"});
+      else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send email":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
     } finally {setIsLoading(false)}
   };
   const handleOTPSubmit = async (e:React.FormEvent) => {e.preventDefault();if(otp.length===6)await register(otp)};
@@ -96,6 +101,13 @@ const Register = () => {
     setTimeLeft(60);
     setCanResend(false);
   };
+
+  useAndroidBack(50, () => {
+    if (isLoading || isResending) return true;
+    if (step !== 'otp') return false;
+    handleBackToDetails();
+    return true;
+  });
 
   if (step === 'otp') {
     return (
@@ -121,15 +133,15 @@ const Register = () => {
                   value={otp}
                   onChange={(value) => setOtp(value)}
                   maxLength={6}
-                  className="gap-2"
+                  containerClassName="w-full max-w-[18rem]"
                 >
-                  <InputOTPGroup>
-                    <InputOTPSlot index={0} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={1} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={2} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={3} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={4} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={5} className="w-9 sm:w-12 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                  <InputOTPGroup className="w-full">
+                    <InputOTPSlot index={0} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={1} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={2} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={3} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={4} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
+                    <InputOTPSlot index={5} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
                   </InputOTPGroup>
                 </InputOTP>
               </div>
@@ -190,7 +202,7 @@ const Register = () => {
       subtitle="It takes a minute. Your chats stay on this server."
     >
       <form onSubmit={handleDetailsSubmit} className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label htmlFor="firstName" className="text-gray-700 dark:text-gray-300 font-medium">
               First Name
@@ -202,7 +214,7 @@ const Register = () => {
               value={formData.firstName}
               onChange={handleInputChange}
               placeholder="John"
-              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
+              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
               required
             />
           </div>
@@ -217,7 +229,7 @@ const Register = () => {
               value={formData.lastName}
               onChange={handleInputChange}
               placeholder="Doe"
-              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
+              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
               required
             />
           </div>
@@ -234,7 +246,7 @@ const Register = () => {
             value={formData.email}
             onChange={handleInputChange}
             placeholder="john.doe@example.com"
-            className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400"
+            className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
             required
           />
         </div>
@@ -251,7 +263,7 @@ const Register = () => {
               value={formData.password}
               onChange={handleInputChange}
               placeholder="Create a strong password"
-              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400 pr-10"
+              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400 pr-10"
               required
             />
             <button
@@ -280,7 +292,7 @@ const Register = () => {
               value={formData.confirmPassword}
               onChange={handleInputChange}
               placeholder="Confirm your password"
-              className="h-12 bg-white/50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 focus:border-emerald-400 focus:ring-emerald-400 pr-10"
+              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400 pr-10"
               required
             />
             <button
@@ -334,6 +346,7 @@ const Register = () => {
           </Link>
         </div>
       </form>
+      <ServerAddressField />
     </AuthLayout>
   );
 };

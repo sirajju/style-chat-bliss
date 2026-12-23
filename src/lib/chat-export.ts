@@ -1,4 +1,6 @@
+import { saveLocalBlob, type SaveProgress } from "./native-file-save";
 import axios from "axios";
+import { API_BASE } from "./api-base";
 import { e2ee } from "./e2ee-client";
 import { decryptedMedia } from "./e2ee-files";
 import { mapsUrl, type Card } from "./cards";
@@ -12,14 +14,14 @@ import type { Message } from "@/pages/Index";
  * and, optionally, the media. The file itself is not encrypted.
  */
 
-const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || "/api", withCredentials: true, timeout: 30000, validateStatus: () => true });
+const http = axios.create({ baseURL: API_BASE, withCredentials: true, timeout: 30000, validateStatus: () => true });
 
 export const MEDIA_LIMIT = 500 * 1024 * 1024; // per export, kept in memory
 const PAGE = 100;
 const MAX_MESSAGES = 50000;
 
 export type ExportTarget = { id: string; name: string; group?: boolean };
-export type ExportProgress = { chat: string; stage: "messages" | "media" | "zip"; done: number; total?: number };
+export type ExportProgress = { chat: string; stage: "messages" | "media" | "zip" | "choosing" | "saving"; done: number; total?: number };
 export type ExportOptions = { media: boolean; me: string; signal?: AbortSignal; onProgress?: (p: ExportProgress) => void };
 type Budget = { left: number };
 type Raw = Omit<Message, "timestamp"> & { timestamp: number; system?: string; removedByAdmin?: boolean };
@@ -130,11 +132,12 @@ export async function exportEntries(chat: ExportTarget, opts: ExportOptions, bud
   return { entries, messages: history.length, media: mediaDone - skipped, skipped };
 }
 
-export function download(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+export function download(blob: Blob, filename: string, opts?: { signal?: AbortSignal; progress?: (value: SaveProgress) => void }) {
+  return saveLocalBlob(blob, filename, opts);
+}
+async function saveExport(blob: Blob, filename: string, opts: ExportOptions) {
+  const result = await download(blob, filename, { signal: opts.signal, progress: p => opts.onProgress?.({ chat: "", stage: p.phase, done: p.loaded, total: p.total }) });
+  if (result === "cancelled") throw new ExportCancelled("cancelled");
 }
 
 /** Exports one chat and downloads "Bliss chat - Name.zip". */
@@ -142,7 +145,7 @@ export async function exportChat(chat: ExportTarget, opts: ExportOptions) {
   const out = await exportEntries(chat, opts, { left: MEDIA_LIMIT });
   check(opts.signal);
   opts.onProgress?.({ chat: chat.name, stage: "zip", done: 0 });
-  download(makeZip(out.entries), `Bliss chat - ${safeName(chat.name, 60)}.zip`);
+  await saveExport(makeZip(out.entries), `Bliss chat - ${safeName(chat.name, 60)}.zip`, opts);
   return out;
 }
 
@@ -164,6 +167,6 @@ export async function exportAll(chats: ExportTarget[], opts: ExportOptions) {
   check(opts.signal);
   opts.onProgress?.({ chat: "", stage: "zip", done: 0 });
   const d = new Date();
-  download(makeZip(entries), `Bliss backup ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.zip`);
+  await saveExport(makeZip(entries), `Bliss backup ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.zip`, opts);
   return { chats: chats.length, messages, media, skipped };
 }

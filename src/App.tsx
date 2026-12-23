@@ -1,10 +1,10 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { LoaderProvider } from "@/contexts/LoaderContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
-import GlobalLoader from "@/components/GlobalLoader";
 import LoadingBar from "@/components/LoadingBar";
 import GlobalMaintenanceTimer from "@/components/GlobalMaintenanceTimer";
 import { useLoader } from "@/contexts/LoaderContext";
@@ -21,10 +21,28 @@ import VideoCall from "./pages/VideoCall";
 import Maintenance from "./pages/Maintenance";
 import Banned from "./pages/Banned";
 import Protected from "./auth/Protected";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { usesAppEntry } from "@/lib/platform";
+import { useAndroidBack, useAndroidBackReceiver } from "@/hooks/use-android-back";
+import { androidBackRoute } from "@/lib/android-back";
+
+const N0Benchmark = import.meta.env.VITE_N0_BENCHMARK === "1"
+  ? lazy(() => import("virtual:n0-benchmark"))
+  : null;
 
 const AppContent = () => {
   const { isLoading } = useLoader();
   const location = useLocation();
+  const appEntry = usesAppEntry(useIsMobile());
+  const navigate = useNavigate();
+  useAndroidBackReceiver();
+  useAndroidBack(-100, () => {
+    const next = androidBackRoute(location.pathname, Number(window.history.state?.idx ?? 0) > 0);
+    if (!next) return false;
+    if (next === "history") navigate(-1);
+    else navigate(next, { replace: true });
+    return true;
+  });
 
   const handleMaintenanceStart = () => {
     console.log("Maintenance timer ended, redirecting to maintenance page");
@@ -46,7 +64,13 @@ const AppContent = () => {
         />
       )}
       <Routes>
-        <Route path="/" element={<Landing />} />
+        {N0Benchmark && (
+          <>
+            <Route path="/" element={<Suspense fallback={null}><N0Benchmark /></Suspense>} />
+            <Route path="/n0-benchmark" element={<Suspense fallback={null}><N0Benchmark /></Suspense>} />
+          </>
+        )}
+        {!N0Benchmark && <Route path="/" element={appEntry ? <Navigate to="/login" replace /> : <Landing />} />}
         {import.meta.env.DEV && <Route path="/preview" element={<Index />} />}
         <Route
           path="/chat"

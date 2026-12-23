@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "sourceRef": "226dfc4",
+  "baseUnitDp": 4,
+  "screenHorizontalPaddingDp": 12,
+  "screenHorizontalPaddingWideDp": 24,
+  "bubblePaddingHorizontalDp": 12,
+  "bubblePaddingVerticalDp": 8,
+  "dialogRadiusDp": 16,
+  "toastRadiusDp": 12,
+  "controlRadiusDp": 12,
+  "minTouchTargetDp": 44,
+  "latestPillHeightDp": 44,
+  "latestPillHorizontalPaddingDp": 12,
+  "menuRowMinHeightDp": 40,
+  "choiceMinHeightDp": 48,
+  "composerMinHeightDp": 44
+}

@@ -1,0 +1,1828 @@
+package app.bliss.mobile
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.net.ssl.SSLException
+
+enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Backup, Profile, Settings, Stars, Calls, Offline }
+
+class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
+                    val once: Boolean = false, val kind: String? = null, val recording: Boolean = false) {
+    val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
+}
+internal fun Document.forViewOnce(chat: Chat, text: String): Document {
+    if (chat.group || chat.self || !visual || kind != null || text.isNotBlank())
+        throw MessagingError("Choose a supported photo or video without a caption in a direct chat.")
+    return Document(uri, name, mime, size, bytes, true, kind)
+}
+
+data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null, val fx: MessageFx? = null,
+                 val remaining: List<PendingAttachment> = emptyList(), val unconfirmed: Document? = null,
+                 val sentCount: Int = 0)
+class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
+
+data class Screen(
+    val page: Page = Page.Server,
+    val server: String = "",
+    val account: Account? = null,
+    val backupChat: Chat? = null,
+    val focusMessage: String? = null,
+    val focusAlert: Boolean = false,
+    val reports: List<Report>? = null,
+    val scheduled: List<Scheduled>? = null,
+    val members: List<Member> = emptyList(),
+    val chats: List<Chat> = emptyList(),
+    val preferences: Preferences? = null,
+    val notificationsOnly: Boolean = false,
+    val calls: List<RecentCall> = emptyList(),
+    val cacheEnabled: Boolean = false,
+    val cacheBytes: Long = 0,
+    val cached: List<CachedChat> = emptyList(),
+    val stars: List<Star> = emptyList(),
+    val profile: Profile? = null,
+    val originalProfile: Profile? = null,
+    val selected: Chat? = null,
+    val entries: List<Entry> = emptyList(),
+    val bubbleKeys: Map<String, String> = emptyMap(),
+    val busy: Boolean = false,
+    val openingId: Long = 0,
+    val older: Boolean = false,
+    val preview: Preview? = null,
+    val security: Security? = null,
+    val notice: String? = null
+) {
+    val opening get() = openingId != 0L
+}
+
+class BlissModel(app: Application) : AndroidViewModel(app) {
+    internal data class CallRequest(val chat: Chat, val video: Boolean? = null)
+    internal val callTarget = MutableStateFlow<CallRequest?>(null)
+    internal fun requestCall(chat: Chat, video: Boolean? = null) {
+        callTarget.value = CallRequest(chat, video)
+    }
+    private val offline = OfflineCache(app)
+    private val openSequence = java.util.concurrent.atomic.AtomicLong()
+    private val recentRows = android.util.LruCache<String, List<Entry>>(6)
+    private val recentThumbnails = android.util.LruCache<String, ChatThumbnails>(3)
+    internal fun thumbnails(id: String): ChatThumbnails =
+        recentThumbnails.get(id) ?: ChatThumbnails().also { recentThumbnails.put(id, it) }
+
+    private fun forgetChat(id: String) {
+        recentRows.remove(id)
+        recentThumbnails.remove(id)?.evictAll()
+        pendingTexts.update { list -> list.filterNot { it.chat == id } }
+    }
+
+
+    private val queue = DeliveryQueue(app)
+    internal val outbox = queue.items
+    internal val deliveryWaits = MutableStateFlow<Map<String, Int>>(emptyMap())
+    internal val deliveryOffline = MutableStateFlow(false)
+    internal val reminders = MutableStateFlow<List<Reminder>>(emptyList())
+    internal val outboxEnabled = MutableStateFlow(false)
+    internal val scheduledEnabled = MutableStateFlow(false)
+    @Volatile private var recentDirectory: Directory? = null
+
+    fun chatPreference(chat: Chat, key: String, value: Any) = runRequest {
+        val s = state.value
+        val service = checkNotNull(api)
+        val current = s.chats.firstOrNull { it.id == chat.id } ?: throw MessagingError("Refresh your chats.")
+        val updated = service.chatPreference(current, key, value)
+        notificationTag(updated)?.let { tag ->
+            MessageAlerts(getApplication<Application>()).preferenceChanged(tag, updated)
+        }
+        val rows = s.chats.map { if (it.id == updated.id) updated else it }
+        val sorted = if (key == "pinned" || key == "archived") {
+            try { service.chats() }
+            catch (e: Exception) {
+                if (e is ApiFailure && e.status == 401) throw e
+                rows.sortedByDescending { it.pinned }
+            }
+        } else rows
+        s.copy(chats = sorted, selected = s.selected?.let { open ->
+            if (open.id == updated.id) sorted.find { it.id == updated.id } ?: updated else open
+        })
+    }
+
+    fun timer(seconds: Long) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        checkNotNull(api).timer(chat, seconds)
+        val updated = chat.copy(timer = seconds)
+        s.copy(selected = updated, chats = s.chats.map { if (it.id == chat.id) updated else it })
+    }
+
+    fun groupPhoto(chat: Chat, uri: Uri?) = runRequest {
+        val s = state.value
+        require(s.selected?.id == chat.id && s.members.any { it.self && it.admin })
+        val bytes = if (uri == null) byteArrayOf() else {
+            require(uri.scheme == "content")
+            resolver.openInputStream(uri)?.use { profileJpeg(readDocument(it, null)) }
+                ?: throw MessagingError("Unable to open the image.")
+        }
+        val updated = chat.copy(avatar = checkNotNull(api).groupPhoto(chat, bytes))
+        s.copy(selected = updated, chats = s.chats.map { if (it.id == chat.id) updated else it })
+    }
+
+    fun reports() = runRequest {
+        val s = state.value
+        require(s.members.singleOrNull { it.self }?.admin == true)
+        s.copy(reports = checkNotNull(api).reports(checkNotNull(s.selected)))
+    }
+
+    fun moderate(item: Report, remove: Boolean) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val service = checkNotNull(api)
+        require(s.members.singleOrNull { it.self }?.admin == true && item in s.reports.orEmpty())
+        service.moderate(chat, item.id, remove)
+        val next = s.copy(reports = s.reports.orEmpty() - item)
+        if (!remove) next else try { load(chat, next) }
+        catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            next.copy(entries = emptyList(), preview = null, reports = null, notice = "Removed. Refresh the group.")
+        }
+    }
+
+    fun closePanel() {
+        state.update { if (it.busy) it else it.copy(reports = null, scheduled = null) }
+    }
+
+    fun openReminder(chat: Chat, item: Reminder) = runRequest {
+        require(chat.id == item.chat && !chat.group)
+        load(chat, state.value.copy(selected = null), focus = item.message)
+    }
+
+    fun clearFocus() = state.update { it.copy(focusMessage = null) }
+
+    fun remind(item: Reminder, due: Long) = runRequest {
+        checkNotNull(api).remind(item, due)
+        reminders.update { rows ->
+            (rows.filterNot { it.message == item.message } +
+                listOfNotNull(item.copy(due = due).takeIf { due != 0L })).sortedBy { it.due }
+        }
+        state.value.copy(notice = if (due == 0L) "Reminder removed." else "Reminder saved.")
+    }
+
+    fun scheduled() = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val service = checkNotNull(api)
+        val dir = service.directory(owner(), chat)
+        val identity = deviceKeys().linked()
+        val rows = service.scheduled(chat).map { item ->
+            val preview = item.envelope?.let {
+                runCatching { dir.decrypt(org.json.JSONObject().put("isOwn", true).put("e2ee", it), identity, recovery).text }.getOrNull()
+            }
+            Scheduled(item.id, item.due, item.revision, item.state, item.envelope, preview)
+        }
+        s.copy(scheduled = rows)
+    }
+
+    fun changeSchedule(item: Scheduled, due: Long) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val service = checkNotNull(api)
+        require(item in s.scheduled.orEmpty())
+        val envelope = if (due == 0L) null else {
+            val keys = deviceKeys()
+            val dir = service.directory(owner(), chat)
+            val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+            val row = org.json.JSONObject().put("isOwn", true).put("e2ee", checkNotNull(item.envelope))
+            val content = dir.decrypt(row, me, recovery)
+            require(content.readable && content.card == null && content.media == null && content.once == null)
+            dir.encrypt(me, keys.approved(chat.id), content.text, fx = content.fx)
+        }
+        service.schedule(chat, item.id, due, item.revision, envelope)
+        s.copy(scheduled = null, notice = if (due == 0L) "Schedule cancelled." else "Message rescheduled.")
+    }
+
+    fun deferText(due: Long) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val draft = checkNotNull(drafts.value[chat.id])
+        val text = draft.text.trim()
+        require(!chat.group && !chat.self && !chat.blocked && draft.file == null && draft.card == null && validEdit(text))
+        val service = checkNotNull(api)
+        val keys = deviceKeys()
+        val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+        val directory = if (due == 0L) recentDirectory?.takeIf { it.chat.id == chat.id && it.owner == owner() }
+            ?: throw MessagingError("Refresh the chat first.") else service.directory(owner(), chat)
+        val approved = keys.approved(chat.id)
+        val envelope = directory.encrypt(me, approved, text, fx = draft.fx)
+        if (envelope.toString().toByteArray().size > 65000) throw MessagingError("Message too large.")
+        val id = java.util.UUID.randomUUID().toString()
+        if (due == 0L) {
+            require(chat.encrypted && outboxEnabled.value)
+            queue.restore(service.sessionTag())
+            val item = PendingText(id, chat.id, checkNotNull(approved), envelope, draft.reply)
+            queue.replace(item, item)
+        } else {
+            require(draft.reply == null && scheduledEnabled.value)
+            try { service.schedule(chat, id, due, 0, envelope) }
+            catch (e: ApiFailure) { throw e }
+            catch (_: java.io.IOException) {
+                throw MessagingError("Schedule unconfirmed. Check Scheduled messages before trying again.")
+            }
+        }
+        drafts.update { it - chat.id }
+        s.copy(notice = if (due == 0L) "Queued for delivery while Bliss is open." else "Message scheduled.")
+    }
+
+    internal fun updateQueue(item: PendingText, cancel: Boolean) = runRequest {
+        val pending = outbox.value.find { it.id == item.id }
+        if (pending == null) return@runRequest state.value.copy(notice = "Delivery already completed. Check the conversation.")
+        if (cancel || pending.status == "Needs review")
+            queue.replace(pending, pending.marked(if (cancel) "Cancelling" else "Retry"))
+        state.value
+    }
+
+    // The foreground session owns retries. No work is started from a locked screen.
+    suspend fun deliveryLoop(account: Account) = withContext(Dispatchers.IO) {
+        val service = api ?: return@withContext
+        var refreshAt = 0L
+        val retries = DeliveryRetries()
+        val network = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)
+        var previousNetwork = network?.activeNetwork
+        var refresh: kotlinx.coroutines.Job? = null
+        while (isActive && state.value.account == account && api === service) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            // A LAN server can be reachable without validated public internet.
+            val active = network?.activeNetwork
+            deliveryOffline.value = network != null && active == null
+            val changed = active != previousNetwork
+            previousNetwork = active
+            if (deliveryOffline.value) {
+                delay(1500)
+                continue
+            }
+            if (changed) {
+                refreshAt = 0L
+                syncRequests.trySend(Unit)
+            }
+            if (now >= refreshAt && !state.value.busy && refresh?.isActive != true) {
+                refreshAt = now + 60000
+                val client = runCatching { service.snapshot() }.getOrNull()
+                if (client != null) refresh = launch {
+                    val job = kotlinx.coroutines.currentCoroutineContext()
+                    fun current() = job.isActive && api === service && state.value.account == account
+                    val previous = reminders.value
+                    runCatching { client.reminders() }.onSuccess {
+                        if (current()) reminders.compareAndSet(previous, it)
+                    }
+                    job.ensureActive()
+                    runCatching { client.capability("outbox") }.onSuccess { if (current()) {
+                        outboxEnabled.value = it
+                        runCatching { offline.put(client.sessionTag(), "outbox", it) }
+                    } }
+                    job.ensureActive()
+                    runCatching { client.capability("scheduled") }.onSuccess { if (current()) scheduledEnabled.value = it }
+                }
+            }
+            val waiting = retries.waits(outbox.value, now, changed)
+            deliveryWaits.value = waiting
+            if (!state.value.busy && outbox.value.isNotEmpty()) {
+                access.withLock {
+                    if (api !== service || state.value.account != account || state.value.busy) return@withLock
+                    val item = outbox.value.nextDelivery { it.id !in waiting }
+                        ?: return@withLock
+                    try {
+                        val outcome = queue.deliver(service, account.id, deviceKeys(), item)
+                        queue.replace(item, null)
+                        pendingTexts.update { list -> list.filterNot { it.id == item.id } }
+                        if (item.status == "Cancelling") state.update {
+                            it.copy(notice = if (outcome == "sent") "Message was already sent." else "Queued message cancelled.")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (e is ApiFailure && e.status == 401) {
+                            state.value = expired(state.value)
+                            return@withLock
+                        }
+                        if (item.status != "Cancelling" && (e is MessagingError ||
+                                e is ApiFailure && e.status in listOf(400, 403, 404, 409))) {
+                            runCatching { queue.replace(item, item.marked("Needs review")) }
+                                .onFailure { retries.failed(item, android.os.SystemClock.elapsedRealtime()) }
+                        } else {
+                            retries.failed(item, android.os.SystemClock.elapsedRealtime())
+                        }
+                    }
+                }
+            }
+            delay(if (outbox.value.isEmpty()) 2500 else 1000)
+        }
+    }
+
+    fun cacheEnabled(enabled: Boolean) = runRequest {
+        if (enabled) {
+            val tag = checkNotNull(api).sessionTag()
+            offline.enable(tag)
+            offline.home(tag, LocalHome(checkNotNull(state.value.account), state.value.chats))
+        } else {
+            offline.disable()
+            recentRows.evictAll()
+            recentThumbnails.evictAll()
+        }
+        state.value.copy(cacheEnabled = enabled, cached = emptyList(), cacheBytes = 0)
+    }
+
+    fun forgetOffline(ids: Set<String>) = runRequest {
+        val tag = checkNotNull(api).sessionTag()
+        offline.forget(tag, ids)
+        ids.forEach { recentRows.remove(it); recentThumbnails.remove(it)?.evictAll() }
+        state.value.copy(cached = offline.read(tag, summary = true), cacheBytes = offline.bytes())
+    }
+
+    fun offlineHistory() = runRequest {
+        val service = checkNotNull(api)
+        if (!service.hasSession()) return@runRequest expired(state.value)
+        state.value.copy(page = Page.Offline, cached = offline.read(service.sessionTag()))
+    }
+
+    fun calls() = runRequest {
+        state.value.copy(page = Page.Calls, calls = checkNotNull(api).calls())
+    }
+
+    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false) = runRequest {
+        val s = state.value
+        require(s.selected?.id == chat.id && kind in setOf("sticker", "gif"))
+        if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
+        val gif = kind == "gif"
+        val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
+        val doc = Document(null, if (gif) "gif.mp4" else "sticker.png",
+            if (gif) "video/mp4" else "image/png", data.size.toLong(), data, kind = kind)
+        // Like WhatsApp, a sticker or GIF is sent as soon as it is picked; typed text stays in the box.
+        if (chat.blocked) throw MessagingError("Unblock this contact first.")
+        val typed = drafts.value[chat.id]
+        sendingMedia.value = true
+        try {
+            sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return@runRequest it }
+        } finally { sendingMedia.value = false }
+        drafts.update { if (typed == null || typed.text.isBlank()) it - chat.id else it + (chat.id to typed.copy(reply = null)) }
+        val service = checkNotNull(api)
+        try {
+            val refreshed = service.chats()
+            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
+        } catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            state.value.copy(notice = "Sent. Refresh to see the latest messages.")
+        }
+    }
+
+    internal val sentThumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    private val prefs = app.getSharedPreferences("connection", 0)
+    private val state = MutableStateFlow(Screen())
+    internal val pendingAlert = MutableStateFlow<AlertRoute?>(null)
+    val screen = state.asStateFlow()
+    private val progress = MutableStateFlow("" to 0)
+    val transfer = progress.asStateFlow()
+    internal val transfers = TransferControl()
+    internal val retry = MutableStateFlow<TransferRetry?>(null)
+
+    override fun onCleared() {
+        transfers.active.value?.cancel()
+        offline.close()
+        super.onCleared()
+    }
+
+    internal fun retryTransfer(request: TransferRetry) {
+        val current = state.value
+        if (current.busy || current.selected?.id != request.chat || current.page != Page.History ||
+            !retry.compareAndSet(request, null)) return
+        if (request.message != null) fetchMedia(request.chat, request.message, request.destination)
+        else if (request.draft != null && drafts.value[request.chat] === request.draft) send()
+        else state.update { it.copy(notice = "Draft changed. Review the attachment before sending.") }
+    }
+
+    private fun <T> retryable(request: TransferRetry, work: () -> T): T {
+        try {
+            return work()
+        } catch (e: java.io.IOException) {
+            if (!e.canRetryTransfer()) throw e
+            retry.value = request
+            val action = if (request.draft != null) "Upload" else "Download"
+            throw MessagingError(if (e is TransferStopped) "$action cancelled." else "$action interrupted.")
+        }
+    }
+    private var api: BlissApi? = null
+    private var challenge = ""
+    private var recovery: ReaderKey? = null
+    private val access = Mutex()
+    private val drafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
+    val draftState = drafts.asStateFlow()
+    // Keep the registration form only in memory while the email code is pending.
+    private var pending: Form? = null
+    val challengeEmail get() = pending?.email.orEmpty()
+    val challengeName get() = pending?.name.orEmpty()
+
+    init {
+        prefs.getString("server", null)?.let {
+            state.value = Screen(server = it)
+            connect(it, restoring = true)
+        }
+    }
+
+    // Only one operation can own the session. A late response cannot populate
+    // another server's UI or write its cookies after a switch.
+    private fun runRequest(work: () -> Screen) {
+        val start = state.value
+        if (start.busy) return
+        retry.value = null
+        state.value = start.copy(busy = true, notice = null)
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = try {
+                access.withLock {
+                    val next = work().copy(busy = false)
+                    if (next.cacheEnabled && next.account != null && (next.account != start.account || next.chats != start.chats))
+                        runCatching { offline.home(checkNotNull(api).sessionTag(), LocalHome(next.account, next.chats)) }
+                    next
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: TransferStopped) {
+                start.copy(notice = "Transfer cancelled.")
+            } catch (e: MessagingError) {
+                start.copy(notice = e.detail)
+            } catch (e: ApiFailure) {
+                when {
+                    e.status == 401 && start.page != Page.Login ->
+                        expired(start.copy(server = api?.origin?.toString().orEmpty()))
+                    e.status == 401 -> start.copy(notice = "Check your email and password.")
+                    e.status == 413 -> start.copy(notice = "File exceeds the server size limit.")
+                    e.status == 429 -> start.copy(notice = "Too many attempts. Please wait before retrying.")
+                    e.reason == "INVALID_CODE" -> start.copy(notice = "Invalid or expired code.")
+                    e.reason == "DEVICE_REVOKED" -> start.copy(notice = "This phone was unlinked. Check Linked Devices.")
+                    e.reason == "TOO_MANY_DEVICES" -> start.copy(notice = "Remove an old device before linking another.")
+                    e.reason == "NO_RECOVERY_KEY" -> start.copy(notice = "No encryption recovery key is registered.")
+                    e.reason == "INVALID_ENVELOPE" -> start.copy(notice = "The device list may have changed. Refresh before retrying.")
+                    e.reason == "PIN_LIMIT" -> start.copy(notice = "You can pin up to three chats. Unpin one first.")
+                    e.reason == "LAST_ADMIN" -> start.copy(notice = "Promote another member before leaving.")
+                    e.reason == "CHECK_MEMBERS" -> start.copy(notice = "Check the email addresses. Use registered accounts outside the group and stay within 100 members.")
+                    e.reason == "ADMIN_REQUIRED" -> start.copy(notice = "Only a group admin can do that.")
+                    e.reason == "REPORT_NOT_FOUND" -> start.copy(reports = null, notice = "Report already resolved. Refresh reports.")
+                    e.reason == "GROUP_NOT_FOUND" -> start.copy(notice = "Group unavailable. Refresh your chats.")
+                    e.status == 404 -> start.copy(notice = "Conversation or contact unavailable.")
+                    e.reason == "SELECTION_CHANGED" -> start.copy(notice = "Selection changed or deletion time expired. Refresh this chat.")
+                    e.reason == "INVALID_PROFILE" -> start.copy(notice = "Check your profile details.")
+                    e.reason == "INVALID_PHOTO" -> start.copy(notice = "Please choose another photo.")
+                    e.reason == "REMINDER_CHANGED" -> start.copy(notice = "Reminder changed on another device. Refresh and try again.")
+                    e.reason == "SCHEDULE_CHANGED" -> start.copy(scheduled = null, notice = "Schedule changed. Open Scheduled messages again.")
+                    e.reason == "DEVICE_REVIEW" -> start.copy(notice = "Review the current device list before sending.")
+                    e.reason in setOf("INVALID_SCHEDULE_TIME", "INVALID_REMINDER_TIME") ->
+                        start.copy(notice = "Pick a time between one minute and one year from now.")
+                    e.status == 409 -> start.copy(notice = if (start.account == null) "Could not register. Try signing in." else "Conflict. Refresh and try again.")
+                    else -> start.copy(notice = "Request failed (${e.status}). Check your details and server.")
+                }
+            } catch (_: SSLException) {
+                start.copy(notice = "Cannot verify this server’s TLS certificate. Check its HTTPS address.")
+            } catch (_: Exception) {
+                start.copy(notice = "Could not complete the request. Check your connection and try again.")
+            }
+            state.update { current ->
+                if (!start.acceptsResult(current, result)) current
+                else if (!start.opening && current.entries.size > start.entries.size && result.entries === start.entries &&
+                    result.page == Page.History && result.selected?.id == current.selected?.id)
+                    result.copy(openingId = 0, entries = current.entries)
+                else result.copy(openingId = 0)
+            }
+        }
+    }
+
+    fun connect(address: String, restoring: Boolean = false) = runRequest {
+        val origin = runCatching { serverOrigin(address) }.getOrNull()
+            ?: return@runRequest Screen(notice = "Enter an HTTPS address without a path, query or credentials.")
+        val store = KeyStoreSession(getApplication<Application>(), origin)
+        val service = BlissApi(origin, SessionJar(origin, store))
+        service.control = transfers
+        service.progress = { label, percent -> progress.value = label to percent }
+        api = service
+        if (!restoring) service.health()
+        check(prefs.edit().putString("server", origin.toString()).commit())
+        if (service.hasSession()) {
+            val tag = service.sessionTag()
+            val saved = if (restoring) runCatching { offline.get(tag, "home", LocalHome::class.java) }.getOrNull() else null
+            if (saved == null) signedIn(service) else {
+                queue.restore(tag)
+                outboxEnabled.value = runCatching { offline.get(tag, "outbox", Boolean::class.javaObjectType) }.getOrNull() == true
+                homeProfile = runCatching { offline.get(tag, "profile", Profile::class.java) }.getOrNull()
+                Screen(Page.Chats, origin.toString(), saved.account, chats = saved.chats, cacheEnabled = true)
+            }
+        }
+        else {
+            offline.clear()
+            Screen(Page.Login, origin.toString())
+        }
+    }
+
+    private val previews = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** The last readable preview found for this chat, without disk access (avoids flicker). */
+    internal fun cachedPreview(chat: Chat): String? =
+        if (chat.preview != "Encrypted message") null else previews[chat.id]?.takeIf { it.first >= chat.timestamp }?.second
+
+    /** Newest readable message saved for a chat, if it is the chat's latest message. */
+    internal fun readablePreview(chat: Chat): String? = findPreview(chat)?.also { previews[chat.id] = chat.timestamp to it }
+        ?: cachedPreview(chat)
+
+    private fun findPreview(chat: Chat): String? {
+        val service = api ?: return null
+        val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() }
+            ?: runCatching { offline.messages(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
+        val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
+        if (last.timestamp < chat.timestamp) return null
+        val text = last.text.takeIf { it.isNotBlank() && !it.startsWith("Encrypted message") }
+            ?: last.media?.let { if (it.image) "📷 Photo" else if (it.video) "🎥 Video" else if (it.playable) "🎤 Voice message" else "📎 " + it.name }
+            ?: last.card?.title ?: return null
+        return if (last.own) "You: $text" else text
+    }
+
+    private fun signedIn(service: BlissApi): Screen {
+        try {
+            val user = service.session()
+            queue.restore(service.sessionTag())
+            val chats = service.chats()
+            val tag = service.sessionTag()
+            runCatching {
+                offline.prepare(tag)
+                offline.home(tag, LocalHome(user, chats))
+            }
+            return Screen(Page.Chats, service.origin.toString(), user, chats = chats, cacheEnabled = offline.enabled(tag))
+        } catch (e: java.io.IOException) {
+            if (e is ApiFailure || e is SSLException || !service.hasSession()) throw e
+            val copies = offline.read(service.sessionTag())
+            if (copies.isEmpty()) throw e
+            return Screen(Page.Offline, service.origin.toString(), cached = copies)
+        }
+    }
+
+    fun navigate(page: Page) {
+        val current = state.value
+        if (current.busy && !(current.opening && page == Page.Chats)) return
+        challenge = ""
+        pending = null
+        retry.value = null
+        state.value = current.copy(page = page, busy = false, openingId = 0, focusAlert = false, backupChat = null, reports = null, scheduled = null, members = emptyList(), profile = null, originalProfile = null, stars = emptyList(), cached = emptyList(), calls = emptyList(), preferences = null, selected = null, entries = emptyList(), preview = null, older = false, security = null, notice = null)
+    }
+
+    fun submit(form: Form) = runRequest {
+        val current = state.value
+        val service = checkNotNull(api)
+        val credentials = if (current.page == Page.Verify) checkNotNull(pending).copy(code = form.code) else form
+        val next = service.authenticate(current.page, credentials, challenge)
+        when {
+            next != null -> {
+                pending = if (current.page == Page.Forgot) form.copy(password = "") else form
+                challenge = next
+                current.copy(page = if (current.page == Page.Forgot) Page.Reset else Page.Verify,
+                    notice = "Enter the code sent to your email.")
+            }
+            current.page == Page.Reset -> {
+                pending = null
+                challenge = ""
+                Screen(Page.Login, current.server, notice = "Password updated. Sign in again.")
+            }
+            else -> {
+                challenge = ""
+                pending = null
+                val connected = Screen(Page.Chats, current.server)
+                try {
+                    signedIn(service)
+                } catch (e: Exception) {
+                    if (e is ApiFailure && e.status == 401) throw e
+                    connected.copy(notice = "Signed in. Refresh to load conversations.")
+                }
+            }
+        }
+    }
+
+    private val themeChoice = MutableStateFlow(ThemeMode.entries.find {
+        it.name == prefs.getString("theme", null)
+    } ?: ThemeMode.System)
+    val theme = themeChoice.asStateFlow()
+
+    fun setTheme(choice: ThemeMode) {
+        themeChoice.value = choice
+        prefs.edit().putString("theme", choice.name).apply()
+    }
+
+    fun profile() = runRequest {
+        val service = checkNotNull(api)
+        val profile = cachedRequest(service, "profile", Profile::class.java) { service.profile() }
+        homeProfile = profile
+        state.value.copy(page = Page.Profile, profile = profile)
+    }
+
+    fun profileEditing(edit: Boolean) {
+        state.update { s ->
+            if (s.busy || s.page != Page.Profile) s
+            else if (edit) s.copy(originalProfile = s.profile, notice = null)
+            else s.copy(profile = s.originalProfile ?: s.profile, originalProfile = null, notice = null)
+        }
+    }
+
+    fun editProfile(profile: Profile) {
+        state.update { if (it.busy || it.page != Page.Profile) it else it.copy(profile = profile, notice = null) }
+    }
+
+    fun pickPhoto(uri: Uri) = runRequest {
+        val s = state.value
+        val profile = checkNotNull(s.profile)
+        val photo = try {
+            require(uri.scheme == "content")
+            resolver.openInputStream(uri)?.use { profileJpeg(readDocument(it, null)) }
+                ?: throw MessagingError("Unable to open the image.")
+        } catch (e: MessagingError) { throw e }
+        catch (_: Exception) { throw MessagingError("Choose a supported photo up to 25 MiB.") }
+        s.copy(profile = profile.copy(photo = photo))
+    }
+
+    private val avatars = android.util.LruCache<String, Bitmap>(48)
+    internal fun cachedAvatar(path: String) = avatars.get(path)
+    @Volatile internal var homeProfile: Profile? = null
+        private set
+    internal fun loadHomeProfile(): Profile? {
+        val service = api ?: return null
+        val profile = cachedRequest(service, "profile", Profile::class.java) { service.snapshot().profile() }
+        if (api === service && state.value.account != null) homeProfile = profile
+        return homeProfile
+    }
+
+    suspend fun avatar(path: String): Bitmap? {
+        cachedAvatar(path)?.let { return it }
+        val service = api ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = avatarBytes(service, path)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                require(opts.outWidth == 256 && opts.outHeight == 256)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also {
+                    if (api === service && state.value.account != null) avatars.put(path, it)
+                }
+            }.getOrNull()
+        }
+    }
+
+    fun saveProfile() = runRequest {
+        val s = state.value
+        val saved = checkNotNull(api).profile(checkNotNull(s.profile))
+        homeProfile = saved
+        runCatching { offline.put(checkNotNull(api).sessionTag(), "profile", saved.copy(photo = null)) }
+        avatars.remove(saved.avatar)
+        s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name), notice = "Profile saved.")
+    }
+
+    fun voice(chat: String, bytes: ByteArray) {
+        if (state.value.selected?.id != chat || state.value.busy) return
+        if (drafts.value[chat]?.file != null) return
+        val voice = Document(null, "Voice message.m4a", "audio/mp4", bytes.size.toLong(), bytes, recording = true)
+        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = voice)) }
+    }
+
+    fun delete(ids: List<String>, scope: String) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val service = checkNotNull(api)
+        service.delete(chat, ids, scope)
+        recentRows.remove(chat.id)
+        recentThumbnails.remove(chat.id)?.evictAll()
+        if (scope == "clear") offline.forget(service.sessionTag(), setOf(chat.id))
+        else offline.removeRows(service.sessionTag(), chat.id, ids)
+        drafts.update { map ->
+            val draft = map[chat.id]
+            if (draft != null && (scope == "clear" || draft.reply in ids))
+                map + (chat.id to draft.copy(reply = null)) else map
+        }
+        val cleared = s.copy(entries = if (scope == "clear") emptyList() else s.entries.filterNot { it.id in ids }, preview = null, older = scope != "clear" && s.older)
+        try { load(chat, cleared.copy(chats = service.chats())) }
+        catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            cleared.copy(notice = "Deleted. Refresh to load the remaining messages.")
+        }
+    }
+
+    private val forwarding = MutableStateFlow("")
+    val forwardStatus = forwarding.asStateFlow()
+
+    fun forward(original: List<Entry>, destination: Chat, reviewed: List<Member>) =
+        forwardAll(original, listOf(destination), reviewed)
+
+    /** Forwards to several chats in one go, like WhatsApp's multi-select "Forward to" page. */
+    fun forwardAll(original: List<Entry>, destinations: List<Chat>, reviewed: List<Member> = emptyList()) = runRequest {
+        val s = state.value
+        val source = checkNotNull(s.selected)
+        require(destinations.size in 1..5)
+        val rows = forwardRows(s.entries, original.map { it.id }.toSet())
+        if (!sameSelection(original, rows)) throw MessagingError("Selection changed. Select messages again.")
+        val targets = destinations.map { destination ->
+            s.chats.singleOrNull {
+                it.id == destination.id && it.name == destination.name && it.group == destination.group &&
+                    it.canReceiveForward(source)
+            } ?: throw MessagingError("Destination changed. Choose a chat again.")
+        }
+        val keys = deviceKeys()
+        val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+        try {
+            for (target in targets) forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows,
+                if (target.group) reviewed else emptyList()) {
+                forwarding.value = "Forwarding $it of ${rows.size} to ${target.name}"
+            }
+        } finally { forwarding.value = "" }
+        // WhatsApp says nothing after a forward; new messages arrive through the live event stream.
+        state.value
+    }
+
+    fun jumpTo(id: String) = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        require(id.toLong() > 0)
+        val current = if (s.entries.any { it.id == id }) s else load(chat, s, focus = id)
+        val row = current.entries.find { it.id == id }
+        if (row == null || row.deleted || row.expires in 1..(System.currentTimeMillis() / 1000))
+            s.copy(notice = "Original message unavailable in the loaded history. Try loading earlier messages.")
+        else current.copy(focusMessage = id)
+    }
+
+    fun block(chat: Chat) = runRequest {
+        val s = state.value
+        val current = s.chats.firstOrNull { it.id == chat.id } ?: s.selected?.takeIf { it.id == chat.id }
+        if (current?.blocked != chat.blocked) throw MessagingError("Contact changed. Refresh and try again.")
+        checkNotNull(api).block(chat, !chat.blocked)
+        s.copy(chats = s.chats.map { if (it.id == chat.id) it.copy(blocked = !chat.blocked) else it },
+            selected = s.selected?.let { if (it.id == chat.id) it.copy(blocked = !chat.blocked) else it })
+    }
+
+    fun changeMessage(chat: Chat, original: Entry, operation: String, value: String) = runRequest {
+        val s = state.value
+        val row = s.entries.firstOrNull { it.id == original.id }
+        if (s.selected?.id != chat.id || row == null || row.deleted || row.text != original.text ||
+            row.pinned != original.pinned || row.expires in 1..(System.currentTimeMillis() / 1000))
+            throw MessagingError("Message changed. Select it again.")
+        val service = checkNotNull(api)
+        val updated = when (operation) {
+            "report" -> {
+                require(row.reportable)
+                service.report(chat, row.id, value, original.text)
+                return@runRequest s.copy(notice = "Report sent.")
+            }
+            "edit" -> {
+                val text = value.trim()
+                require(row.editable && !s.selected.blocked && validEdit(text))
+                val keys = deviceKeys()
+                val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+                val directory = service.directory(owner(), chat)
+                service.edit(chat, row.id, directory.encrypt(me, keys.approved(chat.id), text))
+                recentRows.remove(chat.id)
+                row.copy(text = text, edited = true)
+            }
+            "pin" -> {
+                service.pin(chat, row.id, !row.pinned)
+                row.copy(pinned = !row.pinned)
+            }
+            else -> error("Unknown action")
+        }
+        val rows = s.entries.map { if (it.id == updated.id) updated else it }
+        rememberRows(service.sessionTag(), chat, rows, !s.older)
+        s.copy(entries = rows)
+    }
+
+    fun toggleStar(chat: Chat, entry: Entry) = runRequest {
+        val s = state.value
+        checkNotNull(api).star(chat, entry.id, !entry.starred)
+        if (s.page == Page.Stars) s.copy(stars = s.stars.filterNot { it.entry.id == entry.id })
+        else s.copy(entries = s.entries.map { if (it.id == entry.id) it.copy(starred = !entry.starred) else it })
+    }
+
+    fun stars() = runRequest {
+        val s = state.value
+        val service = checkNotNull(api)
+        val identity = deviceKeys().linked()
+        val directories = mutableMapOf<String, Directory>()
+        val rows = service.stars().rows { item ->
+            val chat = s.chats.find { it.id == item.getString("chatId") } ?: return@rows null
+            val entry = historyFrom(org.json.JSONArray().put(item.getJSONObject("message")).toString()) { row ->
+                directories.getOrPut(chat.id) { service.directory(owner(), chat) }.decrypt(row, identity, recovery)
+            }.single()
+            Star(chat, entry)
+        }.filterNotNull()
+        s.copy(page = Page.Stars, stars = rows)
+    }
+
+    private fun readPreferences(service: BlissApi): Preferences {
+        val p = service.privacy()
+        // Older servers have no push endpoint: treat alerts as unavailable instead of failing the whole page.
+        val push = try { service.push() } catch (e: ApiFailure) {
+            if (e.status == 404) org.json.JSONObject().put("available", false) else throw e
+        }
+        val alerts = Alerts(getApplication<Application>())
+        return Preferences(p.getBoolean("showPresence"), p.getString("photoVisibility") == "chats",
+            p.getString("infoVisibility") == "chats", service.receipts(), service.devices(),
+            deviceKeys().linked()?.reader?.id, push.getBoolean("available"),
+            push.optBoolean("enabled") && alerts.matches(service, push.optString("binding")))
+    }
+
+    private fun settings(): Screen {
+        val service = checkNotNull(api)
+        val config = cachedRequest(service, "preferences", Preferences::class.java) { readPreferences(service) }
+        return state.value.copy(page = Page.Settings, preferences = config, cacheEnabled = offline.enabled(service.sessionTag()),
+            cached = offline.read(service.sessionTag(), summary = true), cacheBytes = offline.bytes())
+    }
+
+    fun preferences() = runRequest { settings().copy(notificationsOnly = false) }
+    fun notifications() = runRequest { settings().copy(notificationsOnly = true) }
+    fun changePreference(key: String, value: Boolean) = runRequest {
+        checkNotNull(api).preference(key, value)
+        settings()
+    }
+    fun revoke(device: LinkedDevice) = runRequest {
+        val prefs = checkNotNull(state.value.preferences)
+        require(device in prefs.devices && !device.backup && device.id != prefs.current)
+        checkNotNull(api).revoke(device.id)
+        settings()
+    }
+
+    fun alerts(enabled: Boolean) = runRequest {
+        Alerts(getApplication<Application>()).toggle(checkNotNull(api), enabled)
+        settings()
+    }
+
+    fun backup(chat: Chat? = null) {
+        if (state.value.busy || state.value.account == null) return
+        navigate(Page.Backup)
+        state.update { it.copy(backupChat = chat) }
+    }
+
+    internal fun exportTo(screen: Screen, output: java.io.OutputStream, media: Boolean,
+                          report: (String) -> Unit): ExportReport {
+        val account = checkNotNull(screen.account)
+        val service = callApi()
+        val keys = deviceKeys()
+        val reader = recovery
+        val identity = keys.linked()
+        fun progress(label: String) {
+            val current = state.value
+            if (current.server != screen.server || current.account?.id != account.id || current.page != Page.Backup)
+                throw CancellationException()
+            report(label)
+        }
+        progress("Checking chats…")
+        service.progress = { stage, percent ->
+            if (stage.isNotEmpty()) progress("$stage · $percent%")
+        }
+        val chats = service.chats().filter { screen.backupChat == null || it.id == screen.backupChat.id }
+        if (chats.isEmpty()) throw MessagingError("No chats available to export.")
+        var directory: Directory? = null
+        val exporter = ChatExporter(account.name, { chat, before ->
+            val current = directory?.takeIf { it.chat.id == chat.id } ?: service.directory(account.id, chat)
+            directory = current
+            service.history(chat, before) { current.decrypt(it, identity, reader) }
+        }, service::backupBytes, ::progress)
+        return exporter.write(output, chats, screen.backupChat == null, media)
+    }
+
+    internal fun statusClient(): StatusClient {
+        val keys = deviceKeys()
+        return StatusClient(callApi(), owner(), keys::linked, keys::approved, recovery)
+    }
+
+    internal fun callApi() = checkNotNull(api).snapshot()
+
+    fun refresh() = runRequest { signedIn(checkNotNull(api)) }
+
+    private fun owner() = checkNotNull(state.value.account).id
+    private fun deviceKeys() = DeviceKeys(getApplication<Application>(), state.value.server, owner())
+
+    private fun load(chat: Chat, current: Screen = state.value, extend: Boolean = false, focus: String? = null): Screen {
+        val service = checkNotNull(api)
+        val keys = deviceKeys()
+        val me = keys.linked()
+        val directory = service.directory(owner(), chat)
+        if (chat.encrypted && !chat.group && !chat.self)
+            runCatching { offline.put(service.sessionTag(), "directory:${chat.id}", directory.snapshot) }
+        val members = if (chat.group) service.members(chat).also(directory::checkMembers) else emptyList()
+        var security = directory.security(me, keys.approved(chat.id))
+        // Trust on first use, as on the web: the first device list seen for a chat is
+        // accepted without a prompt. Later changes still ask before the next send.
+        if (keys.approved(chat.id) == null && security.canApprove) {
+            keys.approve(chat.id, security.fingerprint)
+            security = directory.security(me, security.fingerprint)
+        }
+        // Re-read the visible history window so older deletions and edits propagate.
+        val same = current.selected?.id == chat.id
+        val pages = if (same) maxOf(1, (current.entries.size + 99) / 100) else 1
+        val batches = mutableListOf<List<Entry>>()
+        var cursor: String? = null
+        for (page in 1..(if (focus != null) 10 else pages + if (extend) 1 else 0)) {
+            val batch = service.history(chat, cursor) { row ->
+                directory.decrypt(row, me, recovery)
+            }
+            batches.add(batch)
+            if (batch.size < 100 || focus != null && batch.first().id.toLong() <= focus.toLong()) break
+            val next = batch.first().id
+            require(cursor == null || next.toLong() < cursor.toLong())
+            cursor = next
+        }
+        val entries = reconcileRows(if (same) current.entries else emptyList(), batches.asReversed().flatten())
+        if (entries !== current.entries || current.security == null || current.older != (batches.last().size == 100))
+            rememberRows(service.sessionTag(), chat.namedFor(current.account), entries, batches.last().size < 100)
+        if (chat.group) runCatching { offline.put(service.sessionTag(), "members:${chat.id}", LocalMembers(members)) }
+        val preview = current.preview?.takeIf { shown -> same && entries.any { it.id == shown.id && it.media != null } }
+        recentDirectory = directory
+        return current.copy(page = Page.History,
+            focusMessage = focus ?: current.focusMessage?.takeIf { same },
+            notice = if (focus != null && entries.none { it.id == focus }) "Message outside the latest 1,000 messages or unavailable." else current.notice,
+            reports = current.reports?.takeIf { same && members.any { it.self && it.admin } },
+            scheduled = current.scheduled?.takeIf { same }, selected = chat, members = members, entries = entries, security = security,
+            older = batches.last().size == 100, preview = preview)
+    }
+
+    private fun rememberRows(tag: String, chat: Chat, rows: List<Entry>, complete: Boolean) {
+        // Memory only: keep every row (system notes, view once) so reopening doesn't reshuffle the list.
+        recentRows.put(chat.id, rows.takeLast(100))
+        runCatching { offline.update(tag, chat, rows, complete = complete) }
+    }
+
+    fun older() = runRequest {
+        val s = state.value
+        val chat = checkNotNull(s.selected)
+        val older = offline.messages(checkNotNull(api).sessionTag(), chat.id, s.entries.firstOrNull()?.id)
+        if (older.isNotEmpty() || s.security == null || deliveryOffline.value)
+            s.copy(entries = older + s.entries, older = older.size == 100 || (s.security != null && !deliveryOffline.value))
+        else load(chat, extend = true)
+    }
+
+    suspend fun visible(chat: Chat, id: String) = withContext(Dispatchers.IO) {
+        val service = api ?: return@withContext
+        access.withLock {
+            val s = state.value
+            if (s.busy || service !== api || s.selected?.id != chat.id || s.preview != null) return@withLock
+            if (s.entries.none { it.id == id && !it.own && !it.deleted }) return@withLock
+            try { service.receipt(chat, id) }
+            catch (_: java.io.IOException) { /* Retry on the next foreground visit. */ }
+        }
+    }
+
+    private val resolver get() = getApplication<Application>().contentResolver
+
+    internal fun attachMedia(chat: String, uris: List<Uri>, append: Boolean) = runRequest {
+        val screen = state.value
+        if (screen.selected?.id != chat || uris.isEmpty()) return@runRequest screen
+        val draft = drafts.value[chat] ?: Draft()
+        if (append != (draft.file != null)) throw MessagingError("The draft changed. Select the files again.")
+        if (draft.attachments.size + uris.size > MAX_ATTACHMENTS) throw MessagingError("Choose up to 30 attachments.")
+        val next = draft.appendMedia(uris.map(::document))
+        drafts.update { it + (chat to next) }
+        screen
+    }
+
+    internal fun editCaption(chat: String, file: Document, value: String) {
+        if (state.value.busy || state.value.selected?.id != chat) return
+        retry.value = null
+        drafts.update { map ->
+            val draft = map[chat] ?: return@update map
+            map + (chat to draft.withCaption(file, value))
+        }
+    }
+
+    internal fun reviewAttachments(chat: String, draft: Draft, items: List<PendingAttachment>) {
+        if (state.value.busy || state.value.selected?.id != chat || drafts.value[chat] !== draft) return
+        retry.value = null
+        drafts.update { it + (chat to draft.withAttachments(items)) }
+    }
+
+    fun attach(chat: String, uri: Uri, viewOnce: Boolean = false) = runRequest {
+        val s = state.value
+        if (s.selected?.id != chat || uri.scheme != "content") return@runRequest s
+        if (drafts.value[chat]?.file != null) throw MessagingError("Finish your existing attachment first.")
+        val file = document(uri)
+        drafts.update { current ->
+            val draft = current[chat] ?: Draft()
+            // A view-once request must never silently fall back to a regular attachment.
+            val attachment = if (viewOnce) file.forViewOnce(s.selected, draft.text) else file
+            current + (chat to draft.copy(file = attachment))
+        }
+        s
+    }
+
+    internal fun document(uri: Uri): Document {
+        require(uri.scheme == "content")
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val file = resolver.query(uri, columns, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val size = if (c.isNull(1)) null else c.getLong(1)
+            if (size != null && size > MEDIA_LIMIT) throw MessagingError("Choose a file up to 25 MiB.")
+            Document(uri, safeName(c.getString(0) ?: "attachment"),
+                resolver.getType(uri) ?: "application/octet-stream", size)
+        } ?: throw MessagingError("Could not open this file.")
+        return file
+    }
+
+    internal val incomingShare = MutableStateFlow<Share?>(null)
+
+    internal fun importShare(chat: Chat, share: Share) = runRequest {
+        val s = state.value
+        require(s.chats.contains(chat) && !chat.blocked && incomingShare.value === share)
+        val previous = drafts.value[chat.id]
+        if (previous != null && previous != Draft())
+            throw MessagingError("Finish your existing draft first.")
+        val file = share.uri?.let(::document)
+        val limit = if (file == null) 16000 else 2048
+        if (share.text.toByteArray().size > limit || '\u0000' in share.text)
+            throw MessagingError("Shared text exceeds the $limit byte limit or contains invalid characters.")
+        val loaded = load(chat, s)
+        drafts.update { it + (chat.id to Draft(share.text, file = file)) }
+        incomingShare.compareAndSet(share, null)
+        loaded
+    }
+
+    internal fun capture(chat: String, photo: java.io.File) = runRequest {
+        try {
+            val s = state.value
+            require(s.selected?.id == chat)
+            if (drafts.value[chat]?.file != null) throw MessagingError("Finish your existing attachment first.")
+            val data = photo.inputStream().use { readDocument(it, photo.length()) }
+            val doc = Document(null, "Camera-${System.currentTimeMillis()}.jpg", "image/jpeg", data.size.toLong(), data)
+            drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = doc)) }
+            s
+        } finally {
+            photo.delete()
+        }
+    }
+
+    internal fun saveMessageText(chat: String, id: String, uri: Uri) = runRequest {
+        val current = state.value
+        val row = current.entries.singleOrNull { it.id == id }
+        if (current.selected?.id != chat || row?.canExportText != true || uri.scheme != "content")
+            throw MessagingError("Message is no longer available to save.")
+        checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(row.text.toByteArray()) }
+        current.copy(notice = "Saved an unencrypted text copy.")
+    }
+
+    fun removeFile() {
+        val chat = state.value.selected ?: return
+        if (!state.value.busy) {
+            retry.update { it?.takeIf { request -> request.draft == null } }
+            drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = null, remaining = emptyList(), unconfirmed = null, sentCount = 0)) }
+        }
+    }
+
+    fun closePreview() = state.update { it.copy(preview = null) }
+
+    internal fun mediaBytes(client: BlissApi, chat: Chat, row: Entry, localOnly: Boolean = false): ByteArray {
+        val media = checkNotNull(row.media)
+        require(row.category != null)
+        val tag = client.sessionTag()
+        if (row.cacheable) {
+            val cached = runCatching { offline.encrypted(tag, chat.id, row)?.let(media::open) }.getOrNull()
+            if (cached != null) return cached
+        }
+        if (localOnly) throw MessagingError("This file is not saved on this phone. Download it while connected.")
+        return client.download(chat, row.id, media) { bytes ->
+            runCatching { offline.save(tag, chat.id, row, bytes) }
+        }
+    }
+
+    fun fetchMedia(chatId: String, id: String, destination: Uri? = null) = runRequest {
+        val s = state.value
+        val saved = if (s.page == Page.Offline) s.cached.single { it.id == chatId } else null
+        val chat = if (saved != null) Chat(saved.id, saved.name, "", 0, 0, false, false, false)
+            else checkNotNull(s.selected)
+        require(chat.id == chatId)
+        val row = (saved?.entries ?: s.entries).single { it.id == id }
+        val file = checkNotNull(row.media)
+        if (!row.readable || row.deleted || row.viewOnce || row.once != null || file.once ||
+            row.expires in 1..(System.currentTimeMillis() / 1000)) throw MessagingError("Attachment unavailable.")
+        val plain = retryable(TransferRetry(chatId, id, destination)) {
+            mediaBytes(checkNotNull(api), chat, row, saved != null)
+        }
+        try {
+            if (row.expires != 0L && row.expires <= System.currentTimeMillis() / 1000)
+                throw MessagingError("This message expired.")
+            if (destination != null) {
+                require(destination.scheme == "content")
+                resolver.openOutputStream(destination, "wt")?.use { it.write(plain) }
+                    ?: throw MessagingError("Unable to save the attachment.")
+                s.copy(notice = "Attachment saved.")
+            } else if (file.playable) {
+                s.copy(preview = Preview(id, playback = plain))
+            } else {
+                require(file.image)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+                BitmapFactory.decodeByteArray(plain, 0, plain.size, opts)
+                require(opts.outWidth > 0 && opts.outHeight > 0)
+                while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1600)
+                    opts.inSampleSize *= 2
+                opts.inJustDecodeBounds = false
+                val image = BitmapFactory.decodeByteArray(plain, 0, plain.size, opts)
+                    ?: throw MessagingError("Unable to preview this image.")
+                s.copy(preview = Preview(id, image))
+            }
+        } finally { if (destination != null || !file.playable) plain.fill(0) }
+    }
+
+    internal fun notificationTag(chat: Chat): String? = runCatching {
+        messageTag(checkNotNull(api).sessionTag(), chat.id)
+    }.getOrNull()
+
+    internal fun receiveAlert(action: String?) {
+        val route = alertRoute(action) ?: return
+        if (MessageAlerts(getApplication<Application>()).known(route, System.currentTimeMillis() / 1000))
+            pendingAlert.value = route
+    }
+
+    internal fun openAlert(route: AlertRoute) {
+        if (state.value.busy || !pendingAlert.compareAndSet(route, null)) return
+        runRequest {
+            val service = checkNotNull(api)
+            val messages = MessageAlerts(getApplication<Application>())
+            val chats = service.chats()
+            val chat = messages.resolve(service, route, chats, System.currentTimeMillis() / 1000)
+                ?: throw MessagingError("This notification is no longer current.")
+            val next = load(chat, Screen(page = Page.History, server = state.value.server,
+                account = state.value.account, chats = chats, cacheEnabled = state.value.cacheEnabled))
+            if (!route.reply) return@runRequest next
+            val draft = drafts.value[chat.id]
+            val reply = notificationReply(chat, next.entries, draft, System.currentTimeMillis() / 1000)
+                ?: return@runRequest next.copy(notice = if (draft != null && draft != Draft())
+                    "Your existing draft was kept." else "The message is no longer available for reply.")
+            if (next.security?.approved != true || next.security.warning != null || !next.security.linked)
+                return@runRequest next.copy(notice = "Review encryption before replying.")
+            drafts.update { it + (chat.id to Draft(reply = reply)) }
+            next.copy(focusAlert = true)
+        }
+    }
+
+    internal fun alertFocused() = state.update { it.copy(focusAlert = false) }
+
+    internal suspend fun searchPage(scan: SearchScan, ticket: TransferTicket): SearchScan {
+        val current = state.value
+        val cursor = scan.pending.first()
+        val chat = current.chats.singleOrNull { it.id == cursor.chat && scan.query.includes(it) }
+            ?: return scan.advance(null)
+        check(current.page == Page.Chats && current.account != null)
+        val service = checkNotNull(api).snapshot(ticket)
+        val keys = DeviceKeys(getApplication<Application>(), current.server, current.account.id)
+        val reader = recovery
+        return withContext(Dispatchers.IO) {
+            val identity = keys.linked()
+            val directory = service.directory(current.account.id, chat)
+            ensureActive()
+            val rows = service.history(chat, cursor.before) { row ->
+                if (isActive) directory.decrypt(row, identity, reader) else Content("", readable = false)
+            }
+            ensureActive()
+            val now = System.currentTimeMillis() / 1000
+            scan.advance(chat, rows, now)
+        }
+    }
+
+    internal fun openMatch(hit: MessageHit, query: MessageQuery) = runRequest {
+        val s = state.value
+        val chat = s.chats.singleOrNull { it.id == hit.chat && query.includes(it) }
+            ?: throw MessagingError("Conversation unavailable.")
+        val next = load(chat, s, focus = hit.id)
+        val row = next.entries.singleOrNull { it.id == hit.id }
+        if (row == null || query.match(chat, row, System.currentTimeMillis() / 1000) == null)
+            throw MessagingError("This message changed or is no longer available. Search again.")
+        next
+    }
+
+    fun open(chat: Chat) {
+        val previous = state.value
+        if (previous.busy) return
+        if (previous.selected?.id == chat.id && previous.security != null) {
+            runRequest { load(chat) }
+            return
+        }
+        val requestId = openSequence.incrementAndGet()
+        val initial = previous.copy(page = Page.History, selected = chat.namedFor(previous.account), openingId = requestId,
+            entries = recentRows.get(chat.id).orEmpty(), bubbleKeys = emptyMap(), preview = null, security = null, members = emptyList(), older = false,
+            focusMessage = null, notice = null, reports = null, scheduled = null)
+        state.value = initial
+        runRequest {
+            val service = checkNotNull(api)
+            if (state.value.openingId != requestId) return@runRequest initial
+            val tag = service.sessionTag()
+            val rows = runCatching {
+                val saved = offline.messages(tag, chat.id)
+                if (saved.isEmpty()) initial.entries else reconcileRows(initial.entries, saved)
+            }.getOrDefault(initial.entries)
+            val members = runCatching { offline.get(tag, "members:${chat.id}", LocalMembers::class.java) }.getOrNull()
+            val shown = initial.copy(entries = rows, older = rows.size == 100, members = members?.members.orEmpty())
+            state.update { if (it.openingId == requestId) shown.copy(busy = true) else it }
+            if (state.value.openingId != requestId) return@runRequest initial
+            try {
+                if (deliveryOffline.value) throw java.io.IOException()
+                load(chat, shown)
+            } catch (e: java.io.IOException) {
+                if (e is ApiFailure && e.status in listOf(403, 404)) {
+                    forgetChat(chat.id)
+                    offline.forget(service.sessionTag(), setOf(chat.id))
+                    return@runRequest previous.copy(notice = "Conversation unavailable.")
+                }
+                if (e is ApiFailure || e is SSLException) throw e
+                // Offline text can only enter the opt-in outbox. Delivery revalidates the device list.
+                val trusted = if (outboxEnabled.value && chat.encrypted && !chat.self && !chat.group && !chat.blocked)
+                    runCatching {
+                        val data = offline.get(tag, "directory:${chat.id}", String::class.java) ?: return@runCatching null
+                        val directory = Directory(owner(), chat, org.json.JSONObject(data))
+                        val keys = deviceKeys()
+                        directory.security(keys.linked(), keys.approved(chat.id))
+                            .takeIf { it.linked && it.approved && it.warning == null }
+                            ?.also { recentDirectory = directory }
+                    }.getOrNull() else null
+                shown.copy(security = trusted, notice = when {
+                    trusted != null -> "Offline · texts will queue until reconnected."
+                    rows.isEmpty() -> "No messages saved yet. Reconnect to sync."
+                    else -> null
+                })
+            }
+        }
+    }
+
+    fun group(chat: Chat?, action: String, name: String = "", emails: List<String> = emptyList(),
+              target: String = "") = runRequest {
+        val s = state.value
+        val service = checkNotNull(api)
+        require(s.selected?.id == chat?.id)
+        if (chat != null) {
+            val allowed = when (action) {
+                "leave" -> canLeaveGroup(s.members)
+                "rename", "add" -> s.members.singleOrNull { it.self }?.admin == true
+                else -> canManage(s.members, s.members.singleOrNull { it.id == target }, action)
+            }
+            if (!allowed) throw MessagingError("Group details changed. Review the group again.")
+        }
+        val id = service.group(chat, action, name, emails, target)
+        if (action == "leave") {
+            forgetChat(id)
+            offline.forget(service.sessionTag(), setOf(id))
+            drafts.update { it - id }
+        }
+        val fallback = s.copy(page = Page.Chats, selected = null, entries = emptyList(), members = emptyList(), reports = null,
+            preview = null, security = null, chats = s.chats.filterNot { action == "leave" && it.id == id })
+        try {
+            val chats = service.chats()
+            val updated = chats.singleOrNull { it.group && it.id == id }
+            if (action == "leave" || updated == null) fallback.copy(chats = chats)
+            else load(updated, s.copy(chats = chats))
+        } catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            fallback.copy(notice = "Group updated. Refresh your chats.")
+        }
+    }
+
+    fun startChat(email: String?) = runRequest {
+        val service = checkNotNull(api)
+        val chat = service.startChat(email)
+        load(chat, state.value.copy(chats = service.chats()))
+    }
+
+    fun link() = runRequest {
+        deviceKeys().link(checkNotNull(api))
+        syncEpoch.update { it + 1 }
+        load(checkNotNull(state.value.selected))
+    }
+
+    fun recover(code: String) = runRequest {
+        val result = checkNotNull(api).recovery()
+        recovery = try {
+            Envelope.recover(owner(), result.getString("deviceId"), code, result.getJSONObject("sealed"))
+        } catch (_: Exception) { throw MessagingError("Unable to unlock history. Check the 24-character recovery key.") }
+        load(checkNotNull(state.value.selected)).copy(notice = "History unlocked for this session where the key matches.")
+    }
+
+    /** After a device change: accept the current devices once, then send the waiting draft. */
+    internal fun approveAndSend(fingerprint: String) {
+        val chat = state.value.selected?.id ?: return
+        approve(fingerprint)
+        viewModelScope.launch {
+            state.first { !it.busy }
+            val now = state.value
+            if (now.selected?.id == chat && now.security?.approved == true && now.security.warning == null) send()
+        }
+    }
+
+    fun approve(fingerprint: String) = runRequest {
+        val chat = checkNotNull(state.value.selected)
+        val keys = deviceKeys()
+        val directory = checkNotNull(api).directory(owner(), chat)
+        if (chat.group) directory.checkMembers(state.value.members)
+        val latest = directory.security(keys.linked(), fingerprint)
+        if (!latest.approved || latest.warning != null) throw MessagingError("Device list changed. Refresh and review again.")
+        keys.approve(chat.id, fingerprint)
+        state.value.copy(security = latest)
+    }
+
+    fun styleDraft(chatId: String, value: MessageFx?) {
+        if (state.value.busy || state.value.selected?.id != chatId) return
+        drafts.update { map ->
+            val draft = map[chatId] ?: Draft()
+            map + (chatId to draft.copy(fx = value))
+        }
+    }
+
+    fun editDraft(text: String, reply: String?) {
+        val chat = state.value.selected ?: return
+        if (state.value.busy) return
+        retry.update { it?.takeIf { request -> request.draft == null } }
+        drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(text = text, reply = reply)) }
+    }
+
+    fun stageCard(chatId: String, card: MessageCard?) {
+        if (state.value.busy || state.value.selected?.id != chatId) return
+        drafts.update { map ->
+            val draft = map[chatId] ?: Draft()
+            if (draft.file != null) map else map + (chatId to draft.copy(card = card))
+        }
+    }
+
+    internal val sendingMedia = MutableStateFlow(false)
+    @Volatile private var stopBatch = false
+
+    internal fun stopSending() {
+        if (!sendingMedia.value) return
+        stopBatch = true
+        transfers.active.value?.cancel()
+    }
+
+    private val pendingTexts = MutableStateFlow<List<LocalText>>(emptyList())
+    internal val localTexts = pendingTexts.asStateFlow()
+    private val sendOrder = Mutex()
+
+    internal fun editFailed(item: LocalText, discard: Boolean) {
+        if (state.value.busy || item.failure == null || item !in localTexts.value || state.value.selected?.id != item.chat) return
+        if (!discard) {
+            if (drafts.value[item.chat]?.let { it != Draft() } == true) {
+                state.update { it.copy(notice = "Finish your current draft first.") }
+                return
+            }
+            drafts.update { it + (item.chat to item.draft) }
+        }
+        pendingTexts.update { it - item }
+    }
+
+    fun send() {
+        val screen = state.value
+        val chat = screen.selected ?: return
+        val draft = drafts.value[chat.id] ?: return
+        if (screen.busy || chat.blocked) return
+        if (draft.file != null || draft.card != null) {
+            sendAttachment()
+            return
+        }
+        val service = api ?: return
+        val account = screen.account ?: return
+        val security = screen.security ?: return
+        if (!security.approved || security.warning != null || !security.linked ||
+            draft.text.isBlank() || draft.text.trim().toByteArray().size > 16000 || '\u0000' in draft.text) return
+        val item = LocalText(java.util.UUID.randomUUID().toString(), chat.id, draft, System.currentTimeMillis() / 1000)
+        val cachedDirectory = recentDirectory?.takeIf { it.owner == account.id && it.chat.id == chat.id }
+        pendingTexts.update { it + item }
+        drafts.update { it - chat.id }
+        state.update { it.copy(notice = null) }
+        // Enter the FIFO on Main, before switching dispatchers. Never clear a later draft.
+        viewModelScope.launch {
+            sendOrder.withLock {
+                withContext(Dispatchers.IO) {
+                    access.withLock {
+                        if (service !== api || account.id != state.value.account?.id || item !in localTexts.value) return@withContext
+                        var submitted = false
+                        try {
+                            val keys = deviceKeys()
+                            val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+                            val approved = keys.approved(chat.id)
+                            if (approved != security.fingerprint) throw MessagingError("Review encryption before sending.")
+                            val queued = outbox.value.any { it.chat == chat.id }
+                            val directory = try {
+                                if (queued || deliveryOffline.value) throw java.io.IOException()
+                                service.directory(account.id, chat)
+                            } catch (e: java.io.IOException) {
+                                // Only queue before the first POST, with the verified directory for this chat.
+                                if (e is ApiFailure || e is SSLException || cachedDirectory == null || !chat.encrypted ||
+                                    chat.group || chat.self || !outboxEnabled.value) throw e
+                                val envelope = cachedDirectory.encrypt(me, approved, draft.text.trim(), fx = draft.fx)
+                                if (envelope.toString().toByteArray().size > 65000) throw MessagingError("Message too large.")
+                                val pending = PendingText(item.id, chat.id, approved, envelope, draft.reply)
+                                queue.restore(service.sessionTag())
+                                queue.replace(pending, pending)
+                                pendingTexts.update { list -> list.map { if (it == item) item.copy(queued = true) else it } }
+                                return@withContext
+                            }
+                            if (chat.group) directory.checkMembers(screen.members)
+                            val envelope = directory.encrypt(me, approved, draft.text.trim(), fx = draft.fx)
+                            submitted = true
+                            val id = service.send(chat, envelope, draft.reply)
+                            require(id.toLong() > 0)
+                            state.update { current ->
+                                val chats = current.chats.map { row ->
+                                    if (row.id == chat.id) row.copy(timestamp = item.time, preview = "Encrypted message") else row
+                                }
+                                if (current.selected?.id != chat.id) current.copy(chats = chats)
+                                else current.copy(chats = chats, entries = current.entries.acknowledge(item, id, chat.timer),
+                                    bubbleKeys = current.bubbleKeys + (id to item.id))
+                            }
+                            pendingTexts.update { it - item }
+                            // A lost event stream must not leave a sent message missing from the next visit.
+                            if (chat.timer == 0L) {
+                                val warm = recentRows.get(chat.id).orEmpty().acknowledge(item, id)
+                                recentRows.put(chat.id, warm.takeLast(100))
+                                runCatching {
+                                    val tag = service.sessionTag()
+                                    offline.update(tag, chat, listOf(item.bubble(id)), before = (id.toLong() + 1).toString(), complete = false)
+                                    offline.home(tag, LocalHome(account, state.value.chats))
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (e is ApiFailure && e.status == 401) {
+                                state.value = expired(state.value)
+                                return@withContext
+                            }
+                            val reason = when {
+                                submitted && (e !is ApiFailure || e.status >= 500) -> "Unconfirmed. Check chat before resending."
+                                e is MessagingError -> e.detail
+                                e is ApiFailure -> "Not sent. Refresh this chat."
+                                else -> "Not sent. Check your connection."
+                            }
+                            pendingTexts.update { list -> list.map { if (it == item) item.copy(failure = reason) else it } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sendAttachment() = runRequest {
+        val chat = checkNotNull(state.value.selected)
+        if (chat.blocked) throw MessagingError("Unblock this contact first.")
+        stopBatch = false
+        var draft = checkNotNull(drafts.value[chat.id])
+        if (!draft.readyToUpload) throw MessagingError("Review the remaining attachments before sending.")
+        val service = checkNotNull(api)
+        sendingMedia.value = draft.file != null
+        try {
+            while (true) {
+                if (stopBatch) return@runRequest state.value.copy(notice = "Sending stopped. Unsent files are still here.")
+                sendOne(chat, draft)?.let { return@runRequest it }
+                // Commit each acknowledgement before reading or uploading the next file.
+                val next = draft.afterAcknowledgement()
+                drafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
+                draft = next ?: break
+            }
+            try {
+                val refreshed = service.chats()
+                load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
+            } catch (e: Exception) {
+                if (e is ApiFailure && e.status == 401) throw e
+                state.value.copy(notice = "Sent. Refresh to see the latest messages.")
+            }
+        } finally {
+            sendingMedia.value = false
+        }
+    }
+
+    private fun sendOne(chat: Chat, draft: Draft): Screen? {
+        val text = draft.text.trim()
+        val file = draft.file
+        if (file?.once == true && (chat.group || text.isNotEmpty() || chat.self || !file.visual))
+            throw MessagingError("View-once photos and videos cannot include captions.")
+        if (file != null && draft.card != null) throw MessagingError("Send the file and card separately.")
+        if ((file != null || draft.card != null) && (text.toByteArray().size > 2048 || '\u0000' in text))
+            throw MessagingError("Captions can contain up to 2,048 bytes.")
+        if (file == null && draft.card == null && (text.isEmpty() || text.toByteArray().size > 16000)) throw MessagingError("Send between 1 and 16,000 bytes.")
+        val service = checkNotNull(api)
+        val keys = deviceKeys()
+        val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+        val directory = service.directory(owner(), chat)
+        if (chat.group) directory.checkMembers(state.value.members)
+        val latest = directory.security(me, keys.approved(chat.id))
+        if (latest.warning != null || !latest.approved) {
+            return state.value.copy(security = latest, notice = "Check encryption before sending.")
+        }
+        var localThumb: Bitmap? = null
+        val upload = file?.let {
+            val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
+                ?: throw MessagingError("Choose the attachment again.")
+            // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
+            if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { scaledPhoto(plain, 720) }.getOrNull()
+            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind) } finally { plain.fill(0) }
+            if (stopBatch) throw TransferStopped()
+            info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
+        }
+        // A large upload may outlive a recipient change. Check again before wrapping its key.
+        val recipients = if (upload == null) directory else service.directory(owner(), chat)
+        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card, draft.fx)
+        if (stopBatch) throw TransferStopped()
+        val serverId = try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first) }
+        catch (e: Exception) {
+            if (e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
+            if (file != null && file.visual && file.kind == null) {
+                drafts.update { it + (chat.id to draft.copy(unconfirmed = file)) }
+                throw MessagingError("Delivery unconfirmed. Check the chat before sending again.")
+            }
+            throw MessagingError("Send unconfirmed. Refresh before retrying.")
+        }
+        if (upload != null && !upload.first.once && serverId.toLongOrNull() != null) {
+            val timestamp = System.currentTimeMillis() / 1000
+            val row = Entry(serverId, text, true, timestamp, false, status = "sent",
+                media = upload.first, encrypted = true, reply = draft.reply,
+                expires = if (chat.timer > 0) timestamp + chat.timer else 0L)
+            localThumb?.let { sentThumbs[serverId] = it }
+            state.update { it.copy(entries = it.entries + row) }
+        }
+        return null
+    }
+
+    fun react(id: String, emoji: String) = runRequest {
+        val chat = checkNotNull(state.value.selected)
+        checkNotNull(api).react(chat, id, emoji)
+        load(chat)
+    }
+
+    private val syncRequests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    internal val syncProgress = MutableStateFlow<SyncProgress?>(null)
+    internal val syncEpoch = MutableStateFlow(0)
+
+    private fun <T : Any> cachedRequest(service: BlissApi, name: String, type: Class<T>,
+                                        immutable: Boolean = false, request: () -> T): T {
+        val tag = service.sessionTag()
+        val local = runCatching { offline.get(tag, name, type) }.getOrNull()
+        if ((immutable || deliveryOffline.value) && local != null) return local
+        return try {
+            request().also { runCatching { offline.put(tag, name, it) } }
+        } catch (e: java.io.IOException) {
+            if (e is ApiFailure || e is SSLException || local == null) throw e
+            local
+        }
+    }
+
+    internal fun quickPreference(client: BlissApi, field: String, change: Boolean?): Boolean {
+        val tag = client.sessionTag()
+        val saved = runCatching { offline.get(tag, "preferences", Preferences::class.java) }.getOrNull()
+        val receipts = field == "enabled"
+        val fallback = if (receipts) saved?.receipts else saved?.presence
+        if (change == null && deliveryOffline.value && fallback != null) return fallback
+        return try {
+            if (change != null) client.preference(field, change)
+            val value = if (receipts) client.receipts() else client.privacy().getBoolean("showPresence")
+            if (saved != null) runCatching {
+                offline.put(tag, "preferences", if (receipts) saved.copy(receipts = value) else saved.copy(presence = value))
+            }
+            value
+        } catch (e: java.io.IOException) {
+            if (change != null || e is ApiFailure || e is SSLException || fallback == null) throw e
+            fallback
+        }
+    }
+
+    internal fun contactDetails(client: BlissApi, chat: Chat, user: String?): ContactDetails = try {
+        if (user != null) cachedRequest(client, "member:${chat.id}:$user", ContactDetails::class.java) {
+            client.contact(chat, user)
+        } else cachedRequest(client, "contact:${chat.id}", ContactDetails::class.java) { client.contact(chat, null) }
+    } catch (e: ApiFailure) {
+        // Not found (yourself, or details hidden): still show who it is instead of an error.
+        if (e.status != 404) throw e
+        val member = state.value.members.find { it.id == user }
+        ContactDetails(user.orEmpty(), member?.name ?: chat.name, if (user == null) chat.avatar else "", "", "", "", "",
+            hidden = true, blocked = chat.blocked, direct = "", groups = emptyList())
+    }
+            .let { person ->
+                if (!chat.blocked) person else person.copy(blocked = true, hidden = true, avatar = "", email = "",
+                    phone = "", location = "", about = "")
+            }
+
+    internal fun receiptDetails(client: BlissApi, chat: Chat, row: Entry): MessageDetails =
+        if (!row.cacheable) client.messageInfo(chat, row)
+        else cachedRequest(client, "receipt:${chat.id}:${row.id}", MessageDetails::class.java) {
+            client.messageInfo(chat, row)
+        }
+
+    internal suspend fun synchronize(account: Account) = withContext(Dispatchers.IO) {
+        val service = api ?: return@withContext
+        fun current() = isActive && api === service && state.value.account == account && state.value.cacheEnabled
+        while (current()) {
+            try {
+                if (deliveryOffline.value) {
+                    delay(5000)
+                    continue
+                }
+                val client = service.snapshot()
+                val tag = client.sessionTag()
+                if (!offline.enabled(tag)) return@withContext
+                val user = client.session()
+                if (!current() || user.id != account.id) return@withContext
+                while (current() && state.value.busy) delay(200)
+                if (!current()) return@withContext
+                val previous = state.value
+                val chats = client.chats()
+                if (!current()) return@withContext
+                if (!state.compareAndSet(previous, previous.copy(account = user, chats = chats))) {
+                    delay(500)
+                    continue
+                }
+                offline.home(tag, LocalHome(user, chats))
+                (previous.chats.map { it.id }.toSet() - chats.map { it.id }.toSet()).forEach(::forgetChat)
+                if (!current()) return@withContext
+                val me = deviceKeys().linked()
+                val identity = me?.reader?.id.orEmpty()
+                var count = 0
+                val pending = chats.filter {
+                    val cursor = offline.get(tag, "cursor:${it.id}", SyncCursor::class.java)
+                    cursor == null || !cursor.complete || cursor.identity != identity || cursor.timestamp != it.timestamp
+                }
+                if (pending.isNotEmpty()) syncProgress.value = SyncProgress(0, pending.size, 0)
+                fun optional(block: () -> Unit) {
+                    try { block() } catch (e: ApiFailure) { if (e.status == 401) throw e }
+                }
+                optional { offline.put(tag, "preferences", readPreferences(client)) }
+                optional {
+                    val profile = client.profile()
+                    offline.put(tag, "profile", profile)
+                    if (profile.avatar.isNotEmpty()) avatarBytes(client, profile.avatar)
+                }
+                var retry = false
+                for ((index, chat) in pending.withIndex()) {
+                    if (!current()) return@withContext
+                    if (chat.avatar.isNotEmpty()) optional { avatarBytes(client, chat.avatar) }
+                    if (!chat.group && !chat.self) optional { contactDetails(client, chat, null) }
+                    try {
+                        val directory = client.directory(user.id, chat)
+                        if (chat.encrypted && !chat.group && !chat.self)
+                            offline.put(tag, "directory:${chat.id}", directory.snapshot)
+                        if (chat.group) {
+                            val members = client.members(chat).also(directory::checkMembers)
+                            offline.put(tag, "members:${chat.id}", LocalMembers(members))
+                        }
+                        val saved = offline.get(tag, "cursor:${chat.id}", SyncCursor::class.java)
+                        var before = saved?.takeIf { it.identity == identity && it.timestamp == chat.timestamp }?.before
+                        val previousHead = if (saved?.complete == true && saved.identity == identity)
+                            offline.messages(tag, chat.id).lastOrNull()?.id?.toLong() else null
+                        while (current()) {
+                            val revision = offline.revision(chat.id)
+                            val batch = client.history(chat, before) { directory.decrypt(it, me, null) }
+                            val reached = previousHead != null && batch.firstOrNull()?.id?.toLong()?.let { it <= previousHead } == true
+                            val next = syncCursor(batch, before)
+                            val checkpoint = next.copy(identity = identity, timestamp = chat.timestamp, complete = next.complete || reached)
+                            if (!current()) return@withContext
+                            val committed = access.withLock {
+                                if (!current() || state.value.chats.none { it.id == chat.id && it.timestamp == chat.timestamp })
+                                    return@withLock false
+                                if (offline.revision(chat.id) != revision) return@withLock false
+                                offline.update(tag, chat, batch, before, next.complete, checkpoint)
+                                recentRows.remove(chat.id)
+                                true
+                            }
+                            if (!committed) {
+                                retry = true
+                                break
+                            }
+                            count += batch.count { it.cacheable }
+                            syncProgress.value = SyncProgress(index, pending.size, count)
+                            if (checkpoint.complete) break
+                            before = next.before
+                        }
+                    } catch (e: ApiFailure) {
+                        if (e.status == 401) throw e
+                        if (e.status in listOf(403, 404)) offline.forget(tag, setOf(chat.id)) else retry = true
+                    }
+                    syncProgress.value = SyncProgress(index + 1, pending.size, count)
+                }
+                if (!retry) {
+                    syncProgress.value = null
+                    syncRequests.receive()
+                    delay(1000)
+                    continue
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiFailure) {
+                if (e.status == 401) {
+                    access.withLock { if (current()) state.value = expired(state.value) }
+                    return@withContext
+                }
+            } catch (_: java.io.IOException) {
+                // Resume from the last transaction after connectivity returns.
+            } catch (_: Exception) {
+                state.update { if (current()) it.copy(notice = "Offline sync paused. Check device storage and reopen Bliss.") else it }
+                return@withContext
+            } finally { syncProgress.value = null }
+            delay(15000)
+        }
+    }
+
+    private fun avatarBytes(client: BlissApi, path: String) =
+        cachedRequest(client, "avatar:$path", ByteArray::class.java, immutable = true) { client.avatar(path) }
+
+    suspend fun observe(account: Account) {
+        val service = api ?: return
+        while (state.value.account == account && api === service) {
+            service.changes().collect {
+                delay(300)
+                while (state.value.busy) delay(200)
+                if (state.value.account != account || api !== service) return@collect
+                val previous = state.value
+                val fresh = try {
+                    withContext(Dispatchers.IO) {
+                        access.withLock {
+                            if (state.value !== previous) return@withLock previous
+                            val chats = service.chats()
+                            val removed = previous.chats.map { it.id }.toSet() - chats.map { it.id }.toSet()
+                            if (removed.isNotEmpty()) {
+                                removed.forEach(::forgetChat)
+                                offline.forget(service.sessionTag(), removed)
+                            }
+                            runCatching { offline.home(service.sessionTag(), LocalHome(account, chats)) }
+                            if (previous.cacheEnabled && chats.any { updated ->
+                                    previous.chats.none { it.id == updated.id && it.timestamp == updated.timestamp }
+                                }) syncRequests.trySend(Unit)
+                            val next = previous.copy(chats = chats,
+                                calls = if (previous.page == Page.Calls) service.calls() else previous.calls)
+                            val selected = previous.selected ?: return@withLock next
+                            val chat = chats.find { it.id == selected.id }
+                            if (chat == null) {
+                                drafts.update { it - selected.id }
+                                return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(),
+                                    members = emptyList(), security = null, preview = null)
+                            }
+                            load(chat, next)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiFailure) {
+                    if (e.status == 401 && state.value === previous) expired(previous) else previous
+                } catch (_: Exception) { previous }
+                state.compareAndSet(previous, fresh)
+            }
+            delay(4000)
+        }
+    }
+
+    private fun clearPrivateState() {
+        pendingAlert.value = null
+        pendingTexts.value = emptyList()
+        recentRows.evictAll()
+        recentThumbnails.evictAll()
+        avatars.evictAll()
+        homeProfile = null
+        retry.value = null
+        queue.clear()
+        deliveryWaits.value = emptyMap()
+        deliveryOffline.value = false
+        recentDirectory = null
+        reminders.value = emptyList()
+        scheduledEnabled.value = false
+        outboxEnabled.value = false
+        offline.clear()
+        Alerts(getApplication<Application>()).clear()
+        recovery = null
+        drafts.value = emptyMap()
+        incomingShare.value = null
+        pending = null
+        challenge = ""
+    }
+
+    private fun expired(previous: Screen): Screen {
+        clearPrivateState()
+        return Screen(Page.Login, previous.server, notice = "Session expired. Sign in again.")
+    }
+
+    fun leave(switchServer: Boolean) = runRequest {
+        val service = checkNotNull(api)
+        Alerts(getApplication<Application>()).clear()
+        val warning = try {
+            service.logout()
+            null
+        } catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) null
+            else "Could not confirm server logout. Revoke this session from another device."
+        }
+        clearPrivateState()
+        if (switchServer) {
+            prefs.edit().remove("server").apply()
+            api = null
+            Screen(notice = warning)
+        } else Screen(Page.Login, service.origin.toString(), notice = warning)
+    }
+}

@@ -244,7 +244,7 @@ func (s *server) migrateMedia(ctx context.Context) error {
 
 // unreferencedMedia matches media no attachment uses, as file or thumbnail.
 // A pending thumbnail is kept for orphanAge while its upload is in flight.
-const unreferencedMedia = "NOT EXISTS(SELECT 1 FROM message_attachments WHERE media_id=media.id OR thumb_id=media.id) AND (pending=0 OR created<?)"
+const unreferencedMedia = "NOT EXISTS(SELECT 1 FROM message_attachments WHERE media_id=media.id OR thumb_id=media.id) AND NOT EXISTS(SELECT 1 FROM status_media WHERE media_id=media.id) AND (pending=0 OR created<?)"
 
 // sweepMedia removes media no attachment references (deleted messages) and
 // files left behind without a database row.

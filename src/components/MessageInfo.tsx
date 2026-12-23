@@ -61,7 +61,7 @@ export function MessageInfo({ chat, message, onOpenChange }: { chat: Chat; messa
       <DialogContent className="max-h-[90dvh] max-w-md overflow-y-auto">
         <DialogHeader className="text-left">
           <DialogTitle>Message info</DialogTitle>
-          <DialogDescription>{info ? `Sent ${when(info.sentAt)}` : "Delivery and read status"}</DialogDescription>
+          <DialogDescription>{info ? `${chat.self ? "Saved" : "Sent"} ${when(info.sentAt)}` : chat.self ? "Saved message" : "Delivery and read status"}</DialogDescription>
         </DialogHeader>
         {message && (
           <div className="flex justify-end rounded-xl bg-muted/50 p-3">
@@ -85,7 +85,7 @@ export function MessageInfo({ chat, message, onOpenChange }: { chat: Chat; messa
             <Section icon={<Check className="h-4 w-4" aria-hidden="true" />} title="Waiting" people={waiting} pick={() => undefined} />
           </div>
         )}
-        {info && <p className="text-xs text-muted-foreground">People who turned off read receipts appear as delivered.</p>}
+        {info && <p className="text-xs text-muted-foreground">{chat.self ? "Saved to your private chat. Delivery and read receipts do not apply." : "People who turned off read receipts appear as delivered."}</p>}
       </DialogContent>
     </Dialog>
   );

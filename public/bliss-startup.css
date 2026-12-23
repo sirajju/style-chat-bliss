@@ -1,0 +1,93 @@
+/* The static HTML and React loader share these colors and measurements so a
+   cold reload never swaps from a light card to the dark chat shell. */
+:root {
+  --bliss-start-bg: hsl(0 0% 100%);
+  --bliss-start-fg: hsl(222.2 84% 4.9%);
+  --bliss-start-muted: #52646a;
+  --bliss-start-track: #dbe9e7;
+  --bliss-start-accent: #087568;
+  color-scheme: light;
+  background-color: var(--bliss-start-bg);
+}
+:root.dark {
+  --bliss-start-bg: hsl(194 24% 8%);
+  --bliss-start-fg: hsl(168 17% 93%);
+  --bliss-start-muted: #b5c6c6;
+  --bliss-start-track: #294244;
+  --bliss-start-accent: #66d6bd;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    --bliss-start-bg: hsl(194 24% 8%);
+    --bliss-start-fg: hsl(168 17% 93%);
+    --bliss-start-muted: #b5c6c6;
+    --bliss-start-track: #294244;
+    --bliss-start-accent: #66d6bd;
+    color-scheme: dark;
+  }
+}
+body { margin: 0; }
+.bliss-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 24px;
+  background: var(--bliss-start-bg);
+  color: var(--bliss-start-fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.bliss-startup-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 260px;
+  text-align: center;
+}
+.bliss-startup-mark {
+  display: block;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+}
+.bliss-startup-name {
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.bliss-startup-track {
+  height: 4px;
+  width: min(180px, 100%);
+  margin-top: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bliss-start-track);
+}
+.bliss-startup-track span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bliss-start-accent);
+  animation: bliss-startup-progress 1.35s ease-in-out infinite;
+}
+.bliss-startup-label {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--bliss-start-muted);
+}
+@keyframes bliss-startup-progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bliss-startup-track span { animation: none; transform: translateX(75%); }
+}

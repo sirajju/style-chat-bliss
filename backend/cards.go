@@ -70,5 +70,5 @@ func checkCard(raw json.RawMessage) (string, error) {
 // cardPreview is the SQL for a message's list preview: its body, or a label
 // for a card with no caption. m is the messages table alias.
 func cardPreview(m string) string {
-	return "CASE WHEN " + m + ".body='' AND " + m + ".card IS NOT NULL THEN CASE json_extract(" + m + ".card,'$.type') WHEN 'location' THEN '📍 '||COALESCE(NULLIF(json_extract(" + m + ".card,'$.label'),''),'Location') ELSE '👤 '||json_extract(" + m + ".card,'$.name') END ELSE " + m + ".body END"
+	return "CASE WHEN " + m + ".fx IS NOT NULL AND json_extract(" + m + ".fx,'$.g')=1 THEN '🎁 Gift' WHEN " + m + ".body='' AND " + m + ".card IS NOT NULL THEN CASE json_extract(" + m + ".card,'$.type') WHEN 'location' THEN '📍 '||COALESCE(NULLIF(json_extract(" + m + ".card,'$.label'),''),'Location') ELSE '👤 '||json_extract(" + m + ".card,'$.name') END ELSE " + m + ".body END"
 }

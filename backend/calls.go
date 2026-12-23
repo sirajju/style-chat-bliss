@@ -52,7 +52,7 @@ func(s *server) startCall(w http.ResponseWriter,r *http.Request,u user){
  // Unanswered calls remain missed across timeouts and service restarts.
  if _,err:=s.db.ExecContext(r.Context(),"INSERT INTO call_history VALUES(?,?,?,?,?,unixepoch(),'missed')",c.ID,chat,u.ID,peer,c.Mode);err!=nil{h.mu.Unlock();fail(w,500,"CALL_FAILED");return}
  h.calls[c.ID]=c;h.active[u.ID]=c.ID;h.active[peer]=c.ID;out:=*c;h.mu.Unlock()
- s.events.notify(u.ID,peer);send(w,201,out)
+ s.events.notify(u.ID,peer);s.queueAndroidPush(chat,u.ID,"call",out.ID,out.Expires.Unix());send(w,201,out)
 }
 func(s *server) listCalls(w http.ResponseWriter,r *http.Request,u user){
  h:=&s.calls;h.mu.Lock();h.prune(time.Now());out:=[]callState{}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "sourceRef": "226dfc4",
+  "conversationEnterMs": 200,
+  "contactSheetEnterMs": 240,
+  "swipeSettleMs": 150,
+  "defaultEasingCubicBezier": [0.2, 0.75, 0.25, 1.0],
+  "fadeInMs": 300,
+  "scaleInMs": 200,
+  "respectReducedMotion": true
+}

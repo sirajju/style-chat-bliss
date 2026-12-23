@@ -1,0 +1,30 @@
+name: N0 installer regression
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'scripts/install-n0-apks.ps1'
+      - 'tests/n0-installer.test.ps1'
+      - '.github/workflows/n0-installer.yml'
+  pull_request:
+    branches: [development]
+    paths:
+      - 'scripts/install-n0-apks.ps1'
+      - 'tests/n0-installer.test.ps1'
+      - '.github/workflows/n0-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-shells:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\n0-installer.test.ps1
+      - name: Exercise PowerShell 7
+        shell: pwsh
+        run: .\tests\n0-installer.test.ps1

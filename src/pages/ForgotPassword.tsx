@@ -1,3 +1,4 @@
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
@@ -11,6 +12,13 @@ export default function ForgotPassword() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  useAndroidBack(50, () => {
+    if (loading) return true;
+    if (done || challenge === null) return false;
+    setChallenge(null);
+    setError("");
+    return true;
+  });
   return (
     <AuthLayout
       title="Recover your account"

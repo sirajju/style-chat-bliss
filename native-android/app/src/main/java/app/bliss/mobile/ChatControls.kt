@@ -1,0 +1,139 @@
+package app.bliss.mobile
+
+import android.os.SystemClock
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.*
+
+internal fun Chat.muted(now: Long) = mutedUntil == -1L || mutedUntil > now
+
+@Composable
+internal fun ChatControls(chat: Chat, model: BlissModel, inList: Boolean, muteOnly: Boolean = false, close: () -> Unit) {
+    val context = LocalContext.current
+    val alerts = remember(context) { MessageAlerts(context) }
+    val tag = remember(chat.id) { model.notificationTag(chat) }
+    var mode by remember(tag) { mutableStateOf(tag?.let(alerts::mode)) }
+    var durations by remember(chat.id, muteOnly) { mutableStateOf(muteOnly) }
+    val muted = chat.muted(System.currentTimeMillis() / 1000)
+    fun apply(key: String, value: Any) {
+        model.chatPreference(chat, key, value)
+        close()
+    }
+    AlertDialog(onDismissRequest = close, title = { Text(if (durations) "Mute notifications" else chat.name, maxLines = 2) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (durations) {
+                    listOf(28800L to "8 hours", 604800L to "1 week", -1L to "Always").forEach { (seconds, label) ->
+                        TextButton({ apply("mute", seconds) }, Modifier.fillMaxWidth()) { Text(label) }
+                    }
+                } else {
+                    if (chat.archived) Text("Archived chats stay archived when new messages arrive.")
+                    else if (muted && chat.mutedUntil > 0) Text("Muted until " + localTime(chat.mutedUntil))
+                    TextButton({ apply("pinned", !chat.pinned) }) {
+                        Text(when { chat.pinned -> "Unpin chat"; chat.archived -> "Unarchive and pin"; else -> "Pin chat" })
+                    }
+                    TextButton({ apply("archived", !chat.archived) }) {
+                        Text(when { chat.archived -> "Unarchive"; chat.pinned -> "Unpin and archive"; else -> "Archive" })
+                    }
+                    TextButton({ if (muted) apply("mute", 0L) else durations = true }) {
+                        Text(if (muted) "Unmute notifications" else "Mute notifications")
+                    }
+                    if (!chat.self && tag != null) {
+                        HorizontalDivider()
+                        Text("Message alerts on this phone", style = MaterialTheme.typography.titleSmall)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AlertMode.entries.forEach { choice ->
+                                FilterChip(mode == choice, {
+                                    alerts.change(tag, choice)
+                                    mode = choice
+                                }, { Text(choice.label) })
+                            }
+                        }
+                        Text("Quiet uses the Quiet messages channel. These settings never override mute, archive, blocking or Android permissions.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (inList && (chat.marked || chat.unread == 0)) TextButton({ apply("unread", !chat.marked) }) {
+                        Text(if (chat.marked) "Clear unread mark" else "Mark as unread")
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(close) { Text("Close") } })
+}
+
+internal fun typingActive(lastEdit: Long, now: Long) = lastEdit > 0 && now - lastEdit in 0L until 3000L
+
+// Only actual composer edits signal activity. Restoring a draft must stay silent.
+internal class ChatActivity {
+    var online by mutableStateOf(false)
+    var typing by mutableStateOf(false)
+    private var lastEdit = 0L
+    fun edited(nonblank: Boolean) { lastEdit = if (nonblank) SystemClock.elapsedRealtime() else 0L }
+
+    suspend fun watch(chat: Chat, client: BlissApi, share: Boolean) = coroutineScope {
+        launch {
+            while (isActive) {
+                typing = withContext(Dispatchers.IO) { runCatching { client.typing(chat) }.getOrDefault(false) }
+                delay(2000)
+            }
+        }
+        launch {
+            while (isActive) {
+                online = withContext(Dispatchers.IO) { runCatching { client.connected(chat) }.getOrNull() == true }
+                delay(10000)
+            }
+        }
+        if (share) launch {
+            var announced = false
+            var lastSent = 0L
+            try {
+                while (isActive) {
+                    val now = SystemClock.elapsedRealtime()
+                    val active = typingActive(lastEdit, now)
+                    if (active != announced || active && now - lastSent >= 2000) {
+                        announced = active
+                        lastSent = now
+                        withContext(Dispatchers.IO) { runCatching { client.setTyping(chat, active) } }
+                    }
+                    delay(250)
+                }
+            } finally {
+                if (announced) withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { client.setTyping(chat, false) }
+                }
+            }
+        }
+    }
+
+    fun clear() {
+        typing = false
+        online = false
+        lastEdit = 0L
+    }
+}
+
+@Composable
+internal fun rememberChatActivity(chat: Chat, model: BlissModel, enabled: Boolean): ChatActivity {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current
+    val activity = remember(chat.id, enabled, chat.blocked) { ChatActivity() }
+    LaunchedEffect(activity, lifecycle) {
+        if (!enabled || chat.self || chat.group || chat.blocked) return@LaunchedEffect
+        val share = context.getSharedPreferences("chat-activity", 0).getBoolean("typing", true)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val api = runCatching { model.callApi() }.getOrNull() ?: return@repeatOnLifecycle
+            try { activity.watch(chat, api, share) }
+            finally { activity.clear() }
+        }
+    }
+    return activity
+}

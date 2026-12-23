@@ -1,8 +1,16 @@
 import { useEffect, useState } from "react";
 import { useAxios } from "@/hooks/use-axios";
 import { Switch } from "./ui/switch";
+import { SoundPicker } from "./notifications/SoundPicker";
+import { detectPlatform } from "@/lib/platform";
+import { NativePushSettings } from "./android/NativePushSettings";
 
 export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
+  if (detectPlatform() === "android") return <div className="space-y-3"><NativePushSettings onEnabled={onEnabled} /><SoundPicker /></div>;
+  return <WebPushSettings onEnabled={onEnabled} />;
+}
+
+function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
   const { fetch } = useAxios();
   const [enabled, setEnabled] = useState(false);
   const [key, setKey] = useState("");
@@ -96,6 +104,9 @@ export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
           {error}
         </p>
       )}
+      <div className="pt-2">
+        <SoundPicker />
+      </div>
     </div>
   );
 }

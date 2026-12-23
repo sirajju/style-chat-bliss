@@ -1,21 +1,14 @@
-import React from "react";
-import { useLoader } from "@/contexts/LoaderContext";
-import { Loader2 } from "lucide-react";
-
-const GlobalLoader = ({ loadingText }: any) => {
+/** Mirrors the first-paint HTML startup shell, including its original Bliss
+ * mark and indeterminate progress indicator. No simulated percentage or delay. */
+export default function GlobalLoader({ loadingText = "Preparing Bliss…" }: { loadingText?: string }) {
   return (
-    <div className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center">
-      <div className="bg-white rounded-2xl p-8 shadow-2xl flex flex-col items-center space-y-4 max-w-sm mx-4">
-        <Loader2 className="w-12 h-12 text-emerald-500 animate-spin" />
-        <div className="text-center">
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">Loading</h3>
-          {loadingText && (
-            <p className="text-gray-600 text-sm">{loadingText}</p>
-          )}
-        </div>
+    <div className="bliss-startup" data-bliss-startup="true" role="status" aria-live="polite">
+      <div className="bliss-startup-inner">
+        <img className="bliss-startup-mark" src="/favicon.svg" alt="" width={64} height={64} />
+        <p className="bliss-startup-name">Bliss</p>
+        <div className="bliss-startup-track" aria-hidden="true"><span /></div>
+        <p className="bliss-startup-label">{loadingText}</p>
       </div>
     </div>
   );
-};
-
-export default GlobalLoader;
+}

@@ -1,8 +1,14 @@
 import { cardLabel, parseCard, type Card } from "./cards";
 import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
+import { parseFx } from "./message-fx";
+import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
 import axios from "axios";
+import { API_BASE, apiServerOrigin } from "./api-base";
+import { androidPairingKeyHash, androidPairingTranscript, parseAndroidPairingChallenge, type AndroidPairingChallenge } from "./android-pairing";
+import { isSelfChatId, validSelfRecipients } from "./self-chat";
+import { parseStatusContent, type StatusContent } from "./status-media";
 import {
-  createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
+  b64, createRecovery, decryptEnvelope, decryptWithRecovery, e2eeSupported, encryptPayload, forgetDevice, loadRecovery, localDevice,
   normalizeRecoveryCode, openRecovery, publicKeys, safetyNumber, saveRecovery, setDeviceId,
   type DeviceKey, type Envelope, type Payload, type RecoveryKeys, type Sealed,
 } from "./e2ee";
@@ -11,6 +17,7 @@ import {
 
 export interface ChatKeys {
   encrypted: boolean;
+  self?: boolean;
   members: { userId: string; name: string; me: boolean }[];
   devices: DeviceKey[];
   fetched: number;
@@ -18,7 +25,7 @@ export interface ChatKeys {
 
 type Device = Awaited<ReturnType<typeof localDevice>>;
 
-const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || "/api", withCredentials: true, timeout: 15000, validateStatus: () => true });
+const http = axios.create({ baseURL: API_BASE, withCredentials: true, timeout: 15000, validateStatus: () => true });
 
 const REASONS: Record<string, string> = {
   "not-for-device": "This message was sent before this browser was linked. Enter your recovery key in Settings › Privacy to read it here.",
@@ -85,6 +92,22 @@ class E2EEClient {
   /** This browser's device id, once registered. */
   async currentDeviceId() { return (await this.me())?.deviceId ?? null; }
 
+  /** Sign only the dedicated pairing transcript with this browser's
+   * registered signing key, never the recovery key or arbitrary JS bytes. */
+  async signAndroidPairing(challenge: AndroidPairingChallenge): Promise<string> {
+    const owner = this.userId;
+    const me = await this.me();
+    if (!owner || this.userId !== owner || !me?.deviceId || me.userId !== owner) throw Error("Current encryption identity unavailable.");
+    const checked = parseAndroidPairingChallenge(challenge, challenge.deviceId, me.deviceId, apiServerOrigin());
+    if (!checked) throw Error("Pairing challenge does not match this server or device.");
+    const keys = await publicKeys(me);
+    if (await androidPairingKeyHash(keys.enc, keys.sig) !== checked.e2eeHash) throw Error("Encryption keys do not match the pairing challenge.");
+    if (this.userId !== owner) throw Error("Account changed.");
+    const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, me.sig.privateKey, androidPairingTranscript(checked));
+    if (this.userId !== owner) throw Error("Account changed.");
+    return b64(signature);
+  }
+
   /** Device keys for a chat; cached for a short while. */
   chatKeys(chatId: string, force = false): Promise<ChatKeys | null> {
     const cached = this.keys.get(chatId);
@@ -135,7 +158,8 @@ class E2EEClient {
   }
 
   // Check the exact recipients used for this send, including retries and file uploads.
-  private async checkRecipients(chatId:string,keys:ChatKeys) {
+  private async checkRecipients(chatId:string,keys:ChatKeys,interactive=true,reviewQueued=false) {
+    if ((keys.self || isSelfChatId(chatId)) && !validSelfRecipients(chatId, this.userId, keys)) throw Error("Private chat recipient mismatch");
     const key=this.deviceKey(chatId,keys);
     const previous=localStorage.getItem(key);
     const current=this.deviceList(keys);
@@ -149,12 +173,41 @@ class E2EEClient {
       if(!verified)continue;
       const actual=await safetyNumber({userId:own.userId,keys:signatures(own.userId)},{userId:member.userId,keys:signatures(member.userId)});
       if(verified!==actual){
+        if (!interactive) throw new OutboxReviewRequired("Verified safety number changed");
         window.alert("A verified safety number has changed. Open Encryption and verify the new number before sending.");
         throw Error("Verification required");
       }
     }
-    if(changed && !window.confirm("The devices or members in this chat have changed. Cancel to compare safety numbers, or continue sending to the current devices."))throw Error("Send cancelled");
+    if ((changed || reviewQueued) && !interactive) throw new OutboxReviewRequired("Recipient devices changed");
+    if((changed || reviewQueued) && !window.confirm(reviewQueued ? "The queued message’s device list is missing or changed. Compare safety numbers if needed. Continue sending to the current devices?" : "The devices or members in this chat have changed. Cancel to compare safety numbers, or continue sending to the current devices."))throw Error("Send cancelled");
     localStorage.setItem(key,current);
+  }
+
+  /** Capture only the previously checked recipients, without a network call. */
+  outboxRecipients(owner: string, chatId: string): string | null {
+    if (owner !== this.userId) return null;
+    try { return localStorage.getItem("bliss-devices:"+owner+":"+chatId); }
+    catch { return null; }
+  }
+
+  /** Never fall back to plaintext or change recipients on unattended retry. */
+  async encryptOutbox(owner: string, chatId: string, payload: OutboxPayload, interactive: boolean) {
+    const me = await this.me();
+    if (owner !== this.userId) throw new OutboxReviewRequired("Account changed");
+    const keys = await this.chatKeys(chatId, true);
+    if (!keys) throw new OutboxTemporaryError("Device list unavailable");
+    if (owner !== this.userId || !keys.encrypted || keys.members.length !== 2 ||
+        !keys.members.some(member=>member.me && member.userId===owner) ||
+        !me?.deviceId || me.userId!==owner || !keys.devices.some(d=>d.id===me.deviceId && d.userId===owner && !d.revoked) || this.missing(keys).length)
+      throw new OutboxReviewRequired("Encryption or device availability changed");
+    const recipients = this.deviceList(keys);
+    const changed = payload.recipients !== recipients || payload.device !== me.deviceId;
+    if (changed && !interactive) throw new OutboxReviewRequired("Review current recipient devices");
+    try { await this.checkRecipients(chatId, keys, interactive, changed); }
+    catch { throw new OutboxReviewRequired("Check the conversation encryption details before retrying"); }
+    if(owner !== this.userId) throw new OutboxReviewRequired("Account changed");
+    const envelope=await encryptPayload(chatId, me, keys.devices, {t:payload.text,...(payload.fx?{x:payload.fx}:{})});
+    return { envelope, payload: {...payload, recipients, device:me.deviceId} };
   }
 
   /** Whether a message sent now would be encrypted; throws if it must be but can't. */
@@ -185,23 +238,34 @@ class E2EEClient {
     return encryptPayload(chatId, me!, keys.devices, payload);
   }
 
-  async encryptStatus(chatId: string, text: string) {
+  async encryptStatus(chatId: string, payload: Payload) {
     const me = await this.me();
     const keys = await this.chatKeys(chatId, true);
-    if (!me?.deviceId || !keys || this.missing(keys).length) throw Error("Missing device");
+    if (!me?.deviceId || !keys || keys.self || keys.members.length !== 2 ||
+        new Set(keys.members.map(m => m.userId)).size !== 2 ||
+        keys.devices.some(d => !keys.members.some(m => m.userId === d.userId)) ||
+        this.missing(keys).length) throw Error("Missing device or invalid status audience");
     await this.checkRecipients(chatId, keys);
-    return encryptPayload("status:" + chatId, me, keys.devices, {t: text});
+    return encryptPayload("status:" + chatId, me, keys.devices, payload);
   }
 
-  async openStatus(chatId: string, author:string, envelope:Envelope) {
+  async openStatus(chatId: string, author: string, envelope: Envelope, mediaId?: unknown): Promise<StatusContent | null> {
+    if (!envelope || typeof envelope.s !== "string") return null;
     const me = await this.me();
-    const keys = await this.chatKeys(chatId);
-    const devices = new Map(keys?.devices.map(d=>[d.id,d]));
-    if (me && devices.get(envelope.s)?.userId === author) {
-      const result = await decryptEnvelope("status:" + chatId, me, envelope, devices);
-      if (result.ok && typeof result.payload.t==="string") return result.payload.t;
+    let keys = await this.chatKeys(chatId);
+    let devices = new Map(keys?.devices.map(d => [d.id, d]));
+    if (!devices.has(envelope.s)) {
+      keys = await this.chatKeys(chatId, true);
+      devices = new Map(keys?.devices.map(d => [d.id, d]));
     }
-    return "This device can't decrypt this update.";
+    if (!me || devices.get(envelope.s)?.userId !== author) return null;
+    let result = await decryptEnvelope("status:" + chatId, me, envelope, devices);
+    if (!result.ok && (result as {reason: string}).reason === "not-for-device") {
+      const rec = await this.recovery;
+      if (rec && envelope.k?.some(k => k.d === rec.deviceId))
+        result = await decryptWithRecovery("status:" + chatId, this.userId, rec, envelope, devices);
+    }
+    return result.ok ? parseStatusContent(result.payload, mediaId) : null;
   }
 
   private async open(chatId: string, env: Envelope): Promise<{ ok: boolean; text: string; payload?: Payload }> {
@@ -239,6 +303,8 @@ class E2EEClient {
         next = { ...next, text: r.text, encrypted: true, e2eeError: !r.ok || undefined };
         const card = r.ok ? parseCard(r.payload?.c) : undefined;
         if (card) next = { ...next, card };
+        const fx = r.ok ? parseFx(r.payload?.x) : undefined;
+        if (fx) next = { ...next, fx };
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
         if (m.attachment?.encrypted) {
           next = f ? { ...next, attachment: mergeFileInfo(m.attachment, f) } : { ...next, attachment: undefined, e2eeError: true, text: r.ok ? "🔒 This file couldn't be read." : r.text };
@@ -248,7 +314,8 @@ class E2EEClient {
         const r = await this.open(chatId, m.replyTo.e2ee as Envelope);
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
         const rc = r.ok ? parseCard(r.payload?.c) : undefined;
-        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? r.text || (rc ? cardLabel(rc) : f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
+        const gift = r.ok && parseFx(r.payload?.x)?.g;
+        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? gift ? "🎁 Gift" : r.text || (rc ? cardLabel(rc) : f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
       }
       return next;
     }));
@@ -261,7 +328,8 @@ class E2EEClient {
       const r = await this.open(c.id, c.lastE2ee as Envelope);
       const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
       const card = r.ok ? parseCard(r.payload?.c) : undefined;
-      return { ...c, lastMessage: r.ok ? r.text || (card ? cardLabel(card) : f ? fileLabel(f) : "") : "🔒 Encrypted message" };
+      const gift = r.ok && parseFx(r.payload?.x)?.g;
+      return { ...c, lastMessage: r.ok ? gift ? "🎁 Gift" : r.text || (card ? cardLabel(card) : f ? fileLabel(f) : "") : "🔒 Encrypted message" };
     }));
   }
 
