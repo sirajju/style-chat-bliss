@@ -314,7 +314,8 @@ class E2EEClient {
         const r = await this.open(chatId, m.replyTo.e2ee as Envelope);
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
         const rc = r.ok ? parseCard(r.payload?.c) : undefined;
-        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? r.text || (rc ? cardLabel(rc) : f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
+        const gift = r.ok && parseFx(r.payload?.x)?.g;
+        next = { ...next, replyTo: { ...m.replyTo, text: r.ok ? gift ? "🎁 Gift" : r.text || (rc ? cardLabel(rc) : f ? fileLabel(f) : "") : "🔒 Encrypted message" } };
       }
       return next;
     }));
@@ -327,7 +328,8 @@ class E2EEClient {
       const r = await this.open(c.id, c.lastE2ee as Envelope);
       const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
       const card = r.ok ? parseCard(r.payload?.c) : undefined;
-      return { ...c, lastMessage: r.ok ? r.text || (card ? cardLabel(card) : f ? fileLabel(f) : "") : "🔒 Encrypted message" };
+      const gift = r.ok && parseFx(r.payload?.x)?.g;
+      return { ...c, lastMessage: r.ok ? gift ? "🎁 Gift" : r.text || (card ? cardLabel(card) : f ? fileLabel(f) : "") : "🔒 Encrypted message" };
     }));
   }
 

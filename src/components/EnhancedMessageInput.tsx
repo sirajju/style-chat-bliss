@@ -250,10 +250,10 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
       {nativePicking && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">Preparing selected media…</span><Button variant="ghost" size="sm" onClick={() => nativePicker.current?.abort()}>Cancel import</Button></div>}
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
       {/* Style and effect chosen for the next message */}
-      {fx && (fx.s || fx.e) && <div className="mb-2 flex items-center gap-2 text-xs" role="status">
+      {fx && (fx.s || fx.e || fx.g) && <div className="mb-2 flex items-center gap-2 text-xs" role="status">
         <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-1 font-medium text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-200">
           <span aria-hidden="true">✨</span>
-          <span className="truncate">{[styleLabel(fx.s), fx.e && `${effectInfo(fx.e)?.icon} ${effectInfo(fx.e)?.label}`].filter(Boolean).join(' · ')}</span>
+          <span className="truncate">{[fx.g && '🎁 Gift', styleLabel(fx.s), fx.e && `${effectInfo(fx.e)?.icon} ${effectInfo(fx.e)?.label}`].filter(Boolean).join(' · ')}</span>
           <button type="button" onClick={() => setFx(undefined)} aria-label="Remove style and effect" className="-mr-1 rounded-full p-0.5 hover:bg-amber-200/60 dark:hover:bg-amber-400/20"><X className="h-3 w-3" /></button>
         </span>
       </div>}

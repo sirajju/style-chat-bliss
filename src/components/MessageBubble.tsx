@@ -1,8 +1,9 @@
 
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { Sparkles } from "lucide-react";
-import { effectInfo, parseFx } from "@/lib/message-fx";
-import { playEffect, playOnce } from "@/lib/send-effects";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Gift, Sparkles } from "lucide-react";
+import { effectInfo, parseFx, type SendEffect } from "@/lib/message-fx";
+import { autoPlay, effectPlayed, giftOpened, markEffectPlayed, markGiftOpened, playEffect } from "@/lib/send-effects";
+import { isLocalMessage, outboxAction } from "@/lib/outbox";
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban } from "lucide-react";
 import { CardBubble } from "./CardBubble";
@@ -15,7 +16,6 @@ import { AudioPlayer } from "./media/AudioPlayer";
 import { DocumentCard } from "./media/DocumentCard";
 import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
-import { reminderEligible } from "@/lib/reminders";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { GifTile, StickerImage } from "./media/GifTile";
 import { ViewOnceBubble } from "./media/ViewOnce";
@@ -33,12 +33,10 @@ interface MessageBubbleProps {
   contactName?: string;
   onCopy: (text: string) => void;
   onReply: (messageId: string) => void;
-  onJumpToReply?: (messageId: string) => void;
   onForward: (messageId: string) => void;
   onPin: (messageId: string) => void;
   onShare: (messageId: string) => void;
   onBookmark: (messageId: string) => void;
-  onRemind?: (messageId: string, origin: HTMLElement | null) => void;
   onReport: (messageId: string) => void;
   onInfo: (messageId: string) => void;
   onDownload: (messageId: string) => void;
@@ -48,8 +46,6 @@ interface MessageBubbleProps {
   /** Group messages from others: show the author's photo, or keep its space in a run. */
   authorSlot?: "avatar" | "space";
   onReact?: (messageId: string, emoji: string) => void;
-  favouriteReaction?: string;
-  quickReactionEnabled?: boolean;
   onSaveSticker?: (messageId: string) => void;
   onAuthor?: (userId: string) => void;
 }
@@ -59,17 +55,60 @@ interface MessageBubbleProps {
  * pinned to the corner, shares that line when it fits and gets its own when not. */
 const firstEmoji = (text: string) => text.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/u)?.[0];
 
+/** Plays a message's effect the first time it is on screen on this device. */
+function useAutoEffect(ref: RefObject<HTMLElement>, message: Message, effect: SendEffect | undefined, ready: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !effect || !ready || message.deleted || effectPlayed(message.id)) return;
+    let seen = false;
+    const fire = () => { if (seen && document.visibilityState === "visible") { autoPlay(message.id, effect, firstEmoji(message.text)); cleanup(); } };
+    const io = new IntersectionObserver(entries => { seen = entries.some(e => e.isIntersecting); fire(); }, { threshold: 0.5 });
+    io.observe(el);
+    document.addEventListener("visibilitychange", fire);
+    const cleanup = () => { io.disconnect(); document.removeEventListener("visibilitychange", fire); };
+    return cleanup;
+  }, [ref, message.id, message.text, message.deleted, effect, ready]);
+}
+
 function MessageText({ message }: { message: Message }) {
   const textStyle = message.e2eeError ? "italic opacity-75" : undefined;
   const fx = message.e2eeError ? undefined : parseFx(message.fx);
   const effect = effectInfo(fx?.e);
-  useEffect(() => {
-    if (fx?.e && !message.deleted) playOnce(message.id, fx.e, message.sentAt, firstEmoji(message.text));
-  }, [fx?.e, message.id, message.sentAt, message.text, message.deleted]);
+  const body = useRef<HTMLDivElement>(null);
+  // A gift from someone else stays wrapped until it is tapped open on this device.
+  const [wrapped, setWrapped] = useState(() => !!fx?.g && !message.isOwn && !giftOpened(message.id));
+  const [unwrapping, setUnwrapping] = useState(false);
+  useAutoEffect(body, message, fx?.e, !wrapped);
+  const unwrap = () => {
+    if (unwrapping) return;
+    setUnwrapping(true);
+    window.setTimeout(() => {
+      markGiftOpened(message.id);
+      // Opening is the gift's moment: always play its effect (or the popper) now,
+      // and count it as played so it doesn't run a second time on screen.
+      markEffectPlayed(message.id);
+      playEffect(fx?.e || "popper", firstEmoji(message.text));
+      setWrapped(false);
+      setUnwrapping(false);
+    }, 650);
+  };
+  if (wrapped) return (
+    <div data-message-body className="chat-text relative">
+      <button type="button" onClick={unwrap} aria-label="Gift message. Tap to unwrap"
+        className="bliss-gift group/gift flex w-56 max-w-full flex-col items-center gap-1.5 rounded-xl px-3 pb-6 pt-3 text-center focus-visible:outline focus-visible:outline-2">
+        <span aria-hidden="true" className={`bliss-gift-box text-6xl leading-none ${unwrapping ? "bliss-gift-opening" : ""}`}>🎁</span>
+        <span className="text-sm font-semibold">{unwrapping ? "Unwrapping…" : "You got a gift!"}</span>
+        <span className="text-xs opacity-75">Tap to unwrap</span>
+      </button>
+      <MessageMetadata message={message} className="absolute bottom-0 right-0 whitespace-nowrap" />
+    </div>
+  );
   return (
-    <div data-message-body data-emoji-only={isShortEmojiMessage(message.text) || undefined} data-text-style={fx?.s} className="chat-text relative break-words [overflow-wrap:anywhere]">
+    <div ref={body} data-message-body data-emoji-only={isShortEmojiMessage(message.text) || undefined} data-text-style={fx?.s}
+      className={`chat-text relative break-words [overflow-wrap:anywhere] ${fx?.g ? "bliss-gift-revealed" : ""}`}>
+      {fx?.g && <p className="mb-1 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide opacity-70"><Gift className="h-3 w-3" aria-hidden="true" />{message.isOwn ? "Sent as a gift" : "Gift"}</p>}
       <FormattedText text={message.text} className={[textStyle, fx?.s && `fx-text fx-${fx.s}`].filter(Boolean).join(" ") || undefined} tail={<>
-        {effect && <button type="button" onClick={() => playEffect(effect.id, firstEmoji(message.text))} aria-label={`Replay ${effect.label} effect`} title={`Replay ${effect.label}`}
+        {effect && <button type="button" onClick={() => playEffect(effect.id, firstEmoji(message.text))} aria-label={`Play ${effect.label} effect again`} title={`Play ${effect.label} again`}
           className="relative z-[1] ml-1.5 inline-grid h-5 w-5 translate-y-0.5 place-items-center rounded-full align-baseline text-[11px] opacity-80 transition hover:scale-110 hover:opacity-100 focus-visible:outline focus-visible:outline-2"><Sparkles className="h-3 w-3 text-amber-500" aria-hidden="true" /></button>}
         <MessageMetadata message={message} spacer className="ml-2" />
       </>} />
@@ -83,14 +122,14 @@ export function MessageBubble({
   onEdit, 
   onDelete, 
   onCopy, 
-  onReply, onJumpToReply,
+  onReply, 
   onForward, 
   onPin, 
   onShare, 
-  onBookmark, onRemind,
+  onBookmark, 
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, favouriteReaction, quickReactionEnabled, onSaveSticker, onAuthor
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, onSaveSticker, onAuthor
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
@@ -101,7 +140,8 @@ export function MessageBubble({
   const gif = !!chatId && message.attachment?.kind === "gif";
   const mediaOverlay = !!chatId && !message.attachment?.viewOnce && !sticker && (visual || gif);
   const compactAttachment = !!message.attachment && !sticker;
-  const react = onReact && !message.deleted ? <ReactionPicker favourite={favouriteReaction} reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
+  const local = isLocalMessage(message.id);
+  const react = onReact && !message.deleted && !local ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   // Right-click (or the context-menu key) opens this message's actions at the
   // pointer. Touch long-press keeps selecting the message instead, and a text
   // selection keeps the browser menu so it can still be copied.
@@ -117,7 +157,7 @@ export function MessageBubble({
     if (e.clientX || e.clientY) setMenuAt({ x: e.clientX, y: e.clientY });
     else { const r = e.currentTarget.querySelector("[data-reply-bubble]")?.getBoundingClientRect(); if (r) setMenuAt({ x: r.left + 16, y: r.top + 16 }); }
   };
-  const menu = (
+  const menu = local ? null : (
     <MessageMenu onSelectMessage={onSelectMessage}
       messageId={message.id}
       messageText={message.text}
@@ -134,7 +174,6 @@ export function MessageBubble({
       onPin={onPin}
       onShare={onShare}
       onBookmark={onBookmark}
-      onRemind={reminderEligible(message) ? onRemind : undefined}
       onReport={onReport}
       onInfo={onInfo}
       onDownload={onDownload}
@@ -195,7 +234,6 @@ export function MessageBubble({
         <div className="flex min-w-0 flex-col">
         <div
           data-reply-bubble
-          data-quick-reaction-message={quickReactionEnabled ? message.id : undefined}
           data-reply-swipe-area={!message.attachment || sticker || undefined}
           style={caption && visual && message.attachment ? { maxWidth: "min(100%, " + (tileSize(message.attachment).width + 10) + "px)" } : undefined}
           className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
@@ -207,7 +245,7 @@ export function MessageBubble({
           {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId
             ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
             : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
-          {message.replyTo && <button type="button" data-reply-jump aria-label="Jump to replied message" onClick={e => { e.stopPropagation(); onJumpToReply?.(message.replyTo!.id); }} className={`block w-full text-left focus-visible:outline focus-visible:outline-2 hover:brightness-95 mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></button>}
+          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></div>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
             : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />
@@ -226,6 +264,11 @@ export function MessageBubble({
               : <PackedEmojiText key={i} text={part.text} />)}
           </p>}
         </div>
+        {local && message.status === "failed" && message.clientId && <div role="alert" className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 text-xs">
+          <span className="font-medium text-red-600 dark:text-red-400">{message.sendUncertain ? "Couldn't confirm it was sent" : "Not sent"}</span>
+          <button type="button" className="rounded-full bg-red-600 px-2.5 py-1 font-semibold text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2" onClick={() => outboxAction({ clientId: message.clientId!, action: "retry" })}>Retry</button>
+          <button type="button" className="rounded-full px-2 py-1 font-medium text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2" onClick={() => outboxAction({ clientId: message.clientId!, action: "discard" })}>Delete</button>
+        </div>}
         <ReactionPills reactions={message.reactions} isOwn={message.isOwn} onReact={onReact ? emoji => onReact(message.id, emoji) : undefined} />
         </div>
         {!message.isOwn && <>{react}{menu}</>}

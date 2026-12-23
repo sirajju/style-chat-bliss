@@ -32,7 +32,7 @@ export function SelectableRow({ message, selecting, selected, toggle, grouped, c
   const abortOtherTouch = useRef<(() => void) | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [settling, setSettling] = useState(false);
-  const enabled = !selecting && !!onSwipeReply && !message.deleted && !message.system && !message.e2eeError && !message.attachment?.viewOnce;
+  const enabled = !selecting && !!onSwipeReply && !message.id.startsWith("local-") && !message.deleted && !message.system && !message.e2eeError && !message.attachment?.viewOnce;
   const cancelHold = () => window.clearTimeout(hold.current);
   const clearGesture = () => {
     cancelHold();

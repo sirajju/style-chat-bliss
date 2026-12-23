@@ -1,40 +1,23 @@
-import { useChatViewport } from "@/hooks/use-chat-viewport";
-import { useAndroidBack } from "@/hooks/use-android-back";
-import { API_BASE } from "@/lib/api-base";
-import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
-import { clearNativePush } from "@/lib/android-push";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
 import { OPEN_CHAT, type Card } from "@/lib/cards";
-import { indexDecryptedMessages, removeChatFromSearchIndex } from "@/lib/local-search";
-import { NativeShareTray, type SharedAttachments } from "@/components/android/NativeShareTray";
-import { clearNativeShares, type NativeShareContent } from "@/lib/android-media-picker";
-import { getAppLockConfig } from "@/lib/app-lock";
-import { AppLockGate } from "@/components/security/AppLockGate";
 import { e2ee } from "@/lib/e2ee-client";
 import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
-import { QuickChatSwitcher } from "@/components/QuickChatSwitcher";
-import { useOutbox } from "@/hooks/use-outbox";
-import { useMessageReminders } from "@/hooks/use-message-reminders";
-import { MessageReminders, type ReminderView } from "@/components/MessageReminders";
-import { reminderEligible, type MessageReminder } from "@/lib/reminders";
-import { isQuickChatShortcut } from "@/lib/quick-chat-switcher";
 import GlobalLoader from "@/components/GlobalLoader";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { NewChatPanel } from "@/components/NewChatPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
-import { EmojiHistoryProvider } from "@/contexts/EmojiHistoryContext";
-import { clearAccountDrafts, readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
-import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
+import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
+import { OUTBOX_EVENT } from "@/lib/outbox";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
-import { readQuickReaction, saveQuickReaction, type QuickReactionPreference } from "@/lib/quick-reaction";
 import type { MessageFx } from "@/lib/message-fx";
 import { EffectLayer } from "@/components/effects/SendEffects";
 import { mockChats } from "@/components/AppSidebar";
@@ -44,12 +27,10 @@ import { useNavigate, useLocation } from "react-router-dom";
 
 export interface Chat {
   group?: boolean;
-  self?: boolean;
   id: string;
   name: string;
   avatar: string;
   lastMessage: string;
-  lastSenderName?: string;
   timestamp: string;
   unreadCount: number;
   isOnline: boolean;
@@ -82,7 +63,12 @@ export interface Message {
   text: string;
   timestamp: string;
   isOwn: boolean;
-  status: 'sent' | 'delivered' | 'read';
+  /** pending: on its way; failed: not confirmed, can be retried safely. */
+  status: 'pending' | 'failed' | 'sent' | 'delivered' | 'read';
+  /** The sender's idempotency key, shared by a pending bubble and its confirmed copy. */
+  clientId?: string;
+  /** A failed send got no answer, so it may have arrived; a retry is still safe. */
+  sendUncertain?: boolean;
   replyTo?: { id: string; text: string; sender: string; e2ee?: unknown };
   /** Group messages: the sender's user id. */
   authorId?: string;
@@ -147,60 +133,24 @@ const Index = () => {
   const navigate = useNavigate();
   const preview = import.meta.env.DEV && location.pathname === "/preview";
   const accountId = useContext(AccountIdContext);
-  const [appLocked, setAppLocked] = useState(() => !!getAppLockConfig(accountId));
-  const [incomingShare, setIncomingShare] = useState<(SharedAttachments & { chatId: string }) | null>(null);
-  const reminders = useMessageReminders(preview ? null : accountId);
-  const [reminderView, setReminderView] = useState<ReminderView | null>(null);
-  const reminderOrigin = useRef<HTMLElement | null>(null);
-  const reminderNavigation = useRef(false);
-  const reminderSequence = useRef(0);
-  const [reminderJump, setReminderJump] = useState<{chatId: string; messageId: string; request: number} | null>(null);
-
-  const [quickReaction, setQuickReaction] = useState(() => readQuickReaction(accountId));
-  const updateQuickReaction = (value: QuickReactionPreference) => { setQuickReaction(value); saveQuickReaction(accountId, value); };
   const {fetch} = useAxios();
   const {toast} = useToast();
   const [busy, setBusy] = useState(false);
   const mutation = useRef(false);
   const generation = useRef(0);
   const refreshPending = useRef(false);
-  const reconcile = useRef<() => void>(() => {});
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const sendQueues = useRef(new Map<string, Promise<boolean>>());
-  const [outgoing, setOutgoing] = useState<OutgoingMessage[]>([]);
-  const beginOutgoing: BeginOutgoing = useCallback((chatId, text) => {
-    const id = crypto.randomUUID();
-    setOutgoing(prev => [...prev, { id, chatId, text, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), state: "sending" }]);
-    let settled = false;
-    return result => {
-      if (settled || !alive.current) return;
-      settled = true;
-      setOutgoing(prev => prev.map(m => m.id === id ? settleOutgoing(m, result) : m));
-      refreshPending.current = true;
-      reconcile.current();
-    };
-  }, []);
   const receiptSent = useRef<Record<string,string>>({});
   const visibleChat = useRef<string | null>(null);
   const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
   const eventStream = useRef<EventSource | null>(null);
   useEffect(() => {
     if (preview) return;
-    const base = API_BASE;
+    const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
     const stream = new EventSource(base + "/events?v=2", { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
   const [editProfile, setEditProfile] = useState(false);
-  const [quickOpen, setQuickOpen] = useState(false);
-  const quickOpenRef = useRef(false);
-  const quickOrigin = useRef<HTMLElement | null>(null);
-  const quickDestination = useRef(false);
-  const setQuickSwitcherOpen = (open: boolean) => {
-    quickOpenRef.current = open;
-    setQuickOpen(open);
-  };
   const [activePanel, setActivePanel] = useState<ActivePanel>(() => location.pathname === '/settings' ? 'settings' : location.pathname === '/profile' ? 'profile' : location.pathname === '/new-chat' ? 'new-chat' : 'chat');
   useEffect(()=>{
     if(preview)return;
@@ -208,9 +158,9 @@ const Index = () => {
     const check=async()=>{if(stopped)return;if(busy){queued=true;return;}busy=true;try{const session=await fetch("/auth/get-session");if(stopped||session.status!==200)return;const result=await fetch("/calls");if(stopped||result.status!==200)return;const incoming=result.data.find(c=>c.status==="ringing"&&c.callee===session.data.id);if(incoming)navigate("/call?"+new URLSearchParams({id:incoming.id}));}finally{busy=false;if(queued&&!stopped){queued=false;void check();}}};
     const stream = eventStream.current;
     if (!stream) return;
-    stream.addEventListener("change",check);stream.addEventListener("open",check);window.addEventListener("bliss:android-resume",check);
+    stream.addEventListener("change",check);stream.addEventListener("open",check);
     const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN)void check();},5000);
-    void check();return()=>{stopped=true;window.removeEventListener("bliss:android-resume",check);stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
+    void check();return()=>{stopped=true;stream.removeEventListener("change",check);stream.removeEventListener("open",check);window.clearInterval(timer);};
   },[preview,fetch,navigate]);
   useEffect(() => {
     // Protected already confirmed this account. Avoid a redundant session
@@ -249,24 +199,16 @@ const Index = () => {
     });
   };
 
-  const outbox=useOutbox({
-    owner:preview?null:accountId,
-    api:fetch,
-    paused:()=>mutation.current,
-    notify:(title,description)=>toast({title,description}),
-    sent:message=>{
-      setOutgoing(prev=>[...prev.filter(row=>row.id!==message.id),message]);
-      refreshPending.current=true;reconcile.current();
-    },
-  });
-  const rawMessages = selectedChat ? histories[selectedChat.id] || [] : [];
-  const pendingRows = selectedChat ? visibleOutgoing([...outgoing,...outbox.rows.filter(row=>!outgoing.some(sent=>sent.id===row.id))], selectedChat.id, new Set(rawMessages.map(m => m.id))) : [];
-  useEffect(() => {
-    setOutgoing(prev => {
-      const next = prev.filter(m => !m.serverId || !histories[m.chatId]?.some(row => row.id === m.serverId));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [histories, outgoing]);
+  const [outbox, setOutbox] = useState<Record<string, Message[]>>({});
+  const confirmedHistory = selectedChat ? histories[selectedChat.id] : undefined;
+  const pendingOutbox = selectedChat ? outbox[selectedChat.id] : undefined;
+  const rawMessages = useMemo(() => {
+    const confirmed = confirmedHistory || [];
+    if (!pendingOutbox?.length) return confirmed;
+    const seen = new Set(confirmed.map(m => m.clientId).filter(Boolean));
+    const waiting = pendingOutbox.filter(m => !seen.has(m.clientId));
+    return waiting.length ? [...confirmed, ...waiting] : confirmed;
+  }, [confirmedHistory, pendingOutbox]);
   const historyLoad = preview ? readyLoad : selectedChat ? historyLoads[selectedChat.id] ?? initialLoad : initialLoad;
   const expiring = rawMessages.some(m => m.expiresAt);
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
@@ -320,21 +262,19 @@ const Index = () => {
       if (status === 403 || status === 404) return { kind: "denied" };
       if (status !== 200 || !Array.isArray(data)) return { kind: "error" };
       const messages = await e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) }))) as Message[];
-      if (!preview && accountId) void indexDecryptedMessages(String(accountId), id, messages);
       return { kind: "ok", messages };
     } catch { return { kind: "error" }; }
-  }, [fetch, preview, accountId]);
+  }, [fetch]);
 
   const forgetHistory = useCallback((id: string) => {
     requests.current.cancel("history:" + id);
-    if (!preview && accountId) void removeChatFromSearchIndex(String(accountId), id);
     setHistories(prev=>{const next={...prev};delete next[id];return next});
     setHistoryLoads(prev=>{const next={...prev};delete next[id];return next});
     setHistoryStart(prev=>{const next={...prev};delete next[id];return next});
     if (expanded.current?.chatId === id) expanded.current = null;
     setSelectedChat(prev => prev?.id === id ? null : prev);
     if (visibleChat.current === id) toast({title:"You no longer have access to this conversation"});
-  }, [toast, preview, accountId]);
+  }, [toast]);
 
   const loadEarlier = async () => {
     if (!selectedChat || !messages.length) return;
@@ -359,46 +299,6 @@ const Index = () => {
       if (current?.[0]?.id !== before) return previous;
       return { ...previous, [id]: [...page, ...current] };
     });
-  };
-
-  // Search only the authorized conversation's existing paginated history.
-  // Bound the work per click; never request an arbitrary message by ID.
-  const findOlderReply = async (target: string) => {
-    if (!selectedChat || !messages.length || !/^\d+$/.test(target) || mutation.current) return false;
-    const id = selectedChat.id, version = generation.current;
-    let before = messages[0].id;
-    if (!/^\d+$/.test(before) || BigInt(target) >= BigInt(before) || historyStart[id] === before) return false;
-    const pages: Message[][] = [];
-    let found = false, exhausted = false;
-    for (let i = 0; i < 5; i++) {
-      const result = await fetchPage(id, before);
-      if (version !== generation.current || visibleChat.current !== id) return false;
-      if (result.kind === "denied") { forgetHistory(id); return false; }
-      if (result.kind !== "ok") break;
-      if (!result.messages.length) { exhausted = true; break; }
-      const oldest = result.messages[0].id;
-      if (BigInt(oldest) >= BigInt(before)) break;
-      pages.push(result.messages);
-      before = oldest;
-      found = result.messages.some(m => m.id === target);
-      exhausted = result.messages.length < PAGE_SIZE;
-      if (found || exhausted || BigInt(oldest) <= BigInt(target)) break;
-    }
-    if (pages.length) {
-      const previousOldest = expanded.current?.chatId === id ? expanded.current.oldest : before;
-      const oldest = BigInt(previousOldest) < BigInt(before) ? previousOldest : before;
-      expanded.current = { chatId: id, oldest };
-      if (exhausted) setHistoryStart(prev => ({ ...prev, [id]: before }));
-      setHistories(prev => {
-        const current = prev[id];
-        if (!current) return prev;
-        const byId = new Map(pages.flat().map(m => [m.id, m]));
-        for (const message of current) byId.set(message.id, message);
-        const merged = [...byId.values()].sort((a,b) => BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0);
-        return { ...prev, [id]: merged };
-      });
-    }
-    return found;
   };
 
   const refreshMessages = useCallback(async (id: string) => {
@@ -442,10 +342,10 @@ const Index = () => {
     const visible = oldest ? loaded.filter(message => BigInt(message.id) >= BigInt(oldest)) : loaded;
     setHistories(previous => ({ ...previous, [id]: visible }));
     updateLoad(() => readyLoad);
-    const incoming = data.filter(m=>!m.isOwn && !m.deleted).at(-1);
-    if(incoming && !document.hidden && visibleChat.current===id && BigInt(receiptSent.current[id] || "0") < BigInt(incoming.id)){
+    const incoming = data.filter(m=>!m.isOwn).at(-1);
+    if(incoming && !document.hidden && visibleChat.current===id && receiptSent.current[id]!==incoming.id){
       const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
-      if(ack.status===200 && current() && BigInt(incoming.id)>BigInt(receiptSent.current[id] || "0"))receiptSent.current[id]=incoming.id;
+      if(ack.status===200 && current())receiptSent.current[id]=incoming.id;
     }
   }, [fetch, fetchPage, forgetHistory]);
   // A recovery key was entered: older messages can now be decrypted.
@@ -466,7 +366,7 @@ const Index = () => {
         queued=false;
         await Promise.all([
           refreshChats(),
-          !document.hidden && visibleChat.current && !stopped && !mutation.current ? refreshMessages(visibleChat.current) : undefined,
+          !document.hidden && selectedChat && !stopped && !mutation.current ? refreshMessages(selectedChat.id) : undefined,
         ]);
       }while(queued&&!stopped&&!mutation.current);}
       finally{running=false;}
@@ -489,7 +389,7 @@ const Index = () => {
     const applyMessage=(d:MessageEvent2)=>{
       if(stopped)return;
       if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
-      const open=visibleChat.current===d.chat&&!document.hidden?d.chat:null;
+      const open=selectedChat&&d.chat===selectedChat.id&&!document.hidden?selectedChat.id:null;
       if(open){
         let applied=true;
         setHistories(prev=>{
@@ -504,8 +404,8 @@ const Index = () => {
           applied=false;return prev;
         });
         if(!applied){void tick();return;}
-        if(d.op==="new"&&d.message&&!d.message.isOwn&&!d.message.deleted&&visibleChat.current===open&&BigInt(receiptSent.current[open] || "0")<BigInt(d.id)){
-          void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200&&BigInt(d.id)>BigInt(receiptSent.current[open] || "0"))receiptSent.current[open]=d.id;});
+        if(d.op==="new"&&d.message&&!d.message.isOwn&&visibleChat.current===open&&receiptSent.current[open]!==d.id){
+          void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200)receiptSent.current[open]=d.id;});
         }
       }
       void refreshChats();
@@ -519,18 +419,15 @@ const Index = () => {
     stream.addEventListener("message",onMessage as EventListener);
     const visible=()=>{if(!document.hidden)void tick();};
     document.addEventListener("visibilitychange",visible);
-    // An OPEN SSE stream is not proof that a port-forward/proxy is flushing events.
-    // Keep a bounded foreground reconciliation path for receipts and system notices.
-    reconcile.current = () => { refreshPending.current=false; void tick(); };
-    const timer=window.setInterval(()=>{if(!running && !document.hidden && (visibleChat.current || stream.readyState!==EventSource.OPEN || refreshPending.current)){reconcile.current();}},5000);
+    const timer=window.setInterval(()=>{if(stream.readyState!==EventSource.OPEN || refreshPending.current){refreshPending.current=false;void tick();}},5000);
     void tick();
-    return()=>{stopped=true;reconcile.current=()=>{};stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+    return()=>{stopped=true;stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
   }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);
     try {return await fn();} catch {toast({title:"Request failed",variant:"destructive"});return false;}
-    finally {mutation.current=false;refreshPending.current=true;setBusy(false);reconcile.current();}
+    finally {mutation.current=false;refreshPending.current=true;setBusy(false);}
   };
   const requestFailed = () => {toast({title:"Unable to save changes",description:"Check your connection and try again.",variant:"destructive"});return false;};
   const createDirect = async (email:string,groupName?:string) => run(async()=>{
@@ -538,14 +435,6 @@ const Index = () => {
     if(status!==200){toast({title:groupName?"Check the group name and member emails":"Contact unavailable",description:"Check the registered email address.",variant:"destructive"});return false;}
     const rows=await refreshChats();const contact=rows?.find(c=>c.id===data.id);
     if(!contact)return requestFailed();handleContactSelect(contact);return true;
-  });
-  const openSelfChat = async () => run(async()=>{
-    const {status,data}=await fetch("/chats/self",{method:"POST"});
-    if(status!==200 || typeof data?.id!=="string")return requestFailed();
-    const rows=await refreshChats();
-    const chat=rows?.find(c=>c.id===data.id && c.self && c.encrypted && !c.group);
-    if(!chat)return requestFailed();
-    handleContactSelect(chat);return true;
   });
   const updateMessages = async (next: Message[]) => {
     if (!selectedChat) return false;
@@ -650,29 +539,77 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => {
-    const finish = beginOutgoing(id, text || (card?.type === "location" ? "Shared location" : "Shared contact"));
-    // Serialize sends per conversation, without making the composer read-only.
-    const send = async () => {
-      if (!alive.current) { finish({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return false; }
-      const post=async(force:boolean)=>{
-        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
-        if (!alive.current) return {status:0,data:{code:"ABORTED_BEFORE_SEND"}};
-        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
-      };
-      let res;
-      try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
-      catch{finish({status:400,data:{code:"E2EE_PREPARATION_FAILED"}});toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
-      finish(res);
-      if(res.status!==201){toast({title:res.status===0||res.status>=500?"Delivery not confirmed":"Message not sent", description:res.status===0||res.status>=500?"Check the chat before sending again.":undefined,variant:"destructive"});return false;}
-      return true;
+  // Sending is optimistic: the message shows at once as a pending bubble (clock),
+  // the composer is free for the next one, and the server confirms it, or it
+  // shows "Not sent" with a retry. Each message carries a clientId, so a retry
+  // after an uncertain send can never post it twice.
+  const patchOutbox = useCallback((chat: string, clientId: string, change: Partial<Message> | null) => setOutbox(prev => {
+    const list = prev[chat] || [];
+    const next = change ? list.map(m => m.clientId === clientId ? { ...m, ...change } : m) : list.filter(m => m.clientId !== clientId);
+    return { ...prev, [chat]: next };
+  }), []);
+  const deliver = async (chat: string, m: Message) => {
+    if (!m.clientId) return;
+    patchOutbox(chat, m.clientId, { status: 'pending', sendUncertain: undefined });
+    const post = async (force: boolean) => {
+      const env = await e2ee.encrypt(chat, { t: m.text, ...(m.card ? { c: m.card } : {}), ...(m.fx ? { x: m.fx } : {}) }, force);
+      return fetch("/chats/" + encodeURIComponent(chat) + "/messages", { method: "POST", timeout: 30000, data: {
+        ...(env ? { e2ee: env } : { text: m.text, ...(m.card ? { card: m.card } : {}), ...(m.fx ? { fx: m.fx } : {}) }),
+        ...(m.replyTo ? { replyId: m.replyTo.id } : {}), clientId: m.clientId } });
     };
-    const task = (sendQueues.current.get(id) ?? Promise.resolve(true)).then(send, send);
-    sendQueues.current.set(id, task);
-    const clean = () => { if (sendQueues.current.get(id) === task) sendQueues.current.delete(id); };
-    void task.then(clean, clean);
-    return task;
+    let res;
+    try { res = await post(false); if (res.status === 400 && ["E2EE_REQUIRED", "INVALID_ENVELOPE"].includes(res.data?.code)) res = await post(true); }
+    catch {
+      patchOutbox(chat, m.clientId, { status: 'failed' });
+      toast({ title: "Message not sent", description: "Couldn't encrypt it on this browser. Reload and try again.", variant: "destructive" });
+      return;
+    }
+    if (res.status !== 201 && res.status !== 200) {
+      // Status 0: no answer, so it may have arrived. Retrying is still safe.
+      patchOutbox(chat, m.clientId, { status: 'failed', sendUncertain: res.status === 0 || undefined });
+      return;
+    }
+    patchOutbox(chat, m.clientId, { status: 'sent' });
+    refreshPending.current = true;
+    void refreshMessages(chat);
+    void refreshChats();
   };
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => {
+    const clientId = crypto.randomUUID().replace(/-/g, "");
+    const now = new Date();
+    const local: Message = { id: "local-" + clientId, clientId, text, card, fx, replyTo, isOwn: true, status: 'pending',
+      timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), sentAt: Math.floor(now.getTime() / 1000) };
+    setOutbox(prev => ({ ...prev, [id]: [...(prev[id] || []), local] }));
+    void deliver(id, local);
+    return Promise.resolve(true);
+  };
+  const outboxRef = useRef(outbox);
+  outboxRef.current = outbox;
+  useEffect(() => {
+    const act = (e: Event) => {
+      const { chat, clientId, action } = (e as CustomEvent<{ chat?: string; clientId: string; action: "retry" | "discard" }>).detail;
+      const owner = chat || Object.keys(outboxRef.current).find(c => outboxRef.current[c]?.some(m => m.clientId === clientId));
+      const m = owner ? outboxRef.current[owner]?.find(x => x.clientId === clientId) : undefined;
+      if (!owner || !m || m.status !== 'failed') return;
+      if (action === "discard") patchOutbox(owner, clientId, null);
+      else void deliver(owner, m);
+    };
+    window.addEventListener(OUTBOX_EVENT, act);
+    return () => window.removeEventListener(OUTBOX_EVENT, act);
+  });
+  // Once the history holds the confirmed copy, the pending bubble is no longer needed.
+  useEffect(() => {
+    setOutbox(prev => {
+      let changed = false;
+      const next: Record<string, Message[]> = {};
+      for (const [chat, list] of Object.entries(prev)) {
+        const confirmed = new Set((histories[chat] || []).map(m => m.clientId).filter(Boolean));
+        next[chat] = list.filter(m => !(m.clientId && confirmed.has(m.clientId)));
+        if (next[chat].length !== list.length) changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [histories]);
   // Opens a chat by id (from Contact info); a just-created chat appears after a refresh.
   const pendingOpen = useRef<string | null>(null);
   // A completed call carries only a server-confirmed chat ID in local router
@@ -714,7 +651,6 @@ const Index = () => {
     if (c) selectConversation(c); else { pendingOpen.current = id; void refreshChats(); }
   };
   const selectConversation = (contact: Chat | null) => {
-    setReminderJump(null);
     callReturn.current = null;
     const previousId = expanded.current?.chatId;
     if (previousId && previousId !== contact?.id) {
@@ -738,168 +674,35 @@ const Index = () => {
       : [{...contact, unreadCount: 0}, ...prev]);
   };
 
-  const acceptNativeShare = (contact: Chat, content: NativeShareContent): string | undefined => {
-    const target = chats.find(c => c.id === contact.id && !c.blocked);
-    if (!target || preview || !accountId || appLocked || document.querySelector("[data-bliss-app-locked]")) return "This conversation is unavailable.";
-    if (mutation.current || document.querySelector("[data-bliss-switch-blocked]")) return "Finish the current action first.";
-    const existing = drafts.get(target.id);
-    const text = content.text.trim();
-    const combined = text ? [existing?.text, text].filter(Boolean).join("\n") : existing?.text ?? "";
-    if (text && new TextEncoder().encode(combined).length > 16000) return "This would exceed the message limit. Shorten the existing draft or choose another conversation.";
-    if (text) setDrafts(previous => {
-      const next = new Map(previous);
-      next.set(target.id, { ...previous.get(target.id), text: combined });
-      return next;
-    });
-    if (content.files.length) setIncomingShare({ chatId: target.id, id: crypto.randomUUID(), files: content.files });
-    handleContactSelect(target);
-  };
-  useEffect(() => {
-    if (incomingShare && (appLocked || activePanel !== "chat" || selectedChat?.id !== incomingShare.chatId)) setIncomingShare(null);
-  }, [incomingShare, appLocked, activePanel, selectedChat?.id]);
-
-  // Do not replace a modal, selection, recording, upload, download or pending
-  // destructive operation. The normal chat selection path still owns read receipts.
-  const openQuickSwitcher = (origin: HTMLElement | null) => {
-    if (activePanel !== "chat" || quickOpenRef.current || needsPreparation(chatLoad)) return false;
-    if (mutation.current || document.querySelector('[role="dialog"][data-state="open"],[role="menu"][data-state="open"],[role="alertdialog"][data-state="open"],[data-bliss-escape-layer],[data-bliss-switch-blocked]')) {
-      return false;
-    }
-    quickOrigin.current = origin;
-    quickDestination.current = false;
-    setQuickSwitcherOpen(true);
-    return true;
-  };
-  const openQuickFromButton = (origin: HTMLElement) => {
-    if (!openQuickSwitcher(origin)) {
-      origin.focus({ preventScroll: true });
-      toast({ title: "Finish or close the current action first" });
-    }
-  };
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if (!isQuickChatShortcut(event)) return;
-      if (openQuickSwitcher(document.activeElement instanceof HTMLElement ? document.activeElement : null)) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
-  });
-  const selectQuickChat = (id: string) => {
-    const chat = chats.find(item => item.id === id);
-    if (!chat || !quickOpenRef.current || mutation.current) return;
-    quickDestination.current = selectedChat?.id !== id;
-    handleContactSelect(chat);
-    setQuickSwitcherOpen(false);
-  };
-  const restoreQuickFocus = () => {
-    if (quickOpenRef.current || !alive.current) return;
-    const origin = quickOrigin.current;
-    const destination = quickDestination.current;
-    quickOrigin.current = null;
-    quickDestination.current = false;
-    // Do not focus a hidden sidebar (mobile) or an unmounted old composer.
-    // Focusing the new header does not bring up the phone keyboard.
-    if (!destination && origin?.isConnected && origin.getClientRects().length) {
-      origin.focus({ preventScroll: true });
-      return;
-    }
-    const header = document.querySelector<HTMLElement>("[data-bliss-chat-focus]");
-    const trigger = document.querySelector<HTMLElement>("[data-quick-chat-trigger]");
-    (header ?? trigger)?.focus({ preventScroll: true });
-  };
-
-  const showReminders = (origin: HTMLElement) => {
-    reminderOrigin.current = origin;
-    reminderNavigation.current = false;
-    setReminderView({kind:"list"});
-  };
-  const remindMessage = (messageId: string, origin: HTMLElement | null) => {
-    if (preview || !selectedChat || selectedChat.group || mutation.current) return;
-    const message = messages.find(m=>m.id===messageId);
-    if (!message || !reminderEligible(message)) return;
-    reminderOrigin.current = origin;
-    reminderNavigation.current = false;
-    setReminderView({kind:"edit",target:{chatId:selectedChat.id,messageId}});
-  };
-  const openReminderMessage = async (item: MessageReminder) => {
-    if (mutation.current || document.querySelector("[data-bliss-switch-blocked]")) return false;
-    const version = generation.current;
-    let chat = chats.find(c=>c.id===item.chatId);
-    if (!chat) chat = (await refreshChats())?.find(c=>c.id===item.chatId);
-    if (!alive.current || version!==generation.current || !chat || chat.group || mutation.current) return false;
-    reminderNavigation.current=true;
-    setEditProfile(false);
-    handleContactSelect(chat);
-    setReminderJump({chatId:chat.id,messageId:item.messageId,request:++reminderSequence.current});
-    return true;
-  };
-  const restoreReminderFocus = () => {
-    const origin = reminderOrigin.current;
-    const navigation = reminderNavigation.current;
-    reminderOrigin.current = null;
-    reminderNavigation.current = false;
-    requestAnimationFrame(()=>{
-      if (!alive.current) return;
-      if (!navigation && origin?.isConnected && origin.getClientRects().length) origin.focus({preventScroll:true});
-      else if (!navigation && document.querySelector<HTMLElement>("[data-reminder-trigger]")?.getClientRects().length) document.querySelector<HTMLElement>("[data-reminder-trigger]")?.focus({preventScroll:true});
-      else document.querySelector<HTMLElement>("[data-bliss-chat-focus]")?.focus({preventScroll:true});
-    });
-  };
   const alerts = useMessageAlerts(accountId, chats, visibleChat.current, handleContactSelect);
   const renderMainContent = () => {
     switch (activePanel) {
       case 'settings':
-        return <SettingsPanel quickReaction={quickReaction} onQuickReactionChange={updateQuickReaction} alerts={alerts} onBack={() => setActivePanel('chat')} onPanelChange={panel => {
+        return <SettingsPanel alerts={alerts} onBack={() => setActivePanel('chat')} onPanelChange={panel => {
           setEditProfile(panel === 'profile');
           setActivePanel(panel);
         }} />;
       case 'profile':
         return <ProfilePanel startEditing={editProfile} onBack={() => setActivePanel(editProfile ? 'settings' : 'chat')} />;
       case 'new-chat':
-        return <NewChatPanel preview={preview} onCreateDirect={createDirect} onOpenSelf={openSelfChat} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
+        return <NewChatPanel preview={preview} onCreateDirect={createDirect} busy={busy} onContactSelect={handleContactSelect} onBack={() => setActivePanel('chat')} />;
       default:
         return (
-          <ChatArea onQuickSwitch={openQuickFromButton} quickReaction={quickReaction} onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
+          <ChatArea onBack={() => selectConversation(null)} key={selectedChat?.id || "empty"} onOpenChat={openChatById} onSendCard={preview ? undefined : card => selectedChat ? sendTo(selectedChat.id, "", undefined, card) : false}
             selectedChat={chats.find(chat => chat.id === selectedChat?.id) ?? selectedChat}
-            appLocked={appLocked}
-            sharedAttachments={incomingShare?.chatId === selectedChat?.id ? incomingShare ?? undefined : undefined}
-            onSharedAttachmentsConsumed={id => setIncomingShare(previous => previous?.id === id ? null : previous)}
-            onRemind={preview ? undefined : remindMessage}
-            reminderJump={reminderJump?.chatId===selectedChat?.id ? reminderJump ?? undefined : undefined}
-            onReminderJumpHandled={request => setReminderJump(previous=>previous?.request===request?null:previous)}
             messages={messages}
-            outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
-            onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => void outbox.cancel(id)}
             chatLoad={chatLoad}
             historyLoad={historyLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onRetryHistory={() => { if (!preview && selectedChat && !mutation.current) void refreshMessages(selectedChat.id); }}
-            onFindOlderReply={preview ? undefined : findOlderReply}
             onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
             onDraftChange={updateDraft}
             onPatchMessage={(messageId, patch) => { const open = selectedChat?.id; if (open) setHistories(prev => ({...prev, [open]: (prev[open] || []).map(m => m.id === messageId ? {...m, ...patch} : m)})); }}
             onSendMessage={async (text, reply, fx) => {
-              if (!selectedChat || mutation.current) return false;
-              // The local row owns the text immediately. Do not wait for an ACK
-              // or history refresh before clearing the exact submitted draft.
-              const current = chats.find(chat=>chat.id===selectedChat.id) ?? selectedChat;
-              const durable = !preview && outbox.enabled && current.encrypted && !current.group && !current.self && !current.blocked;
-              let accepted:boolean;
-              if(durable){
-                accepted=await outbox.submit(current.id,text,reply?.id,fx);
-                if(!accepted)toast({title:"Could not queue message",description:"Secure storage or device keys are unavailable. Your draft has been kept.",variant:"destructive"});
-              }else if(!preview && (!navigator.onLine || outbox.rows.some(row=>row.chatId===current.id))){
-                toast({title:"Offline delivery unavailable",description:"Reconnect or resolve the existing queue. Your draft has been kept."});
-                return false;
-              }else{
-                const result = addMessage(text, reply, fx);
-                accepted = preview ? await result : true;
-              }
-              if (accepted) {
+              const sent = await addMessage(text, reply, fx);
+              if (sent && selectedChat) {
                 setDrafts(previous => {
                   if (previous.get(selectedChat.id) !== draft) return previous;
                   const next = new Map(previous);
@@ -907,7 +710,7 @@ const Index = () => {
                   return next;
                 });
               }
-              return accepted;
+              return sent;
             }}
             onMessagesChange={updateMessages}
             onDeleteSelection={deleteSelection} onDeleteMessage={deleteMessage}
@@ -928,48 +731,20 @@ const Index = () => {
     }
   };
 
-  useAndroidBack(10, () => {
-    // Do not abandon a mutation or an unresolved media action.
-    if (mutation.current || document.querySelector("[data-bliss-switch-blocked]")) return true;
-    if (activePanel !== "chat") {
-      if (activePanel === "profile" && editProfile) setActivePanel("settings");
-      else {
-        setActivePanel("chat");
-        if (location.pathname !== "/chat") navigate("/chat", { replace: true });
-      }
-      setEditProfile(false);
-      return true;
-    }
-    if (selectedChat) {
-      selectConversation(null);
-      return true;
-    }
-    return false; // top-level chat list: Android backgrounds the application
-  });
-
-  const keyboardViewport = useChatViewport();
-
   // Continue the same screen that covered the initial auth/JS preparation,
   // until the first chat list is decrypted or a failure needs user attention.
   if (!preview && activePanel === "chat" && needsPreparation(chatLoad)) return <GlobalLoader />;
 
   return (
-    <EmojiHistoryProvider account={accountId}>
-    <div data-bliss-chat-shell data-keyboard-open={keyboardViewport?.keyboardOpen ? true : undefined}
-      style={keyboardViewport ? { position: "fixed", top: keyboardViewport.top, left: 0, right: 0, height: keyboardViewport.height } : undefined}
-      className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background">
+    <div className="h-[100dvh] overflow-hidden bg-background">
       <EffectLayer />
-      {!preview && <NativeShareTray chats={chats} locked={appLocked} canReview={activePanel === "chat"} onAccept={acceptNativeShare} />}
-      <SidebarProvider className="!min-h-0 flex-1 overflow-hidden">
+      <SidebarProvider className="!min-h-0 h-full overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
             selectedChat={selectedChat}
             chatLoad={chatLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onChatSelect={handleContactSelect}
-            onQuickSwitch={openQuickFromButton}
-            onOpenReminders={preview ? undefined : showReminders}
-            remindersDue={reminders.dueCount}
             onChatPrefs={preview ? undefined : updatePrefs}
             onOpenStarred={preview ? undefined : (chatId, messageId) => {
               setEditProfile(false); setActivePanel('chat'); openChatById(chatId);
@@ -983,18 +758,12 @@ const Index = () => {
             activePanel={activePanel}
             onPanelChange={panel => { setEditProfile(false); setActivePanel(panel); }}
           />
-          <main data-bliss-conversation={selectedChat && activePanel === "chat" ? true : undefined} className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
+          <main className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
             {renderMainContent()}
           </main>
         </div>
       </SidebarProvider>
-      {!preview && <MessageReminders view={reminderView} onViewChange={setReminderView} controller={reminders}
-        chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
-      <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
-        load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
-      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={async () => { const result = await fetch("/auth/logout", { method: "POST" }); if (result.status !== 200 && result.status !== 401) return false; await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); return true; }} />}
     </div>
-    </EmojiHistoryProvider>
   );
 };
 
