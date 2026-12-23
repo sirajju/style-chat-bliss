@@ -723,23 +723,32 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val forwarding = MutableStateFlow("")
     val forwardStatus = forwarding.asStateFlow()
 
-    fun forward(original: List<Entry>, destination: Chat, reviewed: List<Member>) = runRequest {
+    fun forward(original: List<Entry>, destination: Chat, reviewed: List<Member>) =
+        forwardAll(original, listOf(destination), reviewed)
+
+    /** Forwards to several chats in one go, like WhatsApp's multi-select "Forward to" page. */
+    fun forwardAll(original: List<Entry>, destinations: List<Chat>, reviewed: List<Member> = emptyList()) = runRequest {
         val s = state.value
         val source = checkNotNull(s.selected)
+        require(destinations.size in 1..5)
         val rows = forwardRows(s.entries, original.map { it.id }.toSet())
         if (!sameSelection(original, rows)) throw MessagingError("Selection changed. Select messages again.")
-        val target = s.chats.singleOrNull {
-            it.id == destination.id && it.name == destination.name && it.group == destination.group &&
-                it.canReceiveForward(source)
-        } ?: throw MessagingError("Destination changed. Choose a chat again.")
+        val targets = destinations.map { destination ->
+            s.chats.singleOrNull {
+                it.id == destination.id && it.name == destination.name && it.group == destination.group &&
+                    it.canReceiveForward(source)
+            } ?: throw MessagingError("Destination changed. Choose a chat again.")
+        }
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         try {
-            forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows, reviewed) {
+            for (target in targets) forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows,
+                if (target.group) reviewed else emptyList()) {
                 forwarding.value = "Forwarding $it of ${rows.size} to ${target.name}"
             }
         } finally { forwarding.value = "" }
-        s.copy(notice = "Forwarded ${rows.size} to ${target.name}.")
+        // WhatsApp says nothing after a forward; new messages arrive through the live event stream.
+        state.value
     }
 
     fun jumpTo(id: String) = runRequest {

@@ -31,7 +31,7 @@ internal fun encodeEntry(row: Entry): JSONObject {
         .put("timestamp", row.timestamp).put("status", row.status).put("author", row.author)
         .put("authorId", row.authorId).put("media", row.media?.metadata()).put("fx", row.fx?.json())
         .put("reply", row.reply).put("starred", row.starred).put("edited", row.edited)
-        .put("pinned", row.pinned).put("encrypted", row.encrypted)
+        .put("pinned", row.pinned).put("encrypted", row.encrypted).put("forwarded", row.forwarded)
         .put("reactions", JSONArray(row.reactions.map {
             JSONObject().put("emoji", it.emoji).put("count", it.count).put("mine", it.mine)
         }))
@@ -43,6 +43,7 @@ internal fun decodeEntry(row: JSONObject) = Entry(
     media = row.optJSONObject("media")?.let { MediaInfo.parse(it) }, fx = parseFx(row.optJSONObject("fx")),
     reply = row.optString("reply").ifBlank { null }, starred = row.optBoolean("starred"),
     edited = row.optBoolean("edited"), pinned = row.optBoolean("pinned"), encrypted = row.optBoolean("encrypted"),
+    forwarded = row.optBoolean("forwarded"),
     reactions = row.optJSONArray("reactions")?.rows { Reaction(it.getString("emoji"), it.getInt("count"), it.getBoolean("mine")) }.orEmpty()
 )
 
