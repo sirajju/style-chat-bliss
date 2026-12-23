@@ -133,7 +133,6 @@ internal fun History(s: Screen, model: BlissModel) {
         stash = null
         if (save && validEdit(text) && text.trim() != original.text) model.changeMessage(chat, original, "edit", text)
     }
-    BackHandler(editing != null) { finishEdit(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -296,7 +295,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val reply = byId[draft.reply]?.takeUnless { it.deleted }
     LaunchedEffect(selecting, browsing) { exposed = null }
-    BackHandler { if (exposed != null) exposed = null else if (selecting) { picking = false; selected = emptySet() } else if (search != null) search = null else if (filter.isNotEmpty()) filter = "" else model.navigate(Page.Chats) }
+    BackHandler { if (editing != null) finishEdit(false) else if (exposed != null) exposed = null else if (selecting) { picking = false; selected = emptySet() } else if (search != null) search = null else if (filter.isNotEmpty()) filter = "" else model.navigate(Page.Chats) }
     if (selecting) {
         Row(Modifier.fillMaxWidth().background(webCard).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -558,25 +557,22 @@ internal fun History(s: Screen, model: BlissModel) {
             action = ""
             selected = emptySet()
         }
-        PanelDialog(12, 12, { action = "" }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(25.dp, 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PanelHeading("Delete ${selection.size} selected?", true, { action = "" })
-                Text("Delete for me removes these messages only from your account.",
-                    style = webText(14,22).webLine(), color = subtle)
-                OutlinedButton({ action = "" }, Modifier.fillMaxWidth(), border = BorderStroke(1.dp, edge),
-                    shape = RoundedCornerShape(6.dp)) { Text("Cancel") }
-                fun canDeleteForEveryone() = selection.all {
-                    it.own && !it.system && System.currentTimeMillis() / 1000 - it.timestamp < 60 * 3600
-                }
-                val destructive = ButtonDefaults.buttonColors(containerColor = Color(0xffef4444), contentColor = Color.White)
-                Button({ remove("me") }, Modifier.fillMaxWidth(), enabled = !s.busy, colors = destructive,
-                    shape = RoundedCornerShape(6.dp)) { Text("Delete for me") }
-                if (canDeleteForEveryone()) Button({ if (canDeleteForEveryone()) remove("everyone") },
-                    Modifier.fillMaxWidth(), enabled = !s.busy, colors = destructive,
-                    shape = RoundedCornerShape(6.dp)) { Text("Delete for everyone") }
-            }
+        // WhatsApp's delete dialog: a short question and stacked text actions, right-aligned.
+        fun canDeleteForEveryone() = selection.all {
+            it.own && !it.system && System.currentTimeMillis() / 1000 - it.timestamp < 60 * 3600
         }
+        val green = ButtonDefaults.textButtonColors(contentColor = Color(0xff00a884))
+        AlertDialog(onDismissRequest = { action = "" }, containerColor = colors.surface, shape = RoundedCornerShape(24.dp),
+            text = { Text(if (selection.size == 1) "Delete message?" else "Delete ${selection.size} messages?",
+                style = webText(16, 24), color = colors.onSurface) },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (canDeleteForEveryone()) TextButton({ if (canDeleteForEveryone()) remove("everyone") }, enabled = !s.busy,
+                        colors = green) { Text("Delete for everyone") }
+                    TextButton({ remove("me") }, enabled = !s.busy, colors = green) { Text("Delete for me") }
+                    TextButton({ action = "" }, colors = green) { Text("Cancel") }
+                }
+            })
     }
     if (action == "forward" && selection.isNotEmpty()) ForwardDialog(chat, selection, s, model) { sent ->
         action = ""
@@ -734,7 +730,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 effect = PlaybackEffect(fx ?: "popper", entry.text)
                                 wrapped = false
                             } else MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy || sending != null, palette, search.orEmpty(),
-                                selecting = selecting && sending == null, showActions = sending == null && !picking && selected.size == 1 && entry.id in selected && !entry.deleted && !entry.system,
+                                selecting = selecting && sending == null, showActions = sending == null && !picking && selected.size == 1 && action.isEmpty() && !menu && entry.id in selected && !entry.deleted && !entry.system,
                                 options = {
                                     MessageOptions(entry, chat, !s.busy && !selecting,
                                         ready && entry.readable && draft.file?.once != true, sec?.linked == true && entry.canForward,
@@ -1070,6 +1066,11 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author,
                             Modifier.clickable(enabled = !busy && entry.authorId.isNotBlank(), onClick = author).padding(bottom = 4.dp),
                             style = webType.labelMedium, color = emerald)
+                        if (entry.forwarded && !entry.deleted) Row(Modifier.padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(R.drawable.ic_forward, size = 13, color = LocalContentColor.current.copy(alpha = .6f))
+                            Text("Forwarded", Modifier.padding(start = 4.dp), style = webText(12, 16).copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                color = LocalContentColor.current.copy(alpha = .6f))
+                        }
                         if (entry.fx?.gift == true) Text(if (outgoing) "🎁 SENT AS A GIFT" else "🎁 GIFT", Modifier.padding(bottom = 3.dp),
                             style = webText(10, 14, FontWeight.Bold), letterSpacing = .6.sp, color = LocalContentColor.current.copy(alpha = .7f))
                         // WhatsApp's quote: a coloured bar, the author in colour, then the quoted text.
@@ -1111,7 +1112,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                     overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             }
                             val document = !overlay && !file.playable && !file.image && !file.video
-                            if (document) DocumentCard(file.name, file.size.toLong(), outgoing, !busy, save)
+                            if (document) DocumentCard(file.name, file.size.toLong(), outgoing, !busy, { if (selecting) toggle() else save() }, toggle)
                             if (!overlay && !document) {
                                 Text(android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.size.toLong()),
                                     style = MaterialTheme.typography.bodySmall)
@@ -1131,11 +1132,15 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 if (entry.pinned) append("📌 ")
                                 if (entry.starred) append("★ ")
                                 // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
-                                val sealed = !entry.readable && entry.media == null && entry.text.startsWith("Encrypted message")
+                                val sealed = entry.deleted || (!entry.readable && entry.media == null && entry.text.startsWith("Encrypted message"))
                                 if (sealed) {
                                     pushStyle(androidx.compose.ui.text.SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                                         color = (if (outgoing) Color(palette.muted) else subtle)))
-                                    append("🔒 Sent before this phone was linked")
+                                    append(when {
+                                        entry.deleted && outgoing -> "🚫 You deleted this message"
+                                        entry.deleted -> "🚫 This message was deleted"
+                                        else -> "🔒 Sent before this phone was linked"
+                                    })
                                     pop()
                                 }
                                 pushStyle(fxSpan(entry.fx?.style))
@@ -1351,8 +1356,9 @@ private fun ReactionChoice(emoji: String, entry: Entry, react: (String) -> Unit)
 }
 
 /** WhatsApp's document card: a coloured type badge, the name, its type and size, and a download button. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: Boolean, save: () -> Unit) {
+private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: Boolean, save: () -> Unit, hold: () -> Unit) {
     val ext = name.substringAfterLast('.', "").uppercase().take(4)
     val badge = when (ext) {
         "PDF" -> Color(0xffe53935); "DOC", "DOCX" -> Color(0xff1e88e5); "XLS", "XLSX", "CSV" -> Color(0xff43a047)
@@ -1361,7 +1367,7 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
     val context = LocalContext.current
     Row(Modifier.widthIn(min = 220.dp).clip(RoundedCornerShape(8.dp))
         .background(Color.Black.copy(alpha = if (outgoing) .16f else .22f))
-        .clickable(enabled = enabled, onClickLabel = "Save $name", onClick = save).padding(10.dp),
+        .combinedClickable(enabled = enabled, onClickLabel = "Save $name", onLongClick = hold, onClick = save).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(36.dp, 42.dp).background(badge, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
             Text(ext.ifEmpty { "FILE" }, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)

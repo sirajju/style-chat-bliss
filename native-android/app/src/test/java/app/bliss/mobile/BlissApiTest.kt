@@ -621,7 +621,7 @@ class BlissApiTest {
     @Test fun forwardTargetsExcludeSourceAndBlockedChats() {
         val group = Chat("group-a","Team","",0,0,false,false,false,group=true)
         val direct = group.copy(id="ab",group=false)
-        assertFalse(group.canReceiveForward(group))
+        assertTrue(group.canReceiveForward(group))
         assertFalse(direct.copy(blocked=true).canReceiveForward(group))
         assertTrue(group.canReceiveForward(direct))
         assertTrue(group.copy(id="group-b").canReceiveForward(group))

@@ -388,43 +388,95 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
         }
         return
     }
-    PanelDialog(0, 16, { close(false) }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(25.dp, 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            PanelHeading("Forward message", true, { close(false) }, centered = true)
-            if (changed) Text("Selection changed. Select messages again.", color = MaterialTheme.colorScheme.error)
-            else QuotePreview(if (original.size == 1) original.first().text.ifBlank { original.first().media?.name.orEmpty() }
-                else "${original.size} messages", Modifier.fillMaxWidth())
-            WebInput(query, "Search conversations", Modifier.fillMaxWidth(), icon = R.drawable.ic_search, height = 40, font = 16) {
-                query = it
-                targetId = ""
+    // WhatsApp's "Forward to" page: full screen, chats with round checks, the picked names and a send button at the bottom.
+    var picked by remember { mutableStateOf(listOf<String>()) }
+    var searching by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val raw = remember(view) { androidx.core.view.ViewCompat.getRootWindowInsets(view)
+        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    val bars = with(density) {
+        maxOf(WindowInsets.statusBars.getTop(this), raw?.top ?: 0).toDp() to
+            maxOf(WindowInsets.navigationBars.getBottom(this), raw?.bottom ?: 0).toDp()
+    }
+    val green = Color(0xff00a884)
+    Dialog({ close(false) }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        FullScreenWindow()
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(top = bars.first)
+                .height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tool(R.drawable.ic_arrowleft, "Back", true, 22, 48, MaterialTheme.colorScheme.onSurface) {
+                    if (searching) { searching = false; query = "" } else close(false)
+                }
+                if (searching) androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(start = 8.dp),
+                    singleLine = true, textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(green), decorationBox = { field ->
+                        if (query.isEmpty()) Text("Search…", style = webType.bodyLarge, color = subtle)
+                        field()
+                    })
+                else {
+                    Text("Forward to…", Modifier.weight(1f).padding(start = 8.dp), style = webType.titleMedium)
+                    Tool(R.drawable.ic_search, "Search", true, 20, 48, MaterialTheme.colorScheme.onSurface) { searching = true }
+                }
             }
-            if (targets.isEmpty()) Text("No matching chats or groups.", style = webType.bodyMedium, color = subtle)
-            LazyColumn(Modifier.heightIn(max = 256.dp)) {
+            if (changed) Text("Selection changed. Select messages again.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+            LazyColumn(Modifier.weight(1f)) {
+                item {
+                    Text("Recent chats", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp),
+                        style = webType.labelMedium, color = subtle)
+                }
+                if (targets.isEmpty()) item {
+                    Text("No chats found", Modifier.padding(20.dp), style = webType.bodyMedium, color = subtle)
+                }
                 items(targets, key = { it.id }) { other ->
-                    val chosen = other.id == targetId
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(if (chosen) selectedBg else Color.Transparent)
-                        .clickable(enabled = !changed && !s.busy) {
-                            targetId = other.id
-                            if (other.group) reviewing = other
-                        }.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(40.dp).background(actionBrush, CircleShape), contentAlignment = Alignment.Center) {
-                            Text(initials(other.name), color = Color.White, style = webType.titleMedium)
+                    val chosen = other.id in picked
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !changed && !s.busy) {
+                        if (other.group) { targetId = other.id; reviewing = other }
+                        else picked = if (chosen) picked - other.id else if (picked.size < 5) picked + other.id else picked
+                    }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            Avatar(model, other.name, other.avatar, 48)
+                            if (chosen) Box(Modifier.align(Alignment.BottomEnd).size(20.dp)
+                                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape).background(green, CircleShape),
+                                contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_check, size = 12, color = Color.White) }
                         }
-                        Text(other.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium)
-                        Glyph(if (chosen) R.drawable.ic_check else R.drawable.ic_forward, size = 16, color = emerald)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(if (other.self) "${other.name} (You)" else other.name, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, style = webType.bodyLarge)
+                        }
+                        Box(Modifier.size(22.dp).then(if (chosen) Modifier.background(green, CircleShape)
+                            else Modifier.border(2.dp, subtle, CircleShape)), contentAlignment = Alignment.Center) {
+                            if (chosen) Glyph(R.drawable.ic_check, size = 14, color = Color.White)
+                        }
                     }
                 }
             }
-            if (target != null && !target.group) Button({
-                model.forward(original, target, emptyList())
-                close(true)
-            }, Modifier.fillMaxWidth(), enabled = !changed && !s.busy, shape = RoundedCornerShape(6.dp)) {
-                Text("Forward to " + target.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            androidx.compose.animation.AnimatedVisibility(picked.isNotEmpty(),
+                enter = androidx.compose.animation.slideInVertically { it }, exit = androidx.compose.animation.slideOutVertically { it }) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                    .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 16.dp + bars.second),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(picked.mapNotNull { id -> s.chats.find { it.id == id }?.name }.joinToString(", "), Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodyMedium)
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(green)
+                        .clickable(enabled = !changed && !s.busy, onClickLabel = "Send") {
+                            model.forwardAll(original, picked.mapNotNull { id -> s.chats.find { it.id == id } })
+                            close(true)
+                        }, contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_send, size = 22, color = Color.White) }
+                }
             }
         }
+    }
+}
+
+/** Inside a Dialog: lets its window cover the whole screen, behind the status and navigation bars, so pages pad themselves. */
+@Composable
+internal fun FullScreenWindow() {
+    val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+    SideEffect {
+        window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        window?.setDimAmount(0f)
     }
 }
 

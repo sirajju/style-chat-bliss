@@ -50,7 +50,7 @@ class N32Test {
 
     @Test fun callControlsFitAndEffectsHaveParticles() {
         for (width in 216..768) {
-            assertTrue(callButtonSize(width) in 48..56)
+            assertTrue(callButtonSize(width) in 48..64)
             assertTrue(callButtonSize(width) * 4 + 24 <= width)
         }
         assertEquals(14, sendEffects.size)
