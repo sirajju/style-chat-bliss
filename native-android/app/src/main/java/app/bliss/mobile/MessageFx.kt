@@ -13,6 +13,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,19 +58,21 @@ internal val sendEffects = linkedMapOf(
     "emoji" to "😂 Emoji rain",
 )
 
-data class MessageFx(val style: String? = null, val effect: String? = null) {
+data class MessageFx(val style: String? = null, val effect: String? = null, val gift: Boolean = false) {
     init {
         require(style == null || style in textStyles)
         require(effect == null || effect in sendEffects)
     }
-    val label get() = listOfNotNull(textStyles[style], sendEffects[effect]).joinToString(" · ")
-    fun json(): JSONObject = JSONObject().put("s", style).put("e", effect)
+    val label get() = listOfNotNull("🎁 Gift".takeIf { gift }, textStyles[style], sendEffects[effect]).joinToString(" · ")
+    fun json(): JSONObject = JSONObject().put("s", style).put("e", effect).apply { if (gift) put("g", true) }
+    val empty get() = style == null && effect == null && !gift
 }
 
 internal fun parseFx(data: JSONObject?): MessageFx? {
     val style = data?.optString("s")?.takeIf { it in textStyles }
     val effect = data?.optString("e")?.takeIf { it in sendEffects }
-    return if (style == null && effect == null) null else MessageFx(style, effect)
+    val gift = data?.optBoolean("g") == true
+    return if (style == null && effect == null && !gift) null else MessageFx(style, effect, gift)
 }
 
 @Composable
@@ -105,6 +109,21 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, preview: (String) -> U
     DropdownMenu(true, close, Modifier.width(352.dp).heightIn(max = 480.dp), shape = RoundedCornerShape(16.dp),
         containerColor = webCard, border = BorderStroke(1.dp, edge)) {
         Column(Modifier.padding(horizontal = 12.dp)) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val gift = value?.gift == true
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp))
+                .border(1.dp, if (gift) Color(0xfffb7185) else edge, RoundedCornerShape(12.dp))
+                .background(if (gift) Color(0xfffb7185).copy(alpha = .12f) else Color.Transparent)
+                .clickable(onClickLabel = "Send as a gift") { change(MessageFx(value?.style, value?.effect, !gift).takeUnless { it.empty }) }
+                .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(Brush.linearGradient(listOf(Color(0xfffcd34d), Color(0xfff472b6), Color(0xff8b5cf6))), CircleShape),
+                    contentAlignment = Alignment.Center) { Text("🎁", fontSize = 20.sp) }
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text("Send as a gift", style = webType.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text("It arrives wrapped; they tap to unwrap it.", style = webType.bodySmall, color = subtle)
+                }
+                androidx.compose.material3.Switch(gift, { change(MessageFx(value?.style, value?.effect, it).takeUnless { f -> f.empty }) })
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("TEXT STYLE", Modifier.weight(1f), style = webType.labelMedium, color = subtle)
                 if (value != null) TextButton({ change(null) }) { Text("Clear") }
@@ -124,8 +143,8 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, preview: (String) -> U
                                     .border(1.dp, if (active) emerald else Color.Transparent, shape)
                                     .clickable {
                                         val next = id.takeUnless { styles && active }
-                                        val fx = if (styles) MessageFx(next, value?.effect) else MessageFx(value?.style, next)
-                                        change(fx.takeIf { it.style != null || it.effect != null })
+                                        val fx = if (styles) MessageFx(next, value?.effect, value?.gift == true) else MessageFx(value?.style, next, value?.gift == true)
+                                        change(fx.takeUnless { it.empty })
                                         if (!styles) preview(id)
                                     }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     if (styles) Text("Aa", style = webType.bodyLarge.merge(fxSpan(id)))
@@ -138,7 +157,15 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, preview: (String) -> U
                     }
                 }
             }
-            Text("Tap an effect to preview. Tap ✨ to replay.", Modifier.padding(vertical = 8.dp), color = subtle, style = webType.bodySmall)
+            var auto by remember { mutableStateOf(EffectHistory.auto(context)) }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f))
+                .clickable { auto = !auto; EffectHistory.setAuto(context, auto) }.padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Play effects automatically", Modifier.weight(1f), style = webType.bodySmall, fontWeight = FontWeight.Medium)
+                androidx.compose.material3.Switch(auto, { auto = it; EffectHistory.setAuto(context, it) })
+            }
+            Text("Tap an effect to preview. Tap ✨ on a message to replay it.", Modifier.padding(vertical = 8.dp), color = subtle, style = webType.bodySmall)
         }
     }
 }
@@ -285,6 +312,14 @@ internal fun EffectLayer(effect: PlaybackEffect, done: () -> Unit) = key(effect)
 /** Effects already played on this phone, so reopening a chat doesn't replay them. */
 internal object EffectHistory {
     private const val KEY = "played"
+    private fun prefs(context: android.content.Context) = context.getSharedPreferences("bliss-effects", android.content.Context.MODE_PRIVATE)
+    fun auto(context: android.content.Context) = prefs(context).getBoolean("auto", true)
+    fun setAuto(context: android.content.Context, on: Boolean) = prefs(context).edit().putBoolean("auto", on).apply()
+    fun giftOpened(context: android.content.Context, id: String) = id in prefs(context).getString("gifts", "").orEmpty().split('\n')
+    @Synchronized fun openGift(context: android.content.Context, id: String) {
+        val list = prefs(context).getString("gifts", "").orEmpty().split('\n').filter { it.isNotEmpty() && it != id }
+        prefs(context).edit().putString("gifts", (list + id).takeLast(800).joinToString("\n")).apply()
+    }
     @Synchronized fun first(context: android.content.Context, id: String): Boolean {
         val prefs = context.getSharedPreferences("bliss-effects", android.content.Context.MODE_PRIVATE)
         val seen = prefs.getString(KEY, "").orEmpty().split('\n').filter { it.isNotEmpty() }

@@ -5,6 +5,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
@@ -682,12 +686,22 @@ internal fun History(s: Screen, model: BlissModel) {
                             // Like the web: an effect plays once, the first time it's seen on this phone.
                             // Your own messages play when sent (the pending bubble), not again on reopening.
                             val pendingOwn = entry.id.startsWith("local") || s.bubbleKeys.containsKey(entry.id)
-                            if (sending == null && fx != null && !browsing && (!entry.own || pendingOwn)) LaunchedEffect(entry.id) {
+                            val giftKey = chat.id + ":" + entry.id
+                            var wrapped by remember(entry.id) { mutableStateOf(entry.fx?.gift == true && !entry.own && !EffectHistory.giftOpened(context, giftKey)) }
+                            if (sending == null && fx != null && !browsing && !wrapped && EffectHistory.auto(context) && (!entry.own || pendingOwn)) LaunchedEffect(entry.id) {
                                 val key = chat.id + ":" + (s.bubbleKeys[entry.id] ?: entry.id)
                                 if (played.add(key) && EffectHistory.first(context, key)) effect = PlaybackEffect(fx, entry.text)
                             }
                             var menuOpen by remember(entry.id) { mutableStateOf(false) }
-                            MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy || sending != null, palette, search.orEmpty(),
+                            if (wrapped) WrappedGift(entry) {
+                                EffectHistory.openGift(context, giftKey)
+                                val key = chat.id + ":" + entry.id
+                                played.add(key)
+                                EffectHistory.first(context, key)
+                                // Opening is the gift's moment: its effect (or a party popper) always plays now.
+                                effect = PlaybackEffect(fx ?: "popper", entry.text)
+                                wrapped = false
+                            } else MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy || sending != null, palette, search.orEmpty(),
                                 selecting = selecting && sending == null, showActions = sending == null && !selecting && exposed == entry.id && !entry.deleted && !entry.system,
                                 options = {
                                     MessageOptions(entry, chat, !s.busy && !selecting,
@@ -887,7 +901,6 @@ internal fun History(s: Screen, model: BlissModel) {
                                         if (draft.fx != null) Color(0xffd97706) else subtle) { fxOpen = true }
                                     if (fxOpen) FxMenu(draft.fx, { fxOpen = false }, preview = { id ->
                                         effect = PlaybackEffect(id, draft.text)
-                                        fxOpen = false
                                     }) { next -> model.styleDraft(chat.id, next) }
                                 }
                                 if (expressions) Box(Modifier.size(28.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Keyboard") {
@@ -1000,6 +1013,8 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author,
                             Modifier.clickable(enabled = !busy && entry.authorId.isNotBlank(), onClick = author).padding(bottom = 4.dp),
                             style = webType.labelMedium, color = emerald)
+                        if (entry.fx?.gift == true) Text(if (outgoing) "🎁 SENT AS A GIFT" else "🎁 GIFT", Modifier.padding(bottom = 3.dp),
+                            style = webText(10, 14, FontWeight.Bold), letterSpacing = .6.sp, color = LocalContentColor.current.copy(alpha = .7f))
                         if (quoted != null) Text(quoted, Modifier.clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)
                             .background(LocalContentColor.current.copy(alpha = 0.09f),
                             RoundedCornerShape(6.dp)).padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -1173,4 +1188,41 @@ internal fun jumboEmoji(text: String): Int {
         start = end; end = it.next()
     }
     return count
+}
+
+/** A gift from someone else, still wrapped: tap to unwrap it, like the web. */
+@Composable
+private fun WrappedGift(entry: Entry, unwrap: () -> Unit) {
+    var opening by remember { mutableStateOf(false) }
+    val idle = androidx.compose.animation.core.rememberInfiniteTransition(label = "gift")
+    val tilt by idle.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)), label = "tilt")
+    val open = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(opening) {
+        if (opening) { open.animateTo(1f, androidx.compose.animation.core.tween(650)); unwrap() }
+    }
+    // Idle: a short wiggle every 2.4 s. Opening: squash, then grow and fade out.
+    val wiggle = if (tilt >= .7f) (kotlin.math.sin(((tilt - .7f) / .3f * 6f * Math.PI).toDouble()) * 8.0 * ((1f - tilt) / .3f)).toFloat() else 0f
+    val p = open.value
+    val scale = if (p < .3f) 1f - p / .3f * .15f else .85f + (p - .3f) / .7f * 1.35f
+    val time = remember(entry.timestamp) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(entry.timestamp * 1000)) }
+    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 13.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.width(224.dp).clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(Color(0x8c92400e), Color(0x8c831843), Color(0x8c4c1d95))))
+            .border(1.dp, edge, RoundedCornerShape(14.dp))
+            .clickable(enabled = !opening, onClickLabel = "Unwrap gift") { opening = true }
+            .semantics { contentDescription = "Gift message. Tap to unwrap" }
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 22.dp)) {
+            Box(Modifier.align(Alignment.Center).width(16.dp).height(140.dp).background(Color(0x73f43f5e)))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("🎁", fontSize = 56.sp, modifier = Modifier.graphicsLayer {
+                    rotationZ = if (opening) (if (p < .55f) -6f + p / .55f * 14f else 8f * (1 - p)) else wiggle
+                    scaleX = scale; scaleY = scale; alpha = if (p > .6f) 1f - (p - .6f) / .4f else 1f
+                })
+                Text(if (opening) "Unwrapping…" else "You got a gift!", style = webType.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("Tap to unwrap", style = webType.bodySmall, color = Color.White.copy(alpha = .75f))
+            }
+            Text(time, Modifier.align(Alignment.BottomEnd).offset(y = 16.dp), style = webText(11, 14), color = Color.White.copy(alpha = .7f))
+        }
+    }
 }
