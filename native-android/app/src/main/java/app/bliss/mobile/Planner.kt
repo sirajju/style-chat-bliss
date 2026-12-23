@@ -71,11 +71,9 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
     val offline by model.deliveryOffline.collectAsStateWithLifecycle()
     var reminder by remember { mutableStateOf<Reminder?>(null) }
     var schedule by remember { mutableStateOf<Scheduled?>(null) }
-    var report by remember { mutableStateOf<Report?>(null) }
     val title = when (panel) {
         "timer" -> "Disappearing messages"
         "outbox" -> "Outbox"
-        "reports" -> "Group reports"
         "scheduled" -> "Scheduled messages"
         else -> "Reminders"
     }
@@ -86,13 +84,6 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
     }
     schedule?.let { item ->
         TimeChoice("Reschedule message", { schedule = null }) { model.changeSchedule(item, it); schedule = null }
-        return
-    }
-    report?.let { item ->
-        AlertDialog(onDismissRequest = { report = null }, title = { Text("Remove for everyone?") },
-            text = { Text(item.text, maxLines = 5, overflow = TextOverflow.Ellipsis) },
-            confirmButton = { TextButton({ model.moderate(item, true); report = null }, enabled = !s.busy) { Text("Remove") } },
-            dismissButton = { TextButton({ report = null }) { Text("Cancel") } })
         return
     }
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
@@ -146,20 +137,6 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
                         HorizontalDivider()
                     }
                 }
-                "reports" -> {
-                    val reports = s.reports.orEmpty()
-                    item { Text(if (reports.isEmpty()) "No reports to review." else
-                        "Encrypted excerpts are supplied by the reporter. Verify the context before removing a message.") }
-                    items(reports, key = { it.id }) { item ->
-                        Text("${item.author} · ${item.reason}", style = MaterialTheme.typography.titleSmall)
-                        Text(item.text)
-                        Row {
-                            TextButton({ model.moderate(item, false) }, enabled = !s.busy) { Text("Dismiss") }
-                            TextButton({ report = item }, enabled = !s.busy) { Text("Remove message") }
-                        }
-                        HorizontalDivider()
-                    }
-                }
                 else -> {
                     item { Text(if (reminders.isEmpty()) "Select a message and tap Remind me." else
                         "Due reminders appear in Bliss while the app is open.") }
@@ -202,15 +179,8 @@ internal fun DeliveryBar(s: Screen, model: BlissModel) {
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
 }
 
-internal fun chatTime(seconds: Long): String {
-    val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
-    val today = java.time.LocalDate.now()
-    return when (date.toLocalDate()) {
-        today -> date.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-        today.minusDays(1) -> "Yesterday"
-        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
-    }
-}
+internal fun chatTime(seconds: Long): String = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
 internal fun messageDay(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -218,6 +188,6 @@ internal fun messageDay(seconds: Long): String {
     return when (date) {
         today -> "Today"
         today.minusDays(1) -> "Yesterday"
-        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
     }
 }

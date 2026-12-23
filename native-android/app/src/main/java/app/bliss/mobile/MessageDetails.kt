@@ -33,7 +33,7 @@ internal fun detailsFrom(data: JSONObject) = MessageDetails(data.getLong("sentAt
             it.optLong("readAt").takeIf { time -> read && time > 0 })
     })
 
-internal val Entry.canForward get() = readable && !deleted && !system && expires == 0L &&
+internal val Entry.canForward get() = readable && !deleted && !system && !viewOnce && expires == 0L &&
     card == null && once == null && media?.once != true && (media != null || text.isNotBlank())
 
 internal fun forwardRows(entries: List<Entry>, ids: Set<String>): List<Entry> {
@@ -43,7 +43,8 @@ internal fun forwardRows(entries: List<Entry>, ids: Set<String>): List<Entry> {
     return rows
 }
 
-internal fun Chat.canReceiveForward(source: Chat) = id != source.id && !blocked
+// Like WhatsApp, the chat you are in is a valid target too.
+internal fun Chat.canReceiveForward(source: Chat) = !blocked
 
 internal fun sameSelection(original: List<Entry>, current: List<Entry>) =
     original.size == current.size && original.indices.all { i ->
@@ -82,7 +83,7 @@ internal fun forwardBatch(service: BlissApi, owner: String, me: Identity, approv
                 info to service.upload(target, bytes)
             }
             val latest = if (upload == null) directory else recipients()
-            val envelope = latest.encrypt(me, approved, row.text, upload?.first)
+            val envelope = latest.encrypt(me, approved, row.text, upload?.first, forwarded = true)
             submitting = true
             service.send(target, envelope, null, upload?.second, upload?.first)
             confirmed++

@@ -75,3 +75,34 @@ func TestStickerReactions(t *testing.T) {
 	request(t, s, "PUT", path, "a", `{"emoji":""}`, 200)
 	request(t, s, "GET", "/reaction-stickers/"+key, "b", "", 404)
 }
+
+func TestIdempotentSend(t *testing.T) {
+	s := fixture(t)
+	body := `{"text":"only once","clientId":"c-0123456789abcdef"}`
+	first := request(t, s, "POST", "/chats/ab/messages", "a", body, 201)
+	again := request(t, s, "POST", "/chats/ab/messages", "a", body, 200)
+	var a, b map[string]any
+	json.Unmarshal(first.Body.Bytes(), &a)
+	json.Unmarshal(again.Body.Bytes(), &b)
+	if a["id"] != b["id"] || b["duplicate"] != true || a["clientId"] != "c-0123456789abcdef" {
+		t.Fatalf("retry: %v then %v", a, b)
+	}
+	n := 0
+	for _, m := range listFor(t, s, "b") {
+		if m["text"] == "only once" {
+			n++
+			if m["clientId"] != nil {
+				t.Fatalf("recipient sees clientId: %v", m)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("stored %d copies", n)
+	}
+	if m := listFor(t, s, "a")[a["id"].(string)]; m["clientId"] != "c-0123456789abcdef" {
+		t.Fatalf("sender listing: %v", m)
+	}
+	// The same clientId from another sender is a different message.
+	request(t, s, "POST", "/chats/ab/messages", "b", body, 201)
+	request(t, s, "POST", "/chats/ab/messages", "a", `{"text":"x","clientId":"bad id!"}`, 400)
+}

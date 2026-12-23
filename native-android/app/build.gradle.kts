@@ -25,10 +25,20 @@ android {
             resValue("string", "project_id", project["project_id"] as String)
             resValue("string", "gcm_defaultSenderId", project["project_number"] as String)
         }
+        // Optional: -PblissIdSuffix=.ux installs a side-by-side copy (separate data and device key).
+        (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.23-n23"
+        versionCode = 33
+        versionName = "0.33-n33"
+    }
+    buildTypes {
+        // Optimised, non-debuggable build: debuggable apps run interpreted, which made Compose lag.
+        // Signed with the local debug key so it installs over the debug copy and keeps its data.
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

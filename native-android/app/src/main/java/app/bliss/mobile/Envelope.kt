@@ -114,11 +114,14 @@ internal object Envelope {
             e.getString("iv"), e.getString("ct"), wraps).joinToString("|").toByteArray()
     }
 
-    fun encrypt(chat: String, me: Identity, recipients: List<Device>, text: String, media: MediaInfo? = null, card: MessageCard? = null): JSONObject {
+    fun encrypt(chat: String, me: Identity, recipients: List<Device>, text: String, media: MediaInfo? = null, card: MessageCard? = null, fx: MessageFx? = null,
+                forwarded: Boolean = false): JSONObject {
         require(media == null || card == null)
         val payload = JSONObject().put("t", text).apply {
             if (media != null) put("f", media.metadata())
             if (card != null) put("c", card.json())
+            if (fx != null && media == null && card == null) put("x", fx.json())
+            if (forwarded) put("fw", true)
         }
         return encryptPayload(chat, me, recipients, payload)
     }

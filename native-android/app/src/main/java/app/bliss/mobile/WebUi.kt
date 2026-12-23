@@ -23,6 +23,7 @@ import app.bliss.prototype.design.BlissTokens
 
 internal val night: Boolean @Composable get() = MaterialTheme.colorScheme.surface.luminance() < .5f
 internal val sidebar: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.sidebarBackground else BlissTokens.LightColors.sidebarBackground)
+internal val webPopover: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.popover else BlissTokens.LightColors.popover)
 internal val webCard: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.card else BlissTokens.LightColors.card)
 internal val teal: Color @Composable get() = Color(if (night) 0xff5eead4 else 0xff0f766e)
 internal val emerald: Color @Composable get() = Color(if (night) 0xff34d399 else 0xff059669)
@@ -34,6 +35,12 @@ internal val actionBrush get() = Brush.horizontalGradient(listOf(Color(0xff10b98
 
 internal fun webText(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontSize = size.sp, lineHeight = height.sp, fontWeight = weight, letterSpacing = 0.sp)
+// CSS keeps the entire line box, including the leading on single-line text.
+internal fun TextStyle.webLine() = copy(lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+    androidx.compose.ui.text.style.LineHeightStyle.Trim.None
+))
+
 internal val webType = Typography(
     bodySmall = webText(12,16), bodyMedium = webText(14,20), bodyLarge = webText(16,24),
     titleSmall = webText(14,20,FontWeight.SemiBold), titleMedium = webText(16,24,FontWeight.SemiBold),
@@ -100,7 +107,7 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
             Spacer(Modifier.width(12.dp))
         }
         val style = webText(font, if (font == 16) 24 else 20)
-        BasicTextField(value, change, Modifier.weight(1f).padding(vertical = 10.dp), enabled = enabled,
+        BasicTextField(value, change, Modifier.weight(1f).padding(vertical = if (height == 40) 8.dp else 10.dp), enabled = enabled,
             singleLine = true, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(keyboardType = type,
                 imeAction = if (search != null) ImeAction.Search else ImeAction.Default),
@@ -125,4 +132,37 @@ internal fun ActionButton(text: String, enabled: Boolean, action: () -> Unit) {
         .clickable(enabled = enabled, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
         Text(text, color = Color.White, style = webType.labelLarge)
     }
+}
+
+// Keep the launching screen mounted so closing a sheet restores its scroll position.
+@Composable
+internal fun PanelDialog(inset: Int, radius: Int, close: () -> Unit, maxWidthDp: Int = 512, content: @Composable () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.imePadding().padding(horizontal = inset.dp)) {
+            Surface(Modifier.widthIn(max = maxWidthDp.dp).fillMaxWidth().heightIn(max = maxHeight * .9f),
+                shape = RoundedCornerShape(radius.dp), color = MaterialTheme.colorScheme.background,
+                border = BorderStroke(1.dp, edge)) { content() }
+        }
+    }
+}
+
+@Composable
+internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, centered: Boolean = false) {
+    Box(Modifier.fillMaxWidth()) {
+        Text(title, Modifier.align(if (centered) Alignment.Center else Alignment.CenterStart)
+            .padding(start = if (centered) 24.dp else 0.dp, end = 24.dp),
+            style = webText(18, 20, FontWeight.Bold).webLine(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Tool(R.drawable.ic_x, "Close", enabled, 16, 32, modifier = Modifier.align(Alignment.CenterEnd)
+            .offset(x = 8.dp), click = close)
+    }
+}
+
+@Composable
+internal fun ActionMenu(close: () -> Unit, width: Int, radius: Int, above: Boolean = false,
+                        content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(true, close, Modifier.width(width.dp),
+        offset = DpOffset(0.dp, if (above) 8.dp else 4.dp),
+        shape = RoundedCornerShape(radius.dp), containerColor = webPopover,
+        border = BorderStroke(1.dp, edge), content = content)
 }

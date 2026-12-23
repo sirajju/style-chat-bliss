@@ -60,6 +60,7 @@ data class Security(val fingerprint: String, val number: String, val count: Int,
                     val approved: Boolean, val warning: String?, val linked: Boolean, val canApprove: Boolean)
 
 internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
+    val snapshot = data.toString()
     private val users = data.getJSONArray("members").rows { it.getString("userId") }
     private val devices = data.getJSONArray("devices").rows {
         Device(it.getString("id"), it.getString("userId"), it.getString("enc"), it.getString("sig"),
@@ -108,9 +109,10 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             approved == fingerprint, warning, linked, blocker == null && approved != fingerprint)
     }
 
-    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null): JSONObject {
+    fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null, fx: MessageFx? = null,
+                forwarded: Boolean = false): JSONObject {
         requireApproved(me, approved)
-        return Envelope.encrypt(chat.id, me, active, text, media, card)
+        return Envelope.encrypt(chat.id, me, active, text, media, card, fx, forwarded)
     }
 
     private fun requireApproved(me: Identity, approved: String?) {
@@ -140,6 +142,7 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
         if (chat.group) require(row.getString("authorId") == sender.user)
         val key = reader(envelope, me, recovery) ?: return Content("Encrypted message · Not addressed to this phone", readable = false)
         val payload = Envelope.decrypt(chat.id, envelope, sender, key)
+        val forwarded = payload.optBoolean("fw")
         return when {
             payload.has("f") -> {
                 val file = payload.getJSONObject("f")
@@ -156,11 +159,11 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
                     }, readable = false, once = info.takeUnless { own || opened })
                 }
                 require(attachment.getLong("size") == info.cipherSize.toLong())
-                Content(payload.optString("t"), info)
+                Content(payload.optString("t"), info, forwarded = forwarded)
             }
             payload.has("c") -> Content(payload.optString("t"),
-                recovered = key === recovery, card = MessageCard.parse(payload.getJSONObject("c")))
-            else -> Content(payload.getString("t"), recovered = key === recovery)
+                recovered = key === recovery, card = MessageCard.parse(payload.getJSONObject("c")), forwarded = forwarded)
+            else -> Content(payload.getString("t"), recovered = key === recovery, fx = parseFx(payload.optJSONObject("x")), forwarded = forwarded)
         }
     }
 

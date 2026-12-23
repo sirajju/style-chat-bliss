@@ -32,7 +32,7 @@ internal fun boundPan(value: Float, content: Float, viewport: Float, zoom: Float
 
 internal fun galleryItems(rows: List<Entry>, now: Long) = rows.filter { row ->
     val file = row.media
-    file != null && (file.image || file.video) && !file.once && !row.viewOnce && row.once == null &&
+    file != null && (file.image || file.video) && file.kind != "sticker" && !file.once && !row.viewOnce && row.once == null &&
         !row.deleted && row.readable && (row.expires == 0L || row.expires > now)
 }
 
@@ -99,25 +99,31 @@ private fun ZoomPhoto(bitmap: Bitmap, name: String, move: (Int) -> Unit) = key(b
 
 @Composable
 internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, busy: Boolean,
-                         feedback: @Composable () -> Unit, open: (Entry) -> Unit, close: () -> Unit) {
+                         feedback: @Composable () -> Unit, sender: String, actions: @Composable () -> Unit,
+                         download: () -> Unit, open: (Entry) -> Unit, close: () -> Unit) {
     val index = gallery.indexOfFirst { it.id == entry.id }
     val currentMove by rememberUpdatedState<(Int) -> Unit> { delta ->
         if (!busy && index >= 0) gallery.getOrNull(index + delta)?.let(open)
     }
     val move = remember(entry.id) { { delta: Int -> currentMove(delta) } }
     val file = entry.media ?: return
-    if (file.once || entry.once != null || entry.deleted) return
+    if (file.once || entry.once != null || entry.viewOnce || entry.deleted || !entry.readable) return
     Dialog(onDismissRequest = close, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF60DEC2))) {
             Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
                 Column(Modifier.safeDrawingPadding()) {
-                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Tool(R.drawable.ic_x, "Close", size = 20, box = 44, color = Color.White, click = close)
                         Column(Modifier.weight(1f)) {
-                            Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(localTime(entry.timestamp), style = MaterialTheme.typography.labelSmall)
+                            Text(sender, style = webType.titleMedium.webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val count = if (index >= 0) " · ${index + 1} of ${gallery.size}" else ""
+                            Text(localTime(entry.timestamp) + count, style = webType.bodySmall.webLine(),
+                                color = Color.White.copy(alpha = .7f), maxLines = 2)
                         }
-                        TextButton(close) { Text("Close") }
+                        Tool(R.drawable.ic_download, "Download", !busy, 20, 44, Color.White, click = download)
+                        actions()
                     }
                     feedback()
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -131,7 +137,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                     if (index >= 0 && gallery.size > 1) Row(Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ move(-1) }, enabled = !busy && index > 0) { Text("Previous") }
-                        Text("${index + 1} / ${gallery.size}", style = MaterialTheme.typography.labelLarge)
+                        Text(file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall)
                         TextButton({ move(1) }, enabled = !busy && index < gallery.lastIndex) { Text("Next") }
                     }
                 }

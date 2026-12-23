@@ -3,7 +3,6 @@ package app.bliss.mobile
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,10 +14,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,47 +38,79 @@ data class RecentCall(val id: String, val chat: String, val name: String, val vi
                       val started: Long, val outcome: String, val outgoing: Boolean)
 data class GifChoice(val id: String, val title: String, val preview: String)
 
+internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") "unanswered" else outcome
+
 @Composable
 internal fun CallsScreen(s: Screen, model: BlissModel) {
     var missed by remember { mutableStateOf(false) }
-    BackHandler { model.navigate(Page.Chats) }
-    PanelTitle("Calls", { model.navigate(Page.Chats) }, !s.busy) {
-        Tool(R.drawable.ic_refreshcw, "Refresh", !s.busy, 16, click = model::calls)
-    }
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!missed, { missed = false }, label = { Text("All") })
-        FilterChip(missed, { missed = true }, label = { Text("Missed") })
-    }
-    val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
-    if (rows.isEmpty()) Text(if (missed) "No missed calls" else "No recent calls", Modifier.padding(24.dp))
-    LazyColumn {
-        items(rows, key = { it.id }) { call ->
-            val chat = s.chats.find { it.id == call.chat }
-            val incoming = !call.outgoing
-            val label = when {
-                call.outcome == "missed" && call.outgoing -> "No answer"
-                else -> call.outcome.replaceFirstChar { it.uppercase() }
-            }
-            Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
-                .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(model, call.name, chat?.avatar.orEmpty(), 44)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(call.name, color = if (incoming && call.outcome == "missed") MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-                    Text((if (incoming) "↙ " else "↗ ") + label + if (call.video) " · Video" else " · Voice",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(call.started * 1000)),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    fun close() { if (!s.busy) model.navigate(Page.Chats) }
+    PanelDialog(12, 16, ::close) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp)) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (missed) "Missed calls" else "Call history", Modifier.weight(1f),
+                        style = webText(18,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
+                    Box {
+                        var showMenu by remember { mutableStateOf(false) }
+                        Tool(R.drawable.ic_ellipsisvertical, "Call history options", !s.busy, 16, 32) { showMenu = true }
+                        DropdownMenu(showMenu, { showMenu = false }) {
+                            DropdownMenuItem({ Text(if (missed) "All calls" else "Missed") },
+                                { showMenu = false; missed = !missed })
+                            DropdownMenuItem({ Text("Refresh") }, { showMenu = false; model.calls() }, enabled = !s.busy)
+                        }
+                    }
+                    Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
                 }
-                if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
-                    Tool(R.drawable.ic_phone, "Call", !s.busy, 16) { model.requestCall(chat) }
+                Spacer(Modifier.height(8.dp))
+            }
+            val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
+            if (rows.isEmpty()) item {
+                Text(if (missed) "No missed calls" else "No recent calls", style = webType.bodyMedium, color = subtle)
+            }
+            items(rows, key = { it.id }) { call ->
+                val chat = s.chats.find { it.id == call.chat }
+                if (call != rows.first()) HorizontalDivider(color = edge)
+                Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
+                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(call.name, style = webType.bodyLarge.webLine(), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        val direction = if (call.outgoing) "Outgoing" else "Incoming"
+                        val mode = if (call.video) "video" else "audio"
+                        val outcomeColor = if (call.outcome == "missed") MaterialTheme.colorScheme.error else subtle
+                        Text(androidx.compose.ui.text.buildAnnotatedString {
+                            append("$direction $mode · ")
+                            val start = length
+                            append(call.displayOutcome())
+                            addStyle(androidx.compose.ui.text.SpanStyle(color = outcomeColor), start, length)
+                        }, style = webType.bodyMedium.webLine(), color = subtle)
+                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(call.started * 1000)),
+                            Modifier.padding(top = 4.dp), style = webType.bodySmall.webLine(), color = subtle)
+                    }
+                    if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
+                        Tool(if (call.video) R.drawable.ic_video else R.drawable.ic_phone,
+                            "Call " + call.name + " again", !s.busy, 17, color = LocalContentColor.current,
+                            modifier = Modifier.border(1.dp, edge, RoundedCornerShape(6.dp))) {
+                            model.requestCall(chat, call.video)
+                        }
+                }
             }
         }
     }
 }
 
 private val tones = listOf("Emerald", "Blue", "Violet", "Rose", "Amber", "Slate")
-private val papers = listOf("Plain", "Dots", "Orbit", "Weave")
+// Preserve stored IDs 0–4. The web solids and gradients follow in palette order.
+private val solids = listOf(0xffe9e4dc, 0xffd7e9e4, 0xffdbe6f4, 0xffe8e0f3, 0xfff4dfe4, 0xfff6e7cf,
+    0xffcfd8dc, 0xff1f2c33, 0xff0f3d3e, 0xff1b2a4a, 0xff3b1f3f, 0xff2b2b2b)
+private val gradients = listOf(
+    listOf(0xffa8edea, 0xfffed6e3), listOf(0xffd4fc79, 0xff96e6a1), listOf(0xff84fab0, 0xff8fd3f4),
+    listOf(0xfffbc2eb, 0xffa6c1ee), listOf(0xfffddb92, 0xffd1fdff), listOf(0xff0f2027, 0xff203a43, 0xff2c5364),
+    listOf(0xff232526, 0xff414345), listOf(0xff42275a, 0xff734b6d))
+private val papers = listOf("None", "Dots", "Orbit", "Weave", "Doodle") +
+    solids.map { "Colour #" + it.toString(16).takeLast(6) } + gradients.indices.map { "Gradient " + (it + 1) }
+internal val maxDesign = papers.size * tones.size - 1
 
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
@@ -85,10 +120,41 @@ internal fun bubble(tone: Int): BlissTokens.BubblePalette {
 }
 
 @Composable
-internal fun Paper(style: Int, tint: Color) {
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(tint.copy(alpha = .045f))
+internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
+    val dark = night
+    if (style >= 5) {
+        val solid = solids.getOrNull(style - 5)
+        val colors = gradients.getOrNull(style - 5 - solids.size)?.map { Color(it) }
+        Canvas(Modifier.fillMaxSize()) {
+            if (solid != null) drawRect(Color(solid))
+            if (colors != null) {
+                // CSS 160 degrees, with the endpoints projected from the rectangle corners.
+                val direction = Offset(.34202015f, .9396926f)
+                val extent = direction * (center.x * direction.x + center.y * direction.y)
+                drawRect(Brush.linearGradient(colors, center - extent, center + extent))
+            }
+            if (dark) drawRect(Color.Black.copy(alpha = dim / 100f))
+        }
+        return
+    }
+    if (style == 4) {
+        val tile = androidx.compose.ui.res.painterResource(R.drawable.chat_doodle)
+        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xff99f6e4 else 0xff134e4a))
+        Canvas(Modifier.fillMaxSize().clipToBounds()) {
+            drawRect(Color(if (dark) 0xff0e1516 else 0xfff5fdfb))
+            val step = 240.dp.toPx()
+            for (x in 0..(size.width / step).toInt()) for (y in 0..(size.height / step).toInt()) {
+                translate(x * step, y * step) {
+                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .045f else .055f, shade) }
+                }
+            }
+            if (dark) drawRect(Color.Black.copy(alpha = dim / 100f))
+        }
+        return
+    }
+    Canvas(Modifier.fillMaxSize().clipToBounds()) {
         if (style == 0) return@Canvas
+        drawRect(tint.copy(alpha = .045f))
         val step = if (style == 1) 22.dp.toPx() else 58.dp.toPx()
         val ink = tint.copy(alpha = .105f)
         for (i in 0..(size.width / step).toInt() + 1) for (j in 0..(size.height / step).toInt() + 1) {
@@ -109,43 +175,79 @@ internal fun Paper(style: Int, tint: Color) {
 }
 
 @Composable
-internal fun StyleDialog(initial: Int, close: () -> Unit, save: (Int) -> Unit) {
+internal fun StyleDialog(initial: Int, initialDim: Int, close: () -> Unit, save: (Int, Int) -> Unit) {
     var tone by remember { mutableIntStateOf(initial % 6) }
     var style by remember { mutableIntStateOf(initial / 6) }
+    var dim by remember { mutableIntStateOf(initialDim) }
     val palette = bubble(tone)
-    AlertDialog(onDismissRequest = close, title = { Text("Chat appearance") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.fillMaxWidth().height(126.dp).background(MaterialTheme.colorScheme.surface)) {
-                    Paper(style, Color(palette.wave))
-                    Text("How does this look?", Modifier.align(Alignment.TopStart).padding(10.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)).padding(10.dp))
-                    Text("Just right", Modifier.align(Alignment.BottomEnd).padding(10.dp)
-                        .background(Color(palette.bg), RoundedCornerShape(14.dp)).padding(10.dp), color = Color(palette.fg))
+    val rounded = RoundedCornerShape(12.dp)
+    AlertDialog(onDismissRequest = close, title = { Text("Wallpaper", style = webType.titleLarge) },
+        shape = RoundedCornerShape(16.dp), containerColor = webCard, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(32.dp).background(selectedBg, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("B", color = selectedInk)
+                    }
+                    Text("Live preview", Modifier.weight(1f).padding(start = 10.dp), style = webType.titleSmall)
+                    Text("Chat", style = webType.bodySmall, color = subtle)
                 }
-                Text("Bubble color · " + tones[tone])
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tones.forEachIndexed { i, name ->
-                        val choice = bubble(i)
-                        Box(Modifier.size(40.dp).background(Color(choice.bg), CircleShape)
-                            .clickable(onClickLabel = name) { tone = i }, contentAlignment = Alignment.Center) {
-                            if (i == tone) Text("✓", color = Color(choice.fg))
+                Box(Modifier.fillMaxWidth().height(128.dp).clip(rounded).background(MaterialTheme.colorScheme.background)) {
+                    Paper(style, Color(palette.wave), dim)
+                    Text("How does this look?", Modifier.align(Alignment.TopStart).padding(12.dp)
+                        .background(webCard, RoundedCornerShape(16.dp,16.dp,16.dp,6.dp)).padding(12.dp,8.dp))
+                    Text("Love it! ✨", Modifier.align(Alignment.BottomEnd).padding(12.dp)
+                        .background(Color(palette.bg), RoundedCornerShape(16.dp,16.dp,6.dp,16.dp)).padding(12.dp,8.dp),
+                        color = Color(palette.fg))
+                }
+                TextButton({ style = 4; dim = 30 }) { Text("Use default wallpaper") }
+                val order = listOf(4, 0) + (5..papers.lastIndex) + (1..3)
+                order.chunked(5).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { i ->
+                            Box(Modifier.weight(1f).aspectRatio(4f/3f).clip(rounded)
+                                .border(if (style == i) 2.dp else 1.dp, if (style == i) teal else edge, rounded)
+                                .clickable(onClickLabel = papers[i]) { style = i }, contentAlignment = Alignment.Center) {
+                                Paper(i, Color(palette.wave), 0)
+                                if (i == 0) Text("None", style = webText(11,16))
+                                if (style == i && i != 0) Box(Modifier.background(webCard, CircleShape).padding(2.dp)) {
+                                    Glyph(R.drawable.ic_check, size = 14, color = teal)
+                                }
+                            }
                         }
                     }
                 }
-                Text("Wallpaper on this phone")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    papers.forEachIndexed { i, name -> FilterChip(style == i, { style = i }, label = { Text(name) }) }
+                if (style >= 4) {
+                    Text("Dim in dark mode · $dim%", style = webType.bodyMedium)
+                    Slider(dim.toFloat(), { dim = it.toInt() }, valueRange = 0f..80f, steps = 15)
+                }
+                HorizontalDivider()
+                Text("Bubble colour", style = webType.titleSmall)
+                Text("Saved for this chat on this device.", style = webType.bodySmall, color = subtle)
+                tones.indices.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { i ->
+                            val choice = bubble(i)
+                            Column(Modifier.weight(1f).border(1.dp, if (tone == i) teal else edge, rounded)
+                                .clickable { tone = i }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(40.dp,32.dp).background(Color(choice.bg), RoundedCornerShape(12.dp,12.dp,2.dp,12.dp)),
+                                    contentAlignment = Alignment.Center) {
+                                    if (i == tone) Glyph(R.drawable.ic_check, size = 16, color = Color(choice.fg))
+                                    else Box(Modifier.size(20.dp,6.dp).background(Color(choice.fg).copy(alpha = .3f), CircleShape))
+                                }
+                                Text(tones[i], style = webType.bodySmall)
+                            }
+                        }
+                    }
                 }
             }
-        }, confirmButton = { Button({ save(style * 6 + tone) }) { Text("Apply") } },
+        }, confirmButton = { Button({ save(style * 6 + tone, dim) }) { Text("Apply") } },
         dismissButton = { TextButton(close) { Text("Cancel") } })
 }
 
-private val symbols = "😀 😁 😂 🤣 😅 😇 😉 😍 🥰 😘 😎 🥳 🤩 🤔 🙃 😭 🥺 😴 😤 😮 🙈 ❤️ 💜 💔 🎉 🔥 ✨ 💯 👍 👎 👏 🙌 🤝 🙏 🤗 👀 🌈 🌙 ☀️ 🌸 🌻 🐈 🐶 🍕 ☕ 🎂 ⚽ 🚀".split(" ")
+internal val stickerSymbols = "😀 😁 😂 🤣 😅 😇 😉 😍 🥰 😘 😎 🥳 🤩 🤔 🙃 😭 🥺 😴 😤 😮 🙈 ❤️ 💜 💔 🎉 🔥 ✨ 💯 👍 👎 👏 🙌 🤝 🙏 🤗 👀 🌈 🌙 ☀️ 🌸 🌻 🐈 🐶 🍕 ☕ 🎂 ⚽ 🚀".split(" ")
 
 internal fun emojiSticker(symbol: String): ByteArray {
-    require(symbol in symbols)
+    require(symbol in stickerSymbols)
     val image = Bitmap.createBitmap(384, 384, Bitmap.Config.ARGB_8888)
     val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 280f; textAlign = Paint.Align.CENTER }
     android.graphics.Canvas(image).drawText(symbol, 192f, 192f - (brush.ascent() + brush.descent()) / 2, brush)
@@ -162,12 +264,12 @@ internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
 }
 
 @Composable
-private fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, choose: () -> Unit) {
+internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, choose: (() -> Unit)?) {
     var bitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(key) {
         bitmap = withContext(Dispatchers.IO) { runCatching { scaledPhoto(fetch(), 180) }.getOrNull() }
     }
-    Box(Modifier.aspectRatio(1f).clickable(onClickLabel = label, onClick = choose), contentAlignment = Alignment.Center) {
+    Box(Modifier.aspectRatio(1f).then(if (choose == null) Modifier else Modifier.clickable(onClickLabel = label, onClick = choose)), contentAlignment = Alignment.Center) {
         val value = bitmap
         if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
         else Text(label, maxLines = 2, style = MaterialTheme.typography.labelSmall)
@@ -175,10 +277,10 @@ private fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, choo
 }
 
 @Composable
-internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close: () -> Unit) {
+internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, initialTab: Int, close: () -> Unit) {
     val api = remember { runCatching { model.callApi() }.getOrNull() }
     if (api == null) { LaunchedEffect(Unit) { close() }; return }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(initialTab) }
     var query by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(emptyList<String>()) }
@@ -199,16 +301,12 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close
         }
     }
     AlertDialog(onDismissRequest = close, title = {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Emoji", "Stickers", "GIFs").forEachIndexed { i, name ->
-                FilterChip(tab == i, { tab = i }, label = { Text(name) })
-            }
-        }
+        PickerTabs(listOf("Emoji", "Stickers", "GIFs"), tab) { tab = it }
     }, text = {
         Column {
             if (tab == 2) {
                 Text("Your search goes to the server and its GIF provider.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search GIFs") })
+                WebInput(query, "Search GIFs", Modifier.fillMaxWidth(), icon = R.drawable.ic_search, search = { submitted = query.trim() }) { query = it }
                 TextButton({ submitted = query.trim() }) { Text(if (query.isBlank()) "Trending" else "Search") }
                 if (notice.isNotEmpty()) Text(notice)
             }
@@ -222,7 +320,7 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, close
                     LibraryTile(gif.id, gif.title.ifBlank { "GIF" }, { api.gifPreview(gif.preview) }) {
                         close(); model.attachLibrary(chat, "gif", gif.id)
                     }
-                } else items(symbols) { symbol ->
+                } else items(stickerSymbols) { symbol ->
                     Box(Modifier.aspectRatio(1f).clickable {
                         close()
                         if (tab == 0) model.editDraft(draft.text + symbol, draft.reply)
@@ -244,7 +342,7 @@ private val previewSlots = Semaphore(2)
 
 internal fun Entry.autoPreview(enabled: Boolean): Boolean {
     val file = media ?: return false
-    return category == "Photos" && file.size <= 512 * 1024 && (file.kind == "sticker" || enabled)
+    return category in listOf("Photos", "Videos") && (file.kind == "sticker" || enabled)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -257,7 +355,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         return false
     val sticker = file.kind == "sticker"
     var requested by remember(chat.id, entry.id, automatic) { mutableStateOf(entry.autoPreview(automatic)) }
-    var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id)) }
+    var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id) ?: model.sentThumbs[entry.id]?.also { cache.put(entry.id, it) }) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
     var attempt by remember(chat.id, entry.id) { mutableIntStateOf(0) }
     if (image == null && !requested) {
@@ -273,7 +371,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         image = previewSlots.withPermit {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val plain = model.callApi().also { it.control = control }.download(chat, entry.id, file)
+                    val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
                         if (file.image) scaledPhoto(plain, 384)
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
@@ -292,21 +390,22 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         failed = image == null
     }
     val bitmap = image
+    val width = if (sticker) 132.dp else 220.dp
+    val frame = Modifier.width(width).aspectRatio(if (sticker) 1f else 1.2f)
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
-        else Row(verticalAlignment = Alignment.CenterVertically) {
+        else Row(frame.background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
             CircularProgressIndicator(Modifier.size(24.dp))
             ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
         }
-        return false
+        return !failed
     }
-    val width = if (sticker) 132.dp else 220.dp
     val gesture = if (interactive) Modifier.combinedClickable(
         onClickLabel = if (file.video) "Play video" else "View photo", onClick = open,
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
-    Box(Modifier.width(width).aspectRatio((bitmap.width.toFloat() / bitmap.height).coerceIn(.8f, 1.8f))
-        .then(gesture)) {
+    Box(frame.then(gesture)) {
         Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
         if (file.video) Text("▶", Modifier.align(Alignment.Center)
@@ -316,4 +415,19 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
     return true
+}
+
+@Composable
+private fun PickerTabs(names: List<String>, selected: Int, choose: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(subtle.copy(alpha = .09f), RoundedCornerShape(12.dp)).padding(4.dp)) {
+        names.forEachIndexed { i, label ->
+            Surface(onClick = { choose(i) }, modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(9.dp), color = if (i == selected) webCard else Color.Transparent,
+                shadowElevation = if (i == selected) 1.dp else 0.dp) {
+                Box(Modifier.heightIn(min = 36.dp), contentAlignment = Alignment.Center) {
+                    Text(label, style = webType.labelLarge, color = if (i == selected) teal else subtle)
+                }
+            }
+        }
+    }
 }

@@ -31,9 +31,11 @@ data class Entry(val id: String, val text: String, val own: Boolean, val timesta
                  val author: String = "", val media: MediaInfo? = null, val readable: Boolean = true, val starred: Boolean = false,
                  val once: MediaInfo? = null, val recovered: Boolean = false,
                  val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null,
-                 val viewOnce: Boolean = false, val legacy: BackupFile? = null)
+                 val viewOnce: Boolean = false, val legacy: BackupFile? = null, val authorId: String = "", val fx: MessageFx? = null,
+                 val forwarded: Boolean = false)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
-                   val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null)
+                   val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null, val fx: MessageFx? = null,
+                   val forwarded: Boolean = false)
 data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
 data class Account(val id: String, val name: String)
 data class Form(val email: String, val password: String, val name: String, val code: String, val surname: String = "")
@@ -43,7 +45,7 @@ internal fun <T> JSONArray.rows(map: (JSONObject) -> T) = List(length()) { map(g
 
 internal fun chatsFrom(json: String) = JSONArray(json).rows {
     val preview = if (!it.isNull("lastE2ee")) "Encrypted message" else it.optString("lastMessage")
-    Chat(it.getString("id"), if (it.optBoolean("self")) "Message yourself" else it.getString("name"),
+    Chat(it.getString("id"), it.getString("name"),
         preview, it.optLong("timestamp"), it.optInt("unreadCount"), it.optBoolean("pinned"),
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
@@ -65,7 +67,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         !it.isNull("card") -> runCatching {
             Content(it.optString("text"), card = MessageCard.parse(it.getJSONObject("card")))
         }.getOrDefault(Content("Invalid card", readable = false))
-        else -> Content(it.optString("text"))
+        else -> Content(it.optString("text"), fx = parseFx(it.optJSONObject("fx")))
     }
     val reactions = it.optJSONArray("reactions")?.rows { r ->
         Reaction(r.getString("emoji"), r.getInt("count"), r.optBoolean("mine"))
@@ -74,7 +76,7 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
         content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card,
-        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy)
+        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy, it.optString("authorId"), content.fx, content.forwarded)
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -256,7 +258,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun reports(chat: Chat): List<Report> {
         require(chat.group)
         return JSONArray(request("groups/${chat.id}/reports")).rows {
-            Report(it.getString("id"), it.getString("author"), it.getString("reason"), it.getString("text"))
+            Report(it.getString("id"), it.getString("author"), it.getString("reason"), it.getString("text"), it.optLong("created"))
         }
     }
 
@@ -317,6 +319,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun calls() = JSONArray(request("call-history")).rows {
         RecentCall(it.getString("id"), it.getString("chat"), it.getString("name"),
             it.getString("mode") == "video", it.getLong("started"), it.getString("outcome"), it.getBoolean("outgoing"))
+    }
+
+    internal fun reactionSticker(key: String): ByteArray {
+        require(key.matches(Regex("[0-9a-f]{20}")))
+        val url = origin.newBuilder().addPathSegments("api/reaction-stickers").addPathSegment(key).build()
+        return binary(url, null, 1 shl 20)
     }
 
     internal fun stickers(): List<String> {
@@ -630,12 +638,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         throw IOException("Interrupted attachment")
     }
 
-    internal fun download(chat: Chat, id: String, media: MediaInfo): ByteArray {
+    internal fun download(chat: Chat, id: String, media: MediaInfo, verified: (ByteArray) -> Unit = {}): ByteArray {
         require(id.toLong() > 0 && !media.once && chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id)
             .addPathSegments("messages/$id/media").build()
         val bytes = try { controlled { attachmentBytes(url, media.cipherSize, it) } } finally { progress?.invoke("", 0) }
-        return try { media.open(bytes) }
+        return try { media.open(bytes).also { verified(bytes) } }
         catch (_: Exception) { throw MessagingError("Could not verify this attachment. Nothing was saved.") }
     }
 

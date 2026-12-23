@@ -37,6 +37,7 @@ import { useChatTyping } from "@/hooks/use-chat-typing";
 import { applyReaction } from "@/lib/reactions";
 import { DEFAULT_QUICK_REACTION, quickReactEligible, quickReactionValue, type QuickReactionPreference } from "@/lib/quick-reaction";
 import type { MessageFx } from "@/lib/message-fx";
+import { isLocalMessage } from "@/lib/outbox";
 import { StickerPanel } from "./stickers/StickerPanel";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { SelfChatBadge } from "./SelfChatBadge";
@@ -164,7 +165,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
     return true;
   });
   const remove = async (scope: DeleteScope | "clear") => {
-    const ids = scope === "clear" ? [clearThrough.current] : selected.map(m => m.id);
+    const ids = scope === "clear" ? [clearThrough.current] : selected.map(m => m.id).filter(id => !isLocalMessage(id));
     if (await onDeleteSelection(scope, ids)) {
       if (scope === "clear" || ids.includes(draft?.replyId ?? "")) onDraftChange({ replyId: undefined });
       setConfirm(null);
@@ -434,7 +435,9 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       ) : <ChatHeader onQuickSwitch={!download && !edit ? onQuickSwitch : undefined} historyAvailable={historyLoad.hasSnapshot && (messages.length > 0 || canShowEmpty(historyLoad))} onSelectMessages={() => setSelection(new Set())} onClear={() => {
         if (!historyLoad.hasSnapshot || (!messages.length && !canShowEmpty(historyLoad))) return;
         if (!messages.length) return toast({ title: "Chat already empty" });
-        clearThrough.current = messages.at(-1)!.id;
+        const lastConfirmed = [...messages].reverse().find(m => !isLocalMessage(m.id));
+        if (!lastConfirmed) return toast({ title: "Chat already empty" });
+        clearThrough.current = lastConfirmed.id;
         confirmTrigger.current = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]") ?? null;
         setConfirm("clear");
       }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}

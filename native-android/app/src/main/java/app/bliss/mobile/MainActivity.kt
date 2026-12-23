@@ -1,6 +1,10 @@
 package app.bliss.mobile
 
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.ComponentActivity
@@ -15,6 +19,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -42,10 +48,20 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onStart() {
+        super.onStart()
+        lock.foreground()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
+    }
+
+    private val askAlerts by lazy {
+        activityResultRegistry.register("bliss.alerts-permission", this,
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +71,11 @@ class MainActivity : ComponentActivity() {
             model.receiveShare(intent, this)
         }
         lock.protect()
+        askAlerts
+        // Ask for notification permission at launch when it isn't granted (Android 13+).
+        if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -112,6 +133,13 @@ class MainActivity : ComponentActivity() {
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer); alerts.foreground(null) }
             }
+            val syncEpoch by model.syncEpoch.collectAsStateWithLifecycle()
+            LaunchedEffect(screen.account, screen.server, lock.locked, screen.cacheEnabled, syncEpoch) {
+                val user = screen.account ?: return@LaunchedEffect
+                if (!lock.locked && screen.cacheEnabled) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    model.synchronize(user)
+                }
+            }
             LaunchedEffect(screen.account, screen.server, lock.locked) {
                 if (lock.locked) return@LaunchedEffect
                 val user = screen.account ?: return@LaunchedEffect
@@ -127,11 +155,27 @@ class MainActivity : ComponentActivity() {
                     screen.account?.let { CallHost(it, model, lock) }
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     if (lock.locked) {
-                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                        // Ask straight away, like WhatsApp; the button retries after a cancel.
+                        LaunchedEffect(Unit) { lock.authenticate(true) }
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text("Bliss is locked", style = MaterialTheme.typography.headlineSmall)
-                            if (lock.error.isNotEmpty()) Text(lock.error)
-                            Button({ lock.authenticate(true) }) { Text("Unlock") }
+                            BlissMark(72)
+                            Spacer(Modifier.height(24.dp))
+                            Text("Bliss is locked", style = webText(22, 30, FontWeight.Bold))
+                            Text("Use your fingerprint, face or screen lock to open your chats.",
+                                Modifier.padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = webType.bodyMedium)
+                            Spacer(Modifier.height(40.dp))
+                            Box(Modifier.size(76.dp).clip(CircleShape).background(Color(0xff0f766e))
+                                .clickable(onClickLabel = "Unlock Bliss") { lock.authenticate(true) },
+                                contentAlignment = Alignment.Center) {
+                                Glyph(R.drawable.ic_lock, size = 30, color = Color.White)
+                            }
+                            Text("Tap to unlock", Modifier.padding(top = 12.dp), style = webType.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (lock.error.isNotEmpty()) Text(lock.error, Modifier.padding(top = 16.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                color = MaterialTheme.colorScheme.error, style = webType.bodySmall)
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
@@ -140,18 +184,34 @@ class MainActivity : ComponentActivity() {
                             if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TransferBar(screen, model)
+                            if (screen.page == Page.Chats) DownloadProgress(model)
                             if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
                                 DeliveryBar(screen, model)
                             when (screen.page) {
-                                Page.Chats -> ChatList(screen, model)
-                                Page.Calls -> CallsScreen(screen, model)
+                                Page.Chats, Page.Calls, Page.Updates -> {
+                                    holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
+                                        ChatList(screen, model)
+                                    }
+                                    if (screen.page == Page.Calls) CallsScreen(screen, model)
+                                    if (screen.page == Page.Updates) UpdatesScreen(screen, model)
+                                }
                                 Page.Offline -> OfflineScreen(screen, model)
                                 Page.Stars -> StarsScreen(screen, model)
                                 Page.Settings -> SettingsScreen(screen, model, lock)
                                 Page.Profile -> ProfileScreen(screen, model)
                                 Page.Backup -> BackupScreen(screen, model)
-                                Page.Updates -> UpdatesScreen(screen, model)
-                                Page.History -> key(screen.selected?.id) { History(screen, model) }
+                                Page.History -> key(screen.selected?.id) {
+                                    val enter = remember { MutableTransitionState(false).apply { targetState = true } }
+                                    // Keep the list underneath while the chat slides in, so no blank frame shows.
+                                    Box(Modifier.fillMaxSize()) {
+                                        if (!enter.isIdle) holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
+                                            ChatList(screen.copy(page = Page.Chats), model)
+                                        }
+                                        androidx.compose.animation.AnimatedVisibility(enter, enter = slideInHorizontally(tween(210)) { it }) {
+                                            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { History(screen, model) }
+                                        }
+                                    }
+                                }
                                 else -> Access(screen, model)
                             }
                         }
@@ -302,7 +362,10 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
     val ticket = active
     val request = retry
     if (screen.busy) {
+        val sending by model.sendingMedia.collectAsStateWithLifecycle()
+        if (screen.opening || sending) return
         val (label, percent) = progress
+        if (screen.page == Page.History && ticket == null && label.isBlank()) return
         if (ticket != null || label.isNotBlank()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (label.isBlank()) "Transferring…" else "$label · $percent%", Modifier.weight(1f),
@@ -322,5 +385,15 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
                     Text(if (request.draft == null) "Retry download" else "Retry send")
                 }
         }
+    }
+}
+
+@Composable
+private fun DownloadProgress(model: BlissModel) {
+    val sync by model.syncProgress.collectAsStateWithLifecycle()
+    sync?.let {
+        Text("Saving chats offline · ${it.completed}/${it.total} chats · ${it.messages} messages",
+            Modifier.padding(12.dp), style = webType.labelMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
     }
 }
