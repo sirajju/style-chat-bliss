@@ -963,7 +963,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         access.withLock {
             val s = state.value
             if (s.busy || service !== api || s.selected?.id != chat.id || s.preview != null) return@withLock
-            if (s.entries.none { it.id == id && !it.own && !it.deleted && it.readable }) return@withLock
+            if (s.entries.none { it.id == id && !it.own && !it.deleted }) return@withLock
             try { service.receipt(chat, id) }
             catch (_: java.io.IOException) { /* Retry on the next foreground visit. */ }
         }
