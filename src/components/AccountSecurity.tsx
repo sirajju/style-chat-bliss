@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useAxios } from "@/hooks/use-axios";
 import { Input } from "./ui/input";
 import { Button } from "./ui/button";
+import { PasskeySettings } from "./security/PasskeySettings";
 
 export function AccountSecurity() {
   const { fetch, loading } = useAxios();
@@ -18,6 +19,7 @@ export function AccountSecurity() {
   }, [fetch]);
   return (
     <div className="space-y-4">
+      <PasskeySettings />
       {state && (
         <>
           <p className="text-sm">

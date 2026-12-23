@@ -3,27 +3,33 @@ import {
   Sidebar,
   SidebarContent,
   SidebarHeader,
-  SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
 import { StatusUpdates } from "./StatusUpdates";
 import { useState } from "react";
-import { QuickActions } from "./QuickActions";
+import { useAndroidBack } from "@/hooks/use-android-back";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
-import { ArrowLeft, Archive } from "lucide-react";
+import { ArrowLeft, Archive, Plus, Bell } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
+import { ReminderListButton } from "./MessageReminders";
+import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
   chats?: Chat[];
+  chatLoad?: LoadState;
+  onRetryChats?: () => void;
   onChatSelect: (chat: Chat) => void;
+  onQuickSwitch?: (origin: HTMLElement) => void;
   activePanel: ActivePanel;
   onPanelChange: (panel: ActivePanel) => void;
   onChatPrefs?: (chat: Chat, change: PrefsChange) => unknown;
   onOpenStarred?: (chatId: string, messageId: string) => void;
+  onOpenReminders?: (origin: HTMLElement) => void;
+  remindersDue?: number;
 }
 
 export const mockChats: Chat[] = [
@@ -101,7 +107,7 @@ export const mockChats: Chat[] = [
   }
 ];
 
-export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, onChatPrefs, onOpenStarred }: AppSidebarProps) {
+export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred, onQuickSwitch, onOpenReminders, remindersDue = 0 }: AppSidebarProps) {
   const [showArchived, setShowArchived] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
@@ -115,9 +121,15 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
   // A search covers every chat; otherwise the archive is its own list.
   const filteredChats = chats.filter(chat =>
     (query ? true : !!chat.archived === archiveView) &&
-    (chat.name.toLowerCase().includes(query) || chat.lastMessage?.toLowerCase().includes(query))
+    (chat.name.toLowerCase().includes(query) || (chat.self && "message yourself you".includes(query)) || chat.lastMessage?.toLowerCase().includes(query))
   );
   const showList = activePanel === 'chat' && !selectedChat;
+  useAndroidBack(40, () => {
+    if (!showList) return false;
+    if (searchQuery) { setSearchQuery(''); return true; }
+    if (archiveView) { setShowArchived(false); return true; }
+    return false;
+  });
 
   return (
     <Sidebar
@@ -128,16 +140,26 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <CustomSidebarHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          chatCount={query ? filteredChats.length : chats.length}
+          onQuickSwitch={activePanel === "chat" ? onQuickSwitch : undefined}
+          chatCount={canShowEmpty(chatLoad) || (chatLoad.hasSnapshot && (query ? filteredChats.length : chats.length) > 0) ? (query ? filteredChats.length : chats.length) : null}
           searching={!!query}
+          chatLoad={chatLoad}
           activePanel={activePanel}
           onPanelChange={change}
+          secondaryAction={onOpenReminders && (remindersDue === 0 || !!query || archiveView) ? (
+            <button type="button" data-reminder-trigger aria-label={remindersDue ? `Reminders, ${remindersDue} due` : "Message reminders"} title="Message reminders" onClick={event=>onOpenReminders(event.currentTarget)}
+              className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+              <Bell className="h-5 w-5" aria-hidden="true"/>
+              {remindersDue > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bliss-focus)]" aria-hidden="true"/>}
+            </button>) : undefined}
           actions={onOpenStarred && <StarredMessages onOpen={(chatId, id) => { onOpenStarred(chatId, id); setOpenMobile(false); }} />}
         />
       </SidebarHeader>
       
-      <SidebarContent className="p-2 overscroll-contain">
-        {onOpenStarred && !archiveView && !query && <StatusUpdates chats={chats}/>}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <SidebarContent className={`p-2 overscroll-contain ${activePanel === "chat" ? "pb-24" : ""}`}>
+        {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
+        {onOpenReminders && remindersDue > 0 && !query && !archiveView && <ReminderListButton dueCount={remindersDue} onClick={onOpenReminders}/>}
         {archiveView && !query && (
           <div className="mb-1 flex items-center gap-2 px-1">
             <button type="button" onClick={() => setShowArchived(false)} aria-label="Back to chats"
@@ -161,6 +183,8 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         <ChatList
           onChatPrefs={onChatPrefs}
           chats={filteredChats}
+          loadState={chatLoad}
+          onRetry={onRetryChats}
           selectedChat={selectedChat}
           activePanel={activePanel}
           onChatSelect={select}
@@ -171,12 +195,13 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         />
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-border p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <QuickActions 
-          activePanel={activePanel}
-          onPanelChange={change}
-        />
-      </SidebarFooter>
+      {activePanel === "chat" && <button type="button" aria-label="New conversation" title="New conversation or group"
+        data-new-conversation-fab
+        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-10 grid h-14 w-14 place-items-center rounded-2xl bg-teal-700 text-white shadow-lg transition-colors hover:bg-teal-800 dark:bg-teal-300 dark:text-slate-950 dark:hover:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-300"
+        onClick={() => change("new-chat")}>
+        <Plus className="h-6 w-6" aria-hidden="true" />
+      </button>}
+      </div>
     </Sidebar>
   );
 }

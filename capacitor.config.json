@@ -1,0 +1,15 @@
+{
+  "appId": "app.bliss.messenger",
+  "appName": "Bliss",
+  "webDir": "backend/web",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "adjustMarginsForEdgeToEdge": "disable",
+    "loggingBehavior": "none"
+  }
+}

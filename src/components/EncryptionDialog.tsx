@@ -73,7 +73,7 @@ export function EncryptionDialog({ chat, open, onOpenChange }: { chat: Chat; ope
           <DialogTitle>{encrypted ? "End-to-end encrypted" : "Not encrypted yet"}</DialogTitle>
           <DialogDescription>
             {encrypted
-              ? "Messages in this chat are locked on your device and can only be unlocked by the people in it. The Bliss server can't read them."
+              ? chat.self ? "Messages are encrypted for your own authorized devices. The Bliss server cannot read them." : "Messages in this chat are locked on your device and can only be unlocked by the people in it. The Bliss server can't read them."
               : missing.length
                 ? `Messages will be encrypted automatically once ${missing.map(m => m.name).join(", ")} ${missing.length > 1 ? "open" : "opens"} Bliss.`
                 : "Your next message will turn on end-to-end encryption for this chat."}
@@ -84,7 +84,7 @@ export function EncryptionDialog({ chat, open, onOpenChange }: { chat: Chat; ope
           : (
             <div className="space-y-5">
               <p className="text-sm text-muted-foreground">
-                To be sure no one is intercepting, compare the safety number with {chat.group ? "each person" : chat.name} in person or on a call. If the numbers match, mark them as verified.
+                {chat.self ? "Newly linked devices may need your recovery key to read earlier saved messages. Manage linked devices in Settings › Privacy." : <>To be sure no one is intercepting, compare the safety number with {chat.group ? "each person" : chat.name} in person or on a call. If the numbers match, mark them as verified.</>}
               </p>
               {others.map(m => (
                 <section key={m.userId} className="space-y-2">

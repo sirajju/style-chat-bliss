@@ -50,3 +50,7 @@ package-lock.json
 .bliss/
 bliss.db*
 bliss-mail.json
+
+# Local Android notification configuration and service-account keys
+**/google-services.json
+**/bliss-fcm-service-account.json

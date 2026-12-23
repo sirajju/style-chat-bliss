@@ -1,6 +1,6 @@
 import type { Accent, Wallpaper } from "@/contexts/ThemeContext";
 
-const API_BASE: string = import.meta.env.VITE_API_BASE_URL || "/api";
+import { API_BASE } from "./api-base.ts";
 
 export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
   { id: "emerald", label: "Emerald", swatch: "#0f766e" },

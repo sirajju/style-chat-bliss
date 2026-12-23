@@ -1,0 +1,76 @@
+name: Native Compose prototype (N0)
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - '.github/workflows/n0-capacitor.yml'
+      - '.github/workflows/native-prototype.yml'
+      - 'native-prototype/**'
+      - 'android/**'
+      - 'shared/**'
+      - 'src/pages/N0Benchmark.tsx'
+      - 'src/lib/n0-readiness.ts'
+      - 'src/lib/emoji/**'
+      - 'src/lib/e2ee.ts'
+      - 'src/lib/e2ee-files.ts'
+      - 'src/assets/emoji/**'
+      - 'src/components/MessagesArea.tsx'
+      - 'src/components/MessageBubble.tsx'
+      - 'src/components/FormattedText.tsx'
+      - 'src/components/media/**'
+      - 'src/components/emoji/**'
+      - 'src/contexts/ThemeContext.tsx'
+      - 'public/emoji-licenses/**'
+      - 'scripts/generate-design-tokens.mjs'
+      - 'scripts/generate-historical-recovery-fixture.mjs'
+      - 'tests/n0-historical-recovery.test.mjs'
+      - 'tests/n0-faults.browser.mjs'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check design token sync
+        run: node scripts/generate-design-tokens.mjs --check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Verify historical recovery interoperability (host JVM, synthetic fixture)
+        run: java native-prototype/verification/HistoricalRecoveryProbe.java shared/protocol/crypto-test-vectors/historical-recovery-v1.properties
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Run N0 Kotlin unit tests
+        working-directory: native-prototype
+        run: bash ./gradlew testDebugUnitTest --no-daemon
+      - name: Build N0 Compose prototype release APK
+        working-directory: native-prototype
+        run: bash ./gradlew assembleRelease --no-daemon
+      - name: Verify isolated package ID and write build provenance
+        run: |
+          apk=native-prototype/app/build/outputs/apk/release/app-release-unsigned.apk
+          package=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | awk -F"'" '/^package: name=/{print $2}')
+          test "$package" = "app.bliss.messenger.prototype"
+          sha=$(sha256sum "$apk" | cut -d ' ' -f 1)
+          printf '{"commit":"%s","package":"%s","sha256":"%s"}\n' "$GITHUB_SHA" "$package" "$sha" > "$(dirname "$apk")/n0-build.json"
+      - name: Upload prototype APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bliss-n0-compose-prototype-release-apk
+          path: |
+            native-prototype/app/build/outputs/apk/release/app-release-unsigned.apk
+            native-prototype/app/build/outputs/apk/release/n0-build.json
+          if-no-files-found: error

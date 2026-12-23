@@ -1,0 +1,110 @@
+package app.bliss.mobile
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+internal val statusId = Regex("[a-f0-9]{32}")
+internal val statusTypes = setOf("image/jpeg", "image/png", "image/webp", "image/gif",
+    "video/mp4", "video/webm", "video/quicktime")
+internal val Chat.statusEligible get() = !self && !group && !blocked
+internal fun validAudience(chats: List<Chat>) = chats.size in 1..10 &&
+    chats.all { it.statusEligible && it.id.isNotBlank() } && chats.distinctBy { it.id }.size == chats.size
+
+internal class StatusRow(val author: String, val name: String, val chat: String, val created: Long,
+                         val own: Boolean, val envelope: JSONObject, val mediaId: String?) {
+    val key = "$author:$chat:$created:${envelope.getString("sig")}:${mediaId.orEmpty()}"
+    fun active(now: Long) = created > now - 86400
+}
+
+internal fun activePeerCount(rows: List<StatusRow>, now: Long) = rows.asSequence()
+    .filter { !it.own && it.author.isNotBlank() && it.active(now) }.map { it.author }.distinct().count()
+
+internal fun statusRow(item: JSONObject) = StatusRow(item.getString("author"), item.getString("name"),
+    item.getString("chat"), item.getLong("created"), item.getBoolean("own"), item.getJSONObject("envelope"),
+    if (item.has("media")) item.getString("media") else null)
+
+internal class StatusContent(val text: String, val file: MediaInfo?)
+
+internal fun validStatusText(text: String) = text.length <= 500 && '\u0000' !in text
+
+// The web status schema differs from the attachment schema. Only copy known fields.
+internal fun statusContent(payload: JSONObject, id: String?): StatusContent {
+    val text = if (payload.has("t")) payload.get("t") as String else ""
+    require(validStatusText(text))
+    if (id == null) {
+        require(!payload.has("statusMedia") && text.isNotBlank())
+        return StatusContent(text, null)
+    }
+    val media = payload.getJSONObject("statusMedia")
+    require(statusId.matches(id) && media.get("id") == id)
+    val mime = media.get("mime") as String
+    val size = (media.get("size") as Number).toDouble()
+    require(mime in statusTypes && size in 1.0..MEDIA_LIMIT.toDouble() && size == size.toInt().toDouble())
+    val fields = JSONObject().put("m", mime).put("s", size.toInt()).put("n", "Status")
+        .put("k", media.get("k") as String).put("iv", media.get("iv") as String)
+    if (media.has("v")) {
+        require((media.get("v") as Number).toDouble() == 2.0)
+        fields.put("v", 2)
+    }
+    return StatusContent(text, MediaInfo.parse(fields))
+}
+
+internal fun MediaInfo.statusMetadata(id: String): JSONObject {
+    require(statusId.matches(id) && mime in statusTypes && !once && kind == null)
+    val file = metadata()
+    return JSONObject().put("id", id).put("size", size).put("mime", mime)
+        .put("iv", file.getString("iv")).put("k", file.getString("k")).apply {
+            if (file.has("v")) put("v", file.getInt("v"))
+        }
+}
+
+internal class StatusDraft(val mime: String, val bytes: ByteArray) {
+    init { require(mime in statusTypes && bytes.size in 1..MEDIA_LIMIT) }
+}
+
+internal class StatusClient(val api: BlissApi, private val owner: String,
+                            private val linked: () -> Identity?, private val approval: (String) -> String?,
+                            private val recovery: ReaderKey?) {
+    fun open(row: StatusRow, chat: Chat): StatusContent =
+        api.directory(owner, chat).openStatus(row, linked(), recovery)
+
+    fun publish(text: String, file: StatusDraft?, audience: List<Chat>,
+                beforeCommit: () -> Unit = {}, report: (String, Int) -> Unit) {
+        require(validAudience(audience) && validStatusText(text) && (file != null || text.isNotBlank()))
+        val me = linked() ?: throw MessagingError("Link this phone in a conversation first.")
+        val approved = audience.associate { chat ->
+            chat.id to (approval(chat.id) ?: throw MessagingError("Review encryption in the chat with ${chat.name} first."))
+        }
+        val payload = JSONObject().put("t", text.trim())
+        val body = JSONObject()
+        if (file != null) {
+            report("Encrypting", 0)
+            val (info, encrypted) = MediaInfo.seal("Status", file.mime, file.bytes)
+            report("Uploading", 0)
+            val id = api.uploadStatus(encrypted, report)
+            payload.put("statusMedia", info.statusMetadata(id))
+            body.put("media", id)
+        }
+        val entries = JSONArray()
+        audience.forEachIndexed { index, chat ->
+            report("Checking devices", index * 100 / audience.size)
+            val directory = api.directory(owner, chat)
+            val envelope = try { directory.wrapStatus(me, approved.getValue(chat.id), payload) }
+            catch (e: MessagingError) { throw MessagingError("${chat.name} · ${e.detail}") }
+            entries.put(JSONObject().put("chat", chat.id).put("envelope", envelope))
+        }
+        body.put("entries", entries)
+        beforeCommit()
+        commitStatus { api.publishStatus(body) }
+    }
+}
+
+// An interrupted response can arrive after the server committed. Do not replay the request.
+internal fun commitStatus(action: () -> Unit) {
+    try { action() }
+    catch (e: IOException) {
+        if (e is ApiFailure && e.status in 400..499) throw e
+        throw MessagingError("Change unconfirmed. Refresh and check your status before retrying.")
+    }
+}

@@ -70,3 +70,17 @@ test("safety number is symmetric, 60 digits and key-sensitive", async () => {
   assert.notEqual(await safetyNumber(x, { userId: "ub", keys: ["k4"] }), n1);
   assert.equal(await safetyNumber({ userId: "ua", keys: ["k2", "k1"] }, y), n1);
 });
+
+test("self-chat wraps private notes for only the owner's linked devices", async () => {
+  const a = await device("owner", "phone"), a2 = await device("owner", "desktop"), outsider = await device("other", "other");
+  const keys = new Map([a, a2, outsider].map(x => [x.pub.id, x.pub]));
+  const env = await encryptPayload("self-private", a.local, [a.pub, a2.pub], {t:"My private note"});
+  assert.deepEqual(env.k.map(k => k.d).sort(), ["desktop","phone"]);
+  assert.ok(!JSON.stringify(env).includes("My private note"));
+  for (const d of [a, a2]) {
+    const result = await decryptEnvelope("self-private", d.local, env, keys);
+    assert.equal(result.ok, true);
+    assert.equal(result.payload.t, "My private note");
+  }
+  assert.equal((await decryptEnvelope("self-private", outsider.local, env, keys)).reason, "not-for-device");
+});

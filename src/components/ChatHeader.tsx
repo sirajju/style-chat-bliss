@@ -1,7 +1,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ArrowLeft, Phone, Video } from "lucide-react";
+import { ArrowLeft, Phone, Video, NotebookPen } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { WallpaperPicker } from "./appearance/WallpaperPicker";
 import { ChatOptionsMenu } from "./ChatOptionsMenu";
@@ -15,9 +15,12 @@ import { useToast } from "@/hooks/use-toast";
 import { ConversationSearch } from "./ConversationSearch";
 import { Chat, Message } from "@/pages/Index";
 
+import { SelfChatBadge } from "./SelfChatBadge";
 import { GroupSettings } from "./GroupSettings";
 interface ChatHeaderProps {
   onSelectMessages: () => void;
+  onQuickSwitch?: (origin: HTMLElement) => void;
+  historyAvailable?: boolean;
   onClear: () => void;
   selectedChat: Chat;
   typing?: boolean;
@@ -46,8 +49,8 @@ function useVerification(chatId: string, encrypted: boolean) {
   return state;
 }
 
-export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember }: ChatHeaderProps) {
-  const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify);
+export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember, onQuickSwitch }: ChatHeaderProps) {
+  const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify && !selectedChat.self);
   const navigate = useNavigate();
   const { toast } = useToast();
   const {fetch,loading}=useAxios();
@@ -75,7 +78,7 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
   }, [selectedChat.id, selectedChat.group, preview, fetchMembers]);
   const [showWallpaper, setShowWallpaper] = useState(false);
   useEffect(() => {
-    if (preview || selectedChat.group) return;
+    if (preview || selectedChat.group || selectedChat.self) return;
     const chatId = selectedChat.id;
     let disposed = false;
     let request: AbortController | null = null;
@@ -107,10 +110,10 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [selectedChat.id, selectedChat.group, preview, fetchPresence]);
-  const connected = preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
+  }, [selectedChat.id, selectedChat.group, selectedChat.self, preview, fetchPresence]);
+  const connected = selectedChat.self ? null : preview ? selectedChat.isOnline : presence?.chatId === selectedChat.id ? presence.connected : null;
   const groupLine = memberLine?.chatId === selectedChat.id && memberLine.text ? memberLine.text : "Group";
-  const statusText = selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "tap for info" : preview ? "last seen recently" : "";
+  const statusText = selectedChat.self ? "Private notes & files" : selectedChat.group ? groupLine : selectedChat.blocked ? "Blocked" : connected ? "online" : onContactInfo ? "Tap for info" : preview ? "last seen recently" : "";
   const call=async(type:string)=>{
     if(location.pathname==="/preview"){toast({title:"Calls require a signed-in account"});return;}
     if(pending.current)return;pending.current=true;
@@ -120,19 +123,19 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
     finally{pending.current=false;}
   };
   return (
-    <div className="shrink-0 border-b border-border bg-background/70 backdrop-blur-sm p-2 sm:p-4">
+    <div tabIndex={-1} data-bliss-chat-focus role="group" aria-label={`Conversation with ${selectedChat.name}`} className="shrink-0 border-b border-border bg-background px-2 py-2 sm:px-4 sm:py-3">
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <button type="button" aria-label="Contact information"
+          <button type="button" aria-label={selectedChat.self ? "Your private chat" : "Contact information"}
             className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => !selectedChat.group && onContactInfo ? onContactInfo() : selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
-            <Avatar className="h-10 w-10">
+            <Avatar className="h-11 w-11">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
               <AvatarFallback>
-                {selectedChat.name.split(' ').map(n => n[0]).join('')}
+                {selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
             </Avatar>
             {connected === true && (
@@ -140,10 +143,11 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
             )}
           </button>
           <div className="min-w-0">
-            <h3 className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+            <h3 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
               {!selectedChat.group && onContactInfo
                 ? <button type="button" onClick={onContactInfo} className="truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Contact info">{selectedChat.name}</button>
                 : <span className="truncate">{selectedChat.name}</span>}
+              {selectedChat.self && <SelfChatBadge />}
               {verification === "verified" && (
                 <button type="button" onClick={onVerify} title="Safety number verified" aria-label="Safety number verified. Show encryption details"
                   className="shrink-0 rounded-full text-emerald-600 focus-visible:outline focus-visible:outline-2 dark:text-emerald-400"><ShieldCheck className="h-4 w-4" /></button>
@@ -153,22 +157,25 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
                   className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 focus-visible:outline focus-visible:outline-2 dark:bg-amber-950/60 dark:text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Changed</button>
               )}
             </h3>
-            <p role="status" className={typing ? "text-sm text-emerald-600 dark:text-emerald-400" : "truncate text-sm text-muted-foreground"}>
-              {typing ? "Typing…" : statusText}
-              {!typing && timerLabel(selectedChat.disappearing) && <span className="ml-1.5 inline-flex items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
-            </p>
+            <div role="status" className={typing ? "flex min-w-0 items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400" : "flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground"}>
+              {!selectedChat.group && onContactInfo ? <button type="button" onClick={onContactInfo}
+                className="block max-w-full truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Open contact details">
+                {typing ? "Typing…" : statusText}
+              </button> : <span className="block truncate">{typing ? "Typing…" : statusText}</span>}
+              {!typing && timerLabel(selectedChat.disappearing) && <span className="inline-flex shrink-0 items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
+            </div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
-          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : <>
-          <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : selectedChat.self ? null : <>
+          <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Phone className="h-4 w-4" />
           </Button>
-          <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent">
+          <Button disabled={loading} aria-label="Video call" onClick={() => call("video")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
             <Video className="h-4 w-4" />
           </Button></>}
-          <ChatOptionsMenu onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
+          <ChatOptionsMenu onQuickSwitch={onQuickSwitch} historyAvailable={historyAvailable} onClear={onClear} onSelectMessages={onSelectMessages} chat={selectedChat} preview={preview} onWallpaper={() => setShowWallpaper(true)} />
 
         </div>
       </div>
@@ -177,13 +184,13 @@ export function ChatHeader({ onSelectMessages, onClear, previewMessages, onBack,
           <DialogHeader><DialogTitle className="break-all">{selectedChat.name}</DialogTitle><DialogDescription>{statusText}</DialogDescription></DialogHeader>
           <Avatar className="mx-auto h-64 w-64 rounded-2xl">
             <AvatarImage src={selectedChat.avatar} alt={`Photo of ${selectedChat.name}`} className="object-cover" />
-            <AvatarFallback className="rounded-2xl text-4xl">{selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+            <AvatarFallback className="rounded-2xl text-4xl">{selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
           </Avatar>
         </DialogContent>
       </Dialog>
       <Dialog open={showWallpaper} onOpenChange={setShowWallpaper}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Wallpaper for this chat</DialogTitle><DialogDescription>Only you see it. Other chats keep your default wallpaper.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Chat appearance</DialogTitle><DialogDescription>Wallpaper and bubble colour saved only for you. Other chats keep your defaults.</DialogDescription></DialogHeader>
           <WallpaperPicker chatId={selectedChat.id} signedIn={!preview} />
         </DialogContent>
       </Dialog>

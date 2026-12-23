@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "sourceRef": "226dfc4",
+  "chatTextSp": {
+    "small": 13,
+    "default": 14,
+    "large": 17
+  },
+  "chatLineHeightMultiplier": 1.45,
+  "headerTitleSp": 18,
+  "panelTitleSp": 20,
+  "timestampSp": 11,
+  "badgeSp": 12,
+  "emojiOnlyScale": 2.45,
+  "inlineEmojiScale": 1.5
+}

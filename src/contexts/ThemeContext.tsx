@@ -1,5 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { normalizeEmojiPack, type EmojiPack } from '@/lib/emoji/packs';
+
+import { syncSystemBars } from "@/lib/android-system-ui";
+
+const EMOJI_PACK_KEY = 'bliss.emoji-pack';
+
 type Theme = 'dark' | 'light' | 'system';
 export type Accent = 'emerald' | 'blue' | 'violet' | 'rose' | 'amber' | 'slate';
 export type FontSize = 'small' | 'medium' | 'large';
@@ -19,7 +25,7 @@ export interface Appearance {
 
 const DEFAULTS: Appearance = { theme: 'system', accent: 'emerald', fontSize: 'medium', wallpaper: { kind: 'doodle', dim: 30 } };
 const STORAGE_KEY = 'bliss.appearance';
-const API_BASE: string = import.meta.env.VITE_API_BASE_URL || '/api';
+import { API_BASE } from '@/lib/api-base';
 
 type ThemeProviderProps = {
   children: React.ReactNode;
@@ -37,21 +43,41 @@ type ThemeProviderState = {
   refreshAppearance: () => Promise<void>;
   /** The resolved dark mode. */
   dark: boolean;
+  emojiPack: EmojiPack;
+  setEmojiPack: (pack: EmojiPack) => void;
 };
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(undefined);
 
+const isTheme = (value: unknown): value is Theme => value === "light" || value === "dark" || value === "system";
+
 function readLocal(legacyKey: string): Appearance {
+  let saved: Partial<Appearance> | null = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as Partial<Appearance> | null;
-    if (saved) return { ...DEFAULTS, ...saved, wallpaper: { ...DEFAULTS.wallpaper, ...saved.wallpaper } };
-  } catch { /* corrupt value: use defaults */ }
-  const legacy = localStorage.getItem(legacyKey) as Theme | null;
-  return { ...DEFAULTS, theme: legacy === 'dark' || legacy === 'light' ? legacy : 'system' };
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (value && typeof value === "object" && !Array.isArray(value)) saved = value;
+  } catch { /* corrupt or inaccessible storage */ }
+  let mode: Theme = "system";
+  if (isTheme(saved?.theme)) mode = saved.theme;
+  else {
+    try {
+      const legacy = localStorage.getItem(legacyKey);
+      if (isTheme(legacy)) mode = legacy;
+    } catch { /* fall back to system, as the pre-paint shell does */ }
+  }
+  return { ...DEFAULTS, ...saved, theme: mode, wallpaper: { ...DEFAULTS.wallpaper, ...saved?.wallpaper } };
 }
 
 export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props }: ThemeProviderProps) {
   const [appearance, setAppearance] = useState<Appearance>(() => readLocal(storageKey));
+  const [emojiPack, setPack] = useState<EmojiPack>(() => {
+    try { return normalizeEmojiPack(localStorage.getItem(EMOJI_PACK_KEY)); }
+    catch { return normalizeEmojiPack(null); }
+  });
+  const setEmojiPack = useCallback((pack: EmojiPack) => {
+    setPack(pack);
+    try { localStorage.setItem(EMOJI_PACK_KEY, pack); } catch { /* session preference still works */ }
+  }, []);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
   const synced = useRef(false); // the account's settings have been loaded
   const saveTimer = useRef<number>();
@@ -70,11 +96,20 @@ export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props
     root.classList.toggle('light', !dark);
     root.dataset.accent = appearance.accent;
     root.dataset.chatText = appearance.fontSize;
+    syncSystemBars();
   }, [dark, appearance.accent, appearance.fontSize]);
 
+  useEffect(() => {
+    // The OS may restore bar appearance when returning from a native activity.
+    window.addEventListener("bliss:android-resume", syncSystemBars);
+    return () => window.removeEventListener("bliss:android-resume", syncSystemBars);
+  }, []);
+
   const persist = useCallback((next: Appearance) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    localStorage.setItem(storageKey, next.theme);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(storageKey, next.theme);
+    } catch { /* appearance still works for this session */ }
     if (!synced.current) return;
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
@@ -106,8 +141,8 @@ export function ThemeProvider({ children, storageKey = 'vite-ui-theme', ...props
   const value = useMemo<ThemeProviderState>(() => ({
     theme: appearance.theme,
     setTheme: (theme: Theme) => updateAppearance({ theme }),
-    appearance, updateAppearance, refreshAppearance, dark,
-  }), [appearance, updateAppearance, refreshAppearance, dark]);
+    appearance, updateAppearance, refreshAppearance, dark, emojiPack, setEmojiPack,
+  }), [appearance, updateAppearance, refreshAppearance, dark, emojiPack, setEmojiPack]);
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>

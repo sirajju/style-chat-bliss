@@ -1,0 +1,20 @@
+Bliss modern emoji fallback (Unicode Emoji 17.0)
+------------------------------------------------
+Names and fully-qualified sequences: Unicode UTS #51 emoji-test.txt, version 17.0.
+https://github.com/unicode-org/unicodetools/blob/main/unicodetools/data/emoji/17.0/emoji-test.txt
+Git blob: e42fdef494399d2a05b9b75930a3231fe81b2436
+Unicode License V3: unicode-emoji.txt.
+
+Modern artwork: rendered from Noto Color Emoji 2.051 (Copyright 2022 Google Inc.).
+https://github.com/googlefonts/noto-emoji/tree/v2.051
+Installed font build: 20250818:e92753bfa55fd449e427d4d325f9c8c40408c74e
+SHA-256 of the installed TTF:
+dac5c27651082d6c53dab5081f50d2022ddf6877d730fa919cf6a4fc2af22de0
+SIL OFL 1.1: noto-modern.txt. Existing original pack artwork remains under
+its own notices (twemoji.txt and noto.txt).
+
+The generated assets are PNG-style transparent WebP sprites, not a redistributed font.
+HarfBuzz verified that all 3,944 fully-qualified sequences shape to one nonzero glyph
+in the installed font. The 239 existing sprites are retained; 3,705 are included in
+15 new 768×768 sheets. Unicode text remains the real message/picker payload.
+No external emoji requests or font installation are required on Bliss servers.

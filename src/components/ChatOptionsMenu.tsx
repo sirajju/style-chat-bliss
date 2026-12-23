@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, CalendarClock, CheckSquare, Trash2, Ban, FileArchive, Lock, LockOpen, MoreVertical, Timer, Wallpaper } from "lucide-react";
+import { ScheduledMessages } from "./ScheduledMessages";
 import { ExportChatDialog } from "./ExportChat";
 import { EncryptionDialog } from "./EncryptionDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import type { Chat } from "@/pages/Index";
@@ -12,12 +13,24 @@ import { TIMER_OPTIONS, timerLabel } from "@/lib/disappearing";
 import { ChatPrefsItems, useChatPrefs } from "./ChatPrefsMenu";
 
 /** Chat header menu: wallpaper, disappearing messages and (direct chats) blocking. */
-export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear }: { onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
+export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, onClear, onQuickSwitch, historyAvailable = true }: { onQuickSwitch?: (origin: HTMLElement) => void; historyAvailable?: boolean; onSelectMessages: () => void; onClear: () => void; chat: Chat; preview: boolean; onWallpaper: () => void }) {
   const { fetch, loading } = useAxios();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const switchAfterClose = useRef(false);
   const { toast } = useToast();
   const [timerOpen, setTimerOpen] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [scheduledEnabled, setScheduledEnabled] = useState(false);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  useEffect(() => {
+    if (preview || chat.group || chat.self) return;
+    let live = true;
+    void fetch("/scheduled/capability").then(r => {
+      if (live) setScheduledEnabled(r.status === 200 && r.data?.enabled === true);
+    });
+    return () => { live = false; };
+  }, [preview, chat.group, chat.self, fetch]);
   const path = "/chats/" + encodeURIComponent(chat.id);
   const current = chat.disappearing || 0;
   const updatePrefs = useChatPrefs(preview);
@@ -38,43 +51,65 @@ export function ChatOptionsMenu({ chat, preview, onWallpaper, onSelectMessages, 
 
   return (
     <>
-      <DropdownMenu>
+      {/* This menu opens modal dialogs; let the dialog alone own the outside-pointer lock. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-accent" aria-label="Chat options"><MoreVertical className="h-4 w-4" /></Button>
+          <Button ref={trigger} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent" aria-label="Chat options" data-chat-options-trigger><MoreVertical className="h-4 w-4" /></Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64 max-h-[70dvh] overflow-y-auto">
-          <DropdownMenuItem onSelect={onSelectMessages} className="cursor-pointer gap-3 py-2.5">
-            <CheckSquare size={16}/>Select messages
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to use encryption" }) : setLockOpen(true)} className="cursor-pointer gap-3 py-2.5">
-            {chat.encrypted ? <Lock className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <LockOpen className="h-4 w-4 text-muted-foreground" />}
-            <span className="flex-1">Encryption</span>
-            <span className="text-xs text-muted-foreground">{chat.encrypted ? "On" : "Pending"}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onWallpaper} className="cursor-pointer gap-3 py-2.5">
-            <Wallpaper className="h-4 w-4 text-muted-foreground" />Wallpaper
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setTimerOpen(true)} className="cursor-pointer gap-3 py-2.5">
-            <Timer className="h-4 w-4 text-muted-foreground" />
-            <span className="flex-1">Disappearing messages</span>
-            <span className="text-xs text-muted-foreground">{timerLabel(current) || "Off"}</span>
-          </DropdownMenuItem>
-          <ChatPrefsItems chat={chat} update={updatePrefs} />
-          <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to export chats" }) : setExportOpen(true)} className="cursor-pointer gap-3 py-2.5">
-            <FileArchive className="h-4 w-4 text-muted-foreground" />Export chat
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onClear} className="cursor-pointer gap-3 py-2.5 text-destructive">
-            <Trash2 size={16}/>Clear chat
-          </DropdownMenuItem>
-          {!chat.group && <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void toggleBlock()} disabled={loading}
-              className={`cursor-pointer gap-3 py-2.5 ${chat.blocked ? "" : "text-red-600 focus:bg-red-50 focus:text-red-700 dark:text-red-400 dark:focus:bg-red-950/40 dark:focus:text-red-300"}`}>
-              <Ban className="h-4 w-4" />{chat.blocked ? `Unblock ${chat.name}` : `Block ${chat.name}`}
+        <DropdownMenuContent onCloseAutoFocus={event => {
+          if (!switchAfterClose.current) return;
+          switchAfterClose.current = false;
+          if (trigger.current && onQuickSwitch) { event.preventDefault(); onQuickSwitch(trigger.current); }
+        }} align="end" collisionPadding={8} className="bliss-menu bliss-chat-menu w-80 rounded-xl p-1.5 shadow-lg">
+          <DropdownMenuGroup aria-label="Conversation">
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Conversation</DropdownMenuLabel>
+            {onQuickSwitch && <DropdownMenuItem onSelect={() => { switchAfterClose.current = true; }} className="bliss-menu-row">
+              <ArrowLeftRight size={16} aria-hidden="true" />Switch conversation
+            </DropdownMenuItem>}
+            <DropdownMenuItem disabled={!historyAvailable} onSelect={onSelectMessages} className="bliss-menu-row">
+              <CheckSquare size={16} aria-hidden="true"/>Select messages
             </DropdownMenuItem>
-          </>}
+            {!chat.group && !chat.self && scheduledEnabled && <DropdownMenuItem onSelect={() => setScheduledOpen(true)} className="bliss-menu-row">
+              <CalendarClock className="h-4 w-4" aria-hidden="true" />Scheduled messages
+            </DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to export chats" }) : setExportOpen(true)} className="bliss-menu-row">
+              <FileArchive className="h-4 w-4" aria-hidden="true" />Export chat
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup aria-label="Chat preferences">
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Chat preferences</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => preview ? toast({ title: "Sign in to use encryption" }) : setLockOpen(true)} className="bliss-menu-row">
+              {chat.encrypted ? <Lock className="h-4 w-4 text-emerald-700 dark:text-emerald-300" aria-hidden="true" /> : <LockOpen className="h-4 w-4" aria-hidden="true" />}
+              <span className="min-w-0 flex-1">Encryption</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{chat.encrypted ? "On" : "Pending"}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onWallpaper} className="bliss-menu-row">
+              <Wallpaper className="h-4 w-4" aria-hidden="true" />Wallpaper
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setTimerOpen(true)} className="bliss-menu-row">
+              <Timer className="h-4 w-4" aria-hidden="true" />
+              <span className="min-w-0 flex-1">Disappearing messages</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{timerLabel(current) || "Off"}</span>
+            </DropdownMenuItem>
+            <ChatPrefsItems chat={chat} update={updatePrefs} />
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup aria-label="Chat management">
+            <DropdownMenuLabel className="text-xs text-muted-foreground">Chat management</DropdownMenuLabel>
+            <DropdownMenuItem disabled={!historyAvailable} onSelect={onClear} className="bliss-menu-row bliss-danger-row">
+              <Trash2 size={16} aria-hidden="true"/>Clear chat
+            </DropdownMenuItem>
+            {!chat.group && !chat.self && (
+              <DropdownMenuItem onSelect={() => void toggleBlock()} disabled={loading}
+                className={`bliss-menu-row ${chat.blocked ? "" : "bliss-danger-row"}`}>
+                <Ban className="h-4 w-4" aria-hidden="true" /><span className="min-w-0 break-words">{chat.blocked ? `Unblock ${chat.name}` : `Block ${chat.name}`}</span>
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      {!preview && !chat.group && !chat.self && scheduledEnabled && <ScheduledMessages key={chat.id} chat={chat} open={scheduledOpen} onOpenChange={setScheduledOpen} />}
       {!preview && <EncryptionDialog chat={chat} open={lockOpen} onOpenChange={setLockOpen} />}
       {!preview && <ExportChatDialog chat={chat} open={exportOpen} onOpenChange={setExportOpen} />}
       <Dialog open={timerOpen} onOpenChange={setTimerOpen}>

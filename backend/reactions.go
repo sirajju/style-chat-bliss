@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -131,7 +132,14 @@ func (s *server) react(w http.ResponseWriter, r *http.Request, u user) {
 	if !decode(w, r, &x) {
 		return
 	}
-	if x.Emoji != "" && !validEmoji(x.Emoji) {
+	if strings.HasPrefix(x.Emoji, stickerReactionPrefix) {
+		stored, ok := s.stickerReaction(ctx, u.ID, x.Emoji)
+		if !ok {
+			fail(w, 400, "INVALID_REACTION")
+			return
+		}
+		x.Emoji = stored
+	} else if x.Emoji != "" && !validEmoji(x.Emoji) {
 		fail(w, 400, "INVALID_REACTION")
 		return
 	}

@@ -107,6 +107,10 @@ BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090 ./bliss --lan=192.168.1.20
 
 `tailscale serve` presents a trusted certificate, so tailnet browsers see no warning. The variable is read at start, so pass it again on `./bliss restart`.
 
+### Android app
+
+The Android app runs at the WebView origin `https://localhost`, a different site from the server. To allow it, set `BLISS_APP_ORIGINS=https://localhost`: exact origins, comma-separated, empty by default, and startup fails on an invalid entry. Only listed origins get credentialed CORS and a `SameSite=None; Secure; HttpOnly` session cookie. Browsers keep `SameSite=Strict` and the existing cross-site refusal. See `docs/ANDROID.md`.
+
 ### Start on boot
 
 With a systemd user unit (requires `loginctl enable-linger $USER` so it runs without a login session), `~/.config/systemd/user/bliss.service`:
@@ -151,7 +155,7 @@ Add `EnvironmentFile=%h/.config/bliss/turn.env` to the user service's Service se
 
 Settings → Chat backup → Imported chats accepts an original uncompressed Bliss ZIP up to 600 MiB with entries up to 64 MiB each. Choose a new passphrase of at least 12 characters. Bliss stores one encrypted read-only archive per browser account using PBKDF2 and AES-GCM. Importing another replaces the previous archive after confirmation. Large files need sufficient browser memory and storage. Clearing site data removes the import. Keep your original ZIP safe because it is plaintext. Imported text, sender labels and downloadable files are untrusted. Imports never post to a live conversation.
 
-Status updates let you share one encrypted text update with up to ten selected direct contacts. It expires after 24 hours. Replacing or deleting it removes the previous post. A recipient can still copy or screenshot it. The server sees the audience and timing. The viewer refreshes every 30 seconds while open.
+Status updates let you share one encrypted text, photo or video update with up to ten selected direct contacts. It expires after 24 hours. Replacing or deleting it removes the previous post. A recipient can still copy or screenshot it. The server sees the audience and timing. The viewer refreshes every 30 seconds while open.
 
 In Chat options → Encryption, compare the safety number or scan the QR with a trusted reader. Verify only if the digits match. Changed verified numbers stop sends until you review the new devices. A changed unverified device list asks for confirmation before sending.
 
@@ -184,3 +188,8 @@ systemctl --user enable --now bliss-backup.timer
 ```
 
 For recovery, decrypt into a new private directory using `gpg --decrypt snapshot.tar.gpg | tar -xf - -C /path/to/empty-directory`. Verify the database with SQLite integrity_check. Preserve the old deployment before switching systemd to the recovered files with the service stopped. The snapshot includes the executable, database, media and optional mail settings. Service settings, TLS files and browser encryption keys are separate. Keep recovery keys offline. Restoring a snapshot can restore old sessions, deleted items and push subscriptions. Review them before exposing the restored server.
+
+
+## Optional Android background alerts
+
+Set `BLISS_FCM_SERVICE_ACCOUNT_FILE` to a private service-account JSON file from the same Firebase project as the APK to enable generic FCM v1 call/message alerts. Leave unset for LAN-only operation without Firebase. Never place the key in the repository, APK, or web root. See [Android configuration and privacy/QA limitations](../docs/ANDROID.md#a1-optional-native-background-notifications-december-20-2026).

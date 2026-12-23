@@ -52,6 +52,13 @@ func (s *server) uploadBlob(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 404, "CHAT_NOT_FOUND")
 		return
 	}
+	s.storeEncryptedBlob(w, r, u)
+}
+
+// Shared bounded, quota-checked ciphertext staging. Callers authorize the
+// upload context first; a subsequent transaction must claim the blob.
+func (s *server) storeEncryptedBlob(w http.ResponseWriter, r *http.Request, u user) {
+	ctx := r.Context()
 	var pending int
 	if s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM media WHERE owner=? AND pending=1 AND mime=?", u.ID, e2eeMime).Scan(&pending) != nil {
 		fail(w, 500, "ATTACHMENT_FAILED")

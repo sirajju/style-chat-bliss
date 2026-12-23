@@ -43,12 +43,12 @@ export function LinkPreviewCard({ chatId, messageId, isOwn }: { chatId: string; 
     <div ref={ref}>
       {preview && (
         <a href={preview.url} target="_blank" rel="noopener noreferrer nofollow"
-          className={`mb-1.5 block overflow-hidden rounded-lg border-l-4 ${isOwn ? "border-white/60 bg-white/15 hover:bg-white/20" : "border-emerald-500 bg-muted/70 hover:bg-muted"} focus-visible:outline focus-visible:outline-2`}>
+          className={`mb-1.5 block overflow-hidden rounded-lg border-l-4 ${isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset bliss-own-hover" : "border-emerald-500 bg-muted/70 hover:bg-muted"} focus-visible:outline focus-visible:outline-2`}>
           {preview.image && <img src={preview.image} alt="" className="max-h-40 w-full object-cover" />}
           <span className="block px-2.5 py-2">
-            {preview.site && <span className={`block truncate text-[11px] uppercase tracking-wide ${isOwn ? "text-emerald-100" : "text-muted-foreground"}`}>{preview.site}</span>}
+            {preview.site && <span className={`block truncate text-[11px] uppercase tracking-wide ${isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>{preview.site}</span>}
             {preview.title && <span className="line-clamp-2 block text-sm font-semibold">{preview.title}</span>}
-            {preview.description && <span className={`line-clamp-2 block text-xs ${isOwn ? "text-emerald-50/90" : "text-muted-foreground"}`}>{preview.description}</span>}
+            {preview.description && <span className={`line-clamp-2 block text-xs ${isOwn ? "bliss-own-muted" : "text-muted-foreground"}`}>{preview.description}</span>}
           </span>
         </a>
       )}

@@ -1,3 +1,4 @@
+import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
 import { useCallback, useEffect, useState } from "react";
 import { Star, StarOff, Users } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -39,13 +40,15 @@ export function when(seconds: number): string {
 }
 
 /** Scrolls an open chat to a message and flashes it; waits for it to render. */
-export function jumpToMessage(id: string, onMissing?: () => void) {
+export function jumpToMessage(id: string, onMissing?: () => void, root: ParentNode = document) {
   const started = Date.now();
   const look = () => {
-    const el = document.querySelector<HTMLElement>(`[data-message="${CSS.escape(id)}"]`);
+    if (root instanceof HTMLElement && !root.isConnected) return;
+    const el = root.querySelector<HTMLElement>(`[data-message="${CSS.escape(id)}"]`);
     if (el) {
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
-      el.animate([{ backgroundColor: "rgba(16,185,129,0.28)" }, { backgroundColor: "rgba(16,185,129,0)" }], { duration: 2200, easing: "ease-out" });
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: "center", behavior: reduce ? "instant" : "smooth" });
+      el.animate([{ outline: "3px solid rgb(var(--teal-600))", backgroundColor: "rgb(var(--teal-600) / .2)" }, { outline: "3px solid transparent", backgroundColor: "transparent" }], { duration: reduce ? 1800 : 2400, easing: reduce ? "steps(1,end)" : "ease-out" });
     } else if (Date.now() - started < 5000) setTimeout(look, 250);
     else onMissing?.();
   };
@@ -118,7 +121,7 @@ export function StarredMessages({ onOpen }: { onOpen: (chatId: string, messageId
                       <span className="ml-auto shrink-0">{when(m.timestamp)}</span>
                     </span>
                     <span className={`mt-1.5 block w-fit max-w-full rounded-lg px-3 py-2 text-sm shadow-sm ${m.isOwn ? "ml-auto bg-emerald-100 text-emerald-950 dark:bg-emerald-900/60 dark:text-emerald-50" : "bg-card"}`}>
-                      <span className="line-clamp-4 whitespace-pre-wrap break-words">{messageSummary(m as unknown as Message) || " "}</span>
+                      <span className="line-clamp-4 whitespace-pre-wrap break-words"><PackedEmojiText text={messageSummary(m as unknown as Message) || " "} /></span>
                     </span>
                   </button>
                   <Button size="icon" variant="ghost" className="mt-1 h-8 w-8 shrink-0 text-muted-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"

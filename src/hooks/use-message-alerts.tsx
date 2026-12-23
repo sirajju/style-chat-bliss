@@ -3,9 +3,12 @@ import { isMuted } from "@/components/ChatPrefsMenu";
 import type { Chat } from "@/pages/Index";
 import { toast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
+import { playNotificationSound } from "@/lib/notification-sounds";
+import { detectPlatform } from "@/lib/platform";
+import { formatInAppAlert } from "@/lib/message-alert-preview";
 
 type Mode = "off" | "app" | "desktop";
-const supported = () => window.isSecureContext && "Notification" in window;
+const supported = () => detectPlatform() !== "android" && window.isSecureContext && "Notification" in window;
 
 export function useMessageAlerts(account: string | null, chats: Chat[], active: string | null, open: (chat: Chat) => void) {
   const key = "bliss.alerts." + account;
@@ -86,6 +89,8 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
       if (id <= (previous.current.get(chat.id) ?? 0n)) continue;
       previous.current.set(chat.id, id);
       if (!ready.current || !chat.unreadCount || mode === "off" || chat.archived || isMuted(chat)) continue;
+      if (document.hidden && detectPlatform() === "android") continue;
+      playNotificationSound(chat.id, { muted: isMuted(chat) });
       if (document.hidden) {
         if (mode !== "desktop") continue;
         try {
@@ -94,11 +99,15 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
           alert.onclick = () => { window.focus(); openChat.current(chat); alert.close(); };
         } catch { setMode("app"); }
       } else if (active !== chat.id) {
-        dismiss.current = toast({
-          title: "New message",
-          description: <span className="break-all">{chat.name}</span>,
-          action: <ToastAction altText="Open chat" onClick={() => openChat.current(chat)}>Open</ToastAction>,
-        }).dismiss;
+        const alert = formatInAppAlert(chat);
+        const created = toast({
+          title: alert.title,
+          description: <span className="line-clamp-2 break-words">{alert.body}</span>,
+          selectLabel: `Open conversation with ${alert.title}`,
+          onSelect: () => { openChat.current(chat); created.dismiss(); },
+          action: <ToastAction altText={`Open chat with ${chat.name}`} onClick={() => openChat.current(chat)}>Open</ToastAction>,
+        });
+        dismiss.current = created.dismiss;
       }
     }
     ready.current = true;

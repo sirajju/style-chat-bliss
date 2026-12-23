@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"time"
 )
 
 const updateSchema = `
@@ -10,17 +13,88 @@ CREATE TABLE IF NOT EXISTS status_updates (
  author TEXT NOT NULL REFERENCES users(id),recipient TEXT NOT NULL REFERENCES users(id),
  chat TEXT NOT NULL REFERENCES chats(id), envelope TEXT NOT NULL,created INTEGER NOT NULL,
  PRIMARY KEY(author,recipient));
-CREATE INDEX IF NOT EXISTS updates_by_recipient ON status_updates(recipient,created);`
+CREATE INDEX IF NOT EXISTS updates_by_recipient ON status_updates(recipient,created);
+CREATE TABLE IF NOT EXISTS status_media (
+ author TEXT PRIMARY KEY NOT NULL REFERENCES users(id),
+ media_id TEXT UNIQUE NOT NULL REFERENCES media(id),
+ created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS status_media_expiry ON status_media(created);`
+
+// The status attachment is one encrypted blob shared by all chosen audience
+// entries. Keys, original MIME/name and caption are only in their envelopes.
+// Pending uploads are inaccessible and use the normal bounded media quota.
+func (s *server) uploadStatusBlob(w http.ResponseWriter, r *http.Request, u user) {
+	if s.limited(w, r, "status-blob:"+u.ID, 30, 3600) {
+		return
+	}
+	s.storeEncryptedBlob(w, r, u)
+}
+
+// Re-evaluate the current status and audience on every fetch, including HEAD.
+// A random media id is not an authorization credential.
+func (s *server) statusMedia(w http.ResponseWriter, r *http.Request, u user) {
+	id := r.PathValue("media")
+	if !validMediaID(id) {
+		fail(w, 404, "STATUS_MEDIA_NOT_FOUND")
+		return
+	}
+	var one int
+	if s.db.QueryRowContext(r.Context(), `SELECT 1 FROM status_media sm JOIN media m ON m.id=sm.media_id
+ WHERE sm.media_id=?1 AND m.owner=sm.author AND m.pending=0 AND m.mime=?3 AND sm.created>unixepoch()-86400
+ AND EXISTS(SELECT 1 FROM status_updates x WHERE x.author=sm.author AND x.created=sm.created
+ AND (x.author=?2 OR (x.recipient=?2 AND NOT EXISTS(SELECT 1 FROM user_blocks b
+ WHERE (b.blocker=x.author AND b.blocked=x.recipient) OR (b.blocker=x.recipient AND b.blocked=x.author)))))`,
+		id, u.ID, e2eeMime).Scan(&one) != nil {
+		fail(w, 404, "STATUS_MEDIA_NOT_FOUND")
+		return
+	}
+	if !acquireAttachment(w) {
+		return
+	}
+	defer releaseAttachment()
+	file, err := os.Open(s.mediaPath(id))
+	if err != nil {
+		fail(w, 404, "STATUS_MEDIA_NOT_FOUND")
+		return
+	}
+	defer file.Close()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(3 * time.Minute))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", "attachment")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	http.ServeContent(w, r, "", time.Time{}, file)
+}
+
+// Expiry removes both status references atomically. The existing disk sweeper
+// then reclaims the unreferenced ciphertext; expiry already denies downloads.
+func (s *server) expireStatuses(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix() - 86400
+	if _, err := tx.ExecContext(ctx, "DELETE FROM status_media WHERE created<=?", now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM status_updates WHERE created<=?", now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 	ctx := r.Context()
 	switch r.Method {
 	case "GET":
-		rows, err := s.db.QueryContext(ctx, `SELECT x.author,p.name,x.chat,x.envelope,x.created FROM status_updates x
- JOIN users p ON p.id=x.author
- WHERE (x.author=?1 OR x.recipient=?1) AND x.created>unixepoch()-86400 AND NOT EXISTS(
- SELECT 1 FROM user_blocks b WHERE (b.blocker=x.author AND b.blocked=x.recipient) OR (b.blocker=x.recipient AND b.blocked=x.author))
- ORDER BY x.created DESC LIMIT 250`, u.ID)
+		rows, err := s.db.QueryContext(ctx, `SELECT x.author,p.name,x.chat,x.envelope,x.created,COALESCE(sm.media_id,'') FROM status_updates x
+ JOIN users p ON p.id=x.author LEFT JOIN status_media sm ON sm.author=x.author AND sm.created=x.created
+ WHERE x.created>unixepoch()-86400 AND (x.author=?1 OR (x.recipient=?1 AND NOT EXISTS(
+ SELECT 1 FROM user_blocks b WHERE (b.blocker=x.author AND b.blocked=x.recipient) OR (b.blocker=x.recipient AND b.blocked=x.author))))
+ ORDER BY (x.author=?1) DESC,x.created DESC LIMIT 250`, u.ID)
 		if err != nil {
 			fail(w, 500, "STATUS_FAILED")
 			return
@@ -29,9 +103,9 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 		out := []map[string]any{}
 		own := false
 		for rows.Next() {
-			var author, name, chat, env string
+			var author, name, chat, env, media string
 			var created int64
-			if rows.Scan(&author, &name, &chat, &env, &created) != nil {
+			if rows.Scan(&author, &name, &chat, &env, &created, &media) != nil {
 				fail(w, 500, "STATUS_FAILED")
 				return
 			}
@@ -41,7 +115,11 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 				}
 				own = true
 			}
-			out = append(out, map[string]any{"author": author, "name": name, "chat": chat, "envelope": json.RawMessage(env), "created": created, "own": author == u.ID})
+			item := map[string]any{"author": author, "name": name, "chat": chat, "envelope": json.RawMessage(env), "created": created, "own": author == u.ID}
+			if media != "" {
+				item["media"] = media
+			}
+			out = append(out, item)
 		}
 		if rows.Err() != nil {
 			fail(w, 500, "STATUS_FAILED")
@@ -49,7 +127,17 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 		}
 		send(w, 200, out)
 	case "DELETE":
-		if _, err := s.db.ExecContext(ctx, "DELETE FROM status_updates WHERE author=?", u.ID); err != nil {
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
+		defer tx.Rollback()
+		if _, err = tx.ExecContext(ctx, "DELETE FROM status_media WHERE author=?", u.ID); err != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM status_updates WHERE author=?", u.ID); err != nil || tx.Commit() != nil {
 			fail(w, 500, "STATUS_FAILED")
 			return
 		}
@@ -59,6 +147,7 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 			return
 		}
 		var x struct {
+			Media string `json:"media,omitempty"`
 			Entries []struct {
 				Chat     string
 				Envelope json.RawMessage
@@ -71,16 +160,25 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 			fail(w, 400, "INVALID_AUDIENCE")
 			return
 		}
+		if x.Media != "" && !validMediaID(x.Media) {
+			fail(w, 400, "INVALID_MEDIA")
+			return
+		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			fail(w, 500, "STATUS_FAILED")
 			return
 		}
 		defer tx.Rollback()
+		if _, err = tx.ExecContext(ctx, "DELETE FROM status_media WHERE author=?", u.ID); err != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM status_updates WHERE author=?", u.ID); err != nil {
 			fail(w, 500, "STATUS_FAILED")
 			return
 		}
+		created := time.Now().Unix()
 		for _, entry := range x.Entries {
 			var peer string
 			err = tx.QueryRowContext(ctx, `SELECT CASE WHEN a=?1 THEN b ELSE a END FROM chats c
@@ -95,8 +193,20 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 				fail(w, 400, "INVALID_ENVELOPE")
 				return
 			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO status_updates VALUES(?,?,?,?,unixepoch())", u.ID, peer, entry.Chat, env); err != nil {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO status_updates VALUES(?,?,?,?,?)", u.ID, peer, entry.Chat, env, created); err != nil {
 				fail(w, 400, "INVALID_AUDIENCE")
+				return
+			}
+		}
+		// Claim last, in the same transaction as all recipients. A stale,
+		// foreign or already-used upload leaves the previous status intact.
+		if x.Media != "" {
+			if err := claimBlob(ctx, tx, x.Media, u.ID); err != nil {
+				fail(w, 400, "INVALID_MEDIA")
+				return
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO status_media(author,media_id,created) VALUES(?,?,?)", u.ID, x.Media, created); err != nil {
+				fail(w, 500, "STATUS_FAILED")
 				return
 			}
 		}
