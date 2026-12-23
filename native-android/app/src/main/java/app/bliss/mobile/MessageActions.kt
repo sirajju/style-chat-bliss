@@ -136,7 +136,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
     val title = when (action) {
         "edit" -> "Edit message"
         "report" -> "Report message"
-        else -> if (original.pinned) "Unpin for everyone" else "Pin for everyone"
+        else -> if (original.pinned) "Unpin message?" else "Pin message?"
     }
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -148,7 +148,8 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
                     Text(original.text, Modifier.padding(vertical = 12.dp))
                     reportReasons.forEach { FilterChip(value == it, { value = it }, label = { Text(it) }) }
                 }
-                else -> Text("Pins are shared in this chat. Stars are private.")
+                else -> Text(if (original.pinned) "It will no longer show at the top of this chat for everyone."
+                    else "Everyone in this chat will see it at the top of the chat.")
             }
             if (changed) Text("Message changed. Select it again.", color = MaterialTheme.colorScheme.error)
         }
@@ -157,6 +158,6 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
             "edit" -> validEdit(value) && value.trim() != original.text
             "report" -> value in reportReasons
             else -> true
-        }) { Text(if (action == "report") "Send report" else if (action == "edit") "Save" else "Confirm") }
+        }) { Text(if (action == "report") "Send report" else if (action == "edit") "Save" else if (original.pinned) "Unpin" else "Pin") }
     }, dismissButton = { TextButton(close) { Text("Cancel") } })
 }
