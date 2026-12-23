@@ -28,7 +28,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
   - **Pages:** Message info and Contact info are full pages (centred photo, Audio/Video/Search tiles, media strip). Settings is rebuilt as Account / Privacy / Chats / Notifications / Storage and data / Lists.
   - **Fixes:** read receipts are sent for messages this phone can't decrypt, so unread badges clear. The Privacy page no longer fails on servers without `/api/android/push`. Long-pressing a document no longer opens Save.
   - **Server merge (not deployed):** merge commit 90578c2 brings `phase8b-effects-gifts` into this branch, keeping `development`'s durable outbox and `clientId` validation. The build is on 192.168.1.230 at `~/bliss-n33/backend/bliss`. Deploying it needs your approval: back up, replace `~/bliss/bliss`, then `systemctl --user restart bliss`.
-  - **Still to do:**
+  - **Still to do (full checklist under [Pending work](#pending-work)):**
     - Test voice notes; the phone's system microphone toggle is off.
     - GIFs need a server provider key.
     - Not yet tested: view once, in-chat video playback, camera, location, calls, receiving a gift.
@@ -467,6 +467,87 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 ---
 
 ## Pending work
+
+### Native Android N33: detailed checklist (as of December 23, 2026)
+
+Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI (Android 15, adb serial `d4063e78`) against `https://sirajju.tail7dc29c.ts.net/`, logged in as the owner's account with the single chat "Sirajudheen mk". Build: `cd native-android && ./gradlew.bat --no-daemon -q :app:assembleRelease -PblissIdSuffix=.ux` (package `app.bliss.messenger.native.dev.ux`).
+
+**Decisions waiting on the owner**
+- [ ] Deploy the merged server. The binary is built from 90578c2 at `~/bliss-n33/backend/bliss` on 192.168.1.230. Steps: back up `~/bliss/bliss` and the data to `~/bliss-backups/<timestamp>-pre-n33-merge`, copy the new binary over, run `systemctl --user restart bliss`, then check LAN and Tailscale. The live server is older: it has no `/api/android/push` (the app now tolerates the 404).
+- [ ] Test the web side of PR #25 (`phase8b-effects-gifts`). PR #27 contains that branch, so PR #27 can't be merged into `development` until PR #25 is approved.
+- [ ] Known failing node test (unrelated to runtime): "N0 generated design tokens stay in sync with shared/design/*.json". Regenerate the tokens or update the test.
+- [ ] Add a GIF provider key on the server. The GIF tab currently says "GIFs are turned off on this server".
+
+**Not yet tested on the phone**
+- [ ] Voice notes: recording, the locked/hands-free recording gesture, playback speed and the waveform. The phone's system microphone privacy toggle is off; it was deliberately not changed.
+- [ ] View once photo and video: sending, opening and the "Opened" state. Also check for the earlier flicker on open seen in another chat.
+- [ ] Video playback inside the chat (inline player) and in the full-screen viewer, including swiping between items.
+- [ ] Camera capture from the attachment sheet.
+- [ ] Location sending. Skipped so the phone's real location wasn't sent; test with a mock location.
+- [ ] Audio file sending from the attachment sheet.
+- [ ] Receiving a gift: the wrapped-gift wiggle and unwrap animation, and the effect playing once on the receiver's side.
+- [ ] The remaining text styles and send effects. Neon and Confetti were verified; test the other 15 styles and 13 effects on a message each, and check each plays once without replaying when the chat is reopened.
+- [ ] Reactions from the other side: grouping and counts above 1, removing your own reaction, the "+" expanded emoji grid.
+- [ ] Reply to media and to documents (quote thumbnails), and reply-swipe on incoming messages.
+- [ ] Multi-select across several messages: Copy (joined text), Delete for everyone limits, Forward of mixed media.
+- [ ] Forwarding to a group: the member review sheet. Groups are on hold, so this is low priority.
+- [ ] Report message and Remind me from the ⋮ menu.
+- [ ] Voice and video calls, plus the call screen layout (controls, ringing, speaker, switch camera, end).
+- [ ] Notifications: incoming message alerts with app-lock on, the notification tone picker in Contact info, and per-chat mute.
+- [ ] App lock: lock on return, with no lock when rotating or attaching (fixed earlier in N33; recheck on this phone).
+- [ ] Profile page: editing the name, about, photo and phone.
+- [ ] Privacy toggles: each one actually changes what the other account sees (photo, profile info, online status, read receipts, typing).
+- [ ] Theme switching between Light, Dark and System across all pages (dark only so far).
+- [ ] Landscape and rotation on every page.
+- [ ] Chat backup export and import, Offline history, Outbox, Call history, Status updates (only reached through Settings → Chats / Storage so far).
+- [ ] Logging out and logging back in.
+- [ ] Performance: scroll jank with many media messages, opening a long chat, keyboard open/close animation, emoji panel ↔ keyboard switch without a jump.
+
+**Known UI/UX gaps against WhatsApp**
+- [ ] Device linking is a hidden manual step (Details → "Link phone"). It should happen automatically on first login, as WhatsApp's linking flow does.
+- [ ] Chat list: no bottom navigation (Chats / Updates / Calls). WhatsApp-style filter chips (All, Unread, Favourites, Groups) are missing; Unread and Groups live under Settings → Lists for now. Call history and Status are under Settings → Chats as a temporary home.
+- [ ] Chat list: the "Status updates" row should become the Updates tab.
+- [ ] Opening a chat with unread messages should start at the first unread message with an "N unread messages" divider. Today it opens at the bottom, and the unread badge clears only after that message stays visible for 450 ms.
+- [ ] The effects (fx) menu shifts when the "Clear" button appears, so taps land on the wrong item.
+- [ ] The reply preview bar sits above the input pill. WhatsApp draws it inside the pill.
+- [ ] The edit bar is also outside the pill. In WhatsApp the original message shows dimmed above an inline editor.
+- [ ] Star icon is outlined; WhatsApp uses a filled star.
+- [ ] The success banner from the general notice bar pushes the screen down. Notices should become a floating snackbar/toast that doesn't move layout (forward success no longer shows one).
+- [ ] Message info: show the bubble over the chat wallpaper with its real styling (effects, media thumbnail) and "Read"/"Delivered" times in WhatsApp's order. Group "Read by / Delivered to" lists are on hold.
+- [ ] Contact info: add WhatsApp rows that are missing:
+  - Mute notifications switch
+  - Media visibility
+  - Starred messages for this chat
+  - Groups in common (exists below)
+  - Add to favourites
+  - Clear chat
+  - Report contact
+  - Block (exists)
+  The notification sound dropdown should become a "Notifications" row that opens its own page.
+- [ ] Contact info photo viewer: open the avatar full screen with a header instead of a bare dialog.
+- [ ] Settings → Privacy page: restyle like WhatsApp:
+  - grouped rows: "Last seen and online", "Profile photo", "About", "Read receipts", "Default message timer", "Blocked contacts", "App lock", "Linked devices";
+  - each opens a sub-page with radio choices (Everyone / My contacts / Nobody);
+  - today it's a long page of switches with empty dividers and plain "Unblock" buttons.
+- [ ] Settings → Profile page: needs WhatsApp layout (large photo with camera badge, Name / About / Phone rows with pencil edit).
+- [ ] Settings → Notifications page: restyle into WhatsApp rows (Conversation tones, Messages, Groups, Calls).
+- [ ] Settings header: the profile photo doesn't load in the header when none is set. WhatsApp also has a QR icon there; we have none.
+- [ ] Settings → Account → Server row triggers a refresh. A clearer "Server" info page would be better.
+- [ ] Forward page: a "Frequently contacted" section, contacts without a chat, a typed note before sending, and the 5-chat limit message.
+- [ ] The document card time row is right-aligned now. Check incoming document cards, and media captions next to the time.
+- [ ] The DetailSheet non-full (floating) mode is still used by "Share contact" and the group-forward review. Convert them to full pages for consistency.
+- [ ] Dialog-based full pages use the `FullScreenWindow()` helper plus insets captured outside the dialog, because `safeDrawingPadding()` returns 0 inside dialogs on this phone. Check any remaining dialog pages (attachment preview, once viewer, media viewer) for nav-bar overlap.
+- [ ] Old messages from before this phone was linked appear as "🔒 Sent before this phone was linked" bubbles. Consider collapsing a run of them into one system note.
+- [ ] The view-once and video thumbnails in the test chat are screenshots of the app. Check real video thumbnails generate properly.
+
+**Engineering follow-ups**
+- [ ] `canReceiveForward` now allows the current chat, and the unit test was updated. The web client should show "Forwarded" for the new encrypted payload flag `fw: true`; today it is Android-only.
+- [ ] The web client should honour gift (`x.g`) and auto-effects the same way Android does (already in PR #25; re-verify cross-client).
+- [ ] `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
+- [ ] Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
+- [ ] Update `native-android/README.md` with an N33 section.
+- [ ] Copy the final APK for testers: `C:\Users\munna\Downloads\Bliss-Dev-N33-ux.apk` is current as of commit 1598cbd.
+
 
 ### Phase 6 follow-ups
 - [ ] Chunked media encryption so large encrypted videos can stream and seek.
