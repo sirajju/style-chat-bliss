@@ -32,7 +32,7 @@ internal fun boundPan(value: Float, content: Float, viewport: Float, zoom: Float
 
 internal fun galleryItems(rows: List<Entry>, now: Long) = rows.filter { row ->
     val file = row.media
-    file != null && (file.image || file.video) && !file.once && !row.viewOnce && row.once == null &&
+    file != null && (file.image || file.video) && file.kind != "sticker" && !file.once && !row.viewOnce && row.once == null &&
         !row.deleted && row.readable && (row.expires == 0L || row.expires > now)
 }
 

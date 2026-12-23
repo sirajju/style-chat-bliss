@@ -353,7 +353,8 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         Column(Modifier.weight(1f)) {
             Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             val size = file.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
-            Text(listOfNotNull(file.mime.substringBefore('/').uppercase(), size).joinToString(" · "),
+            val kind = file.name.substringAfterLast('.', "").takeIf { it.length in 1..5 }?.uppercase() ?: file.mime.substringBefore('/').uppercase()
+            Text(listOfNotNull(kind, size).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TextButton(model::removeFile, enabled = !busy) { Text("Remove") }
