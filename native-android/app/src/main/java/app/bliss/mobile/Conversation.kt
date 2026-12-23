@@ -287,10 +287,20 @@ internal fun History(s: Screen, model: BlissModel) {
         Row(Modifier.fillMaxWidth().background(webCard).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Tool(R.drawable.ic_x, "Cancel selection", size = 16, color = colors.onSurface) { picking = false; selected = emptySet() }
-            Text("${selection.size} selected", Modifier.weight(1f), style = webType.titleSmall,
+            Text(if (picking) "${selection.size} selected" else "${selection.size}", Modifier.weight(1f).padding(start = 8.dp), style = webType.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Tool(R.drawable.ic_forward, "Forward selected", canForward && !s.busy, 16, color = colors.onSurface) { action = "forward" }
-            Tool(R.drawable.ic_trash2, "Delete selected", !s.busy && selection.isNotEmpty(), 16, color = colors.onSurface) { action = "delete" }
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            if (active != null && !picking && ready && active.readable && !active.deleted && draft.file?.once != true)
+                Tool(R.drawable.ic_reply, "Reply", !s.busy, 18, color = colors.onSurface) { selected = emptySet(); beginReply(active) }
+            if (active != null && !picking && !active.deleted)
+                Tool(if (active.starred) R.drawable.ic_staroff else R.drawable.ic_star, if (active.starred) "Unstar" else "Star", !s.busy, 18,
+                    color = colors.onSurface) { selected = emptySet(); model.toggleStar(chat, active) }
+            if (active != null && !picking && active.readable && active.text.isNotBlank() && !active.deleted)
+                Tool(R.drawable.ic_copy, "Copy", !s.busy, 18, color = colors.onSurface) {
+                    clip.setText(androidx.compose.ui.text.AnnotatedString(active.text)); selected = emptySet()
+                }
+            Tool(R.drawable.ic_trash2, "Delete selected", !s.busy && selection.isNotEmpty(), 18, color = colors.onSurface) { action = "delete" }
+            Tool(R.drawable.ic_forward, "Forward selected", canForward && !s.busy, 18, color = colors.onSurface) { action = "forward" }
             if (active != null && !picking) Box {
                 var options by remember(active.id) { mutableStateOf(false) }
                 fun choose(value: String) { options = false; action = value }
@@ -311,11 +321,6 @@ internal fun History(s: Screen, model: BlissModel) {
                     }
                     if (active.own && !active.system) DropdownMenuItem({ Text("Message info") }, { choose("info") })
                     if (ready && active.editable) DropdownMenuItem({ Text("Edit") }, { choose("edit") })
-                    DropdownMenuItem({ Text(if (active.starred) "Unstar" else "Star") }, {
-                        options = false
-                        selected = emptySet()
-                        model.toggleStar(chat, active)
-                    })
                     DropdownMenuItem({ Text(if (active.pinned) "Unpin" else "Pin") }, { choose("pin") })
                     if (!chat.group && active.readable && active.expires == 0L && active.once == null)
                         DropdownMenuItem({
@@ -702,7 +707,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 effect = PlaybackEffect(fx ?: "popper", entry.text)
                                 wrapped = false
                             } else MessageRow(entry, model, groupedWith(before, entry), quoted, entry.id in selected, menuOpen, s.busy || sending != null, palette, search.orEmpty(),
-                                selecting = selecting && sending == null, showActions = sending == null && !selecting && exposed == entry.id && !entry.deleted && !entry.system,
+                                selecting = selecting && sending == null, showActions = sending == null && !picking && selected.size == 1 && entry.id in selected && !entry.deleted && !entry.system,
                                 options = {
                                     MessageOptions(entry, chat, !s.busy && !selecting,
                                         ready && entry.readable && draft.file?.once != true, sec?.linked == true && entry.canForward,
@@ -713,6 +718,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 },
                                 react = if (!ready || !entry.readable) null else { emoji ->
                                     exposed = null
+                                    selected = emptySet()
                                     model.react(entry.id, reactionValue(entry.reactions, emoji))
                                 },
                                 author = { if (chat.group && s.members.any { !it.self && it.id == entry.authorId }) contact = entry.authorId },
@@ -738,7 +744,8 @@ internal fun History(s: Screen, model: BlissModel) {
                                     saving = entry.id
                                     save.launch(checkNotNull(entry.media).name)
                                 }) {
-                                if (!selecting) exposed = entry.id.takeUnless { exposed == it }
+                                // Like WhatsApp: long-press selects the message; while selecting, taps add or remove.
+                                if (!selecting) { if (!entry.system && !entry.deleted || entry.deleted && entry.own) selected = setOf(entry.id) }
                                 else selected = when {
                                     entry.id in selected -> selected - entry.id
                                     selected.size < 500 -> selected + entry.id
@@ -768,7 +775,7 @@ internal fun History(s: Screen, model: BlissModel) {
             LatestButton(timeline, entries, !browsing && selection.isEmpty(),
                 Modifier.align(Alignment.BottomEnd).padding(12.dp))
         }
-        if (!picking && active != null && ready) {
+        if (false && !picking && active != null && ready) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 if (active.readable && draft.file?.once != true)
                     TextButton({ beginReply(active) }, enabled = !s.busy) { Text("Reply") }
@@ -784,7 +791,6 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }
         }
-        if (selecting && !picking) return@Column
         if (draft.reply != null && ready) {
             HorizontalDivider(color = edge)
             Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -983,32 +989,31 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
     }
     val outgoing = entry.own && !entry.system
     val selectable = selecting && !entry.system && !entry.deleted
-    Box(Modifier.fillMaxWidth().padding(top = if (grouped) 3.dp else if (selectable) 9.dp else 13.dp)
+    Box(Modifier.fillMaxWidth().padding(top = if (grouped) 3.dp else 13.dp)
         .background(if (menuOpen) selectedBg else if (selected) Color(0xff10b981).copy(alpha = .26f) else Color.Transparent)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = if (selectable) 44.dp else 12.dp, end = 12.dp)
-            .padding(vertical = if (selectable) 4.dp else 0.dp), contentAlignment = when {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp).padding(vertical = 2.dp), contentAlignment = when {
                 entry.system -> Alignment.Center
                 outgoing -> Alignment.CenterEnd
                 else -> Alignment.CenterStart
             }) {
-            val actionWidth = if (entry.system || entry.deleted || selectable) 0.dp else 64.dp
+            val actionWidth = 0.dp
             // Like WhatsApp: one to three emoji on their own are shown large, without a bubble.
             val jumbo = remember(entry.text) { jumboEmoji(entry.text) }.takeIf {
                 entry.media == null && entry.card == null && quoted == null && entry.once == null && !entry.deleted && entry.fx?.style == null
             } ?: 0
             val bare = jumbo > 0 || entry.media?.kind == "sticker" && entry.text.isBlank() && quoted == null
             Row(if (selectable) Modifier.clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Top) {
-                if (showActions && outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
                 Box {
-                Surface(Modifier.widthIn(max = this@BoxWithConstraints.maxWidth * .96f - actionWidth),
+                Surface(Modifier.padding(bottom = if (entry.reactions.isNotEmpty()) 16.dp else 0.dp)
+                    .widthIn(max = this@BoxWithConstraints.maxWidth * .85f - actionWidth),
                     shape = bubbleShape(outgoing, grouped || entry.system),
                     border = if (bare) null else BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
                     color = if (bare) Color.Transparent else if (outgoing) Color(palette.bg) else webCard,
                     contentColor = if (outgoing) Color(palette.fg) else colors.onSurface) {
                     Column(Modifier.semantics { this.selected = selected }.combinedClickable(
                         enabled = !busy && !entry.system && !entry.deleted,
-                        onLongClickLabel = "Message actions", onLongClick = toggle,
-                        onClickLabel = if (showActions) "Hide actions" else "Message actions", onClick = toggle)
+                        onLongClickLabel = "Select message", onLongClick = toggle,
+                        onClick = { if (selecting) toggle() })
                         .padding(horizontal = if (bare) 2.dp else if (outgoing) 12.dp else 13.dp, vertical = if (bare) 2.dp else if (outgoing) 8.dp else 9.dp)) {
                         if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author,
                             Modifier.clickable(enabled = !busy && entry.authorId.isNotBlank(), onClick = author).padding(bottom = 4.dp),
@@ -1073,8 +1078,13 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             TimedMessage(body, if (showTime) time else "", if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read))
                         }
-                        if (entry.reactions.isNotEmpty()) ReactionChips(entry, model, if (busy || selecting) null else react)
                     }
+                }
+                // Like WhatsApp: reactions sit in a pill overlapping the bubble's bottom edge.
+                if (entry.reactions.isNotEmpty()) Surface(Modifier.align(if (outgoing) Alignment.BottomEnd else Alignment.BottomStart)
+                    .padding(horizontal = 10.dp), shape = RoundedCornerShape(14.dp), color = webPopover,
+                    border = BorderStroke(1.5.dp, colors.background), shadowElevation = 1.dp) {
+                    Box(Modifier.padding(horizontal = 2.dp)) { ReactionChips(entry, model, if (busy || selecting) null else react) }
                 }
                 entry.fx?.effect?.let { id ->
                     Box(Modifier.align(if (outgoing) Alignment.TopStart else Alignment.TopEnd)
@@ -1087,18 +1097,12 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 }
                 }
 
-                if (showActions && !outgoing) BubbleActions(entry, model, busy || selecting, react, options, outgoing)
+                if (showActions && react != null) ReactionBar(entry, outgoing, react)
             }
         }
         if (selectable) Box(Modifier.matchParentSize().semantics { this.selected = selected; contentDescription = entry.label }
             .clickable(enabled = !busy, onClickLabel = if (selected) "Deselect message" else "Select message", onClick = toggle)
-            .padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
-            val marker = if (selected) Color(0xff059669) else subtle
-            Box(Modifier.size(20.dp).background(if (selected) marker else colors.background, CircleShape)
-                .border(2.dp, marker, CircleShape), contentAlignment = Alignment.Center) {
-                if (selected) Glyph(R.drawable.ic_check, size = 14, color = Color.White)
-            }
-        }
+            .padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {}
     }
 }
 
@@ -1225,4 +1229,52 @@ private fun WrappedGift(entry: Entry, unwrap: () -> Unit) {
             Text(time, Modifier.align(Alignment.BottomEnd).offset(y = 16.dp), style = webText(11, 14), color = Color.White.copy(alpha = .7f))
         }
     }
+}
+
+/** WhatsApp's reaction bar: floats above a long-pressed message, with + for every emoji. */
+@Composable
+private fun ReactionBar(entry: Entry, outgoing: Boolean, react: (String) -> Unit) {
+    var more by remember(entry.id) { mutableStateOf(false) }
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+    val position = remember(outgoing, gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+                val x = if (outgoing) anchorBounds.right - popupContentSize.width else anchorBounds.left
+                val above = anchorBounds.top - gap - popupContentSize.height
+                val y = if (above > windowSize.height / 8) above else anchorBounds.bottom + gap
+                return androidx.compose.ui.unit.IntOffset(x.coerceIn(gap, maxOf(gap, windowSize.width - popupContentSize.width - gap)),
+                    y.coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height)))
+            }
+        }
+    }
+    androidx.compose.ui.window.Popup(position, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+        val enter = remember { androidx.compose.animation.core.Animatable(.6f) }
+        LaunchedEffect(Unit) { enter.animateTo(1f, androidx.compose.animation.core.spring(.55f, 700f)) }
+        Surface(Modifier.graphicsLayer { scaleX = enter.value; scaleY = enter.value; alpha = ((enter.value - .6f) / .4f).coerceIn(0f, 1f)
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (outgoing) 1f else 0f, 1f) },
+            shape = RoundedCornerShape(if (more) 20.dp else 28.dp), color = webPopover, shadowElevation = 8.dp, border = BorderStroke(1.dp, edge)) {
+            Column(Modifier.padding(6.dp)) {
+                if (more) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(7),
+                    Modifier.width(308.dp).heightIn(max = 220.dp)) {
+                    items(moreReactions.size) { i -> ReactionChoice(moreReactions[i], entry, react) }
+                }
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    quickReactions.forEach { ReactionChoice(it, entry, react) }
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(onClickLabel = "More reactions") { more = true }, contentAlignment = Alignment.Center) {
+                        Glyph(R.drawable.ic_plus, size = 18)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactionChoice(emoji: String, entry: Entry, react: (String) -> Unit) {
+    val mine = entry.reactions.any { it.mine && it.emoji == emoji }
+    Box(Modifier.size(44.dp).clip(CircleShape).background(if (mine) selectedBg else Color.Transparent)
+        .clickable(onClickLabel = if (mine) "Remove $emoji" else "React with $emoji") { react(emoji) },
+        contentAlignment = Alignment.Center) { Text(emoji, fontSize = 26.sp) }
 }
