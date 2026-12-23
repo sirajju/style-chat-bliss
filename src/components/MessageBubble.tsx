@@ -16,6 +16,7 @@ import { AudioPlayer } from "./media/AudioPlayer";
 import { DocumentCard } from "./media/DocumentCard";
 import { LinkPreviewCard } from "./media/LinkPreviewCard";
 import MessageMenu from "./MessageMenu";
+import { reminderEligible } from "@/lib/reminders";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { GifTile, StickerImage } from "./media/GifTile";
 import { ViewOnceBubble } from "./media/ViewOnce";
@@ -33,10 +34,12 @@ interface MessageBubbleProps {
   contactName?: string;
   onCopy: (text: string) => void;
   onReply: (messageId: string) => void;
+  onJumpToReply?: (messageId: string) => void;
   onForward: (messageId: string) => void;
   onPin: (messageId: string) => void;
   onShare: (messageId: string) => void;
   onBookmark: (messageId: string) => void;
+  onRemind?: (messageId: string, origin: HTMLElement | null) => void;
   onReport: (messageId: string) => void;
   onInfo: (messageId: string) => void;
   onDownload: (messageId: string) => void;
@@ -46,6 +49,8 @@ interface MessageBubbleProps {
   /** Group messages from others: show the author's photo, or keep its space in a run. */
   authorSlot?: "avatar" | "space";
   onReact?: (messageId: string, emoji: string) => void;
+  favouriteReaction?: string;
+  quickReactionEnabled?: boolean;
   onSaveSticker?: (messageId: string) => void;
   onAuthor?: (userId: string) => void;
 }
@@ -122,14 +127,14 @@ export function MessageBubble({
   onEdit, 
   onDelete, 
   onCopy, 
-  onReply, 
+  onReply, onJumpToReply,
   onForward, 
   onPin, 
   onShare, 
-  onBookmark, 
+  onBookmark, onRemind,
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, onSaveSticker, onAuthor
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, favouriteReaction, quickReactionEnabled, onSaveSticker, onAuthor
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
@@ -141,7 +146,7 @@ export function MessageBubble({
   const mediaOverlay = !!chatId && !message.attachment?.viewOnce && !sticker && (visual || gif);
   const compactAttachment = !!message.attachment && !sticker;
   const local = isLocalMessage(message.id);
-  const react = onReact && !message.deleted && !local ? <ReactionPicker reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
+  const react = onReact && !message.deleted && !local ? <ReactionPicker favourite={favouriteReaction} reactions={message.reactions} onReact={emoji => onReact(message.id, emoji)} align={message.isOwn ? "end" : "start"} /> : null;
   // Right-click (or the context-menu key) opens this message's actions at the
   // pointer. Touch long-press keeps selecting the message instead, and a text
   // selection keeps the browser menu so it can still be copied.
@@ -174,6 +179,7 @@ export function MessageBubble({
       onPin={onPin}
       onShare={onShare}
       onBookmark={onBookmark}
+      onRemind={reminderEligible(message) ? onRemind : undefined}
       onReport={onReport}
       onInfo={onInfo}
       onDownload={onDownload}
@@ -234,6 +240,7 @@ export function MessageBubble({
         <div className="flex min-w-0 flex-col">
         <div
           data-reply-bubble
+          data-quick-reaction-message={quickReactionEnabled ? message.id : undefined}
           data-reply-swipe-area={!message.attachment || sticker || undefined}
           style={caption && visual && message.attachment ? { maxWidth: "min(100%, " + (tileSize(message.attachment).width + 10) + "px)" } : undefined}
           className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
@@ -245,7 +252,7 @@ export function MessageBubble({
           {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId
             ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
             : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
-          {message.replyTo && <div className={`mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></div>}
+          {message.replyTo && <button type="button" data-reply-jump aria-label="Jump to replied message" onClick={e => { e.stopPropagation(); onJumpToReply?.(message.replyTo!.id); }} className={`block w-full text-left focus-visible:outline focus-visible:outline-2 hover:brightness-95 mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></button>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
             : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />
