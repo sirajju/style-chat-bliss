@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObje
 import { Gift, Sparkles } from "lucide-react";
 import { effectInfo, parseFx, type SendEffect } from "@/lib/message-fx";
 import { autoPlay, effectPlayed, giftOpened, markEffectPlayed, markGiftOpened, playEffect } from "@/lib/send-effects";
-import { isLocalMessage, outboxAction } from "@/lib/outbox";
+import { isLocalMessage } from "@/lib/outbox";
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban } from "lucide-react";
 import { CardBubble } from "./CardBubble";
@@ -271,11 +271,6 @@ export function MessageBubble({
               : <PackedEmojiText key={i} text={part.text} />)}
           </p>}
         </div>
-        {local && message.status === "failed" && message.clientId && <div role="alert" className="mt-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 text-xs">
-          <span className="font-medium text-red-600 dark:text-red-400">{message.sendUncertain ? "Couldn't confirm it was sent" : "Not sent"}</span>
-          <button type="button" className="rounded-full bg-red-600 px-2.5 py-1 font-semibold text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2" onClick={() => outboxAction({ clientId: message.clientId!, action: "retry" })}>Retry</button>
-          <button type="button" className="rounded-full px-2 py-1 font-medium text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2" onClick={() => outboxAction({ clientId: message.clientId!, action: "discard" })}>Delete</button>
-        </div>}
         <ReactionPills reactions={message.reactions} isOwn={message.isOwn} onReact={onReact ? emoji => onReact(message.id, emoji) : undefined} />
         </div>
         {!message.isOwn && <>{react}{menu}</>}
