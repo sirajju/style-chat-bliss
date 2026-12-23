@@ -195,15 +195,14 @@ internal fun ReactionButton(entry: Entry, model: BlissModel, enabled: Boolean, r
 
 @Composable
 internal fun ReactionChips(entry: Entry, model: BlissModel, react: ((String) -> Unit)?) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
         entry.reactions.forEach { reaction ->
             val sticker = reaction.emoji.startsWith("sticker:")
             val label = if (sticker) "Sticker" else reaction.emoji
-            Row(Modifier.clip(RoundedCornerShape(16.dp)).background(if (reaction.mine) selectedBg else webCard)
-                .border(1.dp, if (reaction.mine) teal else edge, RoundedCornerShape(16.dp))
+            Row(Modifier.clip(RoundedCornerShape(16.dp)).background(if (reaction.mine) selectedBg.copy(alpha = .6f) else androidx.compose.ui.graphics.Color.Transparent)
                 .clickable(enabled = react != null && (!sticker || reaction.mine),
                     onClickLabel = if (reaction.mine) "Remove $label" else "React with $label") { react?.invoke(reaction.emoji) }
-                .padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                .padding(horizontal = 5.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (sticker) {
                     val id = reaction.emoji.removePrefix("sticker:")
                     val api = remember { runCatching { model.callApi() }.getOrNull() }
@@ -211,7 +210,7 @@ internal fun ReactionChips(entry: Entry, model: BlissModel, react: ((String) -> 
                         LibraryTile(id, label, { checkNotNull(api).reactionSticker(id) }, choose = null)
                     }
                 } else Text(label, style = webType.bodyMedium)
-                Text(reaction.count.toString(), Modifier.padding(start = 4.dp), style = webType.bodySmall)
+                if (reaction.count > 1) Text(reaction.count.toString(), Modifier.padding(start = 3.dp), style = webType.bodySmall)
             }
         }
     }
