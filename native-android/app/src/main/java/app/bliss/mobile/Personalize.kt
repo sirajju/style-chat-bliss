@@ -355,7 +355,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         return false
     val sticker = file.kind == "sticker"
     var requested by remember(chat.id, entry.id, automatic) { mutableStateOf(entry.autoPreview(automatic)) }
-    var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id)) }
+    var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id) ?: model.sentThumbs[entry.id]?.also { cache.put(entry.id, it) }) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
     var attempt by remember(chat.id, entry.id) { mutableIntStateOf(0) }
     if (image == null && !requested) {

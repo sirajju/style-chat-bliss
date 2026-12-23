@@ -139,6 +139,10 @@ internal fun History(s: Screen, model: BlissModel) {
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) model.attachMedia(chat.id, uris, append = false)
     }
+    // The system photo picker, like WhatsApp's gallery: up to 30 photos and videos at once.
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
+        if (uris.isNotEmpty()) model.attachMedia(chat.id, uris, append = false)
+    }
     val oncePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri, viewOnce = true)
     }
@@ -685,6 +689,8 @@ internal fun History(s: Screen, model: BlissModel) {
                             MessageDate(day)
                         }
                         val quoted = entry.reply?.let { id -> byId[id]?.label ?: "Tap to find original message" }
+                        val quotedEntry = entry.reply?.let { byId[it] }
+                        val quotedAuthor = quotedEntry?.let { if (it.own) "You" else it.author.ifBlank { chat.name } }
                         ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
                             entry.readable && draft.file?.once != true && s.preview == null, { beginReply(entry) }) {
                             val fx = entry.fx?.effect
@@ -743,7 +749,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 save = {
                                     saving = entry.id
                                     save.launch(checkNotNull(entry.media).name)
-                                }) {
+                                }, quotedAuthor = quotedAuthor, quotedOwn = quotedEntry?.own == true) {
                                 // Like WhatsApp: long-press selects the message; while selecting, taps add or remove.
                                 if (!selecting) { if (!entry.system && !entry.deleted || entry.deleted && entry.own) selected = setOf(entry.id) }
                                 else selected = when {
@@ -868,7 +874,11 @@ internal fun History(s: Screen, model: BlissModel) {
                             if (attaching && !s.busy) AttachPicker(camera,
                                 if (!chat.group && !chat.self && draft.text.isBlank()) {
                                     { oncePicker.launch(arrayOf("image/*", "video/*")) }
-                                } else null, { cardPicker = it }, { if (it.size > 1) mediaPicker.launch(it) else picker.launch(it) }) {
+                                } else null, { cardPicker = it }, {
+                                    if (it.contentEquals(arrayOf("image/*", "video/*")))
+                                        gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    else if (it.size > 1) mediaPicker.launch(it) else picker.launch(it)
+                                }) {
                                 attaching = false
                             }
                         }
@@ -972,7 +982,7 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, toggle: () -> Unit) {
+                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedOwn: Boolean = false, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     if (entry.system) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
@@ -1020,10 +1030,19 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             style = webType.labelMedium, color = emerald)
                         if (entry.fx?.gift == true) Text(if (outgoing) "🎁 SENT AS A GIFT" else "🎁 GIFT", Modifier.padding(bottom = 3.dp),
                             style = webText(10, 14, FontWeight.Bold), letterSpacing = .6.sp, color = LocalContentColor.current.copy(alpha = .7f))
-                        if (quoted != null) Text(quoted, Modifier.clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)
-                            .background(LocalContentColor.current.copy(alpha = 0.09f),
-                            RoundedCornerShape(6.dp)).padding(6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall)
+                        // WhatsApp's quote: a coloured bar, the author in colour, then the quoted text.
+                        if (quoted != null) Row(Modifier.padding(bottom = 4.dp).widthIn(min = 160.dp).height(IntrinsicSize.Min)
+                            .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = if (outgoing) .16f else .22f))
+                            .clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)) {
+                            val accent = if (quotedOwn) Color(0xff34d399) else Color(0xff60a5fa)
+                            Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
+                            Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                                if (quotedAuthor != null) Text(quotedAuthor, style = webType.labelMedium, fontWeight = FontWeight.SemiBold,
+                                    color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(quoted, maxLines = 2, overflow = TextOverflow.Ellipsis, style = webType.bodySmall,
+                                    color = LocalContentColor.current.copy(alpha = .8f))
+                            }
+                        }
                         if (entry.once != null) TextButton(once, enabled = !busy && !selected) { Text("Open once") }
                         val time = remember(entry.timestamp) {
                             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(entry.timestamp * 1000))
