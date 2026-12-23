@@ -244,10 +244,10 @@ internal fun StyleDialog(initial: Int, initialDim: Int, close: () -> Unit, save:
         dismissButton = { TextButton(close) { Text("Cancel") } })
 }
 
-private val symbols = "😀 😁 😂 🤣 😅 😇 😉 😍 🥰 😘 😎 🥳 🤩 🤔 🙃 😭 🥺 😴 😤 😮 🙈 ❤️ 💜 💔 🎉 🔥 ✨ 💯 👍 👎 👏 🙌 🤝 🙏 🤗 👀 🌈 🌙 ☀️ 🌸 🌻 🐈 🐶 🍕 ☕ 🎂 ⚽ 🚀".split(" ")
+internal val stickerSymbols = "😀 😁 😂 🤣 😅 😇 😉 😍 🥰 😘 😎 🥳 🤩 🤔 🙃 😭 🥺 😴 😤 😮 🙈 ❤️ 💜 💔 🎉 🔥 ✨ 💯 👍 👎 👏 🙌 🤝 🙏 🤗 👀 🌈 🌙 ☀️ 🌸 🌻 🐈 🐶 🍕 ☕ 🎂 ⚽ 🚀".split(" ")
 
 internal fun emojiSticker(symbol: String): ByteArray {
-    require(symbol in symbols)
+    require(symbol in stickerSymbols)
     val image = Bitmap.createBitmap(384, 384, Bitmap.Config.ARGB_8888)
     val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 280f; textAlign = Paint.Align.CENTER }
     android.graphics.Canvas(image).drawText(symbol, 192f, 192f - (brush.ascent() + brush.descent()) / 2, brush)
@@ -320,7 +320,7 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, initi
                     LibraryTile(gif.id, gif.title.ifBlank { "GIF" }, { api.gifPreview(gif.preview) }) {
                         close(); model.attachLibrary(chat, "gif", gif.id)
                     }
-                } else items(symbols) { symbol ->
+                } else items(stickerSymbols) { symbol ->
                     Box(Modifier.aspectRatio(1f).clickable {
                         close()
                         if (tab == 0) model.editDraft(draft.text + symbol, draft.reply)

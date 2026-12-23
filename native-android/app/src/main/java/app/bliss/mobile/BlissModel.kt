@@ -370,8 +370,22 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
         val doc = Document(null, if (gif) "gif.mp4" else "sticker.png",
             if (gif) "video/mp4" else "image/png", data.size.toLong(), data, kind = kind)
-        drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = doc)) }
-        s
+        // Like WhatsApp, a sticker or GIF is sent as soon as it is picked; typed text stays in the box.
+        if (chat.blocked) throw MessagingError("Unblock this contact first.")
+        val typed = drafts.value[chat.id]
+        sendingMedia.value = true
+        try {
+            sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return@runRequest it }
+        } finally { sendingMedia.value = false }
+        drafts.update { if (typed == null || typed.text.isBlank()) it - chat.id else it + (chat.id to typed.copy(reply = null)) }
+        val service = checkNotNull(api)
+        try {
+            val refreshed = service.chats()
+            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
+        } catch (e: Exception) {
+            if (e is ApiFailure && e.status == 401) throw e
+            state.value.copy(notice = "Sent. Refresh to see the latest messages.")
+        }
     }
 
     private val prefs = app.getSharedPreferences("connection", 0)
