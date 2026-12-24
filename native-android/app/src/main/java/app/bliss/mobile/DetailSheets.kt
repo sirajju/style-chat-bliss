@@ -186,8 +186,24 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
     else DetailSheet("Contact info", model, close, { model.contactDetails(it, chat, user) }, full = true) { person ->
         val shared = remember(s.entries, user) { sharedItems(s.entries, user) }
         var photo by remember { mutableStateOf(false) }
-        if (photo) Dialog({ photo = false }) {
-            Box(contentAlignment = Alignment.Center) { Avatar(model, person.name, person.avatar, 256) }
+        // WhatsApp opens the photo full screen on black, with the name in a top bar.
+        if (photo) Dialog({ photo = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            FullScreenWindow()
+            val view = androidx.compose.ui.platform.LocalView.current
+            val top = with(androidx.compose.ui.platform.LocalDensity.current) {
+                (androidx.core.view.ViewCompat.getRootWindowInsets(view)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0).toDp()
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Avatar(model, person.name, person.avatar, minOf(maxWidth.value, maxHeight.value).toInt())
+                }
+                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .5f)).padding(top = top).height(56.dp)
+                    .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Tool(R.drawable.ic_arrowleft, "Back", true, 20, 48, Color.White) { photo = false }
+                    Text(person.name, Modifier.padding(start = 8.dp), color = Color.White, style = webType.titleMedium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         LazyColumn {
             item {
@@ -272,6 +288,15 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                             style = webType.bodyMedium.webLine(), color = subtle)
                     }
                     Glyph(R.drawable.ic_chevronright)
+                }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { close(); model.stars() }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Glyph(R.drawable.ic_star)
+                    Text("Starred messages", Modifier.weight(1f), style = webType.bodyLarge.webLine())
+                    val starred = s.entries.count { it.starred }
+                    if (starred > 0) Text(starred.toString(), color = subtle, style = webType.bodyMedium.webLine())
+                    Glyph(R.drawable.ic_chevronright, size = 16)
                 }
                 HorizontalDivider()
                 if (!chat.group) {

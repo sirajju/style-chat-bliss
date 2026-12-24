@@ -182,6 +182,18 @@ internal fun DeliveryBar(s: Screen, model: BlissModel) {
 internal fun chatTime(seconds: Long): String = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
     .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
+/** The chat list's date column, like WhatsApp: a time today, then Yesterday, a weekday this week, then a short date. */
+internal fun listTime(seconds: Long, today: java.time.LocalDate = java.time.LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochSecond(seconds).atZone(zone)
+    val date = at.toLocalDate()
+    return when {
+        date == today || date.isAfter(today) -> at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        date == today.minusDays(1) -> "Yesterday"
+        date.isAfter(today.minusDays(7)) -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+        else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
+    }
+}
+
 internal fun messageDay(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
     val today = java.time.LocalDate.now()
