@@ -1190,7 +1190,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                             TimedMessage(body, if (!showTime) "" else if (entry.edited) "Edited  $time" else time, if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read),
-                                listOfNotNull(R.drawable.ic_timer.takeIf { entry.expires > 0 }, R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.ic_star_filled.takeIf { entry.starred }),
+                                listOfNotNull(R.drawable.ic_timer.takeIf { entry.expires > 0 }, R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.star_filled.takeIf { entry.starred }),
                                 if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
                         }
                     }
