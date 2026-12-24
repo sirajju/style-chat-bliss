@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -196,9 +197,14 @@ private fun GifGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: () -
     var submitted by remember { mutableStateOf("") }
     var gifs by remember { mutableStateOf(emptyList<GifChoice>()) }
     var notice by remember { mutableStateOf("") }
+    // Search as you type, like WhatsApp, after a short pause.
+    LaunchedEffect(query) {
+        delay(450)
+        submitted = query.trim()
+    }
     LaunchedEffect(submitted) {
-        notice = "Searching…"
-        gifs = emptyList()
+        // Keep the current results on screen until the new ones arrive: no flash of an empty grid.
+        if (gifs.isEmpty()) notice = "Searching…"
         try {
             gifs = withContext(Dispatchers.IO) { api.gifs(submitted) }
             notice = if (gifs.isEmpty()) "No results" else ""

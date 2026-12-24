@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -139,10 +140,23 @@ internal fun History(s: Screen, model: BlissModel) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
     val navBottom = WindowInsets.navigationBars.getBottom(density)
-    var panelHeight by remember { mutableStateOf(300.dp) }
-    if (imeBottom - navBottom > 200) panelHeight = with(density) { (imeBottom - navBottom).toDp() }
-    // Typing (keyboard opened by tapping the box) closes the panel, like WhatsApp.
-    LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) expressions = false }
+    // The panel takes the keyboard's place at the keyboard's full height. Keep the tallest height seen in
+    // this orientation: frames of the keyboard's open and close animations must not shrink it.
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val landscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // Leave the conversation visible: at most 45% of the screen (36% in landscape).
+    val panelCap = (configuration.screenHeightDp * (if (landscape) .36f else .45f)).dp
+    var keyboardPeak by remember(landscape) { mutableIntStateOf(0) }
+    var panelHeight by remember(landscape) { mutableStateOf(minOf(300.dp, panelCap)) }
+    val keyboardOpen = imeBottom - navBottom
+    if (keyboardOpen > 200 && keyboardOpen > keyboardPeak) {
+        keyboardPeak = keyboardOpen
+        panelHeight = minOf(with(density) { keyboardOpen.toDp() }, panelCap)
+    }
+    // Typing (keyboard opened by tapping the box) closes the panel, like WhatsApp. The panel's own
+    // search box (GIFs, stickers) opens the keyboard too; that keeps the panel.
+    var composerFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(imeBottom > 0, composerFocused) { if (imeBottom > 0 && composerFocused) expressions = false }
     var viewing by remember(chat.id) { mutableStateOf<Entry?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri)
@@ -188,6 +202,8 @@ internal fun History(s: Screen, model: BlissModel) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     val entries = remember(s.entries, now) { s.entries.filter { it.expires == 0L || it.expires > now } }
     val byId = remember(entries) { entries.associateBy { it.id } }
+    // A voice note playing inline is not a preview: the chat stays fully usable, as in WhatsApp.
+    val viewer = s.preview?.takeUnless { p -> p.bitmap == null && byId[p.id]?.media?.let { it.playable && !it.video } == true }
     val byBubble = remember(entries, s.bubbleKeys) {
         if (s.bubbleKeys.isEmpty()) byId else entries.associateBy { s.bubbleKeys[it.id] ?: it.id }
     }
@@ -250,7 +266,7 @@ internal fun History(s: Screen, model: BlissModel) {
         text = { Text("The devices in this chat changed, for example after a reinstall or a new phone. Send to the current devices?") },
         confirmButton = { TextButton({ confirmDevices = false; model.approveAndSend(sec.fingerprint) }) { Text("Send") } },
         dismissButton = { TextButton({ confirmDevices = false; review = true }) { Text("Review") } })
-    val activity = rememberChatActivity(chat, model, !chat.blocked && viewing == null && s.preview == null)
+    val activity = rememberChatActivity(chat, model, !chat.blocked && viewing == null && viewer == null)
     val focus = LocalFocusManager.current
     val composer = remember(chat.id) { FocusRequester() }
     var focusReply by remember(chat.id) { mutableStateOf(false) }
@@ -654,7 +670,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val incoming = remember(entries) { entries.lastOrNull { !it.own && !it.deleted } }
     val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
-        s.preview == null && (chat.unread > 0 || chat.marked) && incoming != null
+        viewer == null && (chat.unread > 0 || chat.marked) && incoming != null
     LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
         if (!eligible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -750,7 +766,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         val quotedEntry = entry.reply?.let { byId[it] }
                         val quotedAuthor = quotedEntry?.let { if (it.own) "You" else it.author.ifBlank { chat.name } }
                         ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
-                            entry.readable && draft.file?.once != true && s.preview == null, { beginReply(entry) }) {
+                            entry.readable && draft.file?.once != true && viewer == null, { beginReply(entry) }) {
                             val fx = entry.fx?.effect
                             // Like the web: an effect plays once, the first time it's seen on this phone.
                             // Your own messages play when sent (the pending bubble), not again on reopening.
@@ -913,11 +929,14 @@ internal fun History(s: Screen, model: BlissModel) {
                         Tool(R.drawable.ic_x, "Remove style and effect", !s.busy, 16, 32) { model.styleDraft(chat.id, null) }
                     }
                 }
-                VoiceComposer(!s.busy && draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null,
-                    { model.voice(chat.id, it) }) { microphone ->
+                VoiceComposer(!s.busy && draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null,
+                    { model.sendVoice(chat.id, it) }, { if (s.preview != null) model.closePreview() }) { microphone, holding ->
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val plain = draft.file == null && draft.card == null
+                        // While the mic is held the recording strip shows through; keep only the mic, under the finger.
+                        if (holding) Spacer(Modifier.weight(1f).height(44.dp))
+                        if (!holding) {
                         if (plain) Box {
                             Tool(R.drawable.ic_paperclip, "Attach file", !s.busy, 16, 36, colors.onSurface) { attaching = true }
                             if (attaching && !s.busy) AttachPicker(camera,
@@ -977,6 +996,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     activity.edited(it.text.isNotBlank())
                                 }
                             }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
+                                .onFocusChanged { composerFocused = it.isFocused }
                                 .padding(start = 16.dp, end = if (plain) 72.dp else 16.dp, top = 10.dp, bottom = 10.dp),
                                 enabled = !s.busy && draft.file?.once != true, maxLines = 7,
                                 textStyle = webType.bodyLarge.copy(color = colors.onSurface),
@@ -1011,7 +1031,8 @@ internal fun History(s: Screen, model: BlissModel) {
                             }
                         }
                         }
-                        if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
+                        }
+                        if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null)
                             microphone()
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
@@ -1025,7 +1046,9 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                     }
                 }
-                if (expressions && ready) ExpressionPanel(chat, model, expressionTab, panelHeight, { expressionTab = it },
+                if (expressions && ready) ExpressionPanel(chat, model, expressionTab,
+                    // Searching GIFs or stickers: a shorter panel above the keyboard keeps results in view.
+                    if (keyboardOpen > 200) minOf(panelHeight, 260.dp) else panelHeight, { expressionTab = it },
                     insert = { model.editDraft(draft.text + it, draft.reply); activity.edited(true) },
                     backspace = { model.editDraft(dropLastGrapheme(draft.text), draft.reply) },
                     attached = {})
@@ -1161,9 +1184,23 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         entry.card?.let { CardBubble(it, !busy && !selected, message, query, matchStyle) }
                         var overlay = false
                         val voice = entry.media?.let { it.playable && !it.video && !it.image } == true
+                        val marks = listOfNotNull(R.drawable.ic_timer.takeIf { entry.expires > 0 }, R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.star_filled.takeIf { entry.starred })
+                        // Like WhatsApp, a voice note's time and ticks share its bottom line with the duration.
+                        val voiceTime = voice && entry.text.isBlank()
                         if (voice) entry.media?.let { file ->
-                            VoiceNote(file, playback, !busy, if (outgoing) Color(0xff10b981) else Color(0xff0f766e),
-                                if (outgoing) Color(palette.muted) else subtle, preview, close, save)
+                            VoiceNote(file, playback, !busy, if (outgoing) Color(0xff53bdeb) else Color(0xff00a884),
+                                if (outgoing) Color(palette.muted) else subtle, { if (selecting) toggle() else preview() },
+                                if (voiceTime) { {
+                                    TimedMessage(androidx.compose.ui.text.AnnotatedString(""), if (entry.edited) "Edited  $time" else time,
+                                        if (outgoing) Color(palette.muted) else subtle, if (outgoing && !entry.deleted) entry.status else "",
+                                        Color(palette.read), marks)
+                                } } else null) {
+                                val screen = model.screen.value
+                                val chat = screen.selected
+                                if (outgoing) Avatar(model, screen.account?.name.orEmpty(), (model.homeProfile ?: screen.profile)?.avatar.orEmpty(), 44, own = true)
+                                else if (chat != null && !chat.group) Avatar(model, chat.name, chat.avatar, 44)
+                                else Avatar(model, entry.author.ifBlank { "?" }, "", 44)
+                            }
                         }
                         if (!voice) entry.media?.let { file ->
                             overlay = thumbnail(if (entry.text.isBlank()) time + ticks else "", preview, toggle)
@@ -1186,7 +1223,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                         }
                         val showTime = !overlay || entry.text.isNotBlank()
-                        if (showTime || entry.pinned || entry.starred || entry.edited || entry.expires > 0) {
+                        if (!voiceTime && (showTime || entry.pinned || entry.starred || entry.edited || entry.expires > 0)) {
                             val body = androidx.compose.ui.text.buildAnnotatedString {
                                 // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
                                 val sealed = entry.deleted || (!entry.readable && entry.media == null && entry.text.startsWith("Encrypted message"))
@@ -1209,8 +1246,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                             TimedMessage(body, if (!showTime) "" else if (entry.edited) "Edited  $time" else time, if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read),
-                                listOfNotNull(R.drawable.ic_timer.takeIf { entry.expires > 0 }, R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.star_filled.takeIf { entry.starred }),
-                                if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
+                                marks, if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
                         }
                     }
                 }
