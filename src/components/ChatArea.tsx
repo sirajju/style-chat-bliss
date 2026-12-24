@@ -98,7 +98,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   const downloadController = useRef<AbortController | null>(null);
   useEffect(() => () => { downloadController.current?.abort(); downloadController.current = null; }, []);
   const cancelDownload = () => downloadController.current?.abort();
-  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group && !selectedChat?.self);
+  const { peerTyping, peerActivity, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group && !selectedChat?.self);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFocus = useRef<HTMLElement | null>(null);
@@ -440,7 +440,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         clearThrough.current = lastConfirmed.id;
         confirmTrigger.current = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]") ?? null;
         setConfirm("clear");
-      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
+      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} typingLabel={peerActivity === "recording" ? "Recording audio…" : "Typing…"} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>

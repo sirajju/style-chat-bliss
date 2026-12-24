@@ -16,7 +16,13 @@ export const validStatusFile = (file: Pick<File, "type" | "size">) =>
 export const validStatusText = (text: string) => text.length <= 500 && !text.includes("\0");
 
 export type StatusMedia = FileKey & { id: string; mime: string; size: number };
-export type StatusContent = { text: string; media?: StatusMedia };
+export type StatusContent = { text: string; media?: StatusMedia; paper?: number; font?: number };
+
+/** Text status backgrounds and fonts, shared with Android by index (payload "bg" and "f"). 0 is the original look. */
+export const STATUS_PAPERS = ["#1f6f64", "#5c6bc0", "#c2185b", "#ef6c00", "#7cb342", "#8e24aa", "#546e7a", "#d32f2f", "#00897b", "#3949ab"];
+export const STATUS_FONTS = ["ui-sans-serif, system-ui, sans-serif", "ui-serif, Georgia, serif", "ui-monospace, monospace", "cursive", "ui-sans-serif, system-ui, sans-serif"];
+const lookIndex = (value: unknown, count: number) =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 && value < count ? value : 0;
 export type StatusStage = { phase: "preparing" | "uploading" | "sharing" | "committing"; percent?: number };
 export type StatusOutcome = "sent" | "failed" | "uncertain" | "cancelled";
 
@@ -30,7 +36,8 @@ function keyLength(value: unknown, bytes: number): value is string {
 export function parseStatusContent(payload: Payload, mediaId?: unknown): StatusContent | null {
   const text = typeof payload.t === "string" ? payload.t : "";
   if (!validStatusText(text)) return null;
-  if (mediaId === undefined && payload.statusMedia === undefined) return { text };
+  if (mediaId === undefined && payload.statusMedia === undefined)
+    return { text, paper: lookIndex(payload.bg, STATUS_PAPERS.length), font: lookIndex(payload.f, STATUS_FONTS.length) };
   const file = payload.statusMedia as Partial<StatusMedia> | undefined;
   if (!file || !validStatusMediaId(mediaId) || file.id !== mediaId ||
       !keyLength(file.k, 32) || !keyLength(file.iv, 12) ||

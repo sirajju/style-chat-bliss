@@ -5,21 +5,26 @@ import { useAxios } from "@/hooks/use-axios";
 export function useChatTyping(chatId: string | undefined, enabled: boolean) {
   const { fetch } = useAxios();
   const [peerTyping, setPeerTyping] = useState(false);
-  const activity = useRef<(active: boolean) => void>(() => {});
+  // "typing" or "recording" (a voice note), like WhatsApp's "recording audio…".
+  const [peerActivity, setPeerActivity] = useState("");
+  const activity = useRef<(active: boolean, kind?: "typing" | "recording") => void>(() => {});
   useEffect(() => {
     setPeerTyping(false);
+    setPeerActivity("");
     if (!enabled || !chatId) return;
     const path = "/chats/" + encodeURIComponent(chatId) + "/typing";
     let disposed = false, reading = false, writing = false;
-    let desired = false, sent = false, lastSent = 0;
+    let desired = false, sent = false, lastSent = 0, kind: "typing" | "recording" = "typing", sentKind = "typing";
     let idle: ReturnType<typeof setTimeout> | undefined;
     const write = async () => {
-      if (writing || (desired === sent && (!desired || Date.now() - lastSent < 2000))) return;
+      if (writing || (desired === sent && kind === sentKind && (!desired || Date.now() - lastSent < 2000))) return;
       writing = true;
-      const value = desired;
+      const value = desired, valueKind = kind;
       try {
-        const result = await fetch(path, { method: "PUT", data: { typing: value }, timeout: 4000 });
-        if (result.status === 200) { sent = value; lastSent = Date.now(); }
+        // Plain typing sends only { typing } so older servers keep accepting it.
+        const data = value && valueKind === "recording" ? { typing: value, activity: valueKind } : { typing: value };
+        const result = await fetch(path, { method: "PUT", data, timeout: 4000 });
+        if (result.status === 200) { sent = value; sentKind = valueKind; lastSent = Date.now(); }
       } finally {
         writing = false;
         // A stop requested during an active write must follow it, even on unmount.
@@ -27,9 +32,10 @@ export function useChatTyping(chatId: string | undefined, enabled: boolean) {
       }
     };
     const stop = () => { clearTimeout(idle); desired = false; void write(); };
-    activity.current = active => {
+    activity.current = (active, next = "typing") => {
       if (disposed || document.hidden || !active) { stop(); return; }
       desired = true;
+      kind = next;
       clearTimeout(idle);
       idle = setTimeout(stop, 3000);
       void write();
@@ -39,11 +45,15 @@ export function useChatTyping(chatId: string | undefined, enabled: boolean) {
       reading = true;
       try {
         const result = await fetch(path, { timeout: 4000 });
-        if (!disposed && !document.hidden) setPeerTyping(result.status === 200 && result.data?.typing === true);
+        if (!disposed && !document.hidden) {
+          const on = result.status === 200 && result.data?.typing === true;
+          setPeerTyping(on);
+          setPeerActivity(on ? (result.data?.activity === "recording" ? "recording" : "typing") : "");
+        }
       } finally { reading = false; }
     };
     const visibility = () => {
-      if (document.hidden) { stop(); setPeerTyping(false); }
+      if (document.hidden) { stop(); setPeerTyping(false); setPeerActivity(""); }
       else void poll();
     };
     document.addEventListener("visibilitychange", visibility);
@@ -57,5 +67,5 @@ export function useChatTyping(chatId: string | undefined, enabled: boolean) {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [chatId, enabled, fetch]);
-  return { peerTyping, onTyping: (active: boolean) => activity.current(active) };
+  return { peerTyping, peerActivity, onTyping: (active: boolean, kind?: "typing" | "recording") => activity.current(active, kind) };
 }

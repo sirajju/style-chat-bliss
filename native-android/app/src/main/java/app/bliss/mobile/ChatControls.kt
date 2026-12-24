@@ -75,14 +75,18 @@ internal fun typingActive(lastEdit: Long, now: Long) = lastEdit > 0 && now - las
 // Only actual composer edits signal activity. Restoring a draft must stay silent.
 internal class ChatActivity {
     var online by mutableStateOf(false)
-    var typing by mutableStateOf(false)
+    /** The other person's activity: "", "typing" or "recording". */
+    var peer by mutableStateOf("")
+    val typing get() = peer.isNotEmpty()
+    /** True while this phone records a voice note: the other side sees "recording audio…". */
+    @Volatile var recording = false
     private var lastEdit = 0L
     fun edited(nonblank: Boolean) { lastEdit = if (nonblank) SystemClock.elapsedRealtime() else 0L }
 
     suspend fun watch(chat: Chat, client: BlissApi, share: Boolean) = coroutineScope {
         launch {
             while (isActive) {
-                typing = withContext(Dispatchers.IO) { runCatching { client.typing(chat) }.getOrDefault(false) }
+                peer = withContext(Dispatchers.IO) { runCatching { client.typing(chat) }.getOrDefault("") }
                 delay(2000)
             }
         }
@@ -94,15 +98,18 @@ internal class ChatActivity {
         }
         if (share) launch {
             var announced = false
+            var announcedRecording = false
             var lastSent = 0L
             try {
                 while (isActive) {
                     val now = SystemClock.elapsedRealtime()
-                    val active = typingActive(lastEdit, now)
-                    if (active != announced || active && now - lastSent >= 2000) {
+                    val voice = recording
+                    val active = voice || typingActive(lastEdit, now)
+                    if (active != announced || voice != announcedRecording || active && now - lastSent >= 2000) {
                         announced = active
+                        announcedRecording = voice
                         lastSent = now
-                        withContext(Dispatchers.IO) { runCatching { client.setTyping(chat, active) } }
+                        withContext(Dispatchers.IO) { runCatching { client.setTyping(chat, active, voice) } }
                     }
                     delay(250)
                 }
@@ -115,7 +122,7 @@ internal class ChatActivity {
     }
 
     fun clear() {
-        typing = false
+        peer = ""
         online = false
         lastEdit = 0L
     }
