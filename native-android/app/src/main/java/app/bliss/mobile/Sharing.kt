@@ -220,16 +220,22 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         }
     }
     if (file.recording && file.bytes != null) {
-        Column(Modifier.fillMaxWidth().padding(12.dp).border(1.dp, edge, RoundedCornerShape(12.dp)).padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Voice message ready", style = webType.bodyMedium)
-            if (playing) InlinePlayer(file.bytes, false, { playing = false })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (!playing) TextButton({ playing = true }, enabled = !busy) { Text("Play") }
-                Button({ playing = false; send() }, enabled = !busy && canSend && validCaption(draft.text),
-                    shape = RoundedCornerShape(6.dp)) { Text("Send recording") }
-                TextButton(model::removeFile, enabled = !busy) { Text("Discard") }
+        // Shown while the voice note uploads, and kept with Send and Discard if it could not be sent.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(22.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Glyph(R.drawable.ic_mic, size = 18, color = teal)
+                Text(if (busy) "Sending voice message…" else "Voice message · " + voiceClock((file.duration ?: 0).toLong()),
+                    Modifier.weight(1f), style = webType.bodyMedium, maxLines = 1)
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else {
+                    if (!playing) TextButton({ playing = true }) { Text("Play") }
+                    TextButton(model::removeFile) { Text("Discard") }
+                    TextButton({ playing = false; send() }, enabled = canSend && validCaption(draft.text)) { Text("Send") }
+                }
             }
+            if (playing && !busy) InlinePlayer(file.bytes, false, { playing = false })
         }
         return
     }
