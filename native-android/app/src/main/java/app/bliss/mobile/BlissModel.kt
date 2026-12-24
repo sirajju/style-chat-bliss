@@ -86,6 +86,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         recentThumbnails.get(id) ?: ChatThumbnails().also { recentThumbnails.put(id, it) }
 
     private fun forgetChat(id: String) {
+        previews.remove(id)
         recentRows.remove(id)
         recentThumbnails.remove(id)?.evictAll()
         pendingTexts.update { list -> list.filterNot { it.chat == id } }
@@ -339,6 +340,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             offline.home(tag, LocalHome(checkNotNull(state.value.account), state.value.chats))
         } else {
             offline.disable()
+            previews.clear()
             recentRows.evictAll()
             recentThumbnails.evictAll()
         }
@@ -1807,6 +1809,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearPrivateState() {
+        previews.clear()
+        clearSignedInTraces(getApplication())
         pendingAlert.value = null
         pendingTexts.value = emptyList()
         recentRows.evictAll()
@@ -1852,4 +1856,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             Screen(notice = warning)
         } else Screen(Page.Login, service.origin.toString(), notice = warning)
     }
+}
+
+/**
+ * What signing out must remove besides the offline library and in-memory state: the IDs of played effects
+ * and opened gifts, recently used emoji, and any camera captures or voice recordings left in the cache.
+ */
+internal fun clearSignedInTraces(context: android.content.Context) {
+    EffectHistory.clear(context)
+    forgetRecentEmoji(context)
+    context.cacheDir.resolve("capture").deleteRecursively()
+    context.cacheDir.listFiles { file -> file.name.startsWith("voice-") && file.name.endsWith(".m4a") }?.forEach { it.delete() }
 }
