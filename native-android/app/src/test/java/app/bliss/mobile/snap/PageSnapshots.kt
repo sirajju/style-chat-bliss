@@ -57,4 +57,20 @@ class PageSnapshots {
         val model = paparazzi.model(s)
         paparazzi.screen { ChatList(s, model) }
     }
+
+    @Test fun conversation() {
+        val chat = Chat("c1", "Ansiya", "See you", now - 60, 2, false, false, false)
+        val entries = listOf(
+            Entry("m1", "Are we still on for tomorrow?", false, now - 3600, false),
+            Entry("m2", "Yes! 10 am at the cafe", true, now - 3500, false, status = "read", starred = true),
+            Entry("m3", "I'll bring the documents", true, now - 3400, false, status = "delivered", pinned = true, edited = true),
+            Entry("m4", "This one disappears", true, now - 3300, false, status = "sent", expires = now + 86400),
+            Entry("m5", "Great, see you then", false, now - 120, false),
+            Entry("m6", "Don't forget the umbrella", false, now - 60, false))
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
+            entries = entries, security = Security("f", "1234", 1, true, null, true, true))
+        val model = paparazzi.model(s)
+        model.editDraft("Sure", "m5")
+        paparazzi.screen { History(s, model) }
+    }
 }
