@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,6 +111,36 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
     // WhatsApp's profile: a big photo with a camera badge, then rows you tap to edit in a small sheet.
     var field by remember { mutableStateOf("") }
     var photoSheet by remember { mutableStateOf(false) }
+    // WhatsApp's profile photo sheet offers the camera too. The capture lives in the app cache until it's read.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var capture by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraError by remember { mutableStateOf("") }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = capture?.let { java.io.File(context.cacheDir.resolve("capture"), it) }
+        capture = null
+        if (file != null) {
+            if (ok && file.length() > 0) model.savePhoto(androidx.core.content.FileProvider.getUriForFile(context,
+                context.packageName + ".camera", file), file)
+            else file.delete()
+        }
+    }
+    fun takePhoto() {
+        try {
+            val directory = context.cacheDir.resolve("capture").apply { mkdirs() }
+            val file = java.io.File.createTempFile("profile-", ".jpg", directory)
+            capture = file.name
+            camera.launch(androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".camera", file))
+        } catch (_: Exception) {
+            capture?.let { java.io.File(context.cacheDir.resolve("capture"), it).delete() }
+            capture = null
+            cameraError = "Could not open a camera on this phone."
+        }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) takePhoto() else cameraError = "Camera permission is required to take a photo."
+    }
+    if (cameraError.isNotEmpty()) AlertDialog(onDismissRequest = { cameraError = "" }, text = { Text(cameraError) },
+        confirmButton = { TextButton({ cameraError = "" }) { Text("OK") } })
     val hasPhoto = p.photo?.isNotEmpty() ?: p.avatar.isNotEmpty()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
@@ -133,6 +164,11 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
             Text("Profile photo", style = webType.titleMedium)
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                PhotoChoice(R.drawable.ic_camera, "Camera") {
+                    photoSheet = false
+                    if (context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePhoto()
+                    else cameraPermission.launch(android.Manifest.permission.CAMERA)
+                }
                 PhotoChoice(R.drawable.ic_image, "Gallery") {
                     photoSheet = false
                     picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

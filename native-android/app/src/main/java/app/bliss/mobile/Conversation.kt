@@ -1065,6 +1065,23 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
                        palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedOwn: Boolean = false, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val call = if (entry.system) callEvent(entry.text) else null
+    if (call != null) {
+        // WhatsApp's call row: an icon, "Missed video call" (red when you missed it), and the time.
+        val missed = !entry.own && call.outcome in setOf("missed", "declined")
+        Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(10.dp), color = webCard.copy(alpha = .92f), border = BorderStroke(1.dp, edge)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glyph(if (call.video) R.drawable.ic_video else R.drawable.ic_phone, size = 14,
+                        color = if (missed) colors.error else colors.onSurfaceVariant)
+                    Text(callSummary(entry.text, entry.own).orEmpty(), style = webType.labelMedium, color = colors.onSurface)
+                    Text(chatTime(entry.timestamp), style = webType.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        return
+    }
     if (entry.system) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
             Surface(shape = RoundedCornerShape(10.dp), color = webCard.copy(alpha = .92f), border = BorderStroke(1.dp, edge)) {

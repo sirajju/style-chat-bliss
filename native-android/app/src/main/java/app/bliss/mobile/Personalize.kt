@@ -38,6 +38,29 @@ data class RecentCall(val id: String, val chat: String, val name: String, val vi
                       val started: Long, val outcome: String, val outgoing: Boolean)
 data class GifChoice(val id: String, val title: String, val preview: String)
 
+/** A call event as the server stores it ("video call · missed"), parsed for display. */
+internal data class CallEvent(val video: Boolean, val outcome: String)
+
+internal fun callEvent(text: String): CallEvent? =
+    Regex("^(audio|video) call · (\\w+)$").find(text.trim())?.let { CallEvent(it.groupValues[1] == "video", it.groupValues[2]) }
+
+/**
+ * WhatsApp's wording for a call event. [own] is whether you placed the call; null when unknown (chat list
+ * previews), which keeps the wording neutral rather than guessing who missed it.
+ */
+internal fun callSummary(text: String, own: Boolean?): String? {
+    val call = callEvent(text) ?: return null
+    val kind = if (call.video) "video call" else "voice call"
+    val Kind = kind.replaceFirstChar { it.uppercase() }
+    return when (call.outcome) {
+        "missed" -> when (own) { true -> "$Kind · No answer"; false -> "Missed $kind"; null -> "$Kind · Missed" }
+        "declined" -> when (own) { true -> "$Kind · Declined"; false -> "Declined $kind"; null -> "$Kind · Declined" }
+        "answered" -> when (own) { true -> "Outgoing $kind"; false -> "Incoming $kind"; null -> Kind }
+        "ringing" -> if (own == true) "$Kind · Calling…" else "Incoming $kind"
+        else -> Kind
+    }
+}
+
 internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") "unanswered" else outcome
 
 @Composable
