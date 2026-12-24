@@ -147,6 +147,12 @@ internal fun PanelDialog(inset: Int, radius: Int, close: () -> Unit, maxWidthDp:
     }
 }
 
+/** A floating panel, or the same content shown in place as a tab page. */
+@Composable
+internal fun PanelOrPage(inline: Boolean, inset: Int, radius: Int, close: () -> Unit, content: @Composable () -> Unit) {
+    if (inline) Box(Modifier.fillMaxSize()) { content() } else PanelDialog(inset, radius, close, content = content)
+}
+
 @Composable
 internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, centered: Boolean = false) {
     Box(Modifier.fillMaxWidth()) {

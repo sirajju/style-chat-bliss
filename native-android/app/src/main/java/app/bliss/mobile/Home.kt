@@ -99,40 +99,56 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     BackHandler(query.isNotEmpty() || view.isNotEmpty()) { if (query.isNotEmpty()) query = "" else view = "" }
     if (quick) QuickSwitch(s, model) { quick = false }
     Column(Modifier.fillMaxSize().background(sidebar)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                BlissMark(40)
-                Column(Modifier.weight(1f).padding(start = 6.dp)) {
-                    Text("Bliss", style = webType.titleLarge)
-                    Text(if (s.account == null) "Chats unavailable" else chatCountText(if (searching) visible.size else s.chats.size, searching),
-                        style = webType.labelMedium, color = subtle, maxLines = 1)
+        // WhatsApp's chat list: the app name with a menu, a rounded search bar and filter chips.
+        val tab = when (s.page) { Page.Updates -> "updates"; Page.Calls -> "calls"; else -> "chats" }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(when (tab) { "updates" -> "Updates"; "calls" -> "Calls"; else -> "Bliss" }, Modifier.weight(1f),
+                style = webText(24, 32, FontWeight.Bold), color = if (tab == "chats") teal else MaterialTheme.colorScheme.onSurface)
+            Box {
+                var menu by remember { mutableStateOf(false) }
+                Tool(R.drawable.ic_ellipsisvertical, "More options", !s.busy, 20, 44, MaterialTheme.colorScheme.onSurface) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("New chat") }, { menu = false; section = "New" }, enabled = enabled)
+                    DropdownMenuItem({ Text("Starred messages") }, { menu = false; model.stars() }, enabled = enabled)
+                    DropdownMenuItem({ Text("Reminders") }, { menu = false; panel = "reminders" }, enabled = enabled)
+                    DropdownMenuItem({ Text("Switch conversation") }, { menu = false; quick = true }, enabled = enabled)
+                    DropdownMenuItem({ Text("Settings") }, { menu = false; section = "Settings" }, enabled = !s.busy)
                 }
-                Tool(R.drawable.ic_star, "Starred messages", enabled, 16, click = model::stars)
-                Tool(R.drawable.ic_settings, "Settings", !s.busy) { section = "Settings" }
-                Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = "Profile") { model.profile() },
-                    contentAlignment = Alignment.Center) {
-                    Avatar(model, profile?.name ?: s.account?.name.orEmpty(), profile?.avatar.orEmpty(), 36, own = true)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WebInput(query, "Search conversations", Modifier.weight(1f), icon = R.drawable.ic_search, height = 40) { query = it }
-                Tool(R.drawable.ic_bell, "Message reminders", enabled) { panel = "reminders" }
-                Tool(R.drawable.ic_arrowleftright, "Switch conversation", enabled, size = 16, box = 44, color = LocalContentColor.current,
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                        .border(1.dp, edge, RoundedCornerShape(12.dp))) { quick = true }
             }
         }
-        HorizontalDivider()
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize(), state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (s.account != null && !searching && view.isEmpty()) item(key = "status-updates") {
-                    StatusShortcut(model, enabled)
-                    Spacer(Modifier.height(2.dp))
+        if (tab == "chats") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(46.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(23.dp)).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_search, size = 18, color = subtle)
+                androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(start = 12.dp),
+                    singleLine = true, textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(teal), decorationBox = { field ->
+                        if (query.isEmpty()) Text("Search", style = webType.bodyLarge, color = subtle)
+                        field()
+                    })
+                if (query.isNotEmpty()) Tool(R.drawable.ic_x, "Clear search", true, 16, 32, subtle) { query = "" }
+            }
+            if (!searching) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val unreadCount = s.chats.count { !it.archived && (it.unread > 0 || it.marked) }
+                listOf("" to "All", "Unread" to (if (unreadCount > 0) "Unread $unreadCount" else "Unread"), "Groups" to "Groups").forEach { (id, label) ->
+                    val on = view == id
+                    Text(label, Modifier.clip(RoundedCornerShape(18.dp))
+                        .background(if (on) teal.copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { view = id }.padding(horizontal = 14.dp, vertical = 7.dp),
+                        style = webType.labelLarge, color = if (on) teal else subtle)
                 }
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (tab == "calls") CallsScreen(s, model, inline = true)
+            else if (tab == "updates") UpdatesScreen(s, model, inline = true)
+            else LazyColumn(Modifier.fillMaxSize(), state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (s.account == null) item { TextButton(model::refresh, enabled = !s.busy) { Text("Retry loading chats") } }
                 if (searching) item { TextButton({ section = "Search" }, enabled = enabled) { Text("Search messages") } }
-                else if (view.isNotEmpty()) item {
+                else if (view == "Archived") item {
                     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tool(R.drawable.ic_arrowleft, "Back to conversations", size = 16, box = 36) { view = "" }
                         Column {
@@ -159,7 +175,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                         .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         PresenceAvatar(model, chat, sidebar)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(Modifier.heightIn(min = 24.dp).padding(end = 32.dp), verticalAlignment = Alignment.CenterVertically,
+                            Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(chat.name, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -189,22 +205,51 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                     color = if (night) subtle else Color(0xff4b5563))
                                 if (chat.muted(now)) Glyph(R.drawable.ic_belloff, "Muted", 14)
                                 if (chat.pinned) Box(Modifier.rotate(45f)) { Glyph(R.drawable.ic_pin, "Pinned", 14) }
-                                val marker = if (chat.muted(now)) subtle else Color(0xff0f766e)
+                                val marker = if (chat.muted(now)) subtle else Color(0xff00a884)
                                 if (chat.unread > 0) Text(if (chat.unread > 99) "99+" else chat.unread.toString(), Modifier.background(marker, CircleShape).padding(8.dp,2.dp),
                                     color = Color.White, style = webText(12,16,FontWeight.Bold))
                                 else if (chat.marked) Box(Modifier.size(12.dp).background(marker, CircleShape))
-                                Box(Modifier.offset(x = 4.dp)) {
-                                    Tool(R.drawable.ic_chevrondown, "Options for ${chat.name}", enabled, 16, 24) { options = chat.id }
-                                    if (options == chat.id) ChatOptions(chat, now, model, { options = null }) { managing = chat.id }
-                                }
+                                // Long-press opens the options, like WhatsApp; the menu anchors here.
+                                Box { if (options == chat.id) ChatOptions(chat, now, model, { options = null }) { managing = chat.id } }
                             }
                         }
                     }
                 }
             }
-            if (enabled) FloatingActionButton({ section = "New" }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp),
-                shape = RoundedCornerShape(16.dp), containerColor = teal) {
-                Glyph(R.drawable.ic_plus, "New conversation", 24, if (night) Color(0xff020617) else Color.White)
+            if (enabled && tab == "chats") FloatingActionButton({ section = "New" }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp),
+                shape = RoundedCornerShape(16.dp), containerColor = Color(0xff00a884)) {
+                Glyph(R.drawable.ic_messagesquareplus, "New chat", 24, Color.White)
+            }
+        }
+        HomeTabs(tab, !s.busy && s.account != null, s.chats.count { !it.archived && it.unread > 0 }) { next ->
+            when (next) {
+                "chats" -> model.navigate(Page.Chats)
+                "updates" -> model.navigate(Page.Updates)
+                "calls" -> model.calls()
+            }
+        }
+    }
+}
+
+/** WhatsApp's bottom navigation: Chats, Updates and Calls, with an unread count on Chats. */
+@Composable
+internal fun HomeTabs(current: String, enabled: Boolean, unread: Int, pick: (String) -> Unit) {
+    HorizontalDivider(color = edge)
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(vertical = 8.dp)) {
+        listOf(Triple("chats", "Chats", R.drawable.ic_messagesquareplus), Triple("updates", "Updates", R.drawable.ic_circledashed),
+            Triple("calls", "Calls", R.drawable.ic_phone)).forEach { (id, label, icon) ->
+            val on = id == current
+            Column(Modifier.weight(1f).clickable(enabled = enabled && !on, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null) { pick(id) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(64.dp, 32.dp).background(if (on) teal.copy(alpha = .22f) else Color.Transparent, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center) { Glyph(icon, label, 22, if (on) MaterialTheme.colorScheme.onSurface else subtle) }
+                    if (id == "chats" && unread > 0) Text(if (unread > 99) "99+" else unread.toString(),
+                        Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).background(Color(0xff00a884), CircleShape)
+                            .padding(horizontal = 5.dp), color = Color.White, style = webText(11, 15, FontWeight.Bold))
+                }
+                Text(label, Modifier.padding(top = 4.dp), style = webType.labelMedium,
+                    color = if (on) MaterialTheme.colorScheme.onSurface else subtle, fontWeight = if (on) FontWeight.Bold else null)
             }
         }
     }

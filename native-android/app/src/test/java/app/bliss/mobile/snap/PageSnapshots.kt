@@ -43,4 +43,18 @@ class PageSnapshots {
         val model = paparazzi.model(s)
         paparazzi.screen { NotificationsPage(s, model) }
     }
+
+    private val now = System.currentTimeMillis() / 1000
+    private val chats = listOf(
+        Chat("c1", "Ansiya", "See you tomorrow \uD83D\uDC4B", now - 120, 3, false, false, false),
+        Chat("c2", "Family", "Mom: Dinner at 8", now - 3600, 0, true, false, false, group = true),
+        Chat("c3", "Sirajudheen Mk", "Private notes and files", now - 7200, 0, false, false, false, self = true),
+        Chat("c4", "Work updates", "The build passed", now - 86400, 12, false, false, false, group = true, mutedUntil = now + 99999),
+        Chat("c5", "Rahul", "Voice message", now - 172800, 0, false, false, true))
+
+    @Test fun chatList() {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats)
+        val model = paparazzi.model(s)
+        paparazzi.screen { ChatList(s, model) }
+    }
 }
