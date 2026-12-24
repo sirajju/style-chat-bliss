@@ -392,6 +392,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal val sentThumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    /** Decrypted GIFs that are playing or were just on screen; small, and cleared on sign-out. */
+    internal val gifCache = object : android.util.LruCache<String, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
+        override fun entryRemoved(evicted: Boolean, key: String, old: ByteArray, new: ByteArray?) { if (old !== new) old.fill(0) }
+    }
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
     internal val pendingAlert = MutableStateFlow<AlertRoute?>(null)
@@ -1848,6 +1853,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         pendingTexts.value = emptyList()
         recentRows.evictAll()
         recentThumbnails.evictAll()
+        sentThumbs.clear()
+        gifCache.evictAll()
         avatars.evictAll()
         homeProfile = null
         retry.value = null

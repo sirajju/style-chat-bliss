@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -201,5 +202,71 @@ private fun PauseGlyph(color: Color) {
         val w = size.width * .28f
         drawRoundRect(color, Offset(size.width * .14f, size.height * .1f), Size(w, size.height * .8f), CornerRadius(w / 3))
         drawRoundRect(color, Offset(size.width * .58f, size.height * .1f), Size(w, size.height * .8f), CornerRadius(w / 3))
+    }
+}
+
+/**
+ * A GIF that plays once, muted, each time its bubble comes on screen. The list only composes visible
+ * rows, so scrolling away releases the player and scrolling back plays it again. When it ends it
+ * rests on the last frame with a GIF badge; tapping the badge plays it once more. It pauses with the app.
+ */
+@Composable
+internal fun GifLoop(bytes: ByteArray, modifier: Modifier = Modifier) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Our own copy: the shared cache may wipe its bytes when it evicts them.
+    val data = remember(bytes) { bytes.copyOf() }
+    val player = remember(data) { MediaPlayer() }
+    var shown by remember(data) { mutableStateOf(false) }
+    var released by remember(data) { mutableStateOf(false) }
+    var finished by remember(data) { mutableStateOf(false) }
+    DisposableEffect(player, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (released) return@LifecycleEventObserver
+            if (event == Lifecycle.Event.ON_PAUSE) runCatching { if (player.isPlaying) player.pause() }
+            if (event == Lifecycle.Event.ON_RESUME && shown && !finished) runCatching { player.start() }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            released = true
+            player.release()
+            data.fill(0)
+        }
+    }
+    androidx.compose.ui.viewinterop.AndroidView({ context ->
+        android.view.TextureView(context).apply {
+            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(texture: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                    if (released) return
+                    runCatching {
+                        player.setDataSource(MemorySource(data))
+                        player.setSurface(android.view.Surface(texture))
+                        player.isLooping = false
+                        player.setOnCompletionListener { finished = true }
+                        player.setVolume(0f, 0f)
+                        player.setOnInfoListener { _, what, _ ->
+                            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) shown = true
+                            false
+                        }
+                        player.setOnPreparedListener {
+                            if (!released && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) it.start()
+                        }
+                        player.prepareAsync()
+                    }
+                }
+                override fun onSurfaceTextureSizeChanged(texture: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                override fun onSurfaceTextureDestroyed(texture: android.graphics.SurfaceTexture): Boolean {
+                    if (!released) runCatching { player.setSurface(null) }
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(texture: android.graphics.SurfaceTexture) = Unit
+            }
+        }
+    }, modifier.graphicsLayer { alpha = if (shown) 1f else 0f })
+    if (finished) Box(modifier, contentAlignment = Alignment.Center) {
+        Text("GIF", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .6f))
+            .clickable(onClickLabel = "Play GIF") {
+                if (!released) runCatching { player.seekTo(0); player.start(); finished = false }
+            }.padding(horizontal = 14.dp, vertical = 9.dp), color = Color.White, fontSize = 15.sp)
     }
 }

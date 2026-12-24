@@ -13,3 +13,17 @@ func TestTypingExpiryAndLimit(t *testing.T) {
  h.set(k,false,now.Add(2*typingTTL))
  if h.active(k,now.Add(2*typingTTL)) { t.Fatal("stop ignored") }
 }
+
+func TestTypingActivityKinds(t *testing.T) {
+ var h typingHub
+ now:=time.Unix(100,0)
+ k:=typingKey{"chat","alice"}
+ if h.activity(k,now)!="" { t.Fatal("idle should be empty") }
+ h.set(k,true,now)
+ if h.activity(k,now)!="typing" { t.Fatal("default kind is typing") }
+ h.setKind(k,true,"recording",now)
+ if h.activity(k,now)!="recording"||!h.active(k,now) { t.Fatal("recording not reported") }
+ if h.activity(k,now.Add(typingTTL))!="" { t.Fatal("expired activity visible") }
+ h.setKind(k,false,"recording",now)
+ if h.active(k,now) { t.Fatal("stop ignored") }
+}

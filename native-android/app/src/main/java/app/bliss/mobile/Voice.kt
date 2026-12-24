@@ -138,6 +138,7 @@ internal class VoiceCapture private constructor(private val recorder: MediaRecor
  */
 @Composable
 internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, onStart: () -> Unit = {},
+                           onRecording: (Boolean) -> Unit = {},
                            content: @Composable (mic: @Composable () -> Unit, holding: Boolean) -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -210,6 +211,9 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
         }
     }
     LaunchedEffect(hint) { if (hint) { delay(2500); hint = false } }
+    val latestRecording by rememberUpdatedState(onRecording)
+    LaunchedEffect(active != null) { latestRecording(active != null) }
+    DisposableEffect(Unit) { onDispose { latestRecording(false) } }
 
     val holding = active != null && !locked
     val mic: @Composable () -> Unit = {
