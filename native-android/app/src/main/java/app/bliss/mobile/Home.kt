@@ -182,7 +182,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                     style = webText(15,22,FontWeight.Bold).webLine())
                                     if (chat.self) SelfBadge()
                                 }
-                                if (chat.timestamp > 0) Text(chatTime(chat.timestamp), color = if ((chat.marked || chat.unread > 0) && !chat.muted(now)) teal else subtle, style = webText(13,19))
+                                if (chat.timestamp > 0) Text(listTime(chat.timestamp), color = if ((chat.marked || chat.unread > 0) && !chat.muted(now)) teal else subtle, style = webText(13,19))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 val draft = drafts[chat.id]?.takeIf { it.text.isNotBlank() || it.file != null || it.card != null || it.reply != null }
@@ -480,12 +480,6 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
 }
 
 @Composable
-private fun SettingsHeading(label: String) {
-    HorizontalDivider(Modifier.padding(bottom = 16.dp), color = edge)
-    Text(label, Modifier.padding(start = 16.dp, bottom = 12.dp), color = subtle, style = webType.titleSmall.webLine())
-}
-
-@Composable
 private fun SettingLink(icon: Int, label: String, detail: String, enabled: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -525,83 +519,3 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
     }
 }
 
-@Composable
-private fun StatusShortcut(model: BlissModel, enabled: Boolean) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var count by remember { mutableIntStateOf(0) }
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (isActive) {
-                count = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val now = System.currentTimeMillis() / 1000
-                        activePeerCount(model.callApi().statuses(), now)
-                    }.getOrDefault(0)
-                }
-                delay(30000)
-            }
-        }
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
-        .clickable(enabled = enabled) { model.navigate(Page.Updates) }.padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
-            Glyph(R.drawable.ic_circledashed, size = 24, color = if (count > 0) teal else subtle)
-            if (count > 0) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(teal, CircleShape))
-        }
-        Text("Status updates", Modifier.weight(1f).padding(start = 2.dp), style = webType.bodyMedium, color = LocalContentColor.current.copy(alpha = .8f))
-        if (count > 0) Text("$count active", Modifier.background(selectedBg, CircleShape).padding(8.dp,2.dp),
-            style = webType.labelMedium, color = selectedInk)
-    }
-}
-
-
-@Composable
-private fun QuickPreference(model: BlissModel, enabled: Boolean, field: String, title: String, description: String) {
-    // Start from the last known value so the switch doesn't flip when the server answers.
-    val store = LocalContext.current.getSharedPreferences("bliss-quick-settings", android.content.Context.MODE_PRIVATE)
-    val storeKey = (model.screen.value.account?.id ?: "") + ":" + field
-    var value by remember { mutableStateOf(if (store.contains(storeKey)) store.getBoolean(storeKey, false) else null) }
-    var failed by remember { mutableStateOf(false) }
-    var request by remember { mutableIntStateOf(0) }
-    var pending by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(request) {
-        failed = false
-        val change = pending
-        try {
-            val service = model.callApi()
-            value = withContext(Dispatchers.IO) {
-                model.quickPreference(service, field, change)
-            }.also { store.edit().putBoolean(storeKey, it).apply() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-            if (!store.contains(storeKey)) value = null
-        } finally {
-            pending = null
-        }
-    }
-    val checked = pending ?: (value == true)
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = edge)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-        .then(if (value == null) Modifier else Modifier.toggleable(checked, enabled && pending == null, Role.Switch) {
-            pending = it
-            request++
-        }).padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = webType.bodyLarge.webLine())
-            Text(description, style = webType.bodyMedium.webLine(), color = subtle)
-        }
-        when {
-            failed -> TextButton({ request++ }) { Text("Retry") }
-            value == null -> Text("Loading…", color = subtle)
-            else -> Box(Modifier.size(44.dp, 24.dp).background(
-                if (checked) teal else Color(0xff657d7b), CircleShape).padding(2.dp),
-                contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
-                Box(Modifier.size(20.dp).background(MaterialTheme.colorScheme.surface, CircleShape))
-            }
-        }
-    }
-}
