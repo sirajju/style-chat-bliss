@@ -26,6 +26,13 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
     - Starred messages show a filled star; disappearing messages show a timer icon beside the time.
     - The effects menu no longer jumps when "Clear" appears.
   - **N35 (same day):** notices are a floating snackbar that hides after 4 seconds (8 with a Retry button) and no longer push the page down. Chat list dates read Yesterday, the weekday, then a short date. Contact info has a "Starred messages" row and a full-screen photo viewer. Unused `SettingsHeading`, `QuickPreference`, `StatusShortcut` and `ProfileValue` are removed.
+  - **N36–N37 (December 24):**
+    - CI icon check fixed.
+    - Sign-out now clears decrypted previews, effect and gift history, recent emoji and leftover media files.
+    - The phone links its encryption keys automatically at sign-in.
+    - Pre-link messages fold into one note.
+    - "Forwarded" works on the web, in both directions.
+    - Full-page Message info, Send contact, group-forward review, Server and Contact-notifications pages.
   - **Screenshot tests:** `./gradlew.bat --no-daemon -q :app:recordPaparazziDebug` renders `app/src/test/java/app/bliss/mobile/snap/*` to `app/src/test/snapshots/images/*.png` (profile, privacy ×3, notifications, chat list, conversation, contact card). `BlissModel.preview(screen)` sets state for these tests only.
 - **Native Android N33 (branch `android/n33-ux`, December 23, 2026):** a WhatsApp-parity pass, tested on a real phone (Xiaomi, Android 15) against the live server.
   - **Composer:** the emoji, GIF and sticker panel docks where the keyboard is and stays open across picks. Editing happens in the composer under an "Edit message" bar.
@@ -487,8 +494,8 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 
 **Decisions waiting on the owner**
 - [x] Deployed the merged server (90578c2) on December 23, 2026 at 17:23. Backup: `~/bliss-backups/20261223-172301-pre-n33-merge` (binary, `bliss.db`, `.bliss`; `media/` left in place). LAN and Tailscale answer 200, and `/api/android/push` now exists. To roll back: stop the service, copy the backup's `bliss` and `bliss.db` back into `~/bliss`, start the service. Still to check: the phone app against the new server (the phone was disconnected at deploy time).
-- [ ] Test the web side of PR #25 (`phase8b-effects-gifts`). PR #27 contains that branch, so PR #27 can't be merged into `development` until PR #25 is approved.
-- [ ] Known failing node test (unrelated to runtime): "N0 generated design tokens stay in sync with shared/design/*.json". Regenerate the tokens or update the test.
+- [x] (merged) Test the web side of PR #25 (`phase8b-effects-gifts`). PR #27 contains that branch, so PR #27 can't be merged into `development` until PR #25 is approved.
+- [x] (passes in CI; fails only on Windows checkouts with CRLF line endings) Known failing node test (unrelated to runtime): "N0 generated design tokens stay in sync with shared/design/*.json". Regenerate the tokens or update the test.
 - [ ] Add a GIF provider key on the server. The GIF tab currently says "GIFs are turned off on this server".
 
 **Not yet tested on the phone**
@@ -517,7 +524,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [ ] Performance: scroll jank with many media messages, opening a long chat, keyboard open/close animation, emoji panel ↔ keyboard switch without a jump.
 
 **Known UI/UX gaps against WhatsApp**
-- [ ] Device linking is a hidden manual step (Details → "Link phone"). It should happen automatically on first login, as WhatsApp's linking flow does.
+- [x] (N37) Device linking is a hidden manual step (Details → "Link phone"). It should happen automatically on first login, as WhatsApp's linking flow does.
 - [x] (N34) Chat list: bottom navigation (Chats / Updates / Calls) and All / Unread / Groups chips added. Still missing: a Favourites chip, and removing the temporary Unread/Groups/Calls/Status links from Settings once the tabs are confirmed on a phone. Was: no bottom navigation (Chats / Updates / Calls). WhatsApp-style filter chips (All, Unread, Favourites, Groups) are missing; Unread and Groups live under Settings → Lists for now. Call history and Status are under Settings → Chats as a temporary home.
 - [x] (N34) Chat list: the "Status updates" row should become the Updates tab.
 - [x] (N34) Opening a chat with unread messages should start at the first unread message with an "N unread messages" divider. Today it opens at the bottom, and the unread badge clears only after that message stays visible for 450 ms.
@@ -526,8 +533,8 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N34) The edit bar is also outside the pill. In WhatsApp the original message shows dimmed above an inline editor.
 - [x] (N34) Star icon is outlined; WhatsApp uses a filled star.
 - [x] (N35) The success banner from the general notice bar pushes the screen down. Notices should become a floating snackbar/toast that doesn't move layout (forward success no longer shows one).
-- [ ] Message info: show the bubble over the chat wallpaper with its real styling (effects, media thumbnail) and "Read"/"Delivered" times in WhatsApp's order. Group "Read by / Delivered to" lists are on hold.
-- [ ] Contact info: add WhatsApp rows that are missing:
+- [x] (N37) Message info: show the bubble over the chat wallpaper with its real styling (effects, media thumbnail) and "Read"/"Delivered" times in WhatsApp's order. Group "Read by / Delivered to" lists are on hold.
+- [x] (N35/N37: Starred messages, Notifications page; favourites and report contact need server features first) Contact info: add WhatsApp rows that are missing:
   - Mute notifications switch
   - Media visibility
   - Starred messages for this chat
@@ -544,16 +551,18 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
   - today it's a long page of switches with empty dividers and plain "Unblock" buttons.
 - [x] (N34) Settings → Profile page: needs WhatsApp layout (large photo with camera badge, Name / About / Phone rows with pencil edit).
 - [x] (N34) Settings → Notifications page: restyle into WhatsApp rows (Conversation tones, Messages, Groups, Calls).
-- [ ] Settings header: the profile photo doesn't load in the header when none is set. WhatsApp also has a QR icon there; we have none.
-- [ ] Settings → Account → Server row triggers a refresh. A clearer "Server" info page would be better.
-- [ ] Forward page: a "Frequently contacted" section, contacts without a chat, a typed note before sending, and the 5-chat limit message.
+- [x] (N37: initials show when there is no photo; QR needs a feature first) Settings header: the profile photo doesn't load in the header when none is set. WhatsApp also has a QR icon there; we have none.
+- [x] (N37) Settings → Account → Server row triggers a refresh. A clearer "Server" info page would be better.
+- [x] (N37: limit message only; the rest needs message counts and a contacts API) Forward page: a "Frequently contacted" section, contacts without a chat, a typed note before sending, and the 5-chat limit message.
 - [ ] The document card time row is right-aligned now. Check incoming document cards, and media captions next to the time.
-- [ ] The DetailSheet non-full (floating) mode is still used by "Share contact" and the group-forward review. Convert them to full pages for consistency.
+- [x] (N37) The DetailSheet non-full (floating) mode is still used by "Share contact" and the group-forward review. Convert them to full pages for consistency.
 - [ ] Dialog-based full pages use the `FullScreenWindow()` helper plus insets captured outside the dialog, because `safeDrawingPadding()` returns 0 inside dialogs on this phone. Check any remaining dialog pages (attachment preview, once viewer, media viewer) for nav-bar overlap.
-- [ ] Old messages from before this phone was linked appear as "🔒 Sent before this phone was linked" bubbles. Consider collapsing a run of them into one system note.
+- [x] (N37) Old messages from before this phone was linked appear as "🔒 Sent before this phone was linked" bubbles. Consider collapsing a run of them into one system note.
 - [ ] The view-once and video thumbnails in the test chat are screenshots of the app. Check real video thumbnails generate properly.
 
-**N34: check on a phone**
+**N34–N37: check on a phone**
+- [ ] Automatic linking on a fresh install: open a chat and confirm encryption is ready without tapping "Link phone".
+- [ ] Forward something from the web to Android and the other way round: both show "Forwarded".
 - [ ] Bottom tabs: switching tabs, Back from Updates/Calls returns to Chats, the Chats unread badge, and the nav-bar inset on gesture and 3-button navigation.
 - [ ] Unread divider: the jump lands with the first unread message near the top on long chats. The divider stays until you leave the chat.
 - [ ] Reply/edit inside the pill: the keyboard stays open and the send button stays aligned with multi-line text.
@@ -562,12 +571,12 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [ ] Notifications: Test buttons, and the channel rows opening Android's channel settings.
 
 **Engineering follow-ups**
-- [ ] `canReceiveForward` now allows the current chat, and the unit test was updated. The web client should show "Forwarded" for the new encrypted payload flag `fw: true`; today it is Android-only.
+- [x] (N37: web reads and sends fw) `canReceiveForward` now allows the current chat, and the unit test was updated. The web client should show "Forwarded" for the new encrypted payload flag `fw: true`; today it is Android-only.
 - [ ] The web client should honour gift (`x.g`) and auto-effects the same way Android does (already in PR #25; re-verify cross-client).
 - [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
 - [x] (N35) Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
-- [ ] Update `native-android/README.md` with an N33 section.
-- [ ] Copy the final APK for testers: `C:\Users\munna\Downloads\Bliss-Dev-N33-ux.apk` is current as of commit 1598cbd.
+- [x] (N37) Update `native-android/README.md` with an N33 section.
+- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N37-ux.apk`.
 
 
 ### Phase 6 follow-ups

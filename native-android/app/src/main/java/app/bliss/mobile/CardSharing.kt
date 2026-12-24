@@ -1,5 +1,6 @@
 package app.bliss.mobile
 
+import androidx.compose.ui.draw.clip
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.content.Context
@@ -58,23 +59,45 @@ internal fun ContactPicker(s: Screen, model: BlissModel, close: () -> Unit, stag
         }, confirmButton = { TextButton(close) { Text("Cancel") } })
         return
     }
-    DetailSheet("Share contact", model, close, { api ->
+    DetailSheet("Send contact", model, close, { api ->
         if (selected == null) api.profile().let { Fields(it.name, it.phone, it.email) }
         else api.contact(selected, null).let { Fields(it.name, it.phone, it.email) }
-    }) { person ->
-        // Like WhatsApp, every visible detail is included by default; tap one to leave it out.
+    }, full = true) { person ->
+        // WhatsApp's "Send contact" page: the person, then each detail with a check; all are included by default.
         var phone by remember(person) { mutableStateOf(person.phone.isNotBlank()) }
         var email by remember(person) { mutableStateOf(person.email.isNotBlank()) }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text(person.name, style = MaterialTheme.typography.titleMedium)
-            if (person.phone.isBlank() && person.email.isBlank()) Text("No visible phone or email to share.")
-            else Text("Choose which details to include.")
-            if (person.phone.isNotBlank()) FilterChip(phone, { phone = !phone }, { Text(person.phone) })
-            if (person.email.isNotBlank()) FilterChip(email, { email = !email }, { Text(person.email) })
-            val card = runCatching { MessageCard.Contact(person.name.trim(),
-                if (phone) person.phone.trim() else "", if (email) person.email.trim() else "") }.getOrNull()
-            if ((phone || email) && card == null) Text("Check the selected details.", color = MaterialTheme.colorScheme.error)
-            Button({ card?.let(stage) }, enabled = card != null) { Text("Add to message") }
+        val card = runCatching { MessageCard.Contact(person.name.trim(),
+            if (phone) person.phone.trim() else "", if (email) person.email.trim() else "") }.getOrNull()
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(model, person.name, "", 96)
+                    Text(person.name, Modifier.padding(top = 12.dp), style = webType.titleLarge)
+                }
+                HorizontalDivider(color = edge)
+                if (person.phone.isBlank() && person.email.isBlank())
+                    Text("No visible phone or email to share. The card will show the name only.", Modifier.padding(vertical = 20.dp),
+                        style = webType.bodyMedium, color = subtle)
+                @Composable fun Detail(icon: Int, label: String, value: String, on: Boolean, flip: () -> Unit) =
+                    Row(Modifier.fillMaxWidth().clickable(onClick = flip).padding(horizontal = 4.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(icon, size = 20, color = subtle)
+                        Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                            Text(value, style = webType.bodyLarge)
+                            Text(label, style = webType.bodySmall, color = subtle)
+                        }
+                        Checkbox(on, { flip() }, colors = CheckboxDefaults.colors(checkedColor = Color(0xff00a884)))
+                    }
+                if (person.phone.isNotBlank()) Detail(R.drawable.ic_phone, "Phone", person.phone, phone) { phone = !phone }
+                if (person.email.isNotBlank()) Detail(R.drawable.ic_mail, "Email", person.email, email) { email = !email }
+                if ((phone || email) && card == null) Text("Check the selected details.", Modifier.padding(20.dp),
+                    color = MaterialTheme.colorScheme.error)
+            }
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.CenterEnd) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(if (card != null) Color(0xff00a884) else subtle)
+                    .clickable(enabled = card != null, onClickLabel = "Add to message") { card?.let(stage) },
+                    contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_send, size = 22, color = Color.White) }
+            }
         }
     }
 }

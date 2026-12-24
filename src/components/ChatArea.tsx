@@ -371,7 +371,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       if (!validCaption(caption)) { finish?.({status:400}); toast({title: "Caption is too long to forward", variant: "destructive"}); return false; }
       const result = await sendFile(fetch, chatId, async () => {
         const file = new File([source], att.name, {type: att.mime || "application/octet-stream"});
-        return {data: file, name: att.name, mime: att.mime, kind: att.kind, caption, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
+        return {data: file, name: att.name, mime: att.mime, kind: att.kind, caption, forwarded: true, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
       }, { requireEncrypted: chats.find(c => c.id === chatId)?.encrypted }, () => fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: att.name}), {method: "POST", data: source,timeout:180000, headers: {"Content-Type": "application/octet-stream", ...plainCaptionHeaders(caption)}}));
       finish?.(result);
       if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return false; }
