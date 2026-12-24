@@ -173,13 +173,70 @@ private fun EmojiGrid(context: Context, insert: (String) -> Unit) {
 @Composable
 private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: () -> Unit) {
     var saved by remember { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(Unit) { saved = withContext(Dispatchers.IO) { runCatching { api.stickers() }.getOrDefault(emptyList()) } }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload) { saved = withContext(Dispatchers.IO) { runCatching { api.stickers() }.getOrDefault(saved.orEmpty()) } }
     val list = saved.orEmpty()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importing by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+    // Long-press a saved sticker to remove it, like WhatsApp's "Remove from favourites".
+    var removing by remember { mutableStateOf<String?>(null) }
+    removing?.let { id ->
+        androidx.compose.material3.AlertDialog({ removing = null }, title = { Text("Remove this sticker?") },
+            text = { Text("It is removed from your saved stickers. Chats that have it keep it.") },
+            confirmButton = { androidx.compose.material3.TextButton({
+                removing = null
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { runCatching { api.removeSticker(id) }.isSuccess }
+                    notice = if (ok) "Sticker removed" else "Couldn’t remove the sticker. Try again."
+                    reload++
+                }
+            }) { Text("Remove") } },
+            dismissButton = { androidx.compose.material3.TextButton({ removing = null }) { Text("Cancel") } })
+    }
+    // Import the stickers WhatsApp keeps on the phone: the system folder picker opens at WhatsApp's sticker folder.
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null || importing.isNotEmpty()) return@rememberLauncherForActivityResult
+        notice = ""
+        importing = "Reading folder…"
+        scope.launch {
+            notice = withContext(Dispatchers.IO) {
+                try {
+                    val files = stickerFiles(context, tree)
+                    if (files.isEmpty()) "No stickers in this folder. Choose WhatsApp › Media › WhatsApp Stickers."
+                    else importStickers(context, api, files) { done, total -> importing = "Importing $done of $total…" }.summary
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { "Couldn’t import stickers. Check your connection and try again." }
+            }
+            importing = ""
+            reload++
+        }
+    }
     LazyVerticalGrid(GridCells.Adaptive(76.dp), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = importing.isEmpty(), onClickLabel = "Import stickers from WhatsApp") {
+                        runCatching { pickFolder.launch(whatsappStickerFolder()) }
+                    }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(R.drawable.ic_sticker, size = 22, color = emerald)
+                    Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                        Text("Import from WhatsApp", style = webType.bodyLarge)
+                        Text(importing.ifEmpty { notice.ifEmpty { "Add the stickers saved on this phone" } },
+                            style = webType.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (importing.isNotEmpty()) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
         if (list.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Saved") }
             items(list) { id ->
-                LibraryTile(id, "Sticker", { api.libraryFile(id, false) }) { attached(); model.attachLibrary(chat, "sticker", id) }
+                LibraryTile(id, "Sticker", { api.libraryFile(id, false) }, { removing = id }) {
+                    attached(); model.attachLibrary(chat, "sticker", id)
+                }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Emoji stickers") }

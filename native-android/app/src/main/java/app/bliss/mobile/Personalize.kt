@@ -295,12 +295,17 @@ internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
 }
 
 @Composable
-internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, choose: (() -> Unit)?) {
+@OptIn(ExperimentalFoundationApi::class)
+internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hold: (() -> Unit)? = null, choose: (() -> Unit)?) {
     var bitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(key) {
         bitmap = withContext(Dispatchers.IO) { runCatching { scaledPhoto(fetch(), 180) }.getOrNull() }
     }
-    Box(Modifier.aspectRatio(1f).then(if (choose == null) Modifier else Modifier.clickable(onClickLabel = label, onClick = choose)), contentAlignment = Alignment.Center) {
+    Box(Modifier.aspectRatio(1f).then(when {
+        choose == null -> Modifier
+        hold == null -> Modifier.clickable(onClickLabel = label, onClick = choose)
+        else -> Modifier.combinedClickable(onClickLabel = label, onLongClickLabel = "Remove", onLongClick = hold, onClick = choose)
+    }), contentAlignment = Alignment.Center) {
         val value = bitmap
         if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
         else Text(label, maxLines = 2, style = MaterialTheme.typography.labelSmall)
