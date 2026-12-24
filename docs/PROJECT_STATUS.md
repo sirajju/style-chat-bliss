@@ -25,6 +25,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
     - The reply quote and the edit header sit inside the input pill.
     - Starred messages show a filled star; disappearing messages show a timer icon beside the time.
     - The effects menu no longer jumps when "Clear" appears.
+  - **N35 (same day):** notices are a floating snackbar that hides after 4 seconds (8 with a Retry button) and no longer push the page down. Chat list dates read Yesterday, the weekday, then a short date. Contact info has a "Starred messages" row and a full-screen photo viewer. Unused `SettingsHeading`, `QuickPreference`, `StatusShortcut` and `ProfileValue` are removed.
   - **Screenshot tests:** `./gradlew.bat --no-daemon -q :app:recordPaparazziDebug` renders `app/src/test/java/app/bliss/mobile/snap/*` to `app/src/test/snapshots/images/*.png` (profile, privacy ×3, notifications, chat list, conversation, contact card). `BlissModel.preview(screen)` sets state for these tests only.
 - **Native Android N33 (branch `android/n33-ux`, December 23, 2026):** a WhatsApp-parity pass, tested on a real phone (Xiaomi, Android 15) against the live server.
   - **Composer:** the emoji, GIF and sticker panel docks where the keyboard is and stays open across picks. Editing happens in the composer under an "Edit message" bar.
@@ -524,7 +525,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N34) The reply preview bar sits above the input pill. WhatsApp draws it inside the pill.
 - [x] (N34) The edit bar is also outside the pill. In WhatsApp the original message shows dimmed above an inline editor.
 - [x] (N34) Star icon is outlined; WhatsApp uses a filled star.
-- [ ] The success banner from the general notice bar pushes the screen down. Notices should become a floating snackbar/toast that doesn't move layout (forward success no longer shows one).
+- [x] (N35) The success banner from the general notice bar pushes the screen down. Notices should become a floating snackbar/toast that doesn't move layout (forward success no longer shows one).
 - [ ] Message info: show the bubble over the chat wallpaper with its real styling (effects, media thumbnail) and "Read"/"Delivered" times in WhatsApp's order. Group "Read by / Delivered to" lists are on hold.
 - [ ] Contact info: add WhatsApp rows that are missing:
   - Mute notifications switch
@@ -536,7 +537,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
   - Report contact
   - Block (exists)
   The notification sound dropdown should become a "Notifications" row that opens its own page.
-- [ ] Contact info photo viewer: open the avatar full screen with a header instead of a bare dialog.
+- [x] (N35) Contact info photo viewer: open the avatar full screen with a header instead of a bare dialog.
 - [x] (N34) Settings → Privacy page: restyle like WhatsApp:
   - grouped rows: "Last seen and online", "Profile photo", "About", "Read receipts", "Default message timer", "Blocked contacts", "App lock", "Linked devices";
   - each opens a sub-page with radio choices (Everyone / My contacts / Nobody);
@@ -564,7 +565,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [ ] `canReceiveForward` now allows the current chat, and the unit test was updated. The web client should show "Forwarded" for the new encrypted payload flag `fw: true`; today it is Android-only.
 - [ ] The web client should honour gift (`x.g`) and auto-effects the same way Android does (already in PR #25; re-verify cross-client).
 - [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
-- [ ] Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
+- [x] (N35) Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
 - [ ] Update `native-android/README.md` with an N33 section.
 - [ ] Copy the final APK for testers: `C:\Users\munna\Downloads\Bliss-Dev-N33-ux.apk` is current as of commit 1598cbd.
 
