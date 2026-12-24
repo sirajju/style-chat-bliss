@@ -33,6 +33,14 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
     - Pre-link messages fold into one note.
     - "Forwarded" works on the web, in both directions.
     - Full-page Message info, Send contact, group-forward review, Server and Contact-notifications pages.
+  - **N38 (December 24, tested on a rooted Xiaomi M2101K7AI, Android 15):**
+    - Back from Profile, Privacy, Notifications, Backup and Offline history returns to Settings (and to the Settings sub-page you came from), not to the chat list.
+    - Account → Linked devices opens straight on the device list; Back returns to Account. Devices are listed with "This phone" first, then by last use.
+    - The profile photo sheet has a Camera option; it asks for the camera permission, and the capture is deleted after upload.
+    - Call events read like WhatsApp: "Missed video call", "Video call · No answer", "Incoming voice call". In a chat they show as a row with an icon (red when missed) and the time.
+    - Calls tab looks like WhatsApp's: photo, name (red for a call you missed), a green or red arrow for the direction, "Yesterday, 10:57 PM" times, a plain call-again icon, and All/Missed chips instead of a second ⋮ menu.
+    - Updates tab rebuilt like WhatsApp's: "My status" with a + badge (a green ring while live), "Recent updates" with ringed photos and times, and pencil/camera buttons. Posting happens in a full-screen composer (coloured page for text, photo with a caption bar) with "Choose who can see it" and a round send button. Updates open full screen with a 5-second progress bar, the poster's photo and time, and Delete on your own.
+    - The reminders/outbox notice is a quiet row ("1 reminder due · View") in the chat list only, with correct plurals. It no longer shows on every page.
   - **Screenshot tests:** `./gradlew.bat --no-daemon -q :app:recordPaparazziDebug` renders `app/src/test/java/app/bliss/mobile/snap/*` to `app/src/test/snapshots/images/*.png` (profile, privacy ×3, notifications, chat list, conversation, contact card). `BlissModel.preview(screen)` sets state for these tests only.
 - **Native Android N33 (branch `android/n33-ux`, December 23, 2026):** a WhatsApp-parity pass, tested on a real phone (Xiaomi, Android 15) against the live server.
   - **Composer:** the emoji, GIF and sticker panel docks where the keyboard is and stays open across picks. Editing happens in the composer under an "Edit message" bar.
@@ -566,8 +574,13 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [ ] Bottom tabs: switching tabs, Back from Updates/Calls returns to Chats, the Chats unread badge, and the nav-bar inset on gesture and 3-button navigation.
 - [ ] Unread divider: the jump lands with the first unread message near the top on long chats. The divider stays until you leave the chat.
 - [ ] Reply/edit inside the pill: the keyboard stays open and the send button stays aligned with multi-line text.
-- [ ] Profile edit sheets: the keyboard opens with the sheet and saving updates the Settings header.
-- [ ] Privacy sub-pages: Back returns to the main Privacy page, and the Typing indicator setting takes effect in chats.
+- [x] (N38, on device) Profile edit sheets: the keyboard opens with the sheet and saving updates the Settings header.
+- [x] (N38, on device: Back works; Typing indicator in chats still to check) Privacy sub-pages: Back returns to the main Privacy page.
+- [ ] The Typing indicator setting takes effect in chats.
+- [ ] Post a text and a photo status from the new composer to a test contact and open it on the other account (layout checked on the phone; not posted yet).
+- [ ] Text statuses use one fixed colour: the status payload has no background colour field, so WhatsApp's colour and font picker needs a protocol change first.
+- [ ] Profile → Camera: take a photo on the phone and confirm it uploads (the permission prompt and the sheet are in place; not yet run with a real capture).
+- [ ] Call previews know who missed a call only when the server sends `incoming` for the chat; otherwise they read "Video call · Missed". A server field for the caller of the last call would make this exact.
 - [ ] Notifications: Test buttons, and the channel rows opening Android's channel settings.
 
 **Engineering follow-ups**
@@ -576,7 +589,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
 - [x] (N35) Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
 - [x] (N37) Update `native-android/README.md` with an N33 section.
-- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N37-ux.apk`.
+- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N38-ux.apk`.
 
 
 ### Phase 6 follow-ups

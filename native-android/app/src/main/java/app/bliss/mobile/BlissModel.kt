@@ -560,6 +560,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         return if (last.own) "You: $text" else text
     }
 
+    // Which Privacy sub-page to open first, for shortcuts such as Account → Linked devices.
+    private var privacyStart = ""
+    internal fun openPrivacy(start: String) { privacyStart = start; preferences() }
+    internal fun takePrivacyStart() = privacyStart.also { privacyStart = "" }
+
     private val linkAttempts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
@@ -717,7 +722,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name))
     }
 
-    fun savePhoto(uri: Uri) = runRequest {
+    /** Saves a picked or captured photo; [temp] (a camera capture) is deleted once it has been read. */
+    fun savePhoto(uri: Uri, temp: java.io.File? = null) = runRequest {
         val s = state.value
         val profile = checkNotNull(s.profile)
         val photo = try {
@@ -726,6 +732,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 ?: throw MessagingError("Unable to open the image.")
         } catch (e: MessagingError) { throw e }
         catch (_: Exception) { throw MessagingError("Choose a supported photo up to 25 MiB.") }
+        finally { temp?.delete() }
         val saved = checkNotNull(api).profile(profile.copy(photo = photo))
         homeProfile = saved
         avatars.remove(profile.avatar)

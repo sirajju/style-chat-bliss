@@ -38,6 +38,29 @@ data class RecentCall(val id: String, val chat: String, val name: String, val vi
                       val started: Long, val outcome: String, val outgoing: Boolean)
 data class GifChoice(val id: String, val title: String, val preview: String)
 
+/** A call event as the server stores it ("video call · missed"), parsed for display. */
+internal data class CallEvent(val video: Boolean, val outcome: String)
+
+internal fun callEvent(text: String): CallEvent? =
+    Regex("^(audio|video) call · (\\w+)$").find(text.trim())?.let { CallEvent(it.groupValues[1] == "video", it.groupValues[2]) }
+
+/**
+ * WhatsApp's wording for a call event. [own] is whether you placed the call; null when unknown (chat list
+ * previews), which keeps the wording neutral rather than guessing who missed it.
+ */
+internal fun callSummary(text: String, own: Boolean?): String? {
+    val call = callEvent(text) ?: return null
+    val kind = if (call.video) "video call" else "voice call"
+    val Kind = kind.replaceFirstChar { it.uppercase() }
+    return when (call.outcome) {
+        "missed" -> when (own) { true -> "$Kind · No answer"; false -> "Missed $kind"; null -> "$Kind · Missed" }
+        "declined" -> when (own) { true -> "$Kind · Declined"; false -> "Declined $kind"; null -> "$Kind · Declined" }
+        "answered" -> when (own) { true -> "Outgoing $kind"; false -> "Incoming $kind"; null -> Kind }
+        "ringing" -> if (own == true) "$Kind · Calling…" else "Incoming $kind"
+        else -> Kind
+    }
+}
+
 internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") "unanswered" else outcome
 
 @Composable
@@ -46,12 +69,21 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
     fun close() { if (!s.busy) model.navigate(Page.Chats) }
     if (inline) androidx.activity.compose.BackHandler { close() }
     PanelOrPage(inline, 12, 16, ::close) {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp)) {
+        LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (inline) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "All", true to "Missed").forEach { (id, label) ->
+                        val on = missed == id
+                        Text(label, Modifier.clip(RoundedCornerShape(18.dp))
+                            .background(if (on) Color(0xff00a884).copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { missed = id }.padding(horizontal = 14.dp, vertical = 7.dp),
+                            style = webType.labelLarge, color = if (on) Color(0xff00a884) else subtle)
+                    }
+                }
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (missed) "Missed calls" else if (inline) "Recent" else "Call history", Modifier.weight(1f),
-                        style = webText(18,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
-                    Box {
+                        style = webText(16,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
+                    if (!inline) Box {
                         var showMenu by remember { mutableStateOf(false) }
                         Tool(R.drawable.ic_ellipsisvertical, "Call history options", !s.busy, 16, 32) { showMenu = true }
                         DropdownMenu(showMenu, { showMenu = false }) {
@@ -62,37 +94,35 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
                     }
                     if (!inline) Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
                 }
-                Spacer(Modifier.height(8.dp))
             }
             val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
             if (rows.isEmpty()) item {
-                Text(if (missed) "No missed calls" else "No recent calls", style = webType.bodyMedium, color = subtle)
+                Text(if (missed) "No missed calls" else "No recent calls", Modifier.padding(16.dp),
+                    style = webType.bodyMedium, color = subtle)
             }
             items(rows, key = { it.id }) { call ->
+                // WhatsApp's call log row: photo, name (red for a call you missed), an arrow for the direction, then the time.
                 val chat = s.chats.find { it.id == call.chat }
-                if (call != rows.first()) HorizontalDivider(color = edge)
+                val missedIn = !call.outgoing && call.outcome in setOf("missed", "declined")
+                val failed = call.outcome in setOf("missed", "declined")
                 Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
-                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Avatar(model, call.name, chat?.avatar.orEmpty(), 48)
                     Column(Modifier.weight(1f)) {
-                        Text(call.name, style = webType.bodyLarge.webLine(), maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        val direction = if (call.outgoing) "Outgoing" else "Incoming"
-                        val mode = if (call.video) "video" else "audio"
-                        val outcomeColor = if (call.outcome == "missed") MaterialTheme.colorScheme.error else subtle
-                        Text(androidx.compose.ui.text.buildAnnotatedString {
-                            append("$direction $mode · ")
-                            val start = length
-                            append(call.displayOutcome())
-                            addStyle(androidx.compose.ui.text.SpanStyle(color = outcomeColor), start, length)
-                        }, style = webType.bodyMedium.webLine(), color = subtle)
-                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(call.started * 1000)),
-                            Modifier.padding(top = 4.dp), style = webType.bodySmall.webLine(), color = subtle)
+                        Text(call.name.replace(Regex("\\s+"), " "), style = webType.bodyLarge.webLine(), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            color = if (missedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(if (call.outgoing) R.drawable.ic_arrowupright else R.drawable.ic_arrowdownleft, size = 16,
+                                color = if (failed) MaterialTheme.colorScheme.error else Color(0xff00a884))
+                            Text(callTime(call.started), Modifier.padding(start = 6.dp), style = webType.bodyMedium.webLine(), color = subtle)
+                        }
                     }
                     if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
                         Tool(if (call.video) R.drawable.ic_video else R.drawable.ic_phone,
-                            "Call " + call.name + " again", !s.busy, 17, color = LocalContentColor.current,
-                            modifier = Modifier.border(1.dp, edge, RoundedCornerShape(6.dp))) {
+                            (if (call.video) "Video call " else "Voice call ") + call.name, !s.busy, 22, 48,
+                            color = MaterialTheme.colorScheme.onSurface) {
                             model.requestCall(chat, call.video)
                         }
                 }
