@@ -31,6 +31,30 @@ Debug signing keys vary between machines and CI. For repeat installs use builds 
 14. Restart and confirm the session is restored. Sign out, restart, then switch servers. Check that no former account data appears. A network failure during logout can leave a remote session active even after local credentials are erased.
 15. On a physical phone check light/dark appearance, keyboard, system Back, rotation during a verification challenge and Android Keystore invalidation. These require separate device acceptance.
 
+## N33–N37 WhatsApp parity
+
+Checked with Paparazzi screenshot tests (`./gradlew.bat :app:recordPaparazziDebug`, images in `app/src/test/snapshots/images/`) and unit tests. Everything from N34 on still needs a pass on a real phone.
+
+1. **Chat list:** pill search, All / Unread / Groups chips, a ⋮ menu, and Chats / Updates / Calls bottom tabs. Dates read as a time today, then Yesterday, the weekday, and a short date.
+2. **Conversation:**
+   - Opens at the first unread message under an "N unread messages" divider.
+   - Reply and edit headers sit inside the input pill.
+   - Filled star, pin and timer marks.
+   - "Forwarded" labels (encrypted payload key `fw`, which the web client reads and sends too).
+   - A run of messages sent before this phone was linked shows as one note.
+3. **Linking:** the phone registers its encryption keys in the background as soon as an account signs in, as the web client does. "Link phone" in a chat's security details stays as a fallback.
+4. **Pages:**
+   - Profile, with edit sheets that save straight away.
+   - Privacy, with My chats / Nobody sub-pages, blocked contacts, linked devices and storage.
+   - Notifications.
+   - A Server page under Settings → Account.
+   - Message info, showing the bubble on the chat wallpaper with Read and Delivered times.
+   - Contact info, with Notifications as its own page, Starred messages, and a full-screen photo.
+   - Send contact and the group-forward review are full pages.
+   - The Forward page explains the 5-chat limit.
+5. **Notices:** they float as a snackbar and hide after 4 seconds, or 8 seconds with Retry.
+6. **Sign-out:** also clears decrypted chat previews held in memory, the IDs of played effects and opened gifts, recent emoji, and leftover camera and voice files. `SignOutTest` covers this.
+
 ## N32 offline history
 
 Version 0.32-n32 enables offline history by default. Use a separate test account. While the app is open and unlocked it downloads the chat list, profile, privacy and notification preferences, chat avatars, direct contact profiles, group members and readable history. Watch the chat and message counts on the Chats screen. Each page of up to 100 messages commits with a resume position. Link the phone to read encrypted messages addressed to its key. Linking restarts the history scan. Cached data may be stale until refreshed.

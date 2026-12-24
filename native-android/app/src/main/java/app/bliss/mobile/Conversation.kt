@@ -597,7 +597,7 @@ internal fun History(s: Screen, model: BlissModel) {
         action = ""
         if (sent) { picking = false; selected = emptySet() }
     }
-    if (action == "info" && active != null) MessageInfo(chat, active, model) { action = ""; selected = emptySet() }
+    if (action == "info" && active != null) MessageInfo(chat, active, model, design, dim) { action = ""; selected = emptySet() }
     if (review && sec != null) SecurityDialog(sec, chat.self, s.members, model) { review = false }
     var dismissingMedia by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(dismissingMedia, s.busy) {

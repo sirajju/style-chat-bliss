@@ -141,40 +141,55 @@ private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean
     val tag = remember(chat.id) { model.notificationTag(chat) } ?: return
     val alerts = remember(context) { MessageAlerts(context) }
     var mode by remember(tag) { mutableStateOf(alerts.mode(tag)) }
-    var show by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Notification sound", style = webType.labelLarge.webLine())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp))
-                    .clickable(enabled = enabled) { show = true }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (mode == AlertMode.Normal) "Use default (Android)" else mode.label, Modifier.weight(1f), style = webType.bodyMedium.webLine())
-                    Glyph(R.drawable.ic_chevrondown, size = 16)
-                }
-                DropdownMenu(show, { show = false }) {
-                    AlertMode.entries.forEach { value ->
-                        DropdownMenuItem({ Text(value.label) }, {
-                            alerts.change(tag, value)
-                            mode = value
-                            show = false
-                        })
-                    }
-                }
-            }
-            Tool(if (mode == AlertMode.Normal) R.drawable.ic_volume2 else R.drawable.ic_volumex,
-                "Test notification", enabled && mode != AlertMode.Off, 16, 44, LocalContentColor.current,
-                modifier = Modifier.border(1.dp, edge, RoundedCornerShape(8.dp))) {
-                val service = Alerts(context)
-                service.channels()
-                val sent = service.preview(if (mode == AlertMode.Quiet) QUIET_CHANNEL else "messages")
-                if (!sent) android.widget.Toast.makeText(context, "Allow notifications in Android settings to test this channel.",
-                    android.widget.Toast.LENGTH_SHORT).show()
-            }
+    var open by remember { mutableStateOf(false) }
+    fun label(value: AlertMode) = if (value == AlertMode.Normal) "Default" else value.label
+    // WhatsApp: a "Notifications" row in Contact info that opens its own page.
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { open = true }.padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Glyph(if (mode == AlertMode.Off) R.drawable.ic_belloff else R.drawable.ic_bell)
+        Column(Modifier.weight(1f)) {
+            Text("Notifications", style = webType.bodyLarge.webLine())
+            Text(label(mode), color = subtle, style = webType.bodyMedium.webLine())
         }
-        Text("Saved on this device.", color = subtle, style = webType.bodySmall.webLine())
+        Glyph(R.drawable.ic_chevronright, size = 16)
     }
     HorizontalDivider()
+    if (open) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        val top = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (androidx.core.view.ViewCompat.getRootWindowInsets(view)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())?.top ?: 0).toDp()
+        }
+        Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            FullScreenWindow()
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top)) {
+                PanelTitle("Notifications", { open = false }, true)
+                Text("Message alerts from ${chat.name}", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp),
+                    style = webType.labelLarge, color = subtle)
+                AlertMode.entries.forEach { value ->
+                    Row(Modifier.fillMaxWidth().clickable { alerts.change(tag, value); mode = value }.padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(mode == value, { alerts.change(tag, value); mode = value },
+                            colors = RadioButtonDefaults.colors(selectedColor = Color(0xff00a884)))
+                        Text(label(value), Modifier.padding(start = 8.dp), style = webType.bodyLarge)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge)
+                Row(Modifier.fillMaxWidth().clickable(enabled = mode != AlertMode.Off) {
+                    val service = Alerts(context)
+                    service.channels()
+                    val sent = service.preview(if (mode == AlertMode.Quiet) QUIET_CHANNEL else "messages")
+                    if (!sent) android.widget.Toast.makeText(context, "Allow notifications in Android settings to test this channel.",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(R.drawable.ic_volume2, color = if (mode == AlertMode.Off) subtle else LocalContentColor.current)
+                    Text("Play a test notification", Modifier.padding(start = 20.dp), style = webType.bodyLarge,
+                        color = if (mode == AlertMode.Off) subtle else LocalContentColor.current)
+                }
+                Text("Saved on this phone. Tone and vibration follow Android's settings for Bliss.", Modifier.padding(20.dp),
+                    style = webType.bodySmall, color = subtle)
+            }
+        }
+    }
 }
 
 @Composable
@@ -342,16 +357,39 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
 }
 
 @Composable
-internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, close: () -> Unit) = key(chat.id, row.id) {
+internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, design: Int = 24, dim: Int = 30,
+                         close: () -> Unit) = key(chat.id, row.id) {
     DetailSheet("Message info", model, close, { model.receiptDetails(it, chat, row) }, full = true) { info ->
+        val palette = bubble(design % 6)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text((if (chat.self) "Saved " else "Sent ") + localTime(info.sent), style = webType.bodyMedium, color = subtle)
-                Box(Modifier.fillMaxWidth().padding(top = 12.dp).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f),
-                    RoundedCornerShape(12.dp)).padding(12.dp), contentAlignment = Alignment.CenterEnd) {
-                    Text(row.text.ifBlank { row.card?.title ?: row.media?.name ?: "Message" },
-                        Modifier.widthIn(max = 300.dp).background(selectedBg, RoundedCornerShape(8.dp)).padding(12.dp,8.dp),
-                        color = selectedInk, style = webType.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                // WhatsApp shows the message as it looks in the chat: its bubble on the chat's wallpaper.
+                Box(Modifier.fillMaxWidth().heightIn(min = 140.dp).clip(RoundedCornerShape(12.dp))) {
+                    Box(Modifier.matchParentSize()) { Paper(design / 6, Color(palette.wave), dim) }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 20.dp),
+                        horizontalAlignment = if (row.own) Alignment.End else Alignment.Start) {
+                        Surface(shape = bubbleShape(row.own, false), color = if (row.own) Color(palette.bg) else webCard,
+                            contentColor = if (row.own) Color(palette.fg) else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.widthIn(max = 300.dp)) {
+                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                val muted = if (row.own) Color(palette.muted) else subtle
+                                if (row.forwarded) Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Glyph(R.drawable.ic_forward, size = 12, color = muted)
+                                    Text("Forwarded", Modifier.padding(start = 4.dp), style = webType.labelSmall.copy(
+                                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = muted)
+                                }
+                                val label = row.text.ifBlank {
+                                    row.card?.title ?: row.media?.let { if (it.image) "📷 Photo" else if (it.video) "🎥 Video"
+                                        else if (it.playable) "🎤 Voice message" else "📎 " + it.name } ?: "Message"
+                                }
+                                val time = chatTime(row.timestamp)
+                                TimedMessage(androidx.compose.ui.text.AnnotatedString(label.take(600)),
+                                    if (row.edited) "Edited  $time" else time, muted, if (row.own) row.status else "", Color(palette.read),
+                                    listOfNotNull(R.drawable.ic_timer.takeIf { row.expires > 0 }, R.drawable.ic_pin.takeIf { row.pinned },
+                                        R.drawable.star_filled.takeIf { row.starred }))
+                            }
+                        }
+                    }
                 }
             }
             if (chat.group) {
@@ -374,28 +412,33 @@ internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, close: () ->
                         }
                     }
                 }
+            } else if (chat.self) item {
+                ReceiptRow("Saved", true, info.sent, subtle, R.drawable.ic_check)
             } else info.recipients.firstOrNull()?.let { person ->
                 item {
-                    Column(Modifier.border(1.dp, edge, RoundedCornerShape(12.dp))) {
-                        ReceiptRow("Read", person.read, person.readAt, Color(0xff0ea5e9))
-                        HorizontalDivider()
+                    Column {
+                        ReceiptRow("Read", person.read, person.readAt, Color(0xff53bdeb))
+                        HorizontalDivider(color = edge)
                         ReceiptRow("Delivered", person.delivered, person.deliveredAt, subtle)
                     }
                 }
             }
             item { Text(if (chat.self) "Saved to your private chat. Delivery and read receipts do not apply."
-                else "People who turned off read receipts appear as delivered.", color = subtle, style = webType.bodySmall) }
+                else "If read receipts are turned off, a message shows as delivered.", color = subtle, style = webType.bodySmall) }
         }
     }
 }
 
 @Composable
-private fun ReceiptRow(label: String, confirmed: Boolean, time: Long?, color: Color) {
-    Row(Modifier.fillMaxWidth().padding(16.dp,12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+/** WhatsApp's receipt row: the ticks, the label, and the time under it (a dash until it happens). */
+private fun ReceiptRow(label: String, confirmed: Boolean, time: Long?, color: Color, icon: Int = R.drawable.ic_checkcheck) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Glyph(R.drawable.ic_checkcheck, size = 16, color = color)
-        Text(label, Modifier.weight(1f), style = webType.bodyMedium)
-        Text(if (!confirmed) "—" else time?.let(::localTime) ?: "Yes", style = webType.bodySmall, color = subtle)
+        Glyph(icon, size = 20, color = if (confirmed) color else subtle)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = webType.bodyLarge)
+            Text(if (!confirmed) "—" else time?.let(::localTime) ?: "Yes", style = webType.bodyMedium, color = subtle)
+        }
     }
 }
 
@@ -409,7 +452,7 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
     val target = targets.find { it.id == targetId }
     val changed = !sameSelection(original, selection)
     reviewing?.let { group ->
-        DetailSheet("Forward to group", model, { reviewing = null }, { it.members(group) }) { members ->
+        DetailSheet("Forward to group", model, { reviewing = null }, { it.members(group) }, full = true) { members ->
             val valid = target?.name == group.name && target.group && members.count { it.self } == 1 && !changed
             Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${members.size} members · ${original.size} selected")
@@ -421,7 +464,7 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
                     close(true)
                 }, enabled = valid && !s.busy) { Text("Forward") }
             }
-            LazyColumn(Modifier.heightIn(max = 320.dp)) {
+            LazyColumn {
                 items(members, key = { it.id }) { member ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -437,6 +480,8 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
     // WhatsApp's "Forward to" page: full screen, chats with round checks, the picked names and a send button at the bottom.
     var picked by remember { mutableStateOf(listOf<String>()) }
     var searching by remember { mutableStateOf(false) }
+    var limitHit by remember { mutableIntStateOf(0) }
+    LaunchedEffect(limitHit) { if (limitHit > 0) { kotlinx.coroutines.delay(2_500); limitHit = 0 } }
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val raw = remember(view) { androidx.core.view.ViewCompat.getRootWindowInsets(view)
@@ -478,7 +523,7 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
                     val chosen = other.id in picked
                     Row(Modifier.fillMaxWidth().clickable(enabled = !changed && !s.busy) {
                         if (other.group) { targetId = other.id; reviewing = other }
-                        else picked = if (chosen) picked - other.id else if (picked.size < 5) picked + other.id else picked
+                        else picked = if (chosen) picked - other.id else if (picked.size < 5) picked + other.id else { limitHit++; picked }
                     }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
                             Avatar(model, other.name, other.avatar, 48)
@@ -496,6 +541,13 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
                         }
                     }
                 }
+            }
+            // WhatsApp's limit notice, floating just above the send bar.
+            androidx.compose.animation.AnimatedVisibility(limitHit > 0, Modifier.fillMaxWidth(),
+                enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                Text("You can only share with up to 5 chats", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+                    .background(Color(0xff323739), RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+                    color = Color.White, style = webType.bodyMedium)
             }
             androidx.compose.animation.AnimatedVisibility(picked.isNotEmpty(),
                 enter = androidx.compose.animation.slideInVertically { it }, exit = androidx.compose.animation.slideOutVertically { it }) {
