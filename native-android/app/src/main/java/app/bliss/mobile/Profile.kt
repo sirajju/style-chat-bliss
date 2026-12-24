@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
@@ -97,56 +98,122 @@ internal fun initials(name: String) = name.trim().split(Regex("\\s+")).take(2).j
     if (it.isEmpty()) "" else String(Character.toChars(it.codePointAt(0)))
 }.uppercase().ifBlank { "?" }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileScreen(s: Screen, model: BlissModel) {
     val p = checkNotNull(s.profile)
-    val editing = s.originalProfile != null
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) model.pickPhoto(uri)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.savePhoto(uri)
     }
-    fun close() {
-            if (!editing) model.navigate(Page.Chats) else model.profileEditing(false)
-        }
-        BackHandler { close() }
-        PanelTitle("Profile", ::close, !s.busy)
-        Column(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 768.dp).fillMaxWidth()
-            .padding(horizontal = 20.dp)) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 20.dp)) {
-            if (!editing) Row(Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Avatar(model, p.name, p.avatar, 112, p.photo)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(p.name, style = webText(24,32,FontWeight.Bold).webLine())
-                    OutlinedButton({ model.profileEditing(true) }, enabled = !s.busy, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, edge), colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current),
-                        contentPadding = PaddingValues(16.dp, 8.dp)) {
-                        Glyph(R.drawable.ic_pencil, size = 16, color = LocalContentColor.current)
-                        Text("Edit profile", Modifier.padding(start = 8.dp))
-                    }
+    BackHandler { model.navigate(Page.Chats) }
+    PanelTitle("Profile", { model.navigate(Page.Chats) }, !s.busy)
+    // WhatsApp's profile: a big photo with a camera badge, then rows you tap to edit in a small sheet.
+    var field by remember { mutableStateOf("") }
+    var photoSheet by remember { mutableStateOf(false) }
+    val hasPhoto = p.photo?.isNotEmpty() ?: p.avatar.isNotEmpty()
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+            Box {
+                Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !s.busy) { photoSheet = true }) {
+                    Avatar(model, p.name, p.avatar, 150, p.photo)
                 }
-            } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Avatar(model, p.name, p.avatar, 112, p.photo)
-                PhotoActions(p.photo?.isNotEmpty() ?: p.avatar.isNotEmpty(), !s.busy,
-                    { picker.launch(arrayOf("image/*")) }) { model.editProfile(p.copy(photo = byteArrayOf())) }
+                Box(Modifier.align(Alignment.BottomEnd).size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color(0xff00a884)).clickable(enabled = !s.busy, onClickLabel = "Change photo") { photoSheet = true },
+                    contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_camera, size = 20, color = Color.White) }
             }
-            HorizontalDivider(color = edge)
-            Spacer(Modifier.height(16.dp))
-            if (editing) ProfileValue(R.drawable.ic_user, "Display name", p.name, true, s.busy) { model.editProfile(p.copy(name = it)) }
-            ProfileValue(R.drawable.ic_alignleft, "About", p.about, editing, s.busy) { model.editProfile(p.copy(about = it)) }
-            ProfileValue(R.drawable.ic_phone, "Phone", p.phone, editing, s.busy) { model.editProfile(p.copy(phone = it)) }
-            ProfileValue(R.drawable.ic_mappin, "Location", p.location, editing, s.busy) { model.editProfile(p.copy(location = it)) }
-            ProfileValue(R.drawable.ic_mail, "Sign-in email", p.email, false, s.busy) {}
-            Text("Chat contacts see your name and photo. Your other details are private.",
-                Modifier.padding(vertical = 16.dp), style = webType.bodyMedium, color = subtle)
         }
-        if (editing) {
-            HorizontalDivider(color = edge)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 28.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
-                OutlinedButton(::close, enabled = !s.busy, border = BorderStroke(1.dp, edge),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) { Text("Cancel") }
-                Button(model::saveProfile, enabled = !s.busy && p.name.isNotBlank(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)) { Text("Save changes") }
+        ProfileRow(R.drawable.ic_user, "Name", p.name, "This is not your username or PIN. This name will be visible to your Bliss contacts.",
+            !s.busy) { field = "name" }
+        ProfileRow(R.drawable.ic_info, "About", p.about.ifBlank { "Add a few words about yourself" }, null, !s.busy) { field = "about" }
+        ProfileRow(R.drawable.ic_phone, "Phone", p.phone.ifBlank { "Add phone number" }, null, !s.busy) { field = "phone" }
+        ProfileRow(R.drawable.ic_mappin, "Location", p.location.ifBlank { "Add location" }, null, !s.busy) { field = "location" }
+        ProfileRow(R.drawable.ic_mail, "Email", p.email, "Used to sign in. Your contacts can't see it unless you share it.", null) {}
+    }
+    if (photoSheet) ModalBottomSheet({ photoSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+            Text("Profile photo", style = webType.titleMedium)
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                PhotoChoice(R.drawable.ic_image, "Gallery") {
+                    photoSheet = false
+                    picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (hasPhoto) PhotoChoice(R.drawable.ic_trash2, "Remove") {
+                    photoSheet = false
+                    model.updateProfile(p.copy(photo = byteArrayOf()))
+                }
+            }
+        }
+    }
+    if (field.isNotEmpty()) {
+        val (title, limit, initial) = when (field) {
+            "name" -> Triple("Enter your name", 120, p.name)
+            "about" -> Triple("About", 500, p.about)
+            "phone" -> Triple("Phone", 64, p.phone)
+            else -> Triple("Location", 200, p.location)
+        }
+        EditSheet(title, initial, limit, field == "phone", { field = "" }) { value ->
+            val v = value.trim()
+            if (v != initial.trim()) model.updateProfile(when (field) {
+                "name" -> p.copy(name = v, photo = null)
+                "about" -> p.copy(about = v, photo = null)
+                "phone" -> p.copy(phone = v, photo = null)
+                else -> p.copy(location = v, photo = null)
+            })
+            field = ""
+        }
+    }
+}
+
+@Composable
+private fun ProfileRow(icon: Int, label: String, value: String, hint: String?, enabled: Boolean?, edit: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled == true, onClick = edit).padding(horizontal = 24.dp, vertical = 14.dp)) {
+        Box(Modifier.padding(top = 4.dp)) { Glyph(icon, size = 22, color = subtle) }
+        Column(Modifier.weight(1f).padding(start = 24.dp)) {
+            Text(label, style = webType.bodyMedium, color = subtle)
+            Text(value, Modifier.padding(top = 2.dp), style = webType.bodyLarge)
+            if (hint != null) Text(hint, Modifier.padding(top = 6.dp), style = webType.bodySmall, color = subtle)
+        }
+        if (enabled != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { Glyph(R.drawable.ic_pencil, size = 18, color = Color(0xff00a884)) }
+    }
+}
+
+@Composable
+private fun PhotoChoice(icon: Int, label: String, click: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClick = click), contentAlignment = Alignment.Center) { Glyph(icon, size = 22, color = Color(0xff00a884)) }
+        Text(label, Modifier.padding(top = 8.dp), style = webType.bodyMedium, color = subtle)
+    }
+}
+
+/** WhatsApp's small edit sheet: a title, an underlined field with a counter, Cancel and Save. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditSheet(title: String, initial: String, limit: Int, phone: Boolean, close: () -> Unit, save: (String) -> Unit) {
+    var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial,
+        androidx.compose.ui.text.TextRange(initial.length))) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val green = Color(0xff00a884)
+    val left = limit - value.text.trim().toByteArray().size
+    ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).imePadding().padding(bottom = 16.dp)) {
+            Text(title, style = webType.titleMedium)
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Bottom) {
+                androidx.compose.foundation.text.BasicTextField(value, { value = it },
+                    Modifier.weight(1f).focusRequester(focus).padding(bottom = 6.dp), maxLines = 4,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (phone) KeyboardType.Phone else KeyboardType.Text),
+                    textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(green))
+                if (left < 40) Text(left.toString(), Modifier.padding(start = 8.dp, bottom = 6.dp), style = webType.bodySmall,
+                    color = if (left < 0) MaterialTheme.colorScheme.error else subtle)
+            }
+            HorizontalDivider(thickness = 2.dp, color = green)
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(close, colors = ButtonDefaults.textButtonColors(contentColor = green)) { Text("Cancel") }
+                TextButton({ save(value.text) }, enabled = left >= 0 && (title != "Enter your name" || value.text.isNotBlank()),
+                    colors = ButtonDefaults.textButtonColors(contentColor = green)) { Text("Save") }
             }
         }
     }
