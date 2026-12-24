@@ -1,5 +1,7 @@
 package app.bliss.mobile
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
@@ -172,10 +174,15 @@ internal fun DeliveryBar(s: Screen, model: BlissModel) {
         }
     }
     val due = reminders.count { it.due <= now }
-    if (queue.isNotEmpty() || due > 0) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
-        if (due > 0) TextButton({ panel = "reminders" }) { Text("$due reminders due") }
-        if (queue.isNotEmpty()) TextButton({ panel = "outbox" }) { Text("Outbox · ${queue.size}") }
-    }
+    @Composable fun Notice(icon: Int, text: String, open: () -> Unit) =
+        Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, size = 18, color = Color(0xff00a884))
+            Text(text, Modifier.weight(1f).padding(start = 14.dp), style = webType.bodyMedium)
+            Text("View", style = webType.labelLarge, color = Color(0xff00a884))
+        }
+    if (due > 0) Notice(R.drawable.ic_bell, if (due == 1) "1 reminder due" else "$due reminders due") { panel = "reminders" }
+    if (queue.isNotEmpty()) Notice(R.drawable.ic_clock, if (queue.size == 1) "1 message waiting to send" else "${queue.size} messages waiting to send") { panel = "outbox" }
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
 }
 
@@ -192,6 +199,20 @@ internal fun listTime(seconds: Long, today: java.time.LocalDate = java.time.Loca
         date.isAfter(today.minusDays(7)) -> date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
         else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
     }
+}
+
+/** WhatsApp's call log time: "Today, 10:57 PM", "Yesterday, 9:04 AM", then "December 20, 9:04 AM". */
+internal fun callTime(seconds: Long, today: java.time.LocalDate = java.time.LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochSecond(seconds).atZone(zone)
+    val date = at.toLocalDate()
+    val time = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val day = when {
+        date == today -> "Today"
+        date == today.minusDays(1) -> "Yesterday"
+        date.year == today.year -> date.format(DateTimeFormatter.ofPattern("MMMM d"))
+        else -> date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
+    }
+    return "$day, $time"
 }
 
 internal fun messageDay(seconds: Long): String {
