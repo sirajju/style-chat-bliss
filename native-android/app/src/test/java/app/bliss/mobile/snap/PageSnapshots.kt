@@ -37,4 +37,10 @@ class PageSnapshots {
         val model = paparazzi.model(s)
         paparazzi.screen { PrivacyPage(s, model, false, "", {}, start = "devices") }
     }
+
+    @Test fun notifications() {
+        val s = Screen(page = Page.Settings, server = "https://example.test/", account = me, preferences = prefs, notificationsOnly = true)
+        val model = paparazzi.model(s)
+        paparazzi.screen { NotificationsPage(s, model) }
+    }
 }
