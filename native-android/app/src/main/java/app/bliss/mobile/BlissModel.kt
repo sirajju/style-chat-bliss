@@ -393,6 +393,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val state = MutableStateFlow(Screen())
     internal val pendingAlert = MutableStateFlow<AlertRoute?>(null)
     val screen = state.asStateFlow()
+    /** Screenshot tests only: show a prepared screen without a server. */
+    @androidx.annotation.VisibleForTesting internal fun preview(screen: Screen) { state.value = screen }
     private val progress = MutableStateFlow("" to 0)
     val transfer = progress.asStateFlow()
     internal val transfers = TransferControl()
@@ -680,6 +682,31 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 }
             }.getOrNull()
         }
+    }
+
+    /** WhatsApp-style: one field or the photo changes and is saved straight away. */
+    fun updateProfile(changed: Profile) = runRequest {
+        val s = state.value
+        val saved = checkNotNull(api).profile(changed)
+        homeProfile = saved
+        runCatching { offline.put(checkNotNull(api).sessionTag(), "profile", saved.copy(photo = null)) }
+        avatars.remove(saved.avatar)
+        s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name))
+    }
+
+    fun savePhoto(uri: Uri) = runRequest {
+        val s = state.value
+        val profile = checkNotNull(s.profile)
+        val photo = try {
+            require(uri.scheme == "content")
+            resolver.openInputStream(uri)?.use { profileJpeg(readDocument(it, null)) }
+                ?: throw MessagingError("Unable to open the image.")
+        } catch (e: MessagingError) { throw e }
+        catch (_: Exception) { throw MessagingError("Choose a supported photo up to 25 MiB.") }
+        val saved = checkNotNull(api).profile(profile.copy(photo = photo))
+        homeProfile = saved
+        avatars.remove(profile.avatar)
+        s.copy(profile = saved, originalProfile = null)
     }
 
     fun saveProfile() = runRequest {

@@ -28,12 +28,12 @@ import java.util.Date
 private fun nowSeconds() = System.currentTimeMillis() / 1000
 
 @Composable
-internal fun UpdatesScreen(s: Screen, model: BlissModel) {
-    key(s.server, s.account?.id) { UpdatesContent(s, model) }
+internal fun UpdatesScreen(s: Screen, model: BlissModel, inline: Boolean = false) {
+    key(s.server, s.account?.id) { UpdatesContent(s, model, inline) }
 }
 
 @Composable
-private fun UpdatesContent(s: Screen, model: BlissModel) {
+private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
     val client = remember { runCatching { model.statusClient() }.getOrNull() }
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
@@ -162,11 +162,11 @@ private fun UpdatesContent(s: Screen, model: BlissModel) {
         }
     }
 
-    PanelDialog(8, 12, ::back) {
+    PanelOrPage(inline, 8, 12, ::back) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(17.dp, 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                PanelHeading("Status updates", !busy, ::back)
+                if (inline) Text("Status", style = webType.titleMedium) else PanelHeading("Status updates", !busy, ::back)
                 Text("Share an encrypted text, photo or video for 24 hours. Posting replaces your previous status.",
                     style = webType.bodyMedium.webLine(), color = subtle)
             }
