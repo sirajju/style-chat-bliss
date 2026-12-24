@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
+import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import androidx.activity.compose.BackHandler
@@ -663,6 +665,22 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
         }
     }
+    // WhatsApp opens a chat at the first unread message under an "N unread messages" divider,
+    // which stays until you leave the chat.
+    val unreadAtOpen = remember(chat.id) { chat.unread }
+    val firstUnread = remember(chat.id, entries.isNotEmpty()) {
+        if (unreadAtOpen <= 0) null else entries.filter { !it.own && !it.system }.takeLast(unreadAtOpen).firstOrNull()?.id
+    }
+    LaunchedEffect(chat.id, firstUnread) {
+        val target = firstUnread ?: return@LaunchedEffect
+        val index = entries.asReversed().indexOfFirst { it.id == target }
+        if (index <= 0 || s.focusMessage != null) return@LaunchedEffect
+        snapshotFlow { timeline.layoutInfo.totalItemsCount }.first { count -> count > index + local.size }
+        timeline.scrollToItem(index + local.size)
+        val info = timeline.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index + local.size }
+        if (item != null) timeline.scrollBy(-(info.viewportSize.height - item.size - 160).coerceAtLeast(0).toFloat())
+    }
     // Sample the old position before Compose anchors the new rows by key.
     val latest = entries.lastOrNull()?.id
     LaunchedEffect(local.firstOrNull()?.id, sendingMedia) {
@@ -719,6 +737,12 @@ internal fun History(s: Screen, model: BlissModel) {
                     Column {
                         if (before == null || remember(before.timestamp, today) { messageDay(before.timestamp) } != day) {
                             MessageDate(day)
+                        }
+                        if (entry.id == firstUnread) Box(Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                            .background(colors.surface.copy(alpha = .55f)).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                            Text(if (unreadAtOpen == 1) "1 unread message" else "$unreadAtOpen unread messages",
+                                Modifier.background(colors.surface, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+                                style = webType.labelMedium, color = colors.onSurfaceVariant)
                         }
                         val quoted = entry.reply?.let { id -> byId[id]?.label ?: "Tap to find original message" }
                         val quotedEntry = entry.reply?.let { byId[it] }
@@ -829,27 +853,6 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }
         }
-        editing?.let { original ->
-            HorizontalDivider(color = edge)
-            Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Glyph(R.drawable.ic_pencil, size = 18, color = teal)
-                Column(Modifier.weight(1f)) {
-                    Text("Edit message", style = webType.labelMedium, color = teal)
-                    Text(original.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall, color = subtle)
-                }
-                Tool(R.drawable.ic_x, "Cancel editing", !s.busy, 16, color = colors.onSurface) { finishEdit(false) }
-            }
-        }
-        if (draft.reply != null && ready && editing == null) {
-            HorizontalDivider(color = edge)
-            Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuotePreview(reply?.label ?: "Original unavailable", Modifier.weight(1f),
-                    if (reply?.own == true) "You" else reply?.author?.ifBlank { chat.name } ?: chat.name)
-                Tool(R.drawable.ic_x, "Cancel reply", !s.busy, 16, color = colors.onSurface) { model.editDraft(draft.text, null) }
-            }
-        }
         if (ready && !sendingMedia && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model, s.notice,
             draft.card == null && (draft.reply == null || reply != null)) {
             activity.edited(false)
@@ -942,7 +945,29 @@ internal fun History(s: Screen, model: BlissModel) {
                             androidx.compose.ui.text.TextRange(draft.text.length))) }
                         if (field.text != draft.text) field = androidx.compose.ui.text.input.TextFieldValue(draft.text,
                             androidx.compose.ui.text.TextRange(draft.text.length))
-                        Box(Modifier.weight(1f).heightIn(min = 40.dp).background(colors.background, RoundedCornerShape(12.dp))) {
+                        // WhatsApp keeps the reply quote and the edit header inside the input pill.
+                        Column(Modifier.weight(1f).background(colors.surfaceContainerHigh, RoundedCornerShape(22.dp))) {
+                        val quoting = draft.reply != null && editing == null
+                        if (quoting || editing != null) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp)
+                            .clip(RoundedCornerShape(14.dp)).background(colors.background.copy(alpha = .6f))
+                            .height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                            val original = editing
+                            if (original != null) {
+                                Box(Modifier.width(4.dp).fillMaxHeight().background(teal))
+                                Spacer(Modifier.width(8.dp))
+                                Glyph(R.drawable.ic_pencil, size = 16, color = teal)
+                                Column(Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                                    Text("Edit message", style = webType.labelMedium, color = teal)
+                                    Text(original.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall, color = subtle)
+                                }
+                                Tool(R.drawable.ic_x, "Cancel editing", !s.busy, 14, 32, colors.onSurface) { finishEdit(false) }
+                            } else {
+                                QuotePreview(reply?.label ?: "Original unavailable", Modifier.weight(1f),
+                                    if (reply?.own == true) "You" else reply?.author?.ifBlank { chat.name } ?: chat.name)
+                                Tool(R.drawable.ic_x, "Cancel reply", !s.busy, 14, 32, colors.onSurface) { model.editDraft(draft.text, null) }
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                             androidx.compose.foundation.text.BasicTextField(field, {
                                 field = it
                                 if (it.text != draft.text) {
@@ -950,7 +975,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     activity.edited(it.text.isNotBlank())
                                 }
                             }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
-                                .padding(start = 12.dp, end = if (plain) 72.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = 16.dp, end = if (plain) 72.dp else 16.dp, top = 10.dp, bottom = 10.dp),
                                 enabled = !s.busy && draft.file?.once != true, maxLines = 7,
                                 textStyle = webType.bodyLarge.copy(color = colors.onSurface),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
@@ -962,7 +987,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     }, maxLines = 3, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
                                     field()
                                 })
-                            if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp),
+                            if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box {
                                     Tool(R.drawable.ic_sparkles, "Text style and effects", !s.busy, 18, 28,
@@ -982,6 +1007,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     expressions = true
                                 }
                             }
+                        }
                         }
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && s.preview == null)
                             microphone()
@@ -1143,7 +1169,6 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         val showTime = !overlay || entry.text.isNotBlank()
                         if (showTime || entry.pinned || entry.starred || entry.edited || entry.expires > 0) {
                             val body = androidx.compose.ui.text.buildAnnotatedString {
-                                if (entry.expires > 0) append("◷ ")
                                 // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
                                 val sealed = entry.deleted || (!entry.readable && entry.media == null && entry.text.startsWith("Encrypted message"))
                                 if (sealed) {
@@ -1165,7 +1190,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                             TimedMessage(body, if (!showTime) "" else if (entry.edited) "Edited  $time" else time, if (outgoing) Color(palette.muted) else subtle,
                                 if (outgoing && !entry.deleted) entry.status else "", Color(palette.read),
-                                listOfNotNull(R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.ic_star.takeIf { entry.starred }),
+                                listOfNotNull(R.drawable.ic_timer.takeIf { entry.expires > 0 }, R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.ic_star_filled.takeIf { entry.starred }),
                                 if (entry.text.isBlank()) Modifier.align(Alignment.End) else Modifier)
                         }
                     }

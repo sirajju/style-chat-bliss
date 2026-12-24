@@ -124,9 +124,11 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, preview: (String) -> U
                 }
                 androidx.compose.material3.Switch(gift, { change(MessageFx(value?.style, value?.effect, it).takeUnless { f -> f.empty }) })
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // A fixed-height row, so the menu doesn't jump when Clear appears.
+            Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("TEXT STYLE", Modifier.weight(1f), style = webType.labelMedium, color = subtle)
-                if (value != null) TextButton({ change(null) }) { Text("Clear") }
+                androidx.compose.animation.AnimatedVisibility(value != null, enter = androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.fadeOut()) { TextButton({ change(null) }) { Text("Clear") } }
             }
             listOf(textStyles, sendEffects).forEachIndexed { section, choices ->
                 val styles = section == 0
