@@ -24,7 +24,18 @@ internal fun statusRow(item: JSONObject) = StatusRow(item.getString("author"), i
     item.getString("chat"), item.getLong("created"), item.getBoolean("own"), item.getJSONObject("envelope"),
     if (item.has("media")) item.getString("media") else null)
 
-internal class StatusContent(val text: String, val file: MediaInfo?)
+internal class StatusContent(val text: String, val file: MediaInfo?, val paper: Int = 0, val font: Int = 0)
+
+/** Text status backgrounds and fonts, shared with the web client by index (payload "bg" and "f"). 0 is the original look. */
+internal val statusPapers = listOf(0xff1f6f64, 0xff5c6bc0, 0xffc2185b, 0xffef6c00, 0xff7cb342,
+    0xff8e24aa, 0xff546e7a, 0xffd32f2f, 0xff00897b, 0xff3949ab)
+internal const val STATUS_FONTS = 5
+
+private fun lookIndex(payload: JSONObject, key: String, count: Int): Int {
+    val value = payload.opt(key) as? Number ?: return 0
+    val i = value.toDouble()
+    return if (i == Math.floor(i) && i >= 0 && i < count) i.toInt() else 0
+}
 
 internal fun validStatusText(text: String) = text.length <= 500 && '\u0000' !in text
 
@@ -34,7 +45,7 @@ internal fun statusContent(payload: JSONObject, id: String?): StatusContent {
     require(validStatusText(text))
     if (id == null) {
         require(!payload.has("statusMedia") && text.isNotBlank())
-        return StatusContent(text, null)
+        return StatusContent(text, null, lookIndex(payload, "bg", statusPapers.size), lookIndex(payload, "f", STATUS_FONTS))
     }
     val media = payload.getJSONObject("statusMedia")
     require(statusId.matches(id) && media.get("id") == id)
@@ -69,14 +80,18 @@ internal class StatusClient(val api: BlissApi, private val owner: String,
     fun open(row: StatusRow, chat: Chat): StatusContent =
         api.directory(owner, chat).openStatus(row, linked(), recovery)
 
-    fun publish(text: String, file: StatusDraft?, audience: List<Chat>,
+    fun publish(text: String, file: StatusDraft?, audience: List<Chat>, paper: Int = 0, font: Int = 0,
                 beforeCommit: () -> Unit = {}, report: (String, Int) -> Unit) {
+        require(paper in statusPapers.indices && font in 0 until STATUS_FONTS)
         require(validAudience(audience) && validStatusText(text) && (file != null || text.isNotBlank()))
         val me = linked() ?: throw MessagingError("Link this phone in a conversation first.")
         val approved = audience.associate { chat ->
             chat.id to (approval(chat.id) ?: throw MessagingError("Review encryption in the chat with ${chat.name} first."))
         }
         val payload = JSONObject().put("t", text.trim())
+        // Older clients ignore these and show the default look.
+        if (file == null && paper != 0) payload.put("bg", paper)
+        if (file == null && font != 0) payload.put("f", font)
         val body = JSONObject()
         if (file != null) {
             report("Encrypting", 0)

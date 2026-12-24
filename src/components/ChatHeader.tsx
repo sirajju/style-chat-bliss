@@ -24,6 +24,7 @@ interface ChatHeaderProps {
   onClear: () => void;
   selectedChat: Chat;
   typing?: boolean;
+  typingLabel?: string;
   previewMessages?: Message[];
   onBack: () => void;
   /** Opens the Encryption screen (safety numbers). */
@@ -49,7 +50,7 @@ function useVerification(chatId: string, encrypted: boolean) {
   return state;
 }
 
-export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, onVerify, onContactInfo, onViewMember, onQuickSwitch }: ChatHeaderProps) {
+export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true, previewMessages, onBack, selectedChat, typing = false, typingLabel = "Typing…", onVerify, onContactInfo, onViewMember, onQuickSwitch }: ChatHeaderProps) {
   const verification = useVerification(selectedChat.id, !!selectedChat.encrypted && !!onVerify && !selectedChat.self);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -160,8 +161,8 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
             <div role="status" className={typing ? "flex min-w-0 items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400" : "flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground"}>
               {!selectedChat.group && onContactInfo ? <button type="button" onClick={onContactInfo}
                 className="block max-w-full truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Open contact details">
-                {typing ? "Typing…" : statusText}
-              </button> : <span className="block truncate">{typing ? "Typing…" : statusText}</span>}
+                {typing ? typingLabel : statusText}
+              </button> : <span className="block truncate">{typing ? typingLabel : statusText}</span>}
               {!typing && timerLabel(selectedChat.disappearing) && <span className="inline-flex shrink-0 items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
             </div>
           </div>

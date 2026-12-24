@@ -386,6 +386,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 Text(when {
                     chat.blocked -> "Blocked"
                     chat.self -> "Private notes & files"
+                    activity.peer == "recording" -> "Recording audio…"
                     activity.typing -> "Typing…"
                     chat.group -> groupSubtitle(s.members)
                     activity.online -> "online"
@@ -930,7 +931,8 @@ internal fun History(s: Screen, model: BlissModel) {
                     }
                 }
                 VoiceComposer(!s.busy && draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null,
-                    { model.sendVoice(chat.id, it) }, { if (s.preview != null) model.closePreview() }) { microphone, holding ->
+                    { model.sendVoice(chat.id, it) }, { if (s.preview != null) model.closePreview() },
+                    { activity.recording = it }) { microphone, holding ->
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val plain = draft.file == null && draft.card == null

@@ -200,7 +200,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                         else withContext(Dispatchers.IO) { model.readablePreview(chat) }
                                 }
                                 // The last event was incoming when it is also the newest incoming message.
-                                val callOwn = if (chat.incoming <= 0) null else chat.incoming < chat.timestamp
+                                val callOwn = chat.lastOwn ?: if (chat.incoming <= 0) null else chat.incoming < chat.timestamp
                                 val callText = callSummary(chat.preview, callOwn)
                                 val preview = if (draft == null) local?.draft?.text ?: callText ?: (readable ?: chat.preview).ifBlank { if (chat.self) "Private notes and files" else "" }
                                     else draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }

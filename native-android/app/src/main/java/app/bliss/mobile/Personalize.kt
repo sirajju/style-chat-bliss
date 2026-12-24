@@ -421,8 +421,24 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         failed = image == null
     }
     val bitmap = image
+    // GIFs play on their own while visible, like WhatsApp: decrypt once the still frame is in.
+    val gif = file.kind == "gif" && file.video
+    var loop by remember(chat.id, entry.id) { mutableStateOf(if (gif) model.gifCache.get(entry.id) else null) }
+    if (gif && bitmap != null) LaunchedEffect(chat.id, entry.id) {
+        if (loop != null) return@LaunchedEffect
+        loop = previewSlots.withPermit {
+            withContext(Dispatchers.IO) {
+                runCatching { model.mediaBytes(model.callApi(), chat, entry) }.getOrNull()
+            }
+        }?.also { model.gifCache.put(entry.id, it) }
+    }
     val width = if (sticker) 132.dp else 220.dp
-    val frame = Modifier.width(width).aspectRatio(if (sticker) 1f else 1.2f)
+    val ratio = when {
+        sticker -> 1f
+        gif && bitmap != null && bitmap.height > 0 -> (bitmap.width.toFloat() / bitmap.height).coerceIn(.6f, 1.8f)
+        else -> 1.2f
+    }
+    val frame = Modifier.width(width).aspectRatio(ratio)
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
         else Row(frame.background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
@@ -433,13 +449,17 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         return !failed
     }
     val gesture = if (interactive) Modifier.combinedClickable(
-        onClickLabel = if (file.video) "Play video" else "View photo", onClick = open,
+        onClickLabel = if (gif) "Open GIF" else if (file.video) "Play video" else "View photo", onClick = open,
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
     Box(frame.then(gesture)) {
         Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
-        if (file.video) Text("▶", Modifier.align(Alignment.Center)
+        loop?.let { GifLoop(it, Modifier.fillMaxSize()) }
+        if (gif && loop == null) Text("GIF", Modifier.align(Alignment.Center)
+            .background(Color.Black.copy(alpha = .6f), CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+            color = Color.White, style = MaterialTheme.typography.labelLarge)
+        if (file.video && !gif) Text("▶", Modifier.align(Alignment.Center)
             .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
         if (timestamp.isNotEmpty()) Text(timestamp, Modifier.align(Alignment.BottomEnd)
             .padding(4.dp).background(Color.Black.copy(alpha = .64f), CircleShape)
