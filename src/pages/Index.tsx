@@ -78,6 +78,8 @@ export interface Message {
   reactions?: Reaction[];
   /** Decorative text style and send effect. */
   fx?: MessageFx;
+  /** Sent as a forward (encrypted payload key "fw"). */
+  forwarded?: boolean;
   id: string;
   text: string;
   timestamp: string;
@@ -563,7 +565,7 @@ const Index = () => {
       }
       const target=removed||edited!;
       const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
-      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,{t:target.text,...(info?{f:info}:{}),...(target.fx?{x:target.fx}:{})},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
+      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,{t:target.text,...(info?{f:info}:{}),...(target.fx?{x:target.fx}:{}),...(target.forwarded?{fw:true}:{})},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
       let res;
       try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
       catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}
@@ -650,13 +652,13 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => {
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx,forwarded?:boolean) => {
     const finish = beginOutgoing(id, text || (card?.type === "location" ? "Shared location" : "Shared contact"));
     // Serialize sends per conversation, without making the composer read-only.
     const send = async () => {
       if (!alive.current) { finish({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return false; }
       const post=async(force:boolean)=>{
-        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
+        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{}),...(forwarded?{fw:true}:{})},force);
         if (!alive.current) return {status:0,data:{code:"ABORTED_BEFORE_SEND"}};
         return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
       };
@@ -916,8 +918,8 @@ const Index = () => {
             busy={busy}
             preview={preview}
             onForward={async (id, text, card) => {
-              if(!preview)return sendTo(id,text,undefined,card);
-              const message: Message = {id: crypto.randomUUID(), text, card, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), sentAt: Math.floor(Date.now()/1000), isOwn: true, status: "sent"};
+              if(!preview)return sendTo(id,text,undefined,card,undefined,true);
+              const message: Message = {id: crypto.randomUUID(), text, card, forwarded: true, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), sentAt: Math.floor(Date.now()/1000), isOwn: true, status: "sent"};
               setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
               setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
               return true;

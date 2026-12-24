@@ -294,7 +294,7 @@ class E2EEClient {
   }
 
   /** Replaces envelopes with readable text; undecryptable ones get an explanation. */
-  async decryptMessages<T extends { text: string; card?: Card; e2ee?: unknown; encrypted?: boolean; e2eeError?: boolean; replyTo?: { text: string; e2ee?: unknown }; attachment?: E2EEAttachment }>(chatId: string, list: T[]): Promise<T[]> {
+  async decryptMessages<T extends { text: string; card?: Card; forwarded?: boolean; e2ee?: unknown; encrypted?: boolean; e2eeError?: boolean; replyTo?: { text: string; e2ee?: unknown }; attachment?: E2EEAttachment }>(chatId: string, list: T[]): Promise<T[]> {
     if (!list.some(m => m.e2ee || m.replyTo?.e2ee)) return list;
     return Promise.all(list.map(async m => {
       let next = m;
@@ -305,6 +305,7 @@ class E2EEClient {
         if (card) next = { ...next, card };
         const fx = r.ok ? parseFx(r.payload?.x) : undefined;
         if (fx) next = { ...next, fx };
+        if (r.ok && r.payload?.fw === true) next = { ...next, forwarded: true };
         const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
         if (m.attachment?.encrypted) {
           next = f ? { ...next, attachment: mergeFileInfo(m.attachment, f) } : { ...next, attachment: undefined, e2eeError: true, text: r.ok ? "🔒 This file couldn't be read." : r.text };

@@ -21,6 +21,8 @@ export interface OutgoingFile {
   viewOnce?: boolean;
   caption?: string;
   replyId?: string;
+  /** Sent as a forward: the encrypted payload carries fw so receivers show "Forwarded". */
+  forwarded?: boolean;
 }
 
 interface Options {
@@ -70,7 +72,7 @@ async function sendEncrypted(api: Api, chatId: string, file: OutgoingFile, opts:
   const media = { file: up.id, thumb: thumbId, kind: file.kind, viewOnce: file.viewOnce || undefined };
   const post = async (force: boolean) => {
     if (opts.signal?.aborted) return aborted();
-    const env = await e2ee.encrypt(chatId, { f: info, t: file.viewOnce ? undefined : file.caption?.trim() || undefined }, force);
+    const env = await e2ee.encrypt(chatId, { f: info, t: file.viewOnce ? undefined : file.caption?.trim() || undefined, ...(file.forwarded ? { fw: true } : {}) }, force);
     if (!env) return { status: 400, data: { code: "E2EE_UNAVAILABLE" } };
     if (opts.signal?.aborted) return aborted();
     try {
