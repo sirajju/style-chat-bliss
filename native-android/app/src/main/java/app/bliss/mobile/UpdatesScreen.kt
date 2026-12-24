@@ -59,6 +59,8 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
     var now by remember { mutableLongStateOf(nowSeconds()) }
     var opened by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
+    var paper by remember { mutableIntStateOf(0) }
+    var font by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf<StatusDraft?>(null) }
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirming by remember { mutableStateOf("") }
@@ -138,12 +140,13 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
         stage = if (delete) "Deleting…" else "Preparing…"
         val file = draft
         val caption = text
+        val look = paper to font
         operation = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext().job
                     if (delete) commitStatus { client.api.deleteStatus() }
-                    else client.publish(caption, file, audience, beforeCommit = {
+                    else client.publish(caption, file, audience, look.first, look.second, beforeCommit = {
                         committing = true
                         job.ensureActive()
                         stage = "Saving status…"
@@ -255,7 +258,8 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
     if (composing) StatusComposer(draft, text, { if (validStatusText(it)) text = it }, contacts, chosen, { chosen = it },
         busy, stage, committing, notice, removeMedia = { if (!busy) draft = null }, cancel = { if (!committing) operation?.cancel() },
         canSend = validAudience(audience) && chosen.size == audience.size && (draft != null || text.isNotBlank()),
-        send = { submit(false) }, close = { if (!busy) { composing = false; draft = null; notice = "" } })
+        send = { submit(false) }, close = { if (!busy) { composing = false; draft = null; notice = "" } },
+        paper = paper, font = font, restyle = { p, f -> paper = p; font = f })
     active.firstOrNull { it.key == opened }?.let { row ->
         val chat = contacts.find { it.id == row.chat }
         key(row.key) {
@@ -270,7 +274,16 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
 }
 
 private val statusAccent = Color(0xff00a884)
-private val statusPaper = Color(0xff1f6f64)
+private fun statusPaper(i: Int) = Color(statusPapers.getOrElse(i) { statusPapers[0] })
+
+/** WhatsApp's status fonts: plain, serif, typewriter, script and bold. */
+private fun statusStyle(font: Int, size: Int = 30) = TextStyle(color = Color.White, fontSize = size.sp, lineHeight = (size + 8).sp,
+    textAlign = TextAlign.Center, fontFamily = when (font) {
+        1 -> androidx.compose.ui.text.font.FontFamily.Serif
+        2 -> androidx.compose.ui.text.font.FontFamily.Monospace
+        3 -> androidx.compose.ui.text.font.FontFamily.Cursive
+        else -> androidx.compose.ui.text.font.FontFamily.SansSerif
+    }, fontWeight = if (font == 4) androidx.compose.ui.text.font.FontWeight.Black else null)
 
 @Composable
 private fun StatusRing(on: Boolean, content: @Composable () -> Unit) =
@@ -292,7 +305,8 @@ private fun pageInsets(): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.
 @Composable
 private fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> Unit, contacts: List<Chat>, chosen: Set<String>,
                            choose: (Set<String>) -> Unit, busy: Boolean, stage: String, committing: Boolean, notice: String,
-                           removeMedia: () -> Unit, cancel: () -> Unit, canSend: Boolean, send: () -> Unit, close: () -> Unit) {
+                           removeMedia: () -> Unit, cancel: () -> Unit, canSend: Boolean, send: () -> Unit, close: () -> Unit,
+                           paper: Int = 0, font: Int = 0, restyle: (Int, Int) -> Unit = { _, _ -> }) {
     // Keyboard and navigation bar heights, read in the activity's window: the dialog window doesn't receive them.
     val density = androidx.compose.ui.platform.LocalDensity.current
     val bottom = with(density) { maxOf(WindowInsets.ime.getBottom(this), WindowInsets.navigationBars.getBottom(this)).toDp() }
@@ -322,22 +336,32 @@ private fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> U
             page.viewTreeObserver.addOnGlobalLayoutListener(measure)
             onDispose { page.viewTreeObserver.removeOnGlobalLayoutListener(measure) }
         }
-        Column(Modifier.fillMaxSize().background(if (file == null) statusPaper else Color.Black)
+        val backdrop by androidx.compose.animation.animateColorAsState(if (file == null) statusPaper(paper) else Color.Black, label = "paper")
+        Column(Modifier.fillMaxSize().background(backdrop)
             .padding(bottom = bottom + with(density) { overhang.toDp() })) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tool(R.drawable.ic_x, "Close", !busy, 24, 48, Color.White, click = close)
                 Spacer(Modifier.weight(1f))
                 if (file != null) Tool(R.drawable.ic_trash2, "Remove photo or video", !busy, 22, 48, Color.White, click = removeMedia)
+                // Like WhatsApp: "T" changes the font, the palette changes the colour.
+                if (file == null) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = !busy, onClickLabel = "Change font") {
+                        restyle(paper, (font + 1) % STATUS_FONTS)
+                    }, contentAlignment = Alignment.Center) { Text("T", style = statusStyle(font, 24)) }
+                    Tool(R.drawable.ic_palette, "Change colour", !busy, 22, 48, Color.White) {
+                        restyle((paper + 1) % statusPapers.size, font)
+                    }
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (file != null) StatusPreview(file) {}
                 else BasicTextField(text, edit, Modifier.fillMaxWidth().padding(28.dp)
                     .then(Modifier.focusRequester(focus)), enabled = !busy,
-                    textStyle = TextStyle(color = Color.White, fontSize = 30.sp, lineHeight = 38.sp, textAlign = TextAlign.Center),
+                    textStyle = statusStyle(font),
                     cursorBrush = SolidColor(Color.White), decorationBox = { inner ->
                         Box(contentAlignment = Alignment.Center) {
-                            if (text.isEmpty()) Text("Type a status", style = TextStyle(color = Color.White.copy(alpha = .6f),
-                                fontSize = 30.sp, textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
+                            if (text.isEmpty()) Text("Type a status", style = statusStyle(font).copy(color = Color.White.copy(alpha = .6f)),
+                                modifier = Modifier.fillMaxWidth())
                             inner()
                         }
                     })
@@ -410,6 +434,7 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
                          delete: (() -> Unit)?, close: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
     var caption by remember { mutableStateOf("") }
+    var look by remember { mutableStateOf(0 to 0) }
     var file by remember { mutableStateOf<StatusDraft?>(null) }
     var progress by remember { mutableStateOf("Verifying…") }
     var failed by remember { mutableStateOf(false) }
@@ -420,6 +445,7 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
         try {
             val content = withContext(Dispatchers.IO) { client.open(row, checkNotNull(chat)) }
             caption = content.text
+            look = content.paper to content.font
             val media = content.file
             if (media != null) file = withContext(Dispatchers.IO) {
                 val job = currentCoroutineContext().job
@@ -443,7 +469,7 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         FullScreenWindow()
         val textOnly = file == null && progress.isEmpty() && !failed
-        Box(Modifier.fillMaxSize().background(if (textOnly) statusPaper else Color.Black)) {
+        Box(Modifier.fillMaxSize().background(if (textOnly) statusPaper(look.first) else Color.Black)) {
             Box(Modifier.fillMaxSize().padding(top = top + 72.dp, bottom = bottom), contentAlignment = Alignment.Center) {
                 when {
                     failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -456,8 +482,7 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
                         Text(progress, Modifier.padding(top = 12.dp), color = Color.White.copy(alpha = .8f))
                     }
                     file != null -> StatusPreview(checkNotNull(file), close)
-                    else -> Text(caption, Modifier.padding(28.dp).verticalScroll(rememberScrollState()), color = Color.White,
-                        style = TextStyle(fontSize = 30.sp, lineHeight = 38.sp, textAlign = TextAlign.Center))
+                    else -> Text(caption, Modifier.padding(28.dp).verticalScroll(rememberScrollState()), style = statusStyle(look.second))
                 }
             }
             if (file != null && caption.isNotBlank()) Text(caption, Modifier.align(Alignment.BottomCenter).fillMaxWidth()

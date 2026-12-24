@@ -23,7 +23,9 @@ import java.util.concurrent.TimeUnit
 data class Chat(val id: String, val name: String, val preview: String, val timestamp: Long,
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
                 val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
-                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0, val incoming: Long = 0)
+                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0, val incoming: Long = 0,
+                /** Whether the last message is yours (for a call: you placed it). Null on servers that don't say. */
+                val lastOwn: Boolean? = null)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -50,7 +52,8 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
         it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
-        it.optString("lastIncomingId").toLongOrNull() ?: 0L)
+        it.optString("lastIncomingId").toLongOrNull() ?: 0L,
+        if (it.has("lastOwn")) it.optBoolean("lastOwn") else null)
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -199,11 +202,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun connected(chat: Chat): Boolean? =
         JSONObject(request(activityPath(chat) + "/presence")).opt("connected") as? Boolean
 
-    internal fun typing(chat: Chat) =
-        JSONObject(request(activityPath(chat) + "/typing")).getBoolean("typing")
+    /** What the other person is doing: "" (nothing), "typing" or "recording" a voice note. */
+    internal fun typing(chat: Chat): String {
+        val json = JSONObject(request(activityPath(chat) + "/typing"))
+        if (!json.optBoolean("typing")) return ""
+        return if (json.optString("activity") == "recording") "recording" else "typing"
+    }
 
-    internal fun setTyping(chat: Chat, active: Boolean) {
-        request(activityPath(chat) + "/typing", JSONObject().put("typing", active), "PUT")
+    internal fun setTyping(chat: Chat, active: Boolean, recording: Boolean = false) {
+        // Plain typing sends only { typing }, which older servers also accept.
+        val body = JSONObject().put("typing", active)
+        if (active && recording) body.put("activity", "recording")
+        request(activityPath(chat) + "/typing", body, "PUT")
     }
 
     internal fun timer(chat: Chat, seconds: Long) {
@@ -330,6 +340,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun stickers(): List<String> {
         val ids = JSONArray(request("stickers"))
         return List(ids.length()) { ids.getString(it) }.filter { it.matches(Regex("[a-f0-9]{32}")) }
+    }
+
+    /** Saves a PNG (64–512 px a side) to your sticker library and returns its id; the same picture returns the existing id. */
+    internal fun addSticker(png: ByteArray): String {
+        require(png.size in 1..(1 shl 20))
+        val url = origin.newBuilder().addPathSegments("api/stickers").build()
+        return JSONObject(String(binary(url, png, 4096))).getString("id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
+    }
+
+    internal fun removeSticker(id: String) {
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        request("stickers/$id", method = "DELETE")
     }
 
     internal fun gifs(term: String): List<GifChoice> {

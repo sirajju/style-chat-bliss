@@ -22,7 +22,7 @@ interface EnhancedMessageInputProps {
   setMessage: (text: string) => void;
   onSendMessage: (text: string, fx?: MessageFx) => boolean | Promise<boolean> | void;
   disabled?: boolean;
-  onTyping?: (active: boolean) => void;
+  onTyping?: (active: boolean, kind?: "typing" | "recording") => void;
   onAttachment?: AttachmentSender;
   attachmentRecipient?: string;
   allowViewOnce?: boolean;
@@ -40,6 +40,14 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
   const attachBox = useRef<HTMLDivElement>(null);
   const voice = useVoiceRecording();
   const voiceBusy = voice.phase !== 'idle';
+  // While a voice note records, the other side sees "Recording audio…", refreshed before the server's 6 s expiry.
+  const recording = voice.phase === 'recording';
+  useEffect(() => {
+    if (!recording) return;
+    onTyping?.(true, "recording");
+    const keep = setInterval(() => onTyping?.(true, "recording"), 2000);
+    return () => { clearInterval(keep); onTyping?.(false); };
+  }, [recording]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileRef=useRef<HTMLInputElement>(null);
   const pickerMode=useRef<'visual'|'once'|'document'|'audio'>('document');
   const nativePicker = useRef<AbortController | null>(null);

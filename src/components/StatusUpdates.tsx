@@ -9,7 +9,7 @@ import { e2ee } from "@/lib/e2ee-client";
 import type { Envelope } from "@/lib/e2ee";
 import type { Chat } from "@/pages/Index";
 import { activePeerStatusCount, activeStatus } from "@/lib/status-indicator";
-import { publishStatus, STATUS_MEDIA_TYPES, validStatusFile, validStatusText, type StatusContent, type StatusStage } from "@/lib/status-media";
+import { publishStatus, STATUS_MEDIA_TYPES, STATUS_FONTS, STATUS_PAPERS, validStatusFile, validStatusText, type StatusContent, type StatusStage } from "@/lib/status-media";
 import { chunkedVideoEnabled } from "@/lib/video-chunks";
 import { formatSize } from "@/lib/media";
 import { nativeMediaAvailable, pickNativeMedia } from "@/lib/android-media-picker";
@@ -250,7 +250,9 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
             <strong className="block text-sm">{item.own ? "My status" : item.name}</strong>
             {!item.content ? <p className="text-sm text-muted-foreground">This device can't decrypt this update.</p> : item.content.media ?
               <StatusMediaViewer name={item.own ? "My status" : item.name} created={item.created} media={item.content.media} caption={item.content.text} /> :
-              <p className="whitespace-pre-wrap text-sm"><PackedEmojiText text={item.content.text} /></p>}
+              <p className="whitespace-pre-wrap rounded-lg px-4 py-6 text-center text-lg text-white"
+                style={{ background: STATUS_PAPERS[item.content.paper ?? 0], fontFamily: STATUS_FONTS[item.content.font ?? 0], fontWeight: item.content.font === 4 ? 900 : undefined }}>
+                <PackedEmojiText text={item.content.text} /></p>}
             <span className="block text-xs text-muted-foreground">Expires {new Date((item.created + 86400) * 1000).toLocaleString()}</span>
             {item.own && <Button size="sm" variant="outline" className="bliss-danger-row" disabled={busy} onClick={() => void update(true)}>Delete status</Button>}
           </article>)}
