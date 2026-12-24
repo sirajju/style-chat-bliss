@@ -14,6 +14,18 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **Native Android N34 (branch `android/n34-ux`, December 24, 2026):** WhatsApp-style pages, built and checked with Paparazzi screenshot tests because no phone or emulator was available. **Nothing in N34 has been tried on a phone yet.**
+  - **Chat list:** green "Bliss" title with a ⋮ menu (New chat, Starred, Reminders, Switch conversation, Settings); a pill search bar; All / Unread N / Groups chips; long-press for chat options (the row chevron is gone); a new-chat FAB.
+  - **Bottom tabs:** Chats (unread count) / Updates / Calls. Updates and Calls now show in place as tabs instead of floating panels. The "Status updates" row in the list is gone.
+  - **Profile:** 150dp photo with a green camera badge (Gallery / Remove sheet); Name, About, Phone, Location rows with a pencil. Each opens a bottom sheet that saves straight away. Email is read-only.
+  - **Privacy:** "Who can see my personal info" rows (Last seen and online, Profile photo, About), each opening a My chats / Nobody page. Also: Read receipts and Typing indicator switches; Blocked contacts list (tap to unblock); App lock; Linked devices page with Unlink; and Storage on this phone (offline history) as a sub-page.
+  - **Notifications:** Background alerts switch with a plain explanation; Messages and Calls sections of channel rows with descriptions and a Test button.
+  - **Conversation:**
+    - Opens at the first unread message under an "N unread messages" divider.
+    - The reply quote and the edit header sit inside the input pill.
+    - Starred messages show a filled star; disappearing messages show a timer icon beside the time.
+    - The effects menu no longer jumps when "Clear" appears.
+  - **Screenshot tests:** `./gradlew.bat --no-daemon -q :app:recordPaparazziDebug` renders `app/src/test/java/app/bliss/mobile/snap/*` to `app/src/test/snapshots/images/*.png` (profile, privacy ×3, notifications, chat list, conversation, contact card). `BlissModel.preview(screen)` sets state for these tests only.
 - **Native Android N33 (branch `android/n33-ux`, December 23, 2026):** a WhatsApp-parity pass, tested on a real phone (Xiaomi, Android 15) against the live server.
   - **Composer:** the emoji, GIF and sticker panel docks where the keyboard is and stays open across picks. Editing happens in the composer under an "Edit message" bar.
   - **Messages:**
@@ -505,13 +517,13 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 
 **Known UI/UX gaps against WhatsApp**
 - [ ] Device linking is a hidden manual step (Details → "Link phone"). It should happen automatically on first login, as WhatsApp's linking flow does.
-- [ ] Chat list: no bottom navigation (Chats / Updates / Calls). WhatsApp-style filter chips (All, Unread, Favourites, Groups) are missing; Unread and Groups live under Settings → Lists for now. Call history and Status are under Settings → Chats as a temporary home.
-- [ ] Chat list: the "Status updates" row should become the Updates tab.
-- [ ] Opening a chat with unread messages should start at the first unread message with an "N unread messages" divider. Today it opens at the bottom, and the unread badge clears only after that message stays visible for 450 ms.
-- [ ] The effects (fx) menu shifts when the "Clear" button appears, so taps land on the wrong item.
-- [ ] The reply preview bar sits above the input pill. WhatsApp draws it inside the pill.
-- [ ] The edit bar is also outside the pill. In WhatsApp the original message shows dimmed above an inline editor.
-- [ ] Star icon is outlined; WhatsApp uses a filled star.
+- [x] (N34) Chat list: bottom navigation (Chats / Updates / Calls) and All / Unread / Groups chips added. Still missing: a Favourites chip, and removing the temporary Unread/Groups/Calls/Status links from Settings once the tabs are confirmed on a phone. Was: no bottom navigation (Chats / Updates / Calls). WhatsApp-style filter chips (All, Unread, Favourites, Groups) are missing; Unread and Groups live under Settings → Lists for now. Call history and Status are under Settings → Chats as a temporary home.
+- [x] (N34) Chat list: the "Status updates" row should become the Updates tab.
+- [x] (N34) Opening a chat with unread messages should start at the first unread message with an "N unread messages" divider. Today it opens at the bottom, and the unread badge clears only after that message stays visible for 450 ms.
+- [x] (N34) The effects (fx) menu shifts when the "Clear" button appears, so taps land on the wrong item.
+- [x] (N34) The reply preview bar sits above the input pill. WhatsApp draws it inside the pill.
+- [x] (N34) The edit bar is also outside the pill. In WhatsApp the original message shows dimmed above an inline editor.
+- [x] (N34) Star icon is outlined; WhatsApp uses a filled star.
 - [ ] The success banner from the general notice bar pushes the screen down. Notices should become a floating snackbar/toast that doesn't move layout (forward success no longer shows one).
 - [ ] Message info: show the bubble over the chat wallpaper with its real styling (effects, media thumbnail) and "Read"/"Delivered" times in WhatsApp's order. Group "Read by / Delivered to" lists are on hold.
 - [ ] Contact info: add WhatsApp rows that are missing:
@@ -525,12 +537,12 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
   - Block (exists)
   The notification sound dropdown should become a "Notifications" row that opens its own page.
 - [ ] Contact info photo viewer: open the avatar full screen with a header instead of a bare dialog.
-- [ ] Settings → Privacy page: restyle like WhatsApp:
+- [x] (N34) Settings → Privacy page: restyle like WhatsApp:
   - grouped rows: "Last seen and online", "Profile photo", "About", "Read receipts", "Default message timer", "Blocked contacts", "App lock", "Linked devices";
   - each opens a sub-page with radio choices (Everyone / My contacts / Nobody);
   - today it's a long page of switches with empty dividers and plain "Unblock" buttons.
-- [ ] Settings → Profile page: needs WhatsApp layout (large photo with camera badge, Name / About / Phone rows with pencil edit).
-- [ ] Settings → Notifications page: restyle into WhatsApp rows (Conversation tones, Messages, Groups, Calls).
+- [x] (N34) Settings → Profile page: needs WhatsApp layout (large photo with camera badge, Name / About / Phone rows with pencil edit).
+- [x] (N34) Settings → Notifications page: restyle into WhatsApp rows (Conversation tones, Messages, Groups, Calls).
 - [ ] Settings header: the profile photo doesn't load in the header when none is set. WhatsApp also has a QR icon there; we have none.
 - [ ] Settings → Account → Server row triggers a refresh. A clearer "Server" info page would be better.
 - [ ] Forward page: a "Frequently contacted" section, contacts without a chat, a typed note before sending, and the 5-chat limit message.
@@ -540,10 +552,18 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [ ] Old messages from before this phone was linked appear as "🔒 Sent before this phone was linked" bubbles. Consider collapsing a run of them into one system note.
 - [ ] The view-once and video thumbnails in the test chat are screenshots of the app. Check real video thumbnails generate properly.
 
+**N34: check on a phone**
+- [ ] Bottom tabs: switching tabs, Back from Updates/Calls returns to Chats, the Chats unread badge, and the nav-bar inset on gesture and 3-button navigation.
+- [ ] Unread divider: the jump lands with the first unread message near the top on long chats. The divider stays until you leave the chat.
+- [ ] Reply/edit inside the pill: the keyboard stays open and the send button stays aligned with multi-line text.
+- [ ] Profile edit sheets: the keyboard opens with the sheet and saving updates the Settings header.
+- [ ] Privacy sub-pages: Back returns to the main Privacy page, and the Typing indicator setting takes effect in chats.
+- [ ] Notifications: Test buttons, and the channel rows opening Android's channel settings.
+
 **Engineering follow-ups**
 - [ ] `canReceiveForward` now allows the current chat, and the unit test was updated. The web client should show "Forwarded" for the new encrypted payload flag `fw: true`; today it is Android-only.
 - [ ] The web client should honour gift (`x.g`) and auto-effects the same way Android does (already in PR #25; re-verify cross-client).
-- [ ] `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
+- [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
 - [ ] Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
 - [ ] Update `native-android/README.md` with an N33 section.
 - [ ] Copy the final APK for testers: `C:\Users\munna\Downloads\Bliss-Dev-N33-ux.apk` is current as of commit 1598cbd.
