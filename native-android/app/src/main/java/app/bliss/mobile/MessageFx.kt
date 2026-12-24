@@ -322,6 +322,8 @@ internal object EffectHistory {
         val list = prefs(context).getString("gifts", "").orEmpty().split('\n').filter { it.isNotEmpty() && it != id }
         prefs(context).edit().putString("gifts", (list + id).takeLast(800).joinToString("\n")).apply()
     }
+    /** Forget which messages played or were unwrapped (chat and message IDs); the auto-play setting stays. */
+    @Synchronized fun clear(context: android.content.Context) = prefs(context).edit().remove(KEY).remove("gifts").apply()
     @Synchronized fun first(context: android.content.Context, id: String): Boolean {
         val prefs = context.getSharedPreferences("bliss-effects", android.content.Context.MODE_PRIVATE)
         val seen = prefs.getString(KEY, "").orEmpty().split('\n').filter { it.isNotEmpty() }

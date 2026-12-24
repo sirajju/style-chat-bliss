@@ -54,6 +54,9 @@ private fun recentEmoji(context: Context): List<String> =
     context.getSharedPreferences("bliss-emoji", Context.MODE_PRIVATE).getString(RECENT_KEY, "").orEmpty()
         .split(' ').filter { it.isNotBlank() }
 
+internal fun forgetRecentEmoji(context: Context) =
+    context.getSharedPreferences("bliss-emoji", Context.MODE_PRIVATE).edit().remove(RECENT_KEY).apply()
+
 private fun rememberEmoji(context: Context, symbol: String) {
     val next = (listOf(symbol) + recentEmoji(context).filter { it != symbol }).take(32)
     context.getSharedPreferences("bliss-emoji", Context.MODE_PRIVATE).edit().putString(RECENT_KEY, next.joinToString(" ")).apply()
