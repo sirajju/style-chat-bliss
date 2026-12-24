@@ -14,6 +14,16 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **N40 (branch `android/n40-server`, December 25, 2026; needs the N40 server):**
+  - **GIFs** play by themselves, muted, once each time the bubble comes on screen (WhatsApp's rule). When one ends it rests on its last frame with a "GIF" badge, and tapping the badge plays it again. Scrolling away and back plays it again. The cache is cleared on logout.
+  - **"Recording audio…":** while you record a voice note, the other person's header (Android and web) says "Recording audio…" instead of "Typing…". The server's `PUT /chats/{chat}/typing` takes an optional `"activity": "typing"|"recording"`, and `GET` returns `activity`. Older clients still work.
+  - **Call previews:** the chat list now sends `lastOwn` (whether the last message is yours), so call previews always know whether you missed the call or placed it. The old guess from `incoming` is kept as a fallback for older servers.
+  - **Text status colours and fonts:** in the composer, "T" cycles 5 fonts and the palette button cycles 10 backgrounds. They are stored inside the encrypted status payload as `bg` and `f` (indexes shared with the web, `src/lib/status-media.ts`), so no server change was needed. Older clients show the default look.
+  - **Import stickers from WhatsApp:** Stickers tab › "Import from WhatsApp" opens the system folder picker at `Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers`. Every `.webp`/`.png` is converted to a PNG of 64–512 px and saved to your library. Animated stickers are kept as their first frame (the server stores only static PNGs). Duplicates are skipped and the 120-sticker limit is respected. A summary line reports the result, for example "Imported 6 stickers · 2 already saved". Tested on the phone with sample stickers (WhatsApp isn't installed there).
+  - **Remove a saved sticker:** long-press it, then Remove.
+  - **Typing-indicator setting:** checked in the code. With it off, typing is never sent, and the setting is read each time a chat opens.
+  - **Still to check (needs the second account or incoming media):** incoming document cards and caption/time alignment, landscape on the attachment preview, view-once and media viewers, and real video thumbnails.
+
 - **Native Android N34 (branch `android/n34-ux`, December 24, 2026):** WhatsApp-style pages, built and checked with Paparazzi screenshot tests because no phone or emulator was available. **Nothing in N34 has been tried on a phone yet.**
   - **Chat list:** green "Bliss" title with a ⋮ menu (New chat, Starred, Reminders, Switch conversation, Settings); a pill search bar; All / Unread N / Groups chips; long-press for chat options (the row chevron is gone); a new-chat FAB.
   - **Bottom tabs:** Chats (unread count) / Updates / Calls. Updates and Calls now show in place as tabs instead of floating panels. The "Status updates" row in the list is gone.
@@ -527,7 +537,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 **Not yet tested on the phone**
 - [x] (N39, on device) Voice notes: hold-to-record, slide to cancel, lock with pause/resume, send, playback, seeking and the speed pill.
 - [ ] Voice notes still to check: a voice note recorded on the web, played on Android, and the other way round (the format is shared, and unit tests cover it); a received voice note's mic badge and the contact's photo; playback after the phone sleeps.
-- [ ] "Recording audio…" in the other person's header (WhatsApp shows it). Needs a typing-kind field in `backend/typing.go` and a server deploy.
+- [x] "Recording audio…" in the other person's header (N40).
 - [ ] Your own photo in the voice bubble shows the placeholder when no profile photo is set. Check it with a photo.
 - [ ] View once photo and video: sending, opening and the "Opened" state. Also check for the earlier flicker on open seen in another chat.
 - [ ] Video playback inside the chat (inline player) and in the full-screen viewer, including swiping between items.
@@ -599,9 +609,9 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N38, on device: Back works; Typing indicator in chats still to check) Privacy sub-pages: Back returns to the main Privacy page.
 - [ ] The Typing indicator setting takes effect in chats.
 - [ ] Post a text and a photo status from the new composer to a test contact and open it on the other account (layout checked on the phone; not posted yet).
-- [ ] Text statuses use one fixed colour: the status payload has no background colour field, so WhatsApp's colour and font picker needs a protocol change first.
+- [x] (N40: 10 colours and 5 fonts, in the encrypted payload) Text statuses use one fixed colour: the status payload has no background colour field, so WhatsApp's colour and font picker needs a protocol change first.
 - [ ] Profile → Camera: take a photo on the phone and confirm it uploads (the permission prompt and the sheet are in place; not yet run with a real capture).
-- [ ] Call previews know who missed a call only when the server sends `incoming` for the chat; otherwise they read "Video call · Missed". A server field for the caller of the last call would make this exact.
+- [x] (N40: `lastOwn` in the chat list) Call previews know who missed a call only when the server sends `incoming` for the chat; otherwise they read "Video call · Missed". A server field for the caller of the last call would make this exact.
 - [ ] Notifications: Test buttons, and the channel rows opening Android's channel settings.
 
 **Engineering follow-ups**
@@ -610,7 +620,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
 - [x] (N35) Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
 - [x] (N37) Update `native-android/README.md` with an N33 section.
-- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N39-ux.apk`.
+- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N40-ux.apk`.
 
 
 ### Phase 6 follow-ups
