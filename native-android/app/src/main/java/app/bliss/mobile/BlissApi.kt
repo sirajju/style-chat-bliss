@@ -342,6 +342,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return List(ids.length()) { ids.getString(it) }.filter { it.matches(Regex("[a-f0-9]{32}")) }
     }
 
+    /** Saves a PNG (64–512 px a side) to your sticker library and returns its id; the same picture returns the existing id. */
+    internal fun addSticker(png: ByteArray): String {
+        require(png.size in 1..(1 shl 20))
+        val url = origin.newBuilder().addPathSegments("api/stickers").build()
+        return JSONObject(String(binary(url, png, 4096))).getString("id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
+    }
+
+    internal fun removeSticker(id: String) {
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        request("stickers/$id", method = "DELETE")
+    }
+
     internal fun gifs(term: String): List<GifChoice> {
         if (term.toByteArray().size > 100) throw MessagingError("Shorten the search to 100 bytes.")
         val url = origin.newBuilder().addPathSegments("api/gifs/search").addQueryParameter("q", term).build()
