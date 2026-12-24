@@ -78,7 +78,7 @@ internal fun forwardBatch(service: BlissApi, owner: String, me: Identity, approv
             val upload = row.media?.let { media ->
                 val plain = service.download(source, row.id, media)
                 val (info, bytes) = try {
-                    MediaInfo.seal(media.name, media.mime, plain, kind = media.kind)
+                    MediaInfo.seal(media.name, media.mime, plain, kind = media.kind, duration = media.duration, waveform = media.waveform)
                 } finally { plain.fill(0) }
                 info to service.upload(target, bytes)
             }
