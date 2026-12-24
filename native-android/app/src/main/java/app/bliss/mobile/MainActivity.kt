@@ -160,8 +160,6 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TransferBar(screen, model)
                             if (screen.page == Page.Chats) DownloadProgress(model)
-                            if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
-                                DeliveryBar(screen, model)
                             when (screen.page) {
                                 Page.Chats, Page.Calls, Page.Updates -> {
                                     holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {

@@ -121,7 +121,7 @@ private fun Toggle(label: String, checked: Boolean, enabled: Boolean, change: (B
 @Composable
 internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
     if (s.notificationsOnly) NotificationsPage(s, model)
-    else PrivacyPage(s, model, lock.enabled, lock.error, lock::authenticate)
+    else PrivacyPage(s, model, lock.enabled, lock.error, lock::authenticate, remember { model.takePrivacyStart() })
 }
 
 @Composable
@@ -158,9 +158,11 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
     val blocked = s.chats.filter { it.blocked && !it.group && !it.self }
     val titles = mapOf("presence" to "Last seen and online", "photo" to "Profile photo", "info" to "About",
         "blocked" to "Blocked contacts", "devices" to "Linked devices", "storage" to "Storage on this phone")
+    // Opened straight on a sub-page (Account → Linked devices): Back leaves Privacy, as in WhatsApp.
+    fun up() { if (start.isNotEmpty() && sub == start) model.navigate(Page.Chats) else sub = "" }
     if (sub.isNotEmpty()) {
-        BackHandler { sub = "" }
-        PanelTitle(titles[sub].orEmpty(), { sub = "" }, !s.busy)
+        BackHandler { up() }
+        PanelTitle(titles[sub].orEmpty(), ::up, !s.busy)
     } else Title("Privacy", s, model, model::preferences)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         when (sub) {
@@ -198,7 +200,8 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
             "devices" -> {
                 PrivacyNote("Phones and computers linked to your account can read new encrypted messages. Unlinking does not sign a device out or erase past messages.")
                 if (p.devices.isEmpty()) PrivacyNote("No devices linked.")
-                p.devices.forEach { device ->
+                // WhatsApp lists this phone first, then the rest by last use; recovery keys last.
+                p.devices.sortedWith(compareBy<LinkedDevice>({ it.backup }, { it.id != p.current }).thenByDescending { it.lastSeen }).forEach { device ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Glyph(if (device.backup) R.drawable.ic_lock else R.drawable.ic_shieldcheck, size = 22, color = subtle)
                         Column(Modifier.weight(1f).padding(start = 20.dp)) {

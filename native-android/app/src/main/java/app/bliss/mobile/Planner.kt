@@ -1,5 +1,7 @@
 package app.bliss.mobile
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
@@ -172,10 +174,15 @@ internal fun DeliveryBar(s: Screen, model: BlissModel) {
         }
     }
     val due = reminders.count { it.due <= now }
-    if (queue.isNotEmpty() || due > 0) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
-        if (due > 0) TextButton({ panel = "reminders" }) { Text("$due reminders due") }
-        if (queue.isNotEmpty()) TextButton({ panel = "outbox" }) { Text("Outbox · ${queue.size}") }
-    }
+    @Composable fun Notice(icon: Int, text: String, open: () -> Unit) =
+        Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, size = 18, color = Color(0xff00a884))
+            Text(text, Modifier.weight(1f).padding(start = 14.dp), style = webType.bodyMedium)
+            Text("View", style = webType.labelLarge, color = Color(0xff00a884))
+        }
+    if (due > 0) Notice(R.drawable.ic_bell, if (due == 1) "1 reminder due" else "$due reminders due") { panel = "reminders" }
+    if (queue.isNotEmpty()) Notice(R.drawable.ic_clock, if (queue.size == 1) "1 message waiting to send" else "${queue.size} messages waiting to send") { panel = "outbox" }
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
 }
 

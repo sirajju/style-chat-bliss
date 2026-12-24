@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
@@ -60,7 +61,10 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     var managing by remember { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf<String?>(null) }
     var quick by remember { mutableStateOf(false) }
-    var section by remember { mutableStateOf("") }
+    // Settings stays open while Profile, Privacy or Notifications covers it, so Back returns there, like WhatsApp.
+    var settingsOpen by rememberSaveable(s.account?.id) { mutableStateOf(false) }
+    var section by remember { mutableStateOf(if (settingsOpen) "Settings" else "") }
+    SideEffect { settingsOpen = section == "Settings" }
     var profile by remember(s.account?.id) { mutableStateOf(model.homeProfile) }
     LaunchedEffect(s.account?.id) {
         if (s.account != null) profile = withContext(Dispatchers.IO) { runCatching { model.homeProfile ?: model.loadHomeProfile() }.getOrNull() ?: profile }
@@ -141,6 +145,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                 }
             }
         }
+        if (tab == "chats" && s.account != null) DeliveryBar(s, model)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             if (tab == "calls") CallsScreen(s, model, inline = true)
             else if (tab == "updates") UpdatesScreen(s, model, inline = true)
@@ -194,7 +199,10 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                     value = if (chat.preview != "Encrypted message") null
                                         else withContext(Dispatchers.IO) { model.readablePreview(chat) }
                                 }
-                                val preview = if (draft == null) local?.draft?.text ?: (readable ?: chat.preview).ifBlank { if (chat.self) "Private notes and files" else "" }
+                                // The last event was incoming when it is also the newest incoming message.
+                                val callOwn = if (chat.incoming <= 0) null else chat.incoming < chat.timestamp
+                                val callText = callSummary(chat.preview, callOwn)
+                                val preview = if (draft == null) local?.draft?.text ?: callText ?: (readable ?: chat.preview).ifBlank { if (chat.self) "Private notes and files" else "" }
                                     else draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
                                 Text(buildAnnotatedString {
                                     if (draft == null) append(preview) else {
@@ -418,7 +426,7 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         }
     }, confirmButton = { TextButton({ theme = false }) { Text("Done") } })
     // WhatsApp's settings: your profile on top, then plain rows that open their own pages.
-    var sub by remember { mutableStateOf("") }
+    var sub by rememberSaveable { mutableStateOf("") }
     if (sub.isNotEmpty()) {
         BackHandler { sub = if (sub == "server") "account" else "" }
         val title = mapOf("account" to "Account", "server" to "Server", "chats" to "Chats", "storage" to "Storage and data", "lists" to "Lists")[sub].orEmpty()
@@ -429,19 +437,21 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                 PanelTitle(title, { sub = if (sub == "server") "account" else "" }, true)
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     fun go(action: () -> Unit) { sub = ""; action() }
+                    // A page of its own covers Settings; keep this sub-page so Back returns to it.
+                    fun stay(action: () -> Unit) = action()
                     when (sub) {
                         "account" -> {
-                            SettingLink(R.drawable.ic_user, "Profile", "Name, about, photo, phone number", enabled) { go(model::profile) }
-                            SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { go(model::preferences) }
+                            SettingLink(R.drawable.ic_user, "Profile", "Name, about, photo, phone number", enabled) { stay(model::profile) }
+                            SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { stay { model.openPrivacy("devices") } }
                             SettingLink(R.drawable.ic_server, "Server", s.server.removePrefix("https://").removeSuffix("/"), !s.busy) { sub = "server" }
                             SettingLink(R.drawable.ic_logout, "Sign out", "Sign out of Bliss on this phone", !s.busy) { go { model.leave(false) } }
                         }
                         "chats" -> {
                             SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
                             SettingLink(R.drawable.ic_search, "Search messages", "Search messages saved on this phone", enabled) { go { section("Search") } }
-                            SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { go(model::backup) }
-                            SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled) { go(model::calls) }
-                            SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { go { model.navigate(Page.Updates) } }
+                            SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { stay(model::backup) }
+                            SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled) { go { back(); model.calls() } }
+                            SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { go { back(); model.navigate(Page.Updates) } }
                         }
                         "server" -> {
                             var switching by remember { mutableStateOf(false) }
@@ -464,7 +474,7 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                                 dismissButton = { TextButton({ switching = false }) { Text("Cancel") } })
                         }
                         "storage" -> {
-                            SettingLink(R.drawable.ic_archive, "Offline history", "Read conversations saved on this phone", enabled) { go(model::offlineHistory) }
+                            SettingLink(R.drawable.ic_archive, "Offline history", "Read conversations saved on this phone", enabled) { stay(model::offlineHistory) }
                             SettingLink(R.drawable.ic_send, "Outbox", "Messages waiting to send", enabled) { go { section("Outbox") } }
                         }
                         "lists" -> {
