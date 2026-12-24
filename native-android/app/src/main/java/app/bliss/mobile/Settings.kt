@@ -120,28 +120,29 @@ private fun Toggle(label: String, checked: Boolean, enabled: Boolean, change: (B
 
 @Composable
 internal fun SettingsScreen(s: Screen, model: BlissModel, lock: AppLock) {
+    if (s.notificationsOnly) NotificationsPage(s, model)
+    else PrivacyPage(s, model, lock.enabled, lock.error, lock::authenticate)
+}
+
+@Composable
+internal fun NotificationsPage(s: Screen, model: BlissModel) {
     val p = checkNotNull(s.preferences)
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) model.alerts(true)
     }
-    if (!s.notificationsOnly) {
-        PrivacyPage(s, model, lock.enabled, lock.error, lock::authenticate)
-        return
-    }
     Title("Notifications", s, model, model::notifications)
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         val configured = Alerts.configured(context)
-        Toggle("Background alerts", p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
+        PrivacySwitch("Background alerts", when {
+            !configured -> "This build can't receive alerts while closed. Keep Bliss open for calls."
+            !p.pushAvailable -> "Turned off on this server. Bliss alerts you while it's open."
+            else -> "Get message and call alerts when Bliss is closed. Alerts hide names and message text."
+        }, p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
             if (it && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else model.alerts(it)
         }
-        Text(when {
-            !configured -> "This build has no Firebase configuration. Keep Bliss open for incoming calls."
-            !p.pushAvailable -> "Background alerts are disabled on this server."
-            else -> "Message and call alerts hide names and message contents."
-        }, style = MaterialTheme.typography.bodySmall)
-        HorizontalDivider(Modifier.padding(vertical = 16.dp))
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge)
         NotificationControls(p, model, s.busy)
     }
 }
@@ -332,20 +333,20 @@ private fun Choice(label: String, selected: Boolean, enabled: Boolean, pick: () 
 private fun NotificationControls(p: Preferences, model: BlissModel, busy: Boolean) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("alerts", 0) }
-    val manager = remember(context) { context.getSystemService(NotificationManager::class.java)!! }
-    var allowed by remember { mutableStateOf(Alerts.allowed(context)) }
+    val manager = remember(context) { runCatching { context.getSystemService(NotificationManager::class.java) }.getOrNull() }
+    var allowed by remember { mutableStateOf(runCatching { Alerts.allowed(context) }.getOrDefault(true)) }
     var refresh by remember { mutableStateOf<String?>(null) }
     var sample by remember { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         allowed = Alerts.allowed(context)
     }
     var blocked by remember { mutableStateOf(emptySet<String>()) }
-    val channels = listOf("messages" to "Messages", QUIET_CHANNEL to "Quiet messages", "calls" to "Incoming calls", "active-audio" to "Ongoing calls")
+    val channels = listOf("messages" to "New messages", QUIET_CHANNEL to "Quiet messages", "calls" to "Incoming calls", "active-audio" to "Ongoing calls")
     LifecycleResumeEffect(context) {
-        Alerts(context).channels()
-        allowed = Alerts.allowed(context)
+        runCatching { Alerts(context).channels() }
+        allowed = runCatching { Alerts.allowed(context) }.getOrDefault(true)
         blocked = channels.map { it.first }.filter {
-            manager.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE
+            manager?.getNotificationChannel(it)?.importance == NotificationManager.IMPORTANCE_NONE
         }.toSet()
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             refresh = prefs.getString("refresh", null)
@@ -363,33 +364,39 @@ private fun NotificationControls(p: Preferences, model: BlissModel, busy: Boolea
             runCatching { context.startActivity(app) }
         }
     }
-    Text("Android notifications", style = MaterialTheme.typography.titleMedium)
     if (!allowed) {
-        Text("Notifications are off. Allow them to see alerts and ongoing call controls.",
-            style = MaterialTheme.typography.bodySmall)
-        if (Build.VERSION.SDK_INT >= 33) {
-            TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications") }
+        PrivacyNote("Notifications are off for Bliss. Allow them to see messages, calls and ongoing call controls.",
+            MaterialTheme.colorScheme.error)
+        Row(Modifier.padding(horizontal = 12.dp)) {
+            if (Build.VERSION.SDK_INT >= 33)
+                TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications", color = Color(0xff00a884)) }
+            TextButton({ open() }) { Text("Open Android settings", color = Color(0xff00a884)) }
         }
-        TextButton({ open() }) { Text("Open notification settings") }
     } else {
-        Text("Tap a channel to change its settings. Tests run on this phone only and may play a sound.",
-            style = MaterialTheme.typography.bodySmall)
-        channels.forEach { (id, label) ->
-            Row(Modifier.fillMaxWidth().clickable { open(id) }.padding(vertical = 14.dp),
+        val details = mapOf("messages" to "Tone, vibration and pop-up for new messages",
+            QUIET_CHANNEL to "Messages from muted chats, without sound",
+            "calls" to "Ringtone and full-screen alerts for incoming calls",
+            "active-audio" to "Controls shown while you're in a call")
+        channels.forEachIndexed { index, (id, label) ->
+            if (index == 0) PrivacyHeading("Messages")
+            if (id == "calls") { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge); PrivacyHeading("Calls") }
+            Row(Modifier.fillMaxWidth().clickable { open(id) }.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = webType.bodyLarge)
+                    Text(if (id in blocked) "Off · tap to turn on in Android settings" else details[id].orEmpty(),
+                        style = webType.bodyMedium, color = if (id in blocked) MaterialTheme.colorScheme.error else subtle)
+                }
                 if (id != "active-audio" && id !in blocked) TextButton({
                     sample = if (runCatching { Alerts(context).preview(id) }.getOrDefault(false))
                         "Check the notification shade for the $label test. It clears after 15 seconds."
                     else "Test unavailable. Check Android notification settings."
-                }) { Text("Test") }
-                Text(if (id in blocked) "Off" else "Allowed", color = if (id in blocked)
-                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }) { Text("Test", color = Color(0xff00a884)) }
             }
         }
     }
     sample?.let { result ->
-        Text(result, style = MaterialTheme.typography.bodySmall)
+        PrivacyNote(result)
         LaunchedEffect(result) { delay(15_000); sample = null }
     }
     if (p.pushEnabled && refresh != null) {
