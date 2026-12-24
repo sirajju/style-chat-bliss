@@ -222,10 +222,12 @@ internal fun History(s: Screen, model: BlissModel) {
     val browsing = search != null || filter.isNotEmpty()
     val results = remember(entries, search, filter) { historyMatches(entries, search.orEmpty(), filter) }
     val displayed = remember(results, largest, local, browsing) {
-        val rows = displayRows(results, largest).let { all ->
-            all.filterIndexed { i, row -> !(row.system && i > 0 && all[i - 1].system && all[i - 1].text == row.text) }
-        }
-        if (browsing || local.isEmpty()) rows else local.map { it.bubble() } + rows
+        timelineRows(results, largest, local.map { it.bubble() }, browsing).rows
+    }
+    // Where a message sits in the full (unfiltered) timeline, counting the upload row when it shows.
+    fun timelinePosition(id: String): Int {
+        val at = timelineRows(entries, false, local.map { it.bubble() }, false).position(id)
+        return if (at < 0) -1 else at + if (sendingMedia && draft.file != null) 1 else 0
     }
     val selection = remember(results, selected) {
         if (selected.isEmpty()) emptyList() else results.filter { it.id in selected && !it.deleted }
@@ -595,7 +597,7 @@ internal fun History(s: Screen, model: BlissModel) {
         action = ""
         if (sent) { picking = false; selected = emptySet() }
     }
-    if (action == "info" && active != null) MessageInfo(chat, active, model) { action = ""; selected = emptySet() }
+    if (action == "info" && active != null) MessageInfo(chat, active, model, design, dim) { action = ""; selected = emptySet() }
     if (review && sec != null) SecurityDialog(sec, chat.self, s.members, model) { review = false }
     var dismissingMedia by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(dismissingMedia, s.busy) {
@@ -673,12 +675,12 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     LaunchedEffect(chat.id, firstUnread) {
         val target = firstUnread ?: return@LaunchedEffect
-        val index = entries.asReversed().indexOfFirst { it.id == target }
+        val index = timelinePosition(target)
         if (index <= 0 || s.focusMessage != null) return@LaunchedEffect
-        snapshotFlow { timeline.layoutInfo.totalItemsCount }.first { count -> count > index + local.size }
-        timeline.scrollToItem(index + local.size)
+        snapshotFlow { timeline.layoutInfo.totalItemsCount }.first { count -> count > index }
+        timeline.scrollToItem(index)
         val info = timeline.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.index == index + local.size }
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
         if (item != null) timeline.scrollBy(-(info.viewportSize.height - item.size - 160).coerceAtLeast(0).toFloat())
     }
     // Sample the old position before Compose anchors the new rows by key.
@@ -694,10 +696,10 @@ internal fun History(s: Screen, model: BlissModel) {
         if (focus != null) {
             search = null
             filter = ""
-            val index = entries.asReversed().indexOfFirst { it.id == focus }
+            val index = timelinePosition(focus)
             if (index >= 0) {
                 selected = setOf(focus)
-                timeline.scrollToItem(index + local.size)
+                timeline.scrollToItem(index)
             }
             model.clearFocus()
         } else if (follow && latest != null && selection.isEmpty() && !browsing) {

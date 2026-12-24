@@ -86,4 +86,14 @@ class PageSnapshots {
             }
         }
     }
+
+    @Test fun preLinkNote() {
+        val chat = Chat("c1", "Ansiya", "Hi", now - 60, 0, false, false, false)
+        val entries = (1..6).map { Entry("old$it", "Encrypted message", false, now - 7200 + it, false, readable = false) } +
+            listOf(Entry("n1", "Hi! Linked my new phone", false, now - 120, false), Entry("n2", "Welcome back", true, now - 60, false, status = "read"))
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
+            entries = entries, security = Security("f", "1234", 1, true, null, true, true))
+        val model = paparazzi.model(s)
+        paparazzi.screen { History(s, model) }
+    }
 }

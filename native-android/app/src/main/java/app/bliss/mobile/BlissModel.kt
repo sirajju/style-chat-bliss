@@ -528,6 +528,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 queue.restore(tag)
                 outboxEnabled.value = runCatching { offline.get(tag, "outbox", Boolean::class.javaObjectType) }.getOrNull() == true
                 homeProfile = runCatching { offline.get(tag, "profile", Profile::class.java) }.getOrNull()
+                autoLink(service, saved.account)
                 Screen(Page.Chats, origin.toString(), saved.account, chats = saved.chats, cacheEnabled = true)
             }
         }
@@ -559,6 +560,25 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         return if (last.own) "You: $text" else text
     }
 
+    private val linkAttempts = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Link this phone for end-to-end encryption as soon as an account is signed in, like the web client and
+     * WhatsApp, instead of waiting for "Link phone" in a chat's security details. It runs once per account per
+     * launch, in the background; if it fails the manual button stays as the fallback.
+     */
+    private fun autoLink(service: BlissApi, user: Account) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val server = service.origin.toString()
+        if (!linkAttempts.add(server + "|" + user.id)) return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val keys = DeviceKeys(getApplication<Application>(), server, user.id)
+            if (keys.linked() != null) return@launch
+            val linked = runCatching { keys.link(service) }.isSuccess
+            if (linked && api === service && state.value.account?.id == user.id) syncEpoch.update { it + 1 }
+        }
+    }
+
     private fun signedIn(service: BlissApi): Screen {
         try {
             val user = service.session()
@@ -569,6 +589,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 offline.prepare(tag)
                 offline.home(tag, LocalHome(user, chats))
             }
+            autoLink(service, user)
             return Screen(Page.Chats, service.origin.toString(), user, chats = chats, cacheEnabled = offline.enabled(tag))
         } catch (e: java.io.IOException) {
             if (e is ApiFailure || e is SSLException || !service.hasSession()) throw e

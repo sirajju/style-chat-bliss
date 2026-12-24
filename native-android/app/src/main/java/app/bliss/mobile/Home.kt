@@ -410,8 +410,9 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         Column {
             ThemeMode.entries.forEach { option ->
                 Row(Modifier.fillMaxWidth().clickable { model.setTheme(option) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(option == mode, { model.setTheme(option) })
-                    Text(option.name)
+                    RadioButton(option == mode, { model.setTheme(option) },
+                        colors = RadioButtonDefaults.colors(selectedColor = Color(0xff00a884)))
+                    Text(if (option == ThemeMode.System) "System default" else option.name)
                 }
             }
         }
@@ -419,28 +420,48 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
     // WhatsApp's settings: your profile on top, then plain rows that open their own pages.
     var sub by remember { mutableStateOf("") }
     if (sub.isNotEmpty()) {
-        BackHandler { sub = "" }
-        val title = mapOf("account" to "Account", "chats" to "Chats", "storage" to "Storage and data", "lists" to "Lists")[sub].orEmpty()
+        BackHandler { sub = if (sub == "server") "account" else "" }
+        val title = mapOf("account" to "Account", "server" to "Server", "chats" to "Chats", "storage" to "Storage and data", "lists" to "Lists")[sub].orEmpty()
         val top = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-        Dialog({ sub = "" }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Dialog({ sub = if (sub == "server") "account" else "" }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             FullScreenWindow()
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top)) {
-                PanelTitle(title, { sub = "" }, true)
+                PanelTitle(title, { sub = if (sub == "server") "account" else "" }, true)
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     fun go(action: () -> Unit) { sub = ""; action() }
                     when (sub) {
                         "account" -> {
                             SettingLink(R.drawable.ic_user, "Profile", "Name, about, photo, phone number", enabled) { go(model::profile) }
                             SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { go(model::preferences) }
-                            SettingLink(R.drawable.ic_server, "Server", s.server, !s.busy) { go(model::refresh) }
+                            SettingLink(R.drawable.ic_server, "Server", s.server.removePrefix("https://").removeSuffix("/"), !s.busy) { sub = "server" }
                             SettingLink(R.drawable.ic_logout, "Sign out", "Sign out of Bliss on this phone", !s.busy) { go { model.leave(false) } }
                         }
                         "chats" -> {
-                            SettingLink(R.drawable.ic_palette, "Theme", mode.name, enabled) { theme = true }
+                            SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
                             SettingLink(R.drawable.ic_search, "Search messages", "Search messages saved on this phone", enabled) { go { section("Search") } }
                             SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { go(model::backup) }
                             SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled) { go(model::calls) }
                             SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { go { model.navigate(Page.Updates) } }
+                        }
+                        "server" -> {
+                            var switching by remember { mutableStateOf(false) }
+                            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                                Text("Address", style = webType.labelLarge, color = subtle)
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(s.server, Modifier.padding(top = 4.dp), style = webType.bodyLarge)
+                                }
+                                Text(if (s.account != null) "Connected as ${s.account.name}" else "Not signed in", Modifier.padding(top = 12.dp),
+                                    style = webType.bodyMedium, color = subtle)
+                                Text("Your messages are end-to-end encrypted. This server stores encrypted copies and delivers them; it can't read them.",
+                                    Modifier.padding(top = 12.dp), style = webType.bodySmall, color = subtle)
+                            }
+                            HorizontalDivider(color = edge)
+                            SettingLink(R.drawable.ic_refreshcw, "Refresh now", "Reload chats and settings from the server", !s.busy) { go(model::refresh) }
+                            SettingLink(R.drawable.ic_logout, "Switch server", "Sign out here and connect to another Bliss server", !s.busy) { switching = true }
+                            if (switching) AlertDialog(onDismissRequest = { switching = false }, title = { Text("Switch server?") },
+                                text = { Text("You'll be signed out on this phone, and messages saved offline will be removed.") },
+                                confirmButton = { TextButton({ switching = false; go { model.leave(true) } }) { Text("Sign out and switch") } },
+                                dismissButton = { TextButton({ switching = false }) { Text("Cancel") } })
                         }
                         "storage" -> {
                             SettingLink(R.drawable.ic_archive, "Offline history", "Read conversations saved on this phone", enabled) { go(model::offlineHistory) }
