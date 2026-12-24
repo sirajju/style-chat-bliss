@@ -33,6 +33,24 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
     - Pre-link messages fold into one note.
     - "Forwarded" works on the web, in both directions.
     - Full-page Message info, Send contact, group-forward review, Server and Contact-notifications pages.
+  - **N39 (December 24, voice notes and GIFs, tested on the same Xiaomi):**
+    - **Voice notes work like WhatsApp's.**
+      - Hold the mic to record and release to send. It sends at once; there is no "Send recording" step.
+      - Slide left to cancel. Slide up onto the lock to record hands-free, with a live waveform, Discard, Pause/Resume and Send.
+      - A quick tap shows "Hold to record, release to send"; anything under 0.7 s is discarded.
+      - The limit is 15 minutes (it was 60 seconds).
+      - The mic is excluded from the system back swipe. If the system takes the touch, the recording is discarded, never sent.
+      - Playing a voice note keeps the mic available, and recording stops playback.
+    - **Voice bubble**
+      - Layout: play/pause, a real waveform that fills as it plays (tap or drag to seek), the length, which turns into the position while playing, and the time and ticks on the same line.
+      - The sender's photo carries a mic badge. While playing, a 1× / 1.5× / 2× speed pill takes its place.
+      - Shared audio files get a headphones badge instead.
+    - **Web parity:** Android now reads and writes the envelope's `d` (duration in ms) and `wf` (64-bar base64url waveform), the same fields the web client uses, so voice notes look the same on both. Forwarding keeps them. Malformed values are ignored, not fatal. Voice notes are named `voice-YYYYMMDD-HHMMSS.m4a`.
+    - **GIFs are on:** a GIPHY key is configured on the server in `~/bliss/bliss-gif.json` (mode 600, not in the repo). Trending, search-as-you-type and send work on the phone.
+    - **Panel fixes**
+      - The GIF search box no longer closes the panel when its keyboard opens.
+      - The panel keeps the keyboard's full height. Before this, a frame of the keyboard's closing animation could leave it a few pixels tall.
+      - The panel is capped at 45% of the screen (36% in landscape), so the chat stays visible.
   - **N38 (December 24, tested on a rooted Xiaomi M2101K7AI, Android 15):**
     - Back from Profile, Privacy, Notifications, Backup and Offline history returns to Settings (and to the Settings sub-page you came from), not to the chat list.
     - Account → Linked devices opens straight on the device list; Back returns to Account. Devices are listed with "This phone" first, then by last use.
@@ -57,8 +75,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
   - **Fixes:** read receipts are sent for messages this phone can't decrypt, so unread badges clear. The Privacy page no longer fails on servers without `/api/android/push`. Long-pressing a document no longer opens Save.
   - **Server merge (deployed):** merge commit 90578c2 brings `phase8b-effects-gifts` into this branch, keeping `development`'s durable outbox and `clientId` validation. Deployed to 192.168.1.230 on December 23, 2026 (backup `~/bliss-backups/20261223-172301-pre-n33-merge`).
   - **Still to do (full checklist under [Pending work](#pending-work)):**
-    - Test voice notes; the phone's system microphone toggle is off.
-    - GIFs need a server provider key.
+    - (Done in N39) Voice notes tested; GIFs enabled.
     - Not yet tested: view once, in-chat video playback, camera, location, calls, receiving a gift.
     - The Profile page and the remaining Privacy sub-pages need WhatsApp-style restyling.
     - Chat list bottom tabs (Chats, Updates, Calls) and filter chips.
@@ -212,7 +229,7 @@ Database migrations only ever add things, but an older binary won't know about t
   - make your own from any picture;
   - save stickers that others send you.
   - They're PNG, re-encoded on the server, with a maximum of 120 per user.
-- **External GIF search is on hold. Do not create or configure an API key for this adapter.** [Tenor sunset its third-party API](https://support.google.com/tenor/answer/10455265?hl=en_SG), and [GIPHY's standard integration rules](https://developers.giphy.com/docs/api/best-practices/) do not allow the server proxy and stored media copies used by this prototype.
+- **External GIF search was enabled by the owner on December 24, 2026 with a GIPHY key** (server file `bliss-gif.json` next to the database, never committed). The caveat below still applies and is the owner's call: [Tenor sunset its third-party API](https://support.google.com/tenor/answer/10455265?hl=en_SG), and [GIPHY's standard integration rules](https://developers.giphy.com/docs/api/best-practices/) do not allow the server proxy and stored media copies used by this prototype.
 - A future keyless option is a small, locally bundled and attributed animation pack sent through normal attachments. It is not implemented; PWA, offline behavior and notifications remain the priority.
 
 ### Phase 5: privacy controls (PR #11, polished in #12)
@@ -477,13 +494,13 @@ Phase 6 is covered by Go tests, the crypto unit tests, and the two-browser check
 - Media is stored with random names and mode 0600.
 - Deleted data is purged with secure delete.
 - Link previews and GIF fetches are SSRF-hardened.
-- Do not configure credentials for the dormant GIF adapter.
+- The GIF provider key lives only in `bliss-gif.json` (mode 600) on the server; never commit it.
 - Blocking is enforced on the server.
 
 **Limits:**
 - **Media sent before a chat became encrypted stays as it was** (readable by the server); only new media is encrypted.
 - **Media size and timing are visible:** the server sees how large each encrypted file is and whether it has a thumbnail, sticker or GIF flag.
-- If revisited, external GIF search needs a fresh privacy review: the prototype server saw search terms and media fetches even when the subsequent message was encrypted.
+- **External GIF search (on since December 24, 2026):** the server sees GIF search terms and fetches the chosen GIF from GIPHY, even though the message that carries it is encrypted.
 - **Encrypted videos download fully before they play**, since the browser decrypts the whole file (25 MiB limit).
 - **Metadata is visible to the server:** who talks to whom and when, reactions (emoji), read receipts, typing, group names and membership, disappearing-timer settings.
 - **No forward secrecy:** there's no double ratchet. If a device's keys are compromised, past messages sent to it can be read.
@@ -504,10 +521,14 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] Deployed the merged server (90578c2) on December 23, 2026 at 17:23. Backup: `~/bliss-backups/20261223-172301-pre-n33-merge` (binary, `bliss.db`, `.bliss`; `media/` left in place). LAN and Tailscale answer 200, and `/api/android/push` now exists. To roll back: stop the service, copy the backup's `bliss` and `bliss.db` back into `~/bliss`, start the service. Still to check: the phone app against the new server (the phone was disconnected at deploy time).
 - [x] (merged) Test the web side of PR #25 (`phase8b-effects-gifts`). PR #27 contains that branch, so PR #27 can't be merged into `development` until PR #25 is approved.
 - [x] (passes in CI; fails only on Windows checkouts with CRLF line endings) Known failing node test (unrelated to runtime): "N0 generated design tokens stay in sync with shared/design/*.json". Regenerate the tokens or update the test.
-- [ ] Add a GIF provider key on the server. The GIF tab currently says "GIFs are turned off on this server".
+- [x] (N39) GIF provider key added on the server (GIPHY, `~/bliss/bliss-gif.json`, mode 600). Trending and search work on the phone.
+- [ ] GIPHY's standard terms expect a "Powered by GIPHY" attribution and discourage server proxies and stored copies, both of which Bliss uses. Decide whether to keep GIPHY, add the attribution, or move to a licensed local pack.
 
 **Not yet tested on the phone**
-- [ ] Voice notes: recording, the locked/hands-free recording gesture, playback speed and the waveform. The phone's system microphone privacy toggle is off; it was deliberately not changed.
+- [x] (N39, on device) Voice notes: hold-to-record, slide to cancel, lock with pause/resume, send, playback, seeking and the speed pill.
+- [ ] Voice notes still to check: a voice note recorded on the web, played on Android, and the other way round (the format is shared, and unit tests cover it); a received voice note's mic badge and the contact's photo; playback after the phone sleeps.
+- [ ] "Recording audio…" in the other person's header (WhatsApp shows it). Needs a typing-kind field in `backend/typing.go` and a server deploy.
+- [ ] Your own photo in the voice bubble shows the placeholder when no profile photo is set. Check it with a photo.
 - [ ] View once photo and video: sending, opening and the "Opened" state. Also check for the earlier flicker on open seen in another chat.
 - [ ] Video playback inside the chat (inline player) and in the full-screen viewer, including swiping between items.
 - [ ] Camera capture from the attachment sheet.
@@ -589,7 +610,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
 - [x] (N35) Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
 - [x] (N37) Update `native-android/README.md` with an N33 section.
-- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N38-ux.apk`.
+- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N39-ux.apk`.
 
 
 ### Phase 6 follow-ups
@@ -621,7 +642,7 @@ On hold (group features, by request):
 - [ ] Group calls.
 
 ### Operations and housekeeping
-- [ ] Revisit keyless local animations after the PWA work. Keep external GIF search off until a compatible integration is verified.
+- [ ] Revisit keyless local animations after the PWA work. External GIF search is on (GIPHY, owner's decision of December 24, 2026); see the attribution and terms item above.
 - [ ] Test on real phones and desktop browsers. So far only headless Edge has been used, for Phase 5 polish, Phase 6 and Phase 6b (voice notes and GIFs over encryption not yet exercised in a browser).
 - [x] Replace the retired preview tests with media rendering and album regressions.
 - [ ] Enable the off-machine backup timer in `ops/` and run a restore drill on the target host.
@@ -715,7 +736,7 @@ The following three product priorities replace the old product ordering. Work in
 - [ ] Forward secrecy: dedicated protocol review, migration and recovery/compatibility design.
 - [ ] Encrypted reactions and metadata: define remaining leakage and migration boundaries.
 - [ ] Measured Go RSS, browser media memory, SQLite performance and long-message-history pagination.
-- [ ] Local licensed GIF/animation pack; external GIF search remains on hold.
+- [ ] Local licensed GIF/animation pack as an alternative to GIPHY.
 - [ ] Real device verification, backups/restore drill and regression CI. Do not publish unverified binaries.
 
 Groups remain on hold. Do not deploy automatically, touch real data, or merge to main. Verify branch and build provenance for every change.

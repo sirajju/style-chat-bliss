@@ -25,7 +25,8 @@ import javax.net.ssl.SSLException
 enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Backup, Profile, Settings, Stars, Calls, Offline }
 
 class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
-                    val once: Boolean = false, val kind: String? = null, val recording: Boolean = false) {
+                    val once: Boolean = false, val kind: String? = null, val recording: Boolean = false,
+                    val duration: Int? = null, val waveform: String? = null) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
 internal fun Document.forViewOnce(chat: Chat, text: String): Document {
@@ -748,11 +749,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name), notice = "Profile saved.")
     }
 
-    fun voice(chat: String, bytes: ByteArray) {
+    /** Like WhatsApp: a released voice note goes straight out. It stays as a draft only if sending fails. */
+    fun sendVoice(chat: String, clip: VoiceClip) {
         if (state.value.selected?.id != chat || state.value.busy) return
         if (drafts.value[chat]?.file != null) return
-        val voice = Document(null, "Voice message.m4a", "audio/mp4", bytes.size.toLong(), bytes, recording = true)
+        val name = "voice-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".m4a"
+        val voice = Document(null, name, "audio/mp4", clip.bytes.size.toLong(), clip.bytes, recording = true,
+            duration = clip.duration, waveform = clip.waveform)
         drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = voice)) }
+        send()
     }
 
     fun delete(ids: List<String>, scope: String) = runRequest {
@@ -1583,7 +1588,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 ?: throw MessagingError("Choose the attachment again.")
             // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
             if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { scaledPhoto(plain, 720) }.getOrNull()
-            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind) } finally { plain.fill(0) }
+            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind, it.duration, it.waveform) } finally { plain.fill(0) }
             if (stopBatch) throw TransferStopped()
             info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }

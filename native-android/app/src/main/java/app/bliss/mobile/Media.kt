@@ -10,6 +10,26 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 internal const val MEDIA_LIMIT = 25 * 1024 * 1024
+private const val MAX_DURATION_MS = 24 * 3600 * 1000
+
+internal fun validWaveform(value: String) = value.length in 1..400 && value.all { it.isLetterOrDigit() && it.code < 128 || it == '-' || it == '_' }
+
+/** Bar heights 0..1 from a base64url waveform; empty when absent or malformed. */
+internal fun waveformBars(value: String?): List<Float> = value?.let {
+    runCatching { java.util.Base64.getUrlDecoder().decode(it).map { b -> (b.toInt() and 0xff) / 255f } }.getOrNull()
+} ?: emptyList()
+
+internal fun encodeWaveform(levels: List<Float>, bars: Int = 64): String? {
+    if (levels.isEmpty()) return null
+    val out = List(bars) { i ->
+        val from = i * levels.size / bars
+        val to = maxOf(from + 1, (i + 1) * levels.size / bars)
+        levels.subList(minOf(from, levels.size - 1), minOf(to, levels.size)).maxOrNull() ?: 0f
+    }
+    val peak = out.maxOrNull()?.takeIf { it > 0f } ?: return null
+    val bytes = ByteArray(bars) { i -> maxOf(8, Math.round(out[i] / peak * 255)).toByte() }
+    return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
 private const val CHUNK = 512 * 1024
 private val videos = setOf("video/mp4", "video/webm", "video/quicktime")
 private val images = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
@@ -63,7 +83,9 @@ internal fun readDocument(input: InputStream, reported: Long?): ByteArray {
 class MediaInfo private constructor(val name: String, val mime: String, val size: Int,
                                     private val key: ByteArray, private val iv: ByteArray,
                                     private val chunked: Boolean, val once: Boolean = false,
-                                    val kind: String? = null) {
+                                    val kind: String? = null,
+                                    /** Length in ms and base64url bar heights, as the web client writes them. */
+                                    val duration: Int? = null, val waveform: String? = null) {
     init {
         require(!once || ((image || video) && kind == null && !chunked))
         require(kind == null || kind == "sticker" && image || kind == "gif" && (image || video))
@@ -78,6 +100,8 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
         .apply {
             if (chunked) put("v", 2)
             if (once) put("once", true)
+            duration?.let { put("d", it) }
+            waveform?.let { put("wf", it) }
             if (kind != null) put("kind", kind)
         }
 
@@ -105,10 +129,12 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
     }
 
     companion object {
-        internal fun seal(name: String, mime: String, plain: ByteArray, once: Boolean = false, kind: String? = null): Pair<MediaInfo, ByteArray> {
+        internal fun seal(name: String, mime: String, plain: ByteArray, once: Boolean = false, kind: String? = null,
+                          duration: Int? = null, waveform: String? = null): Pair<MediaInfo, ByteArray> {
             require(plain.size in 1..MEDIA_LIMIT)
             val info = MediaInfo(safeName(name), mime.take(100), plain.size,
-                ByteArray(32).also(random::nextBytes), ByteArray(12).also(random::nextBytes), false, once, kind)
+                ByteArray(32).also(random::nextBytes), ByteArray(12).also(random::nextBytes), false, once, kind,
+                duration?.takeIf { it in 1..MAX_DURATION_MS }, waveform?.takeIf(::validWaveform))
             return info to info.cipher(Cipher.ENCRYPT_MODE, 0).doFinal(plain)
         }
 
@@ -123,7 +149,11 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
             val chunked = f.has("v")
             if (chunked) require(f.getInt("v") == 2 && mime in videos && !f.has("kind") &&
                 iv.takeLast(4).all { it == 0.toByte() })
-            return MediaInfo(safeName(f.optString("n")), mime, size.toInt(), key, iv, chunked, once, f.optString("kind").ifEmpty { null })
+            // Optional hints from the sender: ignore anything malformed rather than rejecting the message.
+            val duration = f.optLong("d", 0L).takeIf { it in 1..MAX_DURATION_MS.toLong() }?.toInt()
+            val waveform = f.optString("wf").takeIf(::validWaveform)
+            return MediaInfo(safeName(f.optString("n")), mime, size.toInt(), key, iv, chunked, once,
+                f.optString("kind").ifEmpty { null }, duration, waveform)
         }
     }
 }
