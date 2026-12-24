@@ -1,5 +1,7 @@
 package app.bliss.mobile
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.luminance
 import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
@@ -151,7 +153,8 @@ class MainActivity : ComponentActivity() {
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
-                        Column(Modifier.safeDrawingPadding().imePadding()) {
+                        Box(Modifier.safeDrawingPadding().imePadding()) {
+                        Column {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()
                             if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -184,6 +187,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 else -> Access(screen, model)
                             }
+                        }
+                        NoticeSnackbar(screen, model, Modifier.align(Alignment.BottomCenter))
                         }
                     }
                 }
@@ -345,15 +350,39 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
         }
         if (label.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
         else LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
-    } else screen.notice?.let { notice ->
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(notice, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (request != null && screen.page == Page.History && screen.selected?.id == request.chat)
-                TextButton({ model.retryTransfer(request) }) {
-                    Text(if (request.draft == null) "Retry download" else "Retry send")
-                }
+    }
+}
+
+/** Notices float like WhatsApp's snackbar instead of pushing the page down, and hide after a few seconds. */
+@Composable
+internal fun NoticeSnackbar(screen: Screen, model: BlissModel, modifier: Modifier = Modifier) {
+    val retry by model.retry.collectAsStateWithLifecycle()
+    val request = retry?.takeIf { screen.page == Page.History && screen.selected?.id == it.chat }
+    val notice = screen.notice?.takeIf { !screen.busy }
+    var shown by remember { mutableStateOf(notice) }
+    LaunchedEffect(notice, request != null) {
+        shown = notice
+        if (notice != null) {
+            kotlinx.coroutines.delay(if (request != null) 8_000L else 4_000L)
+            shown = null
+        }
+    }
+    val lift = when (screen.page) { Page.History -> 76.dp; Page.Chats, Page.Calls, Page.Updates -> 88.dp; else -> 16.dp }
+    // On the Chats tab, leave the new-chat button uncovered.
+    val end = if (screen.page == Page.Chats) 88.dp else 12.dp
+    androidx.compose.animation.AnimatedVisibility(shown != null, modifier.padding(start = 12.dp, end = end, bottom = lift),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut()) {
+        var last by remember { mutableStateOf("") }
+        shown?.let { last = it }
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(8.dp))
+            .background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xffe9edef) else Color(0xff323739), RoundedCornerShape(8.dp))
+            .clickable { shown = null }.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(last, Modifier.weight(1f).padding(vertical = 14.dp), style = webType.bodyMedium,
+                color = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff111b21) else Color.White)
+            if (request != null) TextButton({ shown = null; model.retryTransfer(request) }) {
+                Text(if (request.draft == null) "Retry" else "Retry send", color = Color(0xff00a884))
+            }
         }
     }
 }

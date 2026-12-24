@@ -1,5 +1,7 @@
 package app.bliss.mobile.snap
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import app.bliss.mobile.*
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -72,5 +74,16 @@ class PageSnapshots {
         val model = paparazzi.model(s)
         model.editDraft("Sure", "m5")
         paparazzi.screen { History(s, model) }
+    }
+
+    @Test fun notice() {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, notice = "Message forwarded to 2 chats.")
+        val model = paparazzi.model(s)
+        paparazzi.screen {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.layout.Column { ChatList(s, model) }
+                NoticeSnackbar(s, model, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+            }
+        }
     }
 }

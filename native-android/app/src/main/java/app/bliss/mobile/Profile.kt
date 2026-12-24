@@ -234,19 +234,3 @@ internal fun PhotoActions(hasPhoto: Boolean, enabled: Boolean, pick: () -> Unit,
         color = subtle, style = webType.bodySmall.webLine())
 }
 
-@Composable
-private fun ProfileValue(icon: Int, label: String, text: String, edit: Boolean, busy: Boolean, update: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Glyph(icon, size = 18, color = teal)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, style = webType.bodyMedium.webLine(), color = subtle)
-            if (edit && label == "About") OutlinedTextField(text, update,
-                Modifier.fillMaxWidth().heightIn(min = 90.dp), enabled = !busy, maxLines = 5,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-            else if (edit) WebInput(text, label, Modifier.fillMaxWidth(), !busy,
-                if (label == "Phone") KeyboardType.Phone else KeyboardType.Text, height = 40, radius = 6, font = 16, change = update)
-            else Text(text.ifBlank { "Not set" }, style = webType.bodyLarge.webLine())
-        }
-    }
-    if (icon != R.drawable.ic_mail) HorizontalDivider(color = edge)
-}
