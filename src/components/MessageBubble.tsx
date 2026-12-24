@@ -1,6 +1,6 @@
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
-import { Gift, Sparkles } from "lucide-react";
+import { Forward, Gift, Sparkles } from "lucide-react";
 import { effectInfo, parseFx, type SendEffect } from "@/lib/message-fx";
 import { autoPlay, effectPlayed, giftOpened, markEffectPlayed, markGiftOpened, playEffect } from "@/lib/send-effects";
 import { isLocalMessage } from "@/lib/outbox";
@@ -252,6 +252,7 @@ export function MessageBubble({
           {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId
             ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
             : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
+          {message.forwarded && !message.deleted && !sticker && <p data-forwarded className={`mb-1 flex items-center gap-1 text-xs italic opacity-70 ${mediaOverlay ? "px-1.5 pt-0.5" : ""}`}><Forward className="h-3 w-3" aria-hidden="true" />Forwarded</p>}
           {message.replyTo && <button type="button" data-reply-jump aria-label="Jump to replied message" onClick={e => { e.stopPropagation(); onJumpToReply?.(message.replyTo!.id); }} className={`block w-full text-left focus-visible:outline focus-visible:outline-2 hover:brightness-95 mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></button>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
