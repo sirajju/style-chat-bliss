@@ -36,8 +36,10 @@ function keyLength(value: unknown, bytes: number): value is string {
 export function parseStatusContent(payload: Payload, mediaId?: unknown): StatusContent | null {
   const text = typeof payload.t === "string" ? payload.t : "";
   if (!validStatusText(text)) return null;
-  if (mediaId === undefined && payload.statusMedia === undefined)
-    return { text, paper: lookIndex(payload.bg, STATUS_PAPERS.length), font: lookIndex(payload.f, STATUS_FONTS.length) };
+  if (mediaId === undefined && payload.statusMedia === undefined) {
+    const paper = lookIndex(payload.bg, STATUS_PAPERS.length), font = lookIndex(payload.f, STATUS_FONTS.length);
+    return { text, ...(paper ? { paper } : {}), ...(font ? { font } : {}) };
+  }
   const file = payload.statusMedia as Partial<StatusMedia> | undefined;
   if (!file || !validStatusMediaId(mediaId) || file.id !== mediaId ||
       !keyLength(file.k, 32) || !keyLength(file.iv, 12) ||
