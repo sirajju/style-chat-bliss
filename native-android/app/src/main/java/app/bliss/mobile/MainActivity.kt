@@ -164,8 +164,6 @@ class MainActivity : ComponentActivity() {
                                     holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
                                         ChatList(screen, model)
                                     }
-                                    if (screen.page == Page.Calls) CallsScreen(screen, model)
-                                    if (screen.page == Page.Updates) UpdatesScreen(screen, model)
                                 }
                                 Page.Offline -> OfflineScreen(screen, model)
                                 Page.Stars -> StarsScreen(screen, model)

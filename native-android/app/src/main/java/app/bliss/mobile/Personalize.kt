@@ -41,14 +41,15 @@ data class GifChoice(val id: String, val title: String, val preview: String)
 internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") "unanswered" else outcome
 
 @Composable
-internal fun CallsScreen(s: Screen, model: BlissModel) {
+internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) {
     var missed by remember { mutableStateOf(false) }
     fun close() { if (!s.busy) model.navigate(Page.Chats) }
-    PanelDialog(12, 16, ::close) {
+    if (inline) androidx.activity.compose.BackHandler { close() }
+    PanelOrPage(inline, 12, 16, ::close) {
         LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (missed) "Missed calls" else "Call history", Modifier.weight(1f),
+                    Text(if (missed) "Missed calls" else if (inline) "Recent" else "Call history", Modifier.weight(1f),
                         style = webText(18,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
                     Box {
                         var showMenu by remember { mutableStateOf(false) }
@@ -59,7 +60,7 @@ internal fun CallsScreen(s: Screen, model: BlissModel) {
                             DropdownMenuItem({ Text("Refresh") }, { showMenu = false; model.calls() }, enabled = !s.busy)
                         }
                     }
-                    Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
+                    if (!inline) Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
                 }
                 Spacer(Modifier.height(8.dp))
             }
