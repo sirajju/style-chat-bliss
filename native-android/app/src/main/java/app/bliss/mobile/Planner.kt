@@ -201,6 +201,20 @@ internal fun listTime(seconds: Long, today: java.time.LocalDate = java.time.Loca
     }
 }
 
+/** WhatsApp's call log time: "Today, 10:57 PM", "Yesterday, 9:04 AM", then "December 20, 9:04 AM". */
+internal fun callTime(seconds: Long, today: java.time.LocalDate = java.time.LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochSecond(seconds).atZone(zone)
+    val date = at.toLocalDate()
+    val time = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val day = when {
+        date == today -> "Today"
+        date == today.minusDays(1) -> "Yesterday"
+        date.year == today.year -> date.format(DateTimeFormatter.ofPattern("MMMM d"))
+        else -> date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
+    }
+    return "$day, $time"
+}
+
 internal fun messageDay(seconds: Long): String {
     val date = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault()).toLocalDate()
     val today = java.time.LocalDate.now()

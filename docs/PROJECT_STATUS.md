@@ -38,6 +38,7 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
     - Account → Linked devices opens straight on the device list; Back returns to Account. Devices are listed with "This phone" first, then by last use.
     - The profile photo sheet has a Camera option; it asks for the camera permission, and the capture is deleted after upload.
     - Call events read like WhatsApp: "Missed video call", "Video call · No answer", "Incoming voice call". In a chat they show as a row with an icon (red when missed) and the time.
+    - Calls tab looks like WhatsApp's: photo, name (red for a call you missed), a green or red arrow for the direction, "Yesterday, 10:57 PM" times, a plain call-again icon, and All/Missed chips instead of a second ⋮ menu.
     - The reminders/outbox notice is a quiet row ("1 reminder due · View") in the chat list only, with correct plurals. It no longer shows on every page.
   - **Screenshot tests:** `./gradlew.bat --no-daemon -q :app:recordPaparazziDebug` renders `app/src/test/java/app/bliss/mobile/snap/*` to `app/src/test/snapshots/images/*.png` (profile, privacy ×3, notifications, chat list, conversation, contact card). `BlissModel.preview(screen)` sets state for these tests only.
 - **Native Android N33 (branch `android/n33-ux`, December 23, 2026):** a WhatsApp-parity pass, tested on a real phone (Xiaomi, Android 15) against the live server.
