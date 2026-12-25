@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -114,11 +116,12 @@ func TestAndroidDownload(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bliss.apk"), []byte("PK-app"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bliss.apk.version"), []byte(" 1.0.0\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "bliss.apk.version"), []byte(" 1.0.1 45\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d := androidDownload()
-	if d == nil || d["version"] != "1.0.0" || d["size"] != int64(6) {
+	if d == nil || d["version"] != "1.0.1" || d["size"] != int64(6) || d["code"] != 45 ||
+		d["sha256"] != fmt.Sprintf("%x", sha256.Sum256([]byte("PK-app"))) {
 		t.Fatalf("download: %v", d)
 	}
 	w := get()
