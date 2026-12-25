@@ -8,8 +8,9 @@ import { Input } from "@/components/ui/input";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { sendFile, type OutgoingFile } from "@/lib/e2ee-send";
-import { BUILTIN_STICKERS, builtinStickerPng, pictureToSticker, stickerUrl, svgDataUrl } from "@/lib/stickers";
+import { BUILTIN_STICKERS, builtinStickerPng, stickerUpload, stickerUrl, svgDataUrl } from "@/lib/stickers";
 import { stickerPackFromArchive, stickersFromFiles } from "@/lib/sticker-import";
+import { animatedWebpSize } from "@/lib/webp";
 import {
   exportStickerPackZip,
   formatPackAttribution,
@@ -49,6 +50,10 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
     if (r.status !== 200 || !(r.data instanceof Blob)) throw { status: r.status, code: (r.data as { code?: string } | undefined)?.code };
     const h = ("headers" in r ? r.headers : {}) as Record<string, string | undefined>;
     const meta = kind === "gif" ? { width: Number(h["x-gif-width"]) || undefined, height: Number(h["x-gif-height"]) || undefined } : await imageSize(r.data);
+    // Saved stickers may be animated WebP; keep their real type.
+    if (kind === "sticker" && animatedWebpSize(new Uint8Array(await r.data.arrayBuffer()))) {
+      return { data: new Blob([r.data], { type: "image/webp" }), name: "sticker.webp", mime: "image/webp", kind, meta };
+    }
     return { data: r.data, name, mime, kind, meta };
   };
   const post = async (path: string, data?: unknown, headers?: Record<string, string>, file?: () => Promise<OutgoingFile>, started?: (result: SendResult) => void) => {
@@ -175,9 +180,9 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     let added = 0, failed = 0, full = false;
     for (const [i, item] of items.entries()) {
       try {
-        const png = await pictureToSticker(item.file);
+        const up = await stickerUpload(item.file);
         const endpoint = targetPackId ? `/sticker-packs/${encodeURIComponent(targetPackId)}/stickers` : "/stickers";
-        const r = await fetch(endpoint, { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
+        const r = await fetch(endpoint, { method: "POST", data: up.blob, headers: { "Content-Type": up.type }, timeout: 60000 });
         const id = (r.data as unknown as { id?: string })?.id;
         if ((r.status === 201 || r.status === 200) && id) {
           added++;
@@ -199,9 +204,9 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
   const create = async (picked: File) => {
     setCreating(true);
     try {
-      const png = await pictureToSticker(picked);
+      const up = await stickerUpload(picked);
       const endpoint = selectedPack ? `/sticker-packs/${encodeURIComponent(selectedPack.id)}/stickers` : "/stickers";
-      const r = await fetch(endpoint, { method: "POST", data: png, headers: { "Content-Type": "image/png" }, timeout: 60000 });
+      const r = await fetch(endpoint, { method: "POST", data: up.blob, headers: { "Content-Type": up.type }, timeout: 60000 });
       const id = (r.data as unknown as { id?: string })?.id;
       if ((r.status === 201 || r.status === 200) && id) {
         setMine(list => [id, ...list.filter(x => x !== id)]);

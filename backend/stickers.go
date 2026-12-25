@@ -38,8 +38,12 @@ CREATE INDEX IF NOT EXISTS user_stickers_user ON user_stickers(user_id,created)`
 }
 
 // cleanSticker accepts a PNG of 64-512 px per side and re-encodes it, which
-// drops any metadata or trailing data.
+// drops any metadata or trailing data. Animated WebP stickers are checked and
+// rebuilt without their metadata instead (see sticker_webp.go).
 func cleanSticker(data []byte) ([]byte, int, int, error) {
+	if isWebP(data) {
+		return cleanAnimatedWebP(data)
+	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width < minStickerSide || config.Height < minStickerSide || config.Width > maxStickerSide || config.Height > maxStickerSide {
 		return nil, 0, 0, errInvalidSticker
@@ -160,7 +164,7 @@ func (s *server) sticker(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 404, "STICKER_NOT_FOUND")
 		return
 	}
-	serveImage(w, r, id, "image/png", data)
+	serveImage(w, r, id, stickerMime(data), data)
 }
 
 type mediaMessage struct {
@@ -265,7 +269,7 @@ func (s *server) sendSticker(w http.ResponseWriter, r *http.Request, u user) {
 		fail(w, 400, "INVALID_STICKER")
 		return
 	}
-	s.sendMediaMessage(w, r, u, chat, bytes.NewReader(clean), mediaMessage{name: "sticker.png", body: "Sticker", kind: "sticker", width: int64(width), height: int64(height)}, "image/png")
+	s.sendMediaMessage(w, r, u, chat, bytes.NewReader(clean), mediaMessage{name: stickerFileName(clean), body: "Sticker", kind: "sticker", width: int64(width), height: int64(height)}, stickerMime(clean))
 }
 
 // saveSticker copies a sticker someone sent into the caller's library.
