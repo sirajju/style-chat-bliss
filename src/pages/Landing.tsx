@@ -185,10 +185,12 @@ const Landing = () => {
             <p className="mx-auto mt-3 max-w-2xl text-center text-muted-foreground">The messenger you already know how to use, without handing your conversations to anyone.</p>
             <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {features.map(f => (
-                <div key={f.title} className={`group rounded-2xl border border-border/60 bg-background p-6 shadow-sm transition duration-300 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none ${f.wide ? 'lg:col-span-2' : ''}`}>
-                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-600/20 transition-transform duration-300 group-hover:scale-105"><f.icon className="h-5 w-5" /></span>
-                  <h3 className="mt-5 font-semibold">{f.title}</h3>
-                  <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{f.body}</p>
+                <div key={f.title} className={`group flex gap-4 rounded-2xl border border-border/60 bg-background p-5 shadow-sm sm:block sm:p-6 transition duration-300 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none ${f.wide ? 'lg:col-span-2' : ''}`}>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-600/20 transition-transform duration-300 group-hover:scale-105"><f.icon className="h-5 w-5" /></span>
+                  <div>
+                    <h3 className="font-semibold sm:mt-5">{f.title}</h3>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground sm:mt-1.5">{f.body}</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -231,11 +233,13 @@ const Landing = () => {
             <h2 className="mt-2 text-center text-3xl font-bold tracking-tight sm:text-4xl">Joining takes a minute</h2>
             <ol className="mt-12 grid gap-4 md:grid-cols-3">
               {steps.map((s, i) => (
-                <li key={s.title} className="relative rounded-2xl border border-border/60 bg-background p-6 shadow-sm">
+                <li key={s.title} className="relative flex gap-4 rounded-2xl border border-border/60 bg-background p-5 shadow-sm md:block md:p-6">
                   <span className="absolute right-5 top-4 text-5xl font-black text-emerald-600/10">{i + 1}</span>
-                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"><s.icon className="h-5 w-5" /></span>
-                  <h3 className="mt-5 font-semibold">{s.title}</h3>
-                  <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{s.body}</p>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"><s.icon className="h-5 w-5" /></span>
+                  <div className="pr-8 md:pr-0">
+                    <h3 className="font-semibold md:mt-5">{s.title}</h3>
+                    <p className="mt-1 text-sm leading-6 text-muted-foreground md:mt-1.5">{s.body}</p>
+                  </div>
                 </li>
               ))}
             </ol>
