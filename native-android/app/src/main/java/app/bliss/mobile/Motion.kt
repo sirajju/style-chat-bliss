@@ -24,7 +24,7 @@ internal fun pageDepth(page: Page) = when (page) {
 }
 
 /** Pages that share a key swap without a transition (the three tabs; the sign-in steps). */
-internal fun pageKey(s: Screen) = when (s.page) {
+internal fun pageKey(s: Screen) = if (s.starting) "starting" else when (s.page) {
     Page.Chats, Page.Calls, Page.Updates -> "list"
     Page.History -> "chat:" + s.selected?.id
     Page.Offline, Page.Stars, Page.Settings, Page.Profile, Page.Backup -> s.page.name

@@ -97,7 +97,7 @@ private fun SecretShown(title: String, intro: String, secret: String, saved: Str
 
 /** Settings › Account › Recovery code: the password, then a new one-time code shown once. */
 @Composable
-internal fun RecoveryCodeDialog(model: BlissModel, close: () -> Unit) {
+internal fun RecoveryCodeDialog(model: BlissModel, close: (saved: Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -105,10 +105,10 @@ internal fun RecoveryCodeDialog(model: BlissModel, close: () -> Unit) {
     var code by remember { mutableStateOf<String?>(null) }
     code?.let {
         SecretShown("Your recovery code", "Use it to reset your password without email. It's shown only once and replaces any older code.",
-            it, "I've saved it") { close() }
+            it, "I've saved it") { close(true) }
         return
     }
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("Recovery code") }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) close(false) }, title = { Text("Recovery code") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Save a one-time code offline so you can reset your password without email. A new code replaces any older one.",
                 style = webType.bodyMedium)
@@ -128,9 +128,10 @@ internal fun RecoveryCodeDialog(model: BlissModel, close: () -> Unit) {
                 } finally { busy = false }
             }
         }, enabled = !busy && password.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = green)) {
+            if (busy) ButtonSpinner()
             Text(if (busy) "Making…" else "Get code")
         }
-    }, dismissButton = { TextButton(close, enabled = !busy) { Text("Cancel") } })
+    }, dismissButton = { TextButton({ close(false) }, enabled = !busy) { Text("Cancel") } })
 }
 
 /** Settings › Account: send a six-digit code to the account email, then check it. */
@@ -176,6 +177,7 @@ internal fun VerifyEmailDialog(model: BlissModel, close: () -> Unit) {
     }, confirmButton = {
         if (done) Button(close, colors = ButtonDefaults.buttonColors(containerColor = green)) { Text("Done") }
         else Button(::step, enabled = !busy && (challenge.isEmpty() || code.length == 6), colors = ButtonDefaults.buttonColors(containerColor = green)) {
+            if (busy) ButtonSpinner()
             Text(if (challenge.isEmpty()) "Send code" else "Verify email")
         }
     }, dismissButton = {
@@ -242,6 +244,7 @@ internal fun RecoveryKeyDialog(model: BlissModel, action: String, close: (change
                     } finally { busy = false }
                 }
             }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = if (action == "off") MaterialTheme.colorScheme.error else green)) {
+                if (busy) ButtonSpinner()
                 Text(when {
                     busy -> "Working…"
                     action == "off" -> "Turn off"
@@ -356,14 +359,26 @@ internal fun PasskeysPage(model: BlissModel, enabled: Boolean) {
     }
 }
 
-/** Opens whichever way back in is still missing: the recovery code first, then the recovery key. */
+/**
+ * The "Set up" flow, drawn once at the top of the app so nothing underneath (a list item, a refreshed status)
+ * can close it: the recovery code, then, after "I've saved it", the recovery key.
+ */
 @Composable
-internal fun RecoverySetup(model: BlissModel, security: AccountSecurity?, close: () -> Unit) {
-    if (security == null || !security.recoveryCode) RecoveryCodeDialog(model, close)
-    else if (!security.recoveryKey) RecoveryKeyDialog(model, "create") { close() }
-    else AlertDialog(onDismissRequest = close, title = { Text("You're all set") },
-        text = { Text("You've saved a recovery code and a recovery key. You can replace them in Settings › Account and Settings › Privacy.") },
-        confirmButton = { TextButton(close) { Text("OK") } })
+internal fun RecoverySetupHost(model: BlissModel) {
+    val steps by model.recoverySteps.collectAsState()
+    when (steps.firstOrNull()) {
+        "loading" -> AlertDialog(onDismissRequest = {}, confirmButton = {}, text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = green)
+                Text("Checking your recovery options…", style = webType.bodyMedium)
+            }
+        })
+        "code" -> RecoveryCodeDialog(model) { saved -> model.recoveryStepClosed(saved) }
+        "key" -> RecoveryKeyDialog(model, "create") { changed -> model.recoveryStepClosed(changed) }
+        "done" -> AlertDialog(onDismissRequest = { model.recoveryStepClosed(true) }, title = { Text("You're all set") },
+            text = { Text("You've saved a recovery code and a recovery key. You can replace them in Settings › Account and Settings › Privacy.") },
+            confirmButton = { TextButton({ model.recoveryStepClosed(true) }) { Text("OK") } })
+    }
 }
 
 /** Top of the chat list while a recovery code or key is missing. "Later" hides it for a week. */
@@ -374,9 +389,7 @@ internal fun RecoveryReminderCard(s: Screen, model: BlissModel) {
     val prefs = remember { context.getSharedPreferences("recovery-reminder", 0) }
     val security by model.accountSecurity.collectAsState()
     var hiddenUntil by remember(account.id, s.server) { mutableLongStateOf(RecoveryReminder.hiddenUntil(prefs, s.server, account.id)) }
-    var setup by remember { mutableStateOf(false) }
     LaunchedEffect(account.id) { if (model.accountSecurity.value == null) model.loadSecurity() }
-    if (setup) RecoverySetup(model, security) { setup = false }
     if (!RecoveryReminder.visible(security, hiddenUntil, System.currentTimeMillis())) return
     Surface(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), shape = RoundedCornerShape(14.dp),
         color = webCard, border = BorderStroke(1.dp, edge)) {
@@ -392,7 +405,7 @@ internal fun RecoveryReminderCard(s: Screen, model: BlissModel) {
                     RecoveryReminder.later(prefs, s.server, account.id, System.currentTimeMillis())
                     hiddenUntil = RecoveryReminder.hiddenUntil(prefs, s.server, account.id)
                 }) { Text("Later", color = subtle) }
-                Button({ setup = true }, enabled = !s.busy, colors = ButtonDefaults.buttonColors(containerColor = green)) { Text("Set up") }
+                Button(model::startRecoverySetup, enabled = !s.busy, colors = ButtonDefaults.buttonColors(containerColor = green)) { Text("Set up") }
             }
         }
     }

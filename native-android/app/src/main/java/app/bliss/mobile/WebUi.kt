@@ -127,11 +127,20 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
 }
 
 @Composable
-internal fun ActionButton(text: String, enabled: Boolean, action: () -> Unit) {
+internal fun ActionButton(text: String, enabled: Boolean, busy: Boolean = false, action: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(actionBrush)
-        .clickable(enabled = enabled, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
-        Text(text, color = Color.White, style = webType.labelLarge)
+        .clickable(enabled = enabled && !busy, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (busy) ButtonSpinner(Color.White)
+            Text(text, color = Color.White, style = webType.labelLarge)
+        }
     }
+}
+
+/** A small spinner placed before a button's label while its action runs, so a tap never looks ignored. */
+@Composable
+internal fun ButtonSpinner(color: Color = androidx.compose.material3.LocalContentColor.current) {
+    androidx.compose.material3.CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), color = color, strokeWidth = 2.dp)
 }
 
 // Keep the launching screen mounted so closing a sheet restores its scroll position.
