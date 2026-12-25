@@ -5,6 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.Brush
@@ -726,13 +729,38 @@ internal fun History(s: Screen, model: BlissModel) {
             timeline.scrollToItem(0)
         }
     }
+    val pendingSticker by model.pendingSticker.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave), dim)
-            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && pendingSticker?.chat != chat.id) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = !largest,
                 contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
+                val stickerOut = pendingSticker
+                if (stickerOut != null && stickerOut.chat == chat.id && !browsing) item(key = "sticker-sending") {
+                    // A sticker or GIF on its way: shown at once like any message, with an X to stop it.
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
+                        Box(Modifier.size(if (stickerOut.gif) 180.dp else 150.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (stickerOut.preview == null) colors.surfaceContainerHigh else Color.Transparent)) {
+                            val still = stickerOut.preview
+                            if (still != null) Image(still.asImageBitmap(), "Sticker", Modifier.fillMaxSize().padding(4.dp).alpha(.7f))
+                            else Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Glyph(R.drawable.ic_sticker, size = 28, color = subtle)
+                                Text(if (stickerOut.gif) "GIF" else "Sticker", style = webType.labelMedium, color = subtle)
+                            }
+                            Row(Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(R.drawable.ic_clock, "Sending", 12, Color.White)
+                                Text("Sending", Modifier.padding(start = 4.dp), style = webType.labelSmall, color = Color.White)
+                            }
+                            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape).background(Color(0x99000000))
+                                .clickable(onClickLabel = "Stop sending", onClick = model::stopSending), contentAlignment = Alignment.Center) {
+                                Glyph(R.drawable.ic_x, "Stop sending", 16, Color.White)
+                            }
+                        }
+                    }
+                }
                 if (sendingMedia && draft.file != null && !browsing) item(key = "upload") {
                     val transfer by model.transfer.collectAsStateWithLifecycle()
                     Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.CenterEnd) {
@@ -897,24 +925,14 @@ internal fun History(s: Screen, model: BlissModel) {
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
             chat.official -> Text("Only Bliss can send messages here.", Modifier.fillMaxWidth().padding(16.dp),
                 textAlign = TextAlign.Center, style = webType.bodySmall, color = subtle)
-            // Same size and look as the composer, so nothing jumps when the chat finishes loading.
-            s.opening -> Column {
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Glyph(R.drawable.ic_paperclip, size = 20, color = subtle)
-                    Text("Type a message…", Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp),
-                        color = subtle, style = webType.bodyMedium)
-                    Glyph(R.drawable.ic_mic, size = 20, color = subtle)
-                }
-            }
-            sec == null -> Text("Offline · reconnect to verify encryption.", Modifier.padding(16.dp))
-            !ready -> Surface(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(14.dp), color = webCard,
+            // While the chat opens the real composer shows at once; only sending waits for the encryption check.
+            sec == null && !s.opening -> Text("Offline · reconnect to verify encryption.", Modifier.padding(16.dp))
+            !ready && !s.opening -> Surface(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(14.dp), color = webCard,
                 border = BorderStroke(1.dp, edge)) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Glyph(R.drawable.ic_lock, size = 18, color = emerald)
-                    Text(sec.warning ?: "Check the safety number before sending.", Modifier.weight(1f),
+                    Text(sec?.warning ?: "Check the safety number before sending.", Modifier.weight(1f),
                         style = webType.bodyMedium, color = colors.onSurface)
                     TextButton({ review = true }, enabled = !s.busy) { Text("Details") }
                 }
@@ -943,6 +961,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val plain = draft.file == null && draft.card == null
+                        val composing = !s.busy || s.opening
                         // While the mic is held the recording strip shows through; keep only the mic, under the finger.
                         if (holding) Spacer(Modifier.weight(1f).height(44.dp))
                         if (!holding) {
@@ -959,7 +978,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 attaching = false
                             }
                         }
-                        if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", !s.busy, 16, 36, colors.onSurface) {
+                        if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", composing, 16, 36, colors.onSurface) {
                             expressionTab = 1
                             keyboard?.hide()
                             expressions = true
@@ -1007,7 +1026,7 @@ internal fun History(s: Screen, model: BlissModel) {
                             }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
                                 .onFocusChanged { composerFocused = it.isFocused }
                                 .padding(start = 16.dp, end = if (plain) 72.dp else 16.dp, top = 10.dp, bottom = 10.dp),
-                                enabled = !s.busy && draft.file?.once != true, maxLines = 7,
+                                enabled = composing && draft.file?.once != true, maxLines = 7,
                                 textStyle = webType.bodyLarge.copy(color = colors.onSurface),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
                                 decorationBox = { field ->
@@ -1021,7 +1040,7 @@ internal fun History(s: Screen, model: BlissModel) {
                             if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box {
-                                    Tool(R.drawable.ic_sparkles, "Text style and effects", !s.busy, 18, 28,
+                                    Tool(R.drawable.ic_sparkles, "Text style and effects", composing, 18, 28,
                                         if (draft.fx != null) Color(0xffd97706) else subtle) { fxOpen = true }
                                     if (fxOpen) FxMenu(draft.fx, { fxOpen = false }, preview = { id ->
                                         effect = PlaybackEffect(id, draft.text)
@@ -1032,7 +1051,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     composer.requestFocus()
                                     keyboard?.show()
                                 }, contentAlignment = Alignment.Center) { Text("⌨", fontSize = 18.sp, color = colors.onSurface) }
-                                else Tool(R.drawable.ic_smile, "Emoji", !s.busy, 16, 28, colors.onSurface) {
+                                else Tool(R.drawable.ic_smile, "Emoji", composing, 16, 28, colors.onSurface) {
                                     expressionTab = 0
                                     keyboard?.hide()
                                     expressions = true
@@ -1044,7 +1063,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null)
                             microphone()
-                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && !invalid &&
+                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && (ready || chat.self) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 16, color = Color.White,
                             modifier = Modifier.popIn().background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
@@ -1057,7 +1076,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                     }
                 }
-                if (expressions && ready) ExpressionPanel(chat, model, expressionTab,
+                if (expressions && (ready || s.opening)) ExpressionPanel(chat, model, expressionTab,
                     // Searching GIFs or stickers: a shorter panel above the keyboard keeps results in view.
                     if (keyboardOpen > 200) minOf(panelHeight, 260.dp) else panelHeight, { expressionTab = it },
                     insert = { model.editDraft(draft.text + it, draft.reply); activity.edited(true) },
