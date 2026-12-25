@@ -21,8 +21,7 @@ import VideoCall from "./pages/VideoCall";
 import Maintenance from "./pages/Maintenance";
 import Banned from "./pages/Banned";
 import Protected from "./auth/Protected";
-import { useIsMobile } from "@/hooks/use-mobile";
-import { usesAppEntry } from "@/lib/platform";
+import { skipsLanding } from "@/lib/platform";
 import { useAndroidBack, useAndroidBackReceiver } from "@/hooks/use-android-back";
 import { androidBackRoute } from "@/lib/android-back";
 
@@ -33,7 +32,7 @@ const N0Benchmark = import.meta.env.VITE_N0_BENCHMARK === "1"
 const AppContent = () => {
   const { isLoading } = useLoader();
   const location = useLocation();
-  const appEntry = usesAppEntry(useIsMobile());
+  const appEntry = skipsLanding();
   const navigate = useNavigate();
   useAndroidBackReceiver();
   useAndroidBack(-100, () => {
