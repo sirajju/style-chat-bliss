@@ -25,7 +25,7 @@ func (s *server) callHistory(w http.ResponseWriter, r *http.Request, u user) {
 	s.calls.mu.Unlock()
 	rows, err := s.db.QueryContext(r.Context(), `SELECT h.id,h.chat,u.name,h.mode,h.started,h.outcome,h.caller=?1
  FROM call_history h JOIN users u ON u.id=CASE WHEN h.caller=?1 THEN h.callee ELSE h.caller END
- WHERE h.caller=?1 OR h.callee=?1 ORDER BY h.started DESC,h.rowid DESC LIMIT 100`, u.ID)
+ WHERE (h.caller=?1 OR h.callee=?1) AND h.started>COALESCE((SELECT through FROM call_history_cleared WHERE user_id=?1),-1) ORDER BY h.started DESC,h.rowid DESC LIMIT 100`, u.ID)
 	if err != nil {
 		fail(w, 500, "HISTORY_FAILED")
 		return
