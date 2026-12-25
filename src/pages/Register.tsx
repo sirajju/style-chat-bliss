@@ -1,3 +1,4 @@
+import { accountGate, maintenanceFrom, rememberGate } from "@/lib/platform-gate";
 import { useAndroidBack } from "@/hooks/use-android-back";
 
 import React, { useState, useEffect } from 'react';
@@ -79,7 +80,10 @@ const Register = () => {
     try {
       const {firstName,lastName,email,password}=formData;
       const {status,data}=await fetch("/auth/register",{method:"POST",data:{firstName,lastName,email,password,challenge:code?challenge:"",code}});
+      const gate=accountGate(status,data);
       if(status===201) navigate("/chat");
+      else if(gate){rememberGate(gate);navigate("/banned");}
+      else if(maintenanceFrom(status,data)) navigate("/maintenance");
       else if(status===202){
         setStep("otp");setChallenge(data.challenge);setOtp("");setTimeLeft(60);setCanResend(false);
       } else if(status===0||status>=500||(status===403&&["CROSS_SITE_REQUEST","ORIGIN_NOT_ALLOWED"].includes(data?.code))) toast({title:"Couldn't create your account",description:apiErrorMessage({status,code:data?.code,detail:data?.detail},apiServerOrigin()),variant:"destructive"});

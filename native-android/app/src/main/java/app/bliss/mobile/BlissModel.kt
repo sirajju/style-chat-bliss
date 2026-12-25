@@ -477,6 +477,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.status == 401 && start.page != Page.Login ->
                         expired(start.copy(server = api?.origin?.toString().orEmpty()))
                     e.status == 401 -> start.copy(notice = "Check your email and password.")
+                    // A full page explains these (GatePage); no extra notice.
+                    e.reason == "ACCOUNT_PENDING" || e.reason == "ACCOUNT_BANNED" || e.reason == "MAINTENANCE" -> start.copy(notice = null)
+                    e.reason == "READ_ONLY_CHAT" -> start.copy(notice = "Only Bliss can send messages in this chat.")
                     e.status == 413 -> start.copy(notice = "File exceeds the server size limit.")
                     e.status == 429 -> start.copy(notice = "Too many attempts. Please wait before retrying.")
                     e.reason == "INVALID_CODE" -> start.copy(notice = "Invalid or expired code.")
@@ -963,6 +966,30 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             warmPreferences = fresh
             runCatching { offline.put(tag, "preferences", fresh) }
             state.update { if (it.page == Page.Settings && !it.busy && api === service && it.preferences == saved) it.copy(preferences = fresh) else it }
+        }
+    }
+
+    /** Look again after a waiting-for-approval or maintenance page. Any request that is still refused puts the page back. */
+    fun gateRetry() {
+        PlatformGate.state.value = null
+        if (state.value.account != null) refresh()
+    }
+
+    /** Leave a banned or waiting account: forget what this phone holds for it and return to sign-in. */
+    fun gateLeave() {
+        PlatformGate.state.value = null
+        val current = state.value
+        if (current.account != null || current.page !in setOf(Page.Server, Page.Login, Page.Register, Page.Verify, Page.Forgot, Page.Reset))
+            state.value = expired(current.copy(server = api?.origin?.toString() ?: current.server)).copy(notice = null)
+        else state.value = current.copy(page = Page.Login, busy = false, notice = null)
+    }
+
+    /** The owner approves or declines an account request shown in the Bliss chat. The server then updates the message. */
+    fun decideRequest(user: String, approve: Boolean) {
+        val service = api ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching { service.decideRequest(user, approve) }.isSuccess
+            if (!ok) state.update { it.copy(notice = "Couldn’t save that decision. Check your connection and try again.") }
         }
     }
 

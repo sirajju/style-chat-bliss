@@ -14,6 +14,16 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **N43 (branch `feature/n43-platform`, PR #38, December 25, 2026; NOT deployed yet): platform owner, approval, bans, maintenance.**
+  - **Owner:** the first account on the server owns the platform (on the live server that is the earliest existing account; the others stay active). Stored in the new `platform` table.
+  - **Approval:** every later registration is `pending` (table `account_status`; no row means active). The owner gets the request in the read-only **Bliss** chat with Approve / Decline (Android), on the admin page, and by email when mail is set up. A declined account is removed so the email can ask again. The person gets a "Welcome to Bliss" note in their own Bliss chat, and an email.
+  - **What a blocked account sees:** `403 ACCOUNT_PENDING` or `403 ACCOUNT_BANNED` (with the owner's reason) on every signed-in route and at login. Android shows one full page (`Platform.kt` `GatePage`); the web uses `/banned` for both.
+  - **Maintenance mode:** `503 MAINTENANCE` with a message and optional end time for everyone but the owner; `GET /platform` is public. Android and web show a maintenance page that re-checks every 20 s and returns by itself.
+  - **Admin service:** a second listener in the same process, `BLISS_ADMIN_ADDR` (default `127.0.0.1:8091`, `off` disables). Owner email + password only. Approvals, ban / restore with a reason, maintenance on / off. Reach it with `ssh -L 8091:127.0.0.1:8091 sirajju@192.168.1.230`, then open `http://localhost:8091`.
+  - **Email:** `~/bliss/bliss-mail.json` (`Host`, `Port`, `From`, `Username`, `Password`). Note: while this file exists, registration requires an emailed code, so wrong credentials block sign-ups. On December 25 Gmail rejected the supplied app password (535), so the file is parked as `bliss-mail.json.disabled`.
+  - **Not done yet:** Approve / Decline buttons in the web chat (the web shows the request as a system line; use the admin page); owner transfer; a Bliss-chat broadcast to everyone; checking the Bliss chat and the three pages on the phone, which needs the deploy.
+- **N42 (PR #37, merged December 25, 2026): fewer loaders.** Settings, Notifications and Profile open from the saved copy at once and refresh quietly. After the chat list loads and nothing heavy is running, settings, profile and status updates are preloaded. Updates keeps its last list. Progress bars appear only after about 450 ms (`SlowLoader`).
+
 - **N41 (branch `android/n41-smooth`, December 25, 2026): speed and motion.**
   - **R8 is on for release builds** (`native-android/app/proguard-rules.pro`). Libraries are optimised; the app's own classes are kept as written because the offline cache stores them by field name. Measured on the Xiaomi M2101K7AI: cold start 1747 → 720 ms; opening a chat, worst 1% of frames 150 → 36 ms; chat scroll worst 1% 57 → 42 ms; APK 57.6 → 51.5 MB. Checked after the change: login session, encrypted send, a voice call ringing and ending, Updates, Calls, Settings, stickers.
   - **Page transitions** (`Motion.kt`): going into a chat, Settings, Profile or Backup slides the page in from the right; Back slides it away while the previous page eases back in. The three bottom tabs cross-fade.
