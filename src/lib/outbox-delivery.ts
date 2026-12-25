@@ -20,6 +20,7 @@ function failedNotice(response: Response) {
     case "DEVICE_REVIEW": return "Recipient devices need review";
     case "INVALID_REPLY": return "The replied-to message is no longer available";
     case "BLOCKED": return "This conversation is blocked";
+    case "READ_ONLY_CHAT": return "Only Bliss can send messages.";
     case "CHAT_NOT_FOUND": return "Conversation is unavailable";
     case "OUTBOX_DISABLED": return "Offline sending is disabled on the server";
     case "OUTBOX_ID_CONFLICT": return "Send identity conflict — cancel this queue item";

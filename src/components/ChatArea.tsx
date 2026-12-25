@@ -45,9 +45,11 @@ import { ContactInfo } from "./ContactInfo";
 import { MessageInfo } from "./MessageInfo";
 import { ShareContactDialog, ShareLocationDialog } from "./ShareCards";
 import { MapPin, UserRound } from "lucide-react";
+import { isReadOnlyChat, READ_ONLY_CHAT_MESSAGE } from "@/lib/bliss-notes";
+import { useRecoverySetup } from "./RecoveryReminder";
 
 /** Shown instead of the message box in the Bliss system chat, like WhatsApp's official accounts. */
-export const OFFICIAL_CHAT_NOTE = "Only Bliss can send messages.";
+export const OFFICIAL_CHAT_NOTE = READ_ONLY_CHAT_MESSAGE;
 import type { Card } from "@/lib/cards";
 
 interface ChatAreaProps {
@@ -221,7 +223,24 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   // authorized history, bounded older-message lookup and scoped DOM root.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reminderJump, historyLoad.pending, historyLoad.failed, historyLoad.hasSnapshot]);
-  const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
+  const handleReplyMessage = (id: string) => {
+    if (selectedChat?.official) { toast({ title: READ_ONLY_CHAT_MESSAGE }); return; }
+    onDraftChange({ replyId: id });
+  };
+  const openRecoverySetup = useRecoverySetup(onPanelChange);
+  // The owner's Approve / Decline on an account request in the Bliss chat.
+  const decideRequest = async (userId: string, approve: boolean) => {
+    const r = await fetch("/platform/requests/" + encodeURIComponent(userId), { method: "POST", data: { approve } });
+    if (r.status === 200) toast({ title: approve ? "Account approved" : "Account declined" });
+    else toast({
+      title: r.status === 404 ? "This request was already decided" : "Couldn't save your decision",
+      description: r.status === 404 ? undefined : r.status === 403 ? "Only the owner of this Bliss server can approve accounts." : "Please try again.",
+      variant: r.status === 404 ? undefined : "destructive",
+    });
+    // The server rewrites the note with the verdict; show it.
+    if (r.status === 200 || r.status === 404) onRetryHistory();
+    return r.status === 200;
+  };
   const handleSwipeReply = (id: string) => {
     const target = find(id);
     if (!target || target.deleted || target.system || target.e2eeError || target.attachment?.viewOnce ||
@@ -268,7 +287,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/reaction", { method: "PUT", data: { emoji } });
       if (r.status !== 200 && reacting.current[id] === attempt) {
         onPatchMessage?.(id, { reactions: before });
-        toast({ title: "Reaction not sent", variant: "destructive" });
+        toast({ title: isReadOnlyChat(r.status, r.data) ? READ_ONLY_CHAT_MESSAGE : "Reaction not sent", variant: "destructive" });
       } else if (r.status === 200 && reacting.current[id] === attempt && typeof r.data?.emoji === "string" && r.data.emoji !== emoji) {
         // Sticker reactions come back under their shared key.
         onPatchMessage?.(id, { reactions: applyReaction(before, r.data.emoji) });
@@ -377,7 +396,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         return {data: file, name: att.name, mime: att.mime, kind: att.kind, caption, forwarded: true, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
       }, { requireEncrypted: chats.find(c => c.id === chatId)?.encrypted }, () => fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: att.name}), {method: "POST", data: source,timeout:180000, headers: {"Content-Type": "application/octet-stream", ...plainCaptionHeaders(caption)}}));
       finish?.(result);
-      if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return false; }
+      if (result.status !== 201) { toast({title: isReadOnlyChat(result.status, result.data) ? READ_ONLY_CHAT_MESSAGE : "Attachment forwarding failed", variant: "destructive"}); return false; }
       return true;
   };
   const forwardTo = async (chatId: string) => {
@@ -471,6 +490,9 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       {download && !previewId && <DownloadProgressRow download={download} onCancel={cancelDownload} />}
       <MessagesArea selection={selection} toggle={toggle}
         encrypted={!!selectedChat.encrypted} self={selectedChat.self}
+        official={!!selectedChat.official}
+        onDecideRequest={preview ? undefined : decideRequest}
+        onRecoverySetup={preview ? undefined : () => void openRecoverySetup()}
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
         onAuthor={preview || selectedChat.self ? undefined : userId => setContact({ userId })}
         onLoadEarlier={onLoadEarlier}
@@ -484,7 +506,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         chatId={preview ? undefined : selectedChat?.id}
         onCopyMessage={handleCopyMessage}
         onReplyMessage={handleReplyMessage}
-        onSwipeReply={busy || selectedChat.blocked ? undefined : handleSwipeReply}
+        onSwipeReply={busy || selectedChat.blocked || selectedChat.official ? undefined : handleSwipeReply}
         onForwardMessage={handleForwardMessage}
         onPinMessage={handlePinMessage}
         onShareMessage={handleShareMessage}
@@ -493,9 +515,9 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         onReportMessage={handleReportMessage}
         onMessageInfo={handleMessageInfo}
         onDownloadMessage={handleDownloadMessage}
-        onReactMessage={(id, emoji) => void handleReact(id, emoji)}
+        onReactMessage={selectedChat.official ? undefined : (id, emoji) => void handleReact(id, emoji)}
         favouriteReaction={selectedChat.group ? undefined : quickReaction.emoji}
-        onQuickReact={quickReaction.enabled && !selectedChat.group && !selectedChat.blocked && !busy && !selection ? handleQuickReact : undefined}
+        onQuickReact={quickReaction.enabled && !selectedChat.group && !selectedChat.blocked && !selectedChat.official && !busy && !selection ? handleQuickReact : undefined}
         onSaveSticker={preview ? undefined : id => void handleSaveSticker(id)}
         onPreviewMessage={preview ? undefined : id => {previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;setPreviewId(id);}}
       />
@@ -578,7 +600,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           onReport={id => { setPreviewId(null); handleReportMessage(id); }} onInfo={handleMessageInfo} onDownload={id => void handleDownloadMessage(id)}
           onCopy={handleCopyMessage} onShare={handleShareMessage} />} />}
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
-      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.length === 1 ? find(forward[0])?.text || find(forward[0])?.attachment?.name : forward?.length + " messages"}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => !c.blocked && c.id !== selectedChat.id && (c.name.toLowerCase().includes(forwardSearch.toLowerCase()) || (c.self && "message yourself you".includes(forwardSearch.toLowerCase())))).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium"><span className="truncate">{c.name}</span>{c.self && <SelfChatBadge />}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
+      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.length === 1 ? find(forward[0])?.text || find(forward[0])?.attachment?.name : forward?.length + " messages"}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => !c.blocked && !c.official && c.id !== selectedChat.id && (c.name.toLowerCase().includes(forwardSearch.toLowerCase()) || (c.self && "message yourself you".includes(forwardSearch.toLowerCase())))).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium"><span className="truncate">{c.name}</span>{c.self && <SelfChatBadge />}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
   );
 }
