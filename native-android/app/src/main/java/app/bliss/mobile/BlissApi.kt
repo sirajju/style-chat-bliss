@@ -362,7 +362,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return List(ids.length()) { ids.getString(it) }.filter { it.matches(Regex("[a-f0-9]{32}")) }
     }
 
-    /** Saves a PNG (64–512 px a side) to your sticker library and returns its id; the same picture returns the existing id. */
+    /** Saves a PNG or animated WebP (64–512 px a side) to your sticker library and returns its id; the same picture returns the existing id. */
     internal fun addSticker(png: ByteArray): String {
         require(png.size in 1..(1 shl 20))
         val url = origin.newBuilder().addPathSegments("api/stickers").build()

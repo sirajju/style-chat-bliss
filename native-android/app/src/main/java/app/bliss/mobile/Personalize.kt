@@ -298,8 +298,14 @@ internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
 @OptIn(ExperimentalFoundationApi::class)
 internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hold: (() -> Unit)? = null, choose: (() -> Unit)?) {
     var bitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
+    var moving by remember(key) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
     LaunchedEffect(key) {
-        bitmap = withContext(Dispatchers.IO) { runCatching { scaledPhoto(fetch(), 180) }.getOrNull() }
+        withContext(Dispatchers.IO) {
+            val bytes = runCatching { fetch() }.getOrNull() ?: return@withContext
+            // Animated WebP stickers play (Android 9+); everything else is a small still.
+            moving = animatedStickerDrawable(bytes, 180)
+            if (moving == null) bitmap = runCatching { scaledPhoto(bytes, 180) }.getOrNull()
+        }
     }
     Box(Modifier.aspectRatio(1f).then(when {
         choose == null -> Modifier
@@ -307,7 +313,9 @@ internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hol
         else -> Modifier.combinedClickable(onClickLabel = label, onLongClickLabel = "Remove", onLongClick = hold, onClick = choose)
     }), contentAlignment = Alignment.Center) {
         val value = bitmap
-        if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
+        val animation = moving
+        if (animation != null) AnimatedStickerView(animation, label, Modifier.fillMaxSize().padding(3.dp))
+        else if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
         else Text(label, maxLines = 2, style = MaterialTheme.typography.labelSmall)
     }
 }
@@ -376,6 +384,12 @@ internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(6 * 1024 *
 
 private val previewSlots = Semaphore(2)
 
+/** Remembers whether a sticker message is animated: its bytes go to the small GIF cache, still ones to a set. */
+private fun noteSticker(model: BlissModel, id: String, plain: ByteArray) {
+    if (android.os.Build.VERSION.SDK_INT < 28) return
+    if (animatedWebpSize(plain) != null) model.gifCache.put("sticker:$id", plain.copyOf()) else model.stillStickers += id
+}
+
 internal fun Entry.autoPreview(enabled: Boolean): Boolean {
     val file = media ?: return false
     return category in listOf("Photos", "Videos") && (file.kind == "sticker" || enabled)
@@ -409,6 +423,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                 runCatching {
                     val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
+                        if (sticker) noteSticker(model, entry.id, plain)
                         if (file.image) scaledPhoto(plain, 384)
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
                         else {
@@ -437,6 +452,19 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             }
         }?.also { model.gifCache.put(entry.id, it) }
     }
+    // Animated WebP stickers play on Android 9+ (the still frame stays on older phones).
+    var moving by remember(chat.id, entry.id) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
+    if (sticker && bitmap != null && android.os.Build.VERSION.SDK_INT >= 28) LaunchedEffect(chat.id, entry.id) {
+        if (moving != null || entry.id in model.stillStickers) return@LaunchedEffect
+        val key = "sticker:${entry.id}"
+        moving = withContext(Dispatchers.IO) {
+            if (model.gifCache.get(key) == null) {
+                previewSlots.withPermit { runCatching { model.mediaBytes(model.callApi(), chat, entry) }.getOrNull() }
+                    ?.let { plain -> try { noteSticker(model, entry.id, plain) } finally { plain.fill(0) } }
+            }
+            model.gifCache.get(key)?.let { animatedStickerDrawable(it, 384) }
+        }
+    }
     val width = if (sticker) 132.dp else 220.dp
     val ratio = when {
         sticker -> 1f
@@ -458,7 +486,9 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
     Box(frame.then(gesture)) {
-        Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
+        val animation = moving
+        if (animation != null) AnimatedStickerView(animation, "Sticker", Modifier.fillMaxSize())
+        else Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
         loop?.let { GifLoop(it, Modifier.fillMaxSize()) }
         if (gif && loop == null) Text("GIF", Modifier.align(Alignment.Center)

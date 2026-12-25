@@ -2,6 +2,7 @@
 // character, kept as SVG and turned into a 512 px PNG when sent.
 
 import { API_BASE } from "./api-base.ts";
+import { STICKER_MAX_BYTES, isUploadableAnimatedWebp } from "./webp.ts";
 export const stickerUrl = (id: string) => `${API_BASE}/stickers/${encodeURIComponent(id)}`;
 
 const BODY = "M100 26c43 0 74 30 74 72 0 45-31 78-74 78S26 143 26 98s31-72 74-72z";
@@ -73,6 +74,19 @@ export const svgDataUrl = (svg: string) => "data:image/svg+xml;charset=utf-8," +
 export async function builtinStickerPng(svg: string): Promise<Blob> {
   const img = await loadImage(svgDataUrl(svg));
   return canvasPng((ctx, size) => ctx.drawImage(img, 0, 0, size, size));
+}
+
+/**
+ * A picked or imported file ready to upload as a sticker. Animated WebP
+ * stickers within the size limits are kept as they are so they stay animated;
+ * everything else becomes a PNG.
+ */
+export async function stickerUpload(file: File): Promise<{ blob: Blob; type: "image/webp" | "image/png" }> {
+  if (file.size <= STICKER_MAX_BYTES) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (isUploadableAnimatedWebp(bytes)) return { blob: new Blob([bytes], { type: "image/webp" }), type: "image/webp" };
+  }
+  return { blob: await pictureToSticker(file), type: "image/png" };
 }
 
 /** Any picture as a sticker: fitted into 512 px with a transparent margin. */
