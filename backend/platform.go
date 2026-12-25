@@ -241,12 +241,12 @@ func (s *server) systemNote(ctx context.Context, uid, body, kind string) error {
 	return nil
 }
 
-func (s *server) mailLater(to, subject, text string) {
+func (s *server) mailLater(to string, m mailContent) {
 	c := mailSettings()
 	if c.Host == "" || c.Host == "invalid" || to == "" {
 		return
 	}
-	go func() { _ = c.message(to, subject, text) }()
+	go func() { _ = c.message(to, m) }()
 }
 
 // admitRegistration decides what a brand-new account is: the first one owns the
@@ -266,7 +266,7 @@ func (s *server) admitRegistration(ctx context.Context, id, name, email string) 
 	_ = s.systemNote(ctx, owner, "New account request\n"+name+" · "+email, "approval:"+id)
 	var ownerEmail string
 	_ = s.db.QueryRowContext(ctx, "SELECT email FROM users WHERE id=?", owner).Scan(&ownerEmail)
-	s.mailLater(ownerEmail, "Bliss: new account request", name+" ("+email+") asked to join your Bliss server.\r\nApprove or decline in the Bliss chat inside the app, or on the admin page.")
+	s.mailLater(ownerEmail, requestMail(name, email))
 	return true, nil
 }
 
@@ -286,7 +286,7 @@ func (s *server) decideRequest(ctx context.Context, target string, approve bool)
 		}
 		_ = s.systemNote(ctx, target, "Welcome to Bliss\nYour account was approved. Messages and calls here are end-to-end encrypted.", "notice")
 		_ = s.systemNote(ctx, target, recoveryTip, "recovery-tip")
-		s.mailLater(email, "Bliss: your account is approved", "Hi "+name+",\r\nYour Bliss account was approved. You can sign in now.")
+		s.mailLater(email, approvedMail(name))
 	} else {
 		if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=?", target); err != nil {
 			return err
@@ -297,7 +297,7 @@ func (s *server) decideRequest(ctx context.Context, target string, approve bool)
 				return err
 			}
 		}
-		s.mailLater(email, "Bliss: your account request", "Hi "+name+",\r\nYour request to join this Bliss server was declined.")
+		s.mailLater(email, declinedMail(name))
 	}
 	_, _ = s.db.ExecContext(ctx, "UPDATE messages SET body=body||char(10)||?,system=? WHERE system=?", verdict, "approval-done:"+target, "approval:"+target)
 	if owner, _ := s.platformState(ctx); owner != "" {
