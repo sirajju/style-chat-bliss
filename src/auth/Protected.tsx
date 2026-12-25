@@ -4,6 +4,7 @@ import { useAxios } from "@/hooks/use-axios";
 import { API } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
+import { clearAllStickerUsage } from "@/lib/sticker-usage";
 import { createContext, useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -33,7 +34,7 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       const gate=accountGate(response.status,response.data);
       if(gate)rememberGate(gate);
       const next:SessionState=response.status===200?"authenticated":response.status===401?"anonymous":gate?"banned":maintenanceFrom(response.status,response.data)?"maintenance":"unavailable";
-      if (next === "anonymous" || next === "banned") { clearAccountDrafts(); void clearNativePush(); void clearNativeShares(); }
+      if (next === "anonymous" || next === "banned") { clearAccountDrafts(); clearAllStickerUsage(); void clearNativePush(); void clearNativeShares(); }
       const accountId = next === "authenticated" ? response.data?.id : undefined;
       if (next === "authenticated" && !accountId) {
         setResult({ path, state: "unavailable" });
@@ -42,7 +43,7 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       setResult({ path, state: next, accountId });
       if (next === "authenticated" && accountId) void reconcileNativePush(String(accountId), fetch);
     };
-    const expired=()=>{clearAccountDrafts();void clearNativePush(); void clearNativeShares();sequence++;setResult({path,state:"anonymous"});};
+    const expired=()=>{clearAccountDrafts(); clearAllStickerUsage();void clearNativePush(); void clearNativeShares();sequence++;setResult({path,state:"anonymous"});};
     const visible=()=>{if(!document.hidden && !isPublic)void check();};
     window.addEventListener("bliss:session-expired",expired);
     document.addEventListener("visibilitychange",visible);
