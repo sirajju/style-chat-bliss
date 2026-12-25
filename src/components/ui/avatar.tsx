@@ -1,5 +1,6 @@
 import * as React from "react"
 import { API_BASE } from "@/lib/api-base";
+import { withAccount } from "@/lib/accounts";
 import * as AvatarPrimitive from "@radix-ui/react-avatar"
 
 import { UserRound } from "lucide-react"
@@ -28,7 +29,7 @@ const AvatarImage = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof AvatarPrimitive.Image>
 >(({ className, src, ...props }, ref) => (
   <AvatarPrimitive.Image
-    src={src?.startsWith("/profile/photos/") || src?.startsWith("/group-photos/") ? api + src : src === "/placeholder.svg" ? undefined : src || undefined}
+    src={src?.startsWith("/profile/photos/") || src?.startsWith("/group-photos/") ? withAccount(api + src) : src === "/placeholder.svg" ? undefined : src || undefined}
     ref={ref}
     className={cn("aspect-square h-full w-full object-cover", className)}
     {...props}

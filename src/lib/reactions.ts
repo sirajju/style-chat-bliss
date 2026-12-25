@@ -35,4 +35,5 @@ export const myReaction = (reactions?: Reaction[]) => reactions?.find(r => r.min
 export const STICKER_REACTION = "sticker:";
 export const isStickerReaction = (emoji: string) => emoji.startsWith(STICKER_REACTION);
 import { API_BASE } from "./api-base.ts";
-export const reactionStickerUrl = (emoji: string) => `${API_BASE}/reaction-stickers/${encodeURIComponent(emoji.slice(STICKER_REACTION.length))}`;
+import { withAccount } from "./accounts.ts";
+export const reactionStickerUrl = (emoji: string) => withAccount(`${API_BASE}/reaction-stickers/${encodeURIComponent(emoji.slice(STICKER_REACTION.length))}`);

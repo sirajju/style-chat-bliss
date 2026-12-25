@@ -3,7 +3,7 @@ export const MAX_ATTACHMENT_BATCH = 30;
 export const MAX_CAPTION_BYTES = 2048;
 
 export type AttachmentOutcome = "sent" | "failed" | "uncertain";
-export type AttachmentOptions = { viewOnce?: boolean; caption?: string };
+export type AttachmentOptions = { viewOnce?: boolean; caption?: string; /** Photo upload quality for this send (N58). */ hd?: boolean };
 
 export const isVisualFile = (file: Pick<File, "type">) => /^(image|video)\//i.test(file.type);
 export const validAttachment = (file: Pick<File, "size">) => file.size > 0 && file.size <= MAX_ATTACHMENT_BYTES;

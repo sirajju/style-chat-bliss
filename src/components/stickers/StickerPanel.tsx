@@ -36,6 +36,7 @@ import {
 } from "@/lib/sticker-packs";
 
 import { API_BASE } from "@/lib/api-base";
+import { withAccount } from "@/lib/accounts";
 
 async function imageSize(blob: Blob): Promise<{ width?: number; height?: number }> {
   try {
@@ -709,9 +710,9 @@ function GifTab({ signedIn, onPick }: { signedIn: boolean; onPick: (pick: Sticke
         {!failed && !loading && items.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No GIFs found.</p>}
         <div className="columns-2 gap-1.5">
           {items.map(g => (
-            <button key={g.id} type="button" onClick={() => onPick({ kind: "gif", id: g.id, title: g.title, url: API_BASE + g.preview, width: g.width, height: g.height })} aria-label={g.title ? `Send GIF: ${g.title}` : "Send GIF"}
+            <button key={g.id} type="button" onClick={() => onPick({ kind: "gif", id: g.id, title: g.title, url: withAccount(API_BASE + g.preview), width: g.width, height: g.height })} aria-label={g.title ? `Send GIF: ${g.title}` : "Send GIF"}
               className="mb-1.5 block w-full overflow-hidden rounded-lg bg-muted focus-visible:outline focus-visible:outline-2" style={g.width && g.height ? { aspectRatio: `${g.width} / ${g.height}` } : undefined}>
-              <img src={API_BASE + g.preview} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <img src={withAccount(API_BASE + g.preview)} alt="" loading="lazy" className="h-full w-full object-cover" />
             </button>
           ))}
         </div>

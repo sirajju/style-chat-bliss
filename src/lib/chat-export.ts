@@ -3,7 +3,7 @@ import axios from "axios";
 import { API_BASE } from "./api-base";
 import { e2ee } from "./e2ee-client";
 import { decryptedMedia } from "./e2ee-files";
-import { mapsUrl, type Card } from "./cards";
+import { cardLabel, eventWhen, mapsUrl, type Card } from "./cards";
 import { makeZip, type ZipEntry } from "./zip";
 import type { Message } from "@/pages/Index";
 
@@ -57,9 +57,10 @@ export async function fetchHistory(chat: ExportTarget, opts: Pick<ExportOptions,
 }
 
 function cardText(c: Card): string {
-  return c.type === "location"
-    ? `📍 ${c.label ? c.label + " " : ""}(${c.lat}, ${c.lng}) ${mapsUrl(c)}`
-    : `👤 ${[c.name, c.phone, c.email].filter(Boolean).join(", ")}`;
+  if (c.type === "location") return `📍 ${c.label ? c.label + " " : ""}(${c.lat}, ${c.lng}) ${mapsUrl(c)}`;
+  if (c.type === "contact") return `👤 ${[c.name, c.phone, c.email].filter(Boolean).join(", ")}`;
+  if (c.type === "event") return `📅 ${[c.title, eventWhen(c), c.place].filter(Boolean).join(", ")}`;
+  return cardLabel(c);
 }
 
 async function mediaBytes(chatId: string, m: Raw): Promise<Uint8Array | null> {

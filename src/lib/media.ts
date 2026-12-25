@@ -4,10 +4,11 @@ export type Attachment = NonNullable<Message["attachment"]>;
 export type MediaKind = "image" | "video" | "audio" | "document";
 
 import { API_BASE } from "./api-base.ts";
+import { withAccount } from "./accounts.ts";
 
 /** URL of an attachment for inline display (cookie-authenticated, same origin). */
 export function mediaUrl(chatId: string, messageId: string, thumb = false) {
-  return `${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/media${thumb ? "?thumb=1" : ""}`;
+  return withAccount(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/media${thumb ? "?thumb=1" : ""}`);
 }
 
 /** How an attachment renders. The server decides what may be shown inline. */

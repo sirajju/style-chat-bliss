@@ -14,9 +14,17 @@ import { chunkedVideoEnabled } from "@/lib/video-chunks";
 import { formatSize } from "@/lib/media";
 import { nativeMediaAvailable, pickNativeMedia } from "@/lib/android-media-picker";
 import { StatusMediaViewer } from "./StatusMediaViewer";
+import { StatusReplyBar, type StatusTarget } from "./StatusReplyBar";
+import { useToast } from "@/hooks/use-toast";
+import { OPEN_STATUS, statusId } from "@/lib/cards";
 
 type Update = { author: string; name: string; chat: string; envelope: Envelope; created: number; own: boolean; media?: string };
 type OpenUpdate = Update & { content: StatusContent | null };
+const replyTarget = (item: OpenUpdate): StatusTarget | undefined => item.own || !item.content ? undefined : {
+  chat: item.chat, owner: item.author, created: item.created,
+  kind: item.content.media ? (item.content.media.mime.startsWith("video/") ? "video" : "image") : "text",
+  preview: item.content.text,
+};
 const phaseLabel = (stage: StatusStage) => stage.phase === "preparing" ? "Encrypting media…" :
   stage.phase === "uploading" ? `Uploading ${stage.percent ?? 0}%` :
   stage.phase === "sharing" ? "Encrypting for selected contacts…" : "Saving status…";
@@ -62,6 +70,31 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
   const mounted = useRef(true);
   const nativeMedia = nativeMediaAvailable();
   const { fetch } = useAxios();
+  const { toast } = useToast();
+  const [focus, setFocus] = useState<string | null>(null);
+  // A status quote in a chat asks to open its status, if it still exists.
+  useEffect(() => {
+    const show = async (e: Event) => {
+      const detail = (e as CustomEvent<{ status: string; handled?: boolean }>).detail;
+      if (!detail || detail.handled) return;
+      detail.handled = true;
+      const r = await fetch("/updates");
+      const items = r.status === 200 && Array.isArray(r.data) ? (r.data as Update[]).filter(item => activeStatus(item, Date.now() / 1000)) : null;
+      if (!items) { toast({ title: "Couldn't load status updates", variant: "destructive" }); return; }
+      if (!items.some(item => statusId(item.author, item.created) === detail.status)) { toast({ title: "This status is no longer available" }); return; }
+      setFocus(detail.status);
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_STATUS, show);
+    return () => window.removeEventListener(OPEN_STATUS, show);
+  }, [fetch, toast]);
+  useEffect(() => {
+    if (!focus || !open || loadState !== "ready") return;
+    const el = document.querySelector<HTMLElement>(`[data-status-id="${CSS.escape(focus)}"]`);
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.focus({ preventScroll: true });
+    setFocus(null);
+  }, [focus, open, loadState, list]);
   const contacts = chats.filter(c => !c.group && !c.self && !c.blocked);
   const busy = stage !== null || picking;
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; mutation.current?.abort(); picker.current?.abort(); }; }, []);
@@ -246,15 +279,16 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
           {loadState === "error" && <div role="alert" className="flex items-center gap-2 text-sm text-muted-foreground">Could not load status updates.
             <Button size="sm" variant="outline" onClick={() => { setLoadState("loading"); setRevision(v => v + 1); }}>Retry</Button></div>}
           {loadState === "ready" && !list.length && <p className="text-sm text-muted-foreground">No active updates.</p>}
-          {list.map(item => <article key={`${item.author}:${item.envelope?.sig}:${item.media ?? ""}`} className="space-y-2 rounded-xl border border-border p-3 break-words">
+          {list.map(item => <article key={`${item.author}:${item.envelope?.sig}:${item.media ?? ""}`} data-status-id={statusId(item.author, item.created)} tabIndex={-1} className="space-y-2 rounded-xl border border-border p-3 break-words outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <strong className="block text-sm">{item.own ? "My status" : item.name}</strong>
             {!item.content ? <p className="text-sm text-muted-foreground">This device can't decrypt this update.</p> : item.content.media ?
-              <StatusMediaViewer name={item.own ? "My status" : item.name} created={item.created} media={item.content.media} caption={item.content.text} /> :
+              <StatusMediaViewer name={item.own ? "My status" : item.name} created={item.created} media={item.content.media} caption={item.content.text} replyTarget={replyTarget(item)} /> :
               <p className="whitespace-pre-wrap rounded-lg px-4 py-6 text-center text-lg text-white"
                 style={{ background: STATUS_PAPERS[item.content.paper ?? 0], fontFamily: STATUS_FONTS[item.content.font ?? 0], fontWeight: item.content.font === 4 ? 900 : undefined }}>
                 <PackedEmojiText text={item.content.text} /></p>}
             <span className="block text-xs text-muted-foreground">Expires {new Date((item.created + 86400) * 1000).toLocaleString()}</span>
             {item.own && <Button size="sm" variant="outline" className="bliss-danger-row" disabled={busy} onClick={() => void update(true)}>Delete status</Button>}
+            {replyTarget(item) && <StatusReplyBar target={replyTarget(item)!} />}
           </article>)}
         </section>
       </DialogContent>
