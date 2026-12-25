@@ -279,7 +279,7 @@ private fun Access(s: Screen, model: BlissModel) {
                 androidx.compose.material3.OutlinedButton({ activity?.let(model::passkeySignIn) },
                     Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), enabled = !s.busy && activity != null,
                     shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
-                    Glyph(R.drawable.ic_key, size = 18, color = MaterialTheme.colorScheme.onBackground)
+                    Glyph(R.drawable.ic_keyround, size = 18, color = MaterialTheme.colorScheme.onBackground)
                     Text("Sign in with a passkey", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onBackground, style = webType.labelLarge)
                 }
             }

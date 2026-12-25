@@ -19,7 +19,7 @@ function path([type, p]) {
     default: throw Error(type);
   }
 }
-for (const name of "Star StarOff Settings Bell Search X ArrowLeftRight Archive EllipsisVertical Plus ShieldCheck Phone Video Smile Paperclip Mic Send Eye EyeOff Lock Server ArrowLeft Mail NotebookPen Users MessageSquarePlus SearchX Pin BellOff RefreshCw Pencil User Info MapPin CheckCheck Check FileArchive Palette LogOut Shield AlignLeft ChevronDown ChevronRight Camera ArrowRight CircleDashed Sparkles PhoneOff MicOff SwitchCamera Volume2 PinOff ArchiveRestore MailOpen MailCheck Image FileText ArrowDown Forward Trash2 Flag UserRound Sticker Copy Timer Ban Link2 VolumeX SmilePlus ImagePlus Download Upload HardDrive WifiOff Clock SquareCheck CalendarClock Reply Share2 ArrowUpRight ArrowDownLeft ChevronUp Headphones Pause".split(" ")) {
+for (const name of "KeyRound Star StarOff Settings Bell Search X ArrowLeftRight Archive EllipsisVertical Plus ShieldCheck Phone Video Smile Paperclip Mic Send Eye EyeOff Lock Server ArrowLeft Mail NotebookPen Users MessageSquarePlus SearchX Pin BellOff RefreshCw Pencil User Info MapPin CheckCheck Check FileArchive Palette LogOut Shield AlignLeft ChevronDown ChevronRight Camera ArrowRight CircleDashed Sparkles PhoneOff MicOff SwitchCamera Volume2 PinOff ArchiveRestore MailOpen MailCheck Image FileText ArrowDown Forward Trash2 Flag UserRound Sticker Copy Timer Ban Link2 VolumeX SmilePlus ImagePlus Download Upload HardDrive WifiOff Clock SquareCheck CalendarClock Reply Share2 ArrowUpRight ArrowDownLeft ChevronUp Headphones Pause".split(" ")) {
   const nodes = icons[name].render({}).props.iconNode;
   // Each SVG child has its own origin, including paths that start with a relative move.
   const paths = nodes.map(path).map(d => {
