@@ -168,6 +168,19 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return null
     }
 
+    /** Passkeys: the server's WebAuthn options, then the phone's signed answer. */
+    internal fun passkeyOptions(login: Boolean): Pair<String, JSONObject> {
+        val body = JSONObject(request("auth/passkey/${if (login) "login" else "register"}/options", JSONObject()))
+        return body.getString("challengeId") to body.getJSONObject("publicKey")
+    }
+    internal fun passkeySignIn(challengeId: String, answer: JSONObject) {
+        request("auth/passkey/login/verify", answer.put("challengeId", challengeId), expected = 200)
+        if (!hasSession()) throw IOException()
+    }
+    internal fun passkeySave(challengeId: String, answer: JSONObject) {
+        request("auth/passkey/register/verify", answer.put("challengeId", challengeId).put("label", "Bliss on ${android.os.Build.MODEL}".take(60)), expected = 201)
+    }
+
     /** The owner approves or declines an account request from the Bliss chat. */
     internal fun decideRequest(user: String, approve: Boolean) {
         require(user.matches(Regex("[A-Za-z0-9_-]{1,80}")))

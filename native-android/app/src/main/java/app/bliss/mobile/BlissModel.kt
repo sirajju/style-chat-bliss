@@ -655,6 +655,47 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Sign in with a passkey saved on this phone or in its password manager. */
+    fun passkeySignIn(activity: android.app.Activity) {
+        val current = state.value
+        val service = api ?: return
+        if (current.busy) return
+        state.value = current.copy(busy = true, notice = null)
+        viewModelScope.launch {
+            state.value = try {
+                val (id, options) = withContext(Dispatchers.IO) { service.passkeyOptions(login = true) }
+                val answer = Passkeys.signIn(activity, options)
+                withContext(Dispatchers.IO) {
+                    service.passkeySignIn(id, answer)
+                    try { signedIn(service) } catch (e: Exception) {
+                        if (e is ApiFailure && e.status == 401) throw e
+                        Screen(Page.Chats, current.server, notice = "Signed in. Refresh to load conversations.")
+                    }
+                }
+            } catch (_: PasskeyCancelled) { state.value.copy(busy = false) }
+            catch (_: NoPasskey) { state.value.copy(busy = false, notice = "No Bliss passkey on this phone yet. Sign in with your password, then add one in Settings → Account.") }
+            catch (e: ApiFailure) { state.value.copy(busy = false, notice = if (e.reason == "PASSKEY_NOT_CONFIGURED") "Passkeys aren't set up on this server." else "That passkey didn't work. Sign in with your password.") }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state.value.copy(busy = false, notice = "Couldn't use a passkey: ${e.message ?: "try again"}") }
+        }
+    }
+
+    /** Save a passkey for this account; the answer is shown in Settings → Account. */
+    val passkeyNote = MutableStateFlow<String?>(null)
+    fun createPasskey(activity: android.app.Activity) {
+        val service = api ?: return
+        passkeyNote.value = "Opening your password manager…"
+        viewModelScope.launch {
+            passkeyNote.value = try {
+                val (id, options) = withContext(Dispatchers.IO) { service.passkeyOptions(login = false) }
+                val answer = Passkeys.create(activity, options)
+                withContext(Dispatchers.IO) { service.passkeySave(id, answer) }
+                "Passkey saved. Next time, tap \"Sign in with a passkey\"."
+            } catch (_: PasskeyCancelled) { null }
+            catch (e: ApiFailure) { if (e.reason == "PASSKEY_LIMIT_REACHED") "You already have the most passkeys allowed. Remove one on the web first." else "Couldn't save the passkey." }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; "Couldn't save the passkey: ${e.message ?: "try again"}" }
+        }
+    }
+
     private val themeChoice = MutableStateFlow(ThemeMode.entries.find {
         it.name == prefs.getString("theme", null)
     } ?: ThemeMode.System)
