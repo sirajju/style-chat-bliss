@@ -54,9 +54,11 @@ class N58Test {
         assertEquals("bob:1767182400", row.statusId())
         assertTrue(MessageCard.Status(row.statusId(), "bob", "text").matches(row))
         assertFalse(MessageCard.Status(row.statusId(), "eve", "text").matches(row))
+        // Always owner and time, like the web, even if a server id appears later.
         val withId = StatusRow("bob", "Bob", "chat", 5, false, JSONObject().put("sig", "a"), null, "abc123")
-        assertEquals("abc123", withId.statusId())
-        assertTrue(MessageCard.Status("abc123", "bob", "text").matches(withId))
+        assertEquals("bob:5", withId.statusId())
+        assertFalse(MessageCard.Status("abc123", "bob", "text").matches(withId))
+        assertFalse(MessageCard.Status("bob:6", "bob", "text").matches(withId))
         assertEquals("a b", statusPreview("  a\n  b "))
         assertEquals(120, statusPreview("x".repeat(500)).length)
     }
@@ -107,7 +109,13 @@ class N58Test {
         val event = MessageCard.Event("A", 1000, 2000)
         assertFalse(eventEnded(event, 1999))
         assertTrue(eventEnded(event, 2000))
-        assertFalse(eventEnded(MessageCard.Event("B", 1000, allDay = true), 1000 + 86399))
+        assertFalse(eventEnded(MessageCard.Event("C", 1000), 999))
+        assertTrue(eventEnded(MessageCard.Event("C", 1000), 1000)) // timed, no end: ended at the start
+        val day = MessageCard.Event("B", 1767182400 - 43200, allDay = true) // 2025-12-31 00:00 UTC
+        assertFalse(eventEnded(day, 1767225599, utc))
+        assertTrue(eventEnded(day, 1767225600, utc))
+        assertEquals("Sam: Going · 📅 Dinner", rsvpLine("Sam", MessageCard.Rsvp("1", "going"), "Dinner"))
+        assertEquals("Sam: Going", rsvpLine("Sam", MessageCard.Rsvp("1", "going"), null))
     }
 
     @Test fun rsvpRoundTripAndValidation() {
