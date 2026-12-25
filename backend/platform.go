@@ -1,6 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"strconv"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -403,12 +407,51 @@ func androidDownload() map[string]any {
 	if err != nil || info.IsDir() || info.Size() == 0 {
 		return nil
 	}
+	// bliss.apk.version holds "<version name> <version code>", for example "1.0.1 45".
 	version, _ := os.ReadFile(androidApp() + ".version")
-	label := strings.TrimSpace(string(version))
-	if len(label) > 40 {
-		label = label[:40]
+	fields := strings.Fields(string(version))
+	label, code := "", 0
+	if len(fields) > 0 {
+		label = fields[0]
+		if len(label) > 40 {
+			label = label[:40]
+		}
 	}
-	return map[string]any{"path": "/download/bliss.apk", "size": info.Size(), "version": label}
+	if len(fields) > 1 {
+		code, _ = strconv.Atoi(fields[1])
+	}
+	offer := map[string]any{"path": "/download/bliss.apk", "size": info.Size(), "version": label}
+	if sum := apkFingerprint(info); sum != "" && code > 0 {
+		offer["code"], offer["sha256"] = code, sum // the app updates itself only when both are known
+	}
+	return offer
+}
+
+var apkSum struct {
+	sync.Mutex
+	size    int64
+	modTime time.Time
+	sum     string
+}
+
+// apkFingerprint is the SHA-256 of bliss.apk, worked out again only when the file changes.
+func apkFingerprint(info os.FileInfo) string {
+	apkSum.Lock()
+	defer apkSum.Unlock()
+	if apkSum.sum != "" && apkSum.size == info.Size() && apkSum.modTime.Equal(info.ModTime()) {
+		return apkSum.sum
+	}
+	f, err := os.Open(androidApp())
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	apkSum.size, apkSum.modTime, apkSum.sum = info.Size(), info.ModTime(), hex.EncodeToString(h.Sum(nil))
+	return apkSum.sum
 }
 
 // serveAndroidApp sends the app file. It is never cached, so a new build is what people get.
