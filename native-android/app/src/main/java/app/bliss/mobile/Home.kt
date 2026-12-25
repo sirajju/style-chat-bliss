@@ -535,12 +535,8 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         if (BuildConfig.AUTO_UPDATE) {
             val update by AppUpdater.state.collectAsStateWithLifecycle()
             val context = androidx.compose.ui.platform.LocalContext.current
-            val scope = rememberCoroutineScope()
             SettingLink(R.drawable.ic_refreshcw, "App updates", updateDetail(update), update !is UpdateState.Checking && update !is UpdateState.Downloading) {
-                scope.launch {
-                    AppUpdater.resume(context.applicationContext)
-                    AppUpdater.check(context.applicationContext, s.server.ifBlank { BuildConfig.DEFAULT_SERVER }, force = true)
-                }
+                AppUpdater.start(context.applicationContext, s.server.ifBlank { BuildConfig.DEFAULT_SERVER }, force = true, mobileData = true)
             }
         }
         Text("Connected to ${s.server.removePrefix("https://").removeSuffix("/")}", Modifier.fillMaxWidth().padding(24.dp),
