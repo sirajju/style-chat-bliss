@@ -161,8 +161,12 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
                 require(attachment.getLong("size") == info.cipherSize.toLong())
                 Content(payload.optString("t"), info, forwarded = forwarded)
             }
-            payload.has("c") -> Content(payload.optString("t"),
-                recovered = key === recovery, card = MessageCard.parse(payload.getJSONObject("c")), forwarded = forwarded)
+            payload.has("c") -> {
+                // An unknown or malformed card never hides the message: show its text instead.
+                val card = MessageCard.parseOrNull(payload.optJSONObject("c"))
+                val text = payload.optString("t")
+                Content(if (card == null) cardFallbackText(text) else text, recovered = key === recovery, card = card, forwarded = forwarded)
+            }
             else -> Content(payload.getString("t"), recovered = key === recovery, fx = parseFx(payload.optJSONObject("x")), forwarded = forwarded)
         }
     }

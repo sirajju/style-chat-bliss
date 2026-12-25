@@ -1,0 +1,148 @@
+package app.bliss.mobile
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+// N58: pure rules shared by the status replies, text size, events, photo quality and accounts features.
+
+/** The six quick reactions under someone else's status, in the web order. */
+internal val statusReactions = listOf("😂", "😮", "😍", "😢", "👏", "🔥")
+
+/** Status ids are opaque; the server's "id" when it sends one, otherwise author and creation time. */
+internal val statusIdPattern = Regex("[A-Za-z0-9:_-]{1,100}")
+internal fun StatusRow.statusId(): String = id?.takeIf { statusIdPattern.matches(it) } ?: "$author:$created"
+
+/** Whether a status card still points at [row]: the same id, or (for ids from another client) the same owner and time. */
+internal fun MessageCard.Status.matches(row: StatusRow) =
+    row.author == owner && (status == row.statusId() || status == "$owner:${row.created}" || status == row.id)
+
+internal fun statusPreview(text: String) = text.replace(Regex("\\s+"), " ").trim().take(120)
+
+// Settings › Chats › Text size and Chat font. Device settings, not synced.
+internal enum class ChatTextSize(val label: String, val scale: Float) {
+    Small("Small", 0.875f), Default("Default", 1f), Large("Large", 1.15f), ExtraLarge("Extra large", 1.3f)
+}
+internal enum class ChatFont(val label: String) { System("System"), Rounded("Rounded"), Serif("Serif"), Monospace("Monospace") }
+internal data class ChatTextSetting(val size: ChatTextSize = ChatTextSize.Default, val font: ChatFont = ChatFont.System)
+
+/** A font size in sp for message text at this setting: only chat text scales, not the rest of the UI. */
+internal fun chatTextSp(base: Float, size: ChatTextSize) = base * size.scale
+
+internal fun chatTextSetting(size: String?, font: String?) = ChatTextSetting(
+    ChatTextSize.entries.find { it.name == size } ?: ChatTextSize.Default,
+    ChatFont.entries.find { it.name == font } ?: ChatFont.System)
+
+// Settings › Storage and data › Photo upload quality.
+internal enum class PhotoQuality(val label: String, val longest: Int, val jpeg: Int) {
+    Standard("Standard", 1600, 80), HD("HD", 4096, 92)
+}
+
+/** Photos this phone re-encodes before sending. GIFs, stickers and documents are never touched. */
+internal fun recompressible(mime: String, kind: String?, photo: Boolean) =
+    photo && kind == null && mime.lowercase() in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+
+/** The size a photo is sent at: the longest side at most the quality's limit, never upscaled. */
+internal fun photoTarget(width: Int, height: Int, quality: PhotoQuality): Pair<Int, Int> {
+    require(width > 0 && height > 0)
+    val longest = maxOf(width, height)
+    if (longest <= quality.longest) return width to height
+    val scale = quality.longest.toDouble() / longest
+    return maxOf(1, Math.round(width * scale).toInt()) to maxOf(1, Math.round(height * scale).toInt())
+}
+
+/** The power-of-two decode step that keeps at least [target] pixels on the longest side. */
+internal fun decodeStep(longest: Int, target: Int): Int {
+    var step = 1
+    while (longest / (step * 2) >= target) step *= 2
+    return step
+}
+
+// Events with RSVP.
+internal val rsvpAnswers = listOf("going", "maybe", "no")
+internal fun rsvpLabel(answer: String) = when (answer) { "going" -> "Going"; "maybe" -> "Maybe"; else -> "Can't go" }
+
+internal data class RsvpTally(val going: Int = 0, val maybe: Int = 0, val no: Int = 0, val mine: String? = null) {
+    /** "2 going · 1 maybe"; empty when nobody answered. */
+    val summary get() = listOfNotNull("$going going".takeIf { going > 0 }, "$maybe maybe".takeIf { maybe > 0 },
+        "$no can't go".takeIf { no > 0 }).joinToString(" · ")
+}
+
+private fun rsvpPerson(row: Entry) = if (row.own) "\u0000me" else row.authorId.ifBlank { row.author.ifBlank { "\u0000them" } }
+
+/** The latest RSVP per person wins (by time, then message id). Deleted RSVPs do not count. */
+internal fun rsvpTally(entries: List<Entry>, event: String): RsvpTally {
+    val latest = LinkedHashMap<String, String>()
+    entries.filter { !it.deleted && (it.card as? MessageCard.Rsvp)?.event == event }
+        .sortedWith(compareBy<Entry>({ it.timestamp }, { it.id.toLongOrNull() ?: Long.MAX_VALUE }))
+        .forEach { latest[rsvpPerson(it)] = (it.card as MessageCard.Rsvp).answer }
+    val answers = latest.values
+    return RsvpTally(answers.count { it == "going" }, answers.count { it == "maybe" }, answers.count { it == "no" },
+        latest["\u0000me"])
+}
+
+/** All-day events use local midnight of the chosen day, as Unix seconds (UTC). */
+internal fun localMidnight(year: Int, month: Int, day: Int, zone: TimeZone = TimeZone.getDefault()): Long =
+    java.util.Calendar.getInstance(zone).run {
+        clear()
+        set(year, month - 1, day, 0, 0, 0)
+        timeInMillis / 1000
+    }
+
+/** The event's date and time in the viewer's locale. */
+internal fun eventWhen(start: Long, end: Long?, allDay: Boolean, locale: Locale = Locale.getDefault(),
+                       zone: TimeZone = TimeZone.getDefault()): String {
+    val date = DateFormat.getDateInstance(DateFormat.FULL, locale).apply { timeZone = zone }
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = zone }
+    val day = date.format(Date(start * 1000))
+    if (allDay) return "$day · All day"
+    val from = time.format(Date(start * 1000))
+    if (end == null) return "$day · $from"
+    val sameDay = date.format(Date(end * 1000)) == day
+    return if (sameDay) "$day · $from – ${time.format(Date(end * 1000))}"
+        else "$day · $from – ${date.format(Date(end * 1000))} ${time.format(Date(end * 1000))}"
+}
+
+/** An event has ended once its end (or start, or the end of its day when all day) is past. */
+internal fun eventEnded(card: MessageCard.Event, now: Long) = now >= when {
+    card.end != null -> card.end
+    card.allDay -> card.start + 86400
+    else -> card.start + 3600
+}
+
+// Several accounts on one phone (up to five).
+internal const val MAX_ACCOUNTS = 5
+internal data class SavedAccount(val slot: Int, val id: String, val name: String, val email: String = "", val avatar: String = "")
+
+/** Each slot has its own files: slot 0 keeps the original names so an upgrade keeps the signed-in account. */
+internal fun slotSpace(slot: Int): String {
+    require(slot in 0 until MAX_ACCOUNTS)
+    return if (slot == 0) "" else "-a$slot"
+}
+
+internal fun encodeAccounts(list: List<SavedAccount>) = JSONArray(list.map {
+    JSONObject().put("slot", it.slot).put("id", it.id).put("name", it.name).put("email", it.email).put("avatar", it.avatar)
+}).toString()
+
+internal fun decodeAccounts(raw: String?): List<SavedAccount> = runCatching {
+    JSONArray(raw ?: return emptyList()).rows {
+        SavedAccount(it.getInt("slot"), it.getString("id"), it.optString("name"), it.optString("email"), it.optString("avatar"))
+    }.filter { it.slot in 0 until MAX_ACCOUNTS && it.id.isNotBlank() }.distinctBy { it.slot }.distinctBy { it.id }
+}.getOrDefault(emptyList())
+
+/** A slot for "Add account": not signed in and not the one on screen. Null when five are in use. */
+internal fun freeSlot(list: List<SavedAccount>, active: Int): Int? =
+    (0 until MAX_ACCOUNTS).firstOrNull { slot -> slot != active && list.none { it.slot == slot } }
+
+/** Saves [account] in [slot]; the same person in another slot is dropped there (signed in again here). */
+internal fun rememberAccount(list: List<SavedAccount>, account: SavedAccount): Pair<List<SavedAccount>, List<SavedAccount>> {
+    val replaced = list.filter { it.id == account.id && it.slot != account.slot }
+    val kept = list.filterNot { it.slot == account.slot || it.id == account.id }
+    return (kept + account).sortedBy { it.slot } to replaced
+}
+
+/** The text shown when an RSVP is the latest message of a chat. */
+internal fun rsvpPreview(name: String, card: MessageCard.Rsvp) = "$name: ${rsvpLabel(card.answer)}"

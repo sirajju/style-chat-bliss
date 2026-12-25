@@ -219,11 +219,13 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
                         Toast.makeText(context, "No browser available.", Toast.LENGTH_SHORT).show()
                     }
                 }, enabled = enabled, colors = actions) { Text("Open in Maps") }
+                else -> Unit
             }
             TextButton({
                 val value = when (card) {
                     is MessageCard.Contact -> card.name + "\n" + card.details
                     is MessageCard.Place -> card.coordinates
+                    else -> card.title + "\n" + card.details
                 }
                 clipboard.setText(AnnotatedString(value))
                 if (android.os.Build.VERSION.SDK_INT < 33)

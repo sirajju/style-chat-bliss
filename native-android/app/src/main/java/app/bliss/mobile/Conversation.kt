@@ -183,6 +183,7 @@ internal fun History(s: Screen, model: BlissModel) {
     when (cardPicker) {
         "contact" -> ContactPicker(s, model, { cardPicker = "" }, stage)
         "location" -> LocationPicker({ cardPicker = "" }, stage)
+        "event" -> EventPicker({ cardPicker = "" }, stage)
     }
     val camera = rememberCameraAction(chat, model)
     var saving by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
@@ -849,7 +850,11 @@ internal fun History(s: Screen, model: BlissModel) {
                                 save = {
                                     saving = entry.id
                                     save.launch(checkNotNull(entry.media).name)
-                                }, quotedAuthor = quotedAuthor, quotedOwn = quotedEntry?.own == true) {
+                                }, quotedAuthor = quotedAuthor, quotedOwn = quotedEntry?.own == true,
+                                tally = if (entry.card is MessageCard.Event) remember(entries, entry.id) { rsvpTally(entries, entry.id) } else null,
+                                answer = if (entry.card is MessageCard.Event && !chat.group && ready && entry.id.toLongOrNull()?.let { it > 0 } == true)
+                                    { a -> model.rsvp(chat, entry, a) } else null,
+                                openStatus = { model.openStatus(it) }, myId = s.account?.id.orEmpty(), peerName = chat.name) {
                                 // Like WhatsApp: long-press selects the message; while selecting, taps add or remove.
                                 if (!selecting) { if (!entry.system && !entry.deleted || entry.deleted && entry.own) selected = setOf(entry.id) }
                                 else selected = when {
@@ -966,7 +971,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     if (it.contentEquals(arrayOf("image/*", "video/*")))
                                         gallery.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                     else if (it.size > 1) mediaPicker.launch(it) else picker.launch(it)
-                                }) {
+                                }, events = !chat.group) {
                                 attaching = false
                             }
                         }
@@ -1019,7 +1024,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 .onFocusChanged { composerFocused = it.isFocused }
                                 .padding(start = 16.dp, end = if (plain) 72.dp else 16.dp, top = 10.dp, bottom = 10.dp),
                                 enabled = composing && draft.file?.once != true, maxLines = 7,
-                                textStyle = webType.bodyLarge.copy(color = colors.onSurface),
+                                textStyle = chatStyle(webType.bodyLarge).copy(color = colors.onSurface),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
                                 decorationBox = { field ->
                                     if (draft.text.isEmpty()) Text(when {
@@ -1112,7 +1117,9 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedOwn: Boolean = false, toggle: () -> Unit) {
+                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedOwn: Boolean = false,
+                       tally: RsvpTally? = null, answer: ((String) -> Unit)? = null, openStatus: (MessageCard.Status) -> Unit = {},
+                       myId: String = "", peerName: String = "", toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val call = if (entry.system) callEvent(entry.text) else null
     if (call != null) {
@@ -1129,6 +1136,11 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 }
             }
         }
+        return
+    }
+    // N58: an RSVP is a small centred line, not a bubble.
+    (entry.card as? MessageCard.Rsvp)?.takeIf { !entry.deleted }?.let { card ->
+        RsvpLine(if (entry.own) "You" else entry.author.ifBlank { peerName.ifBlank { "They" } }, card, chatTime(entry.timestamp))
         return
     }
     val blissKind = entry.notice
@@ -1196,7 +1208,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                                 if (quotedAuthor != null) Text(quotedAuthor, style = webType.labelMedium, fontWeight = FontWeight.SemiBold,
                                     color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(quoted, maxLines = 2, overflow = TextOverflow.Ellipsis, style = webType.bodySmall,
+                                Text(quoted, maxLines = 2, overflow = TextOverflow.Ellipsis, style = chatStyle(webType.bodySmall),
                                     color = LocalContentColor.current.copy(alpha = .8f))
                             }
                         }
@@ -1212,7 +1224,13 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             entry.status == "delivered" || entry.status == "read" -> " ✓✓"
                             else -> ""
                         }
-                        entry.card?.let { CardBubble(it, !busy && !selected, message, query, matchStyle) }
+                        when (val card = entry.card) {
+                            null -> Unit
+                            is MessageCard.Event -> EventBubble(card, tally, !busy && !selected && !selecting, answer)
+                            is MessageCard.Status -> StatusQuote(card, card.owner == myId, outgoing, !busy && !selecting) { openStatus(card) }
+                            is MessageCard.Rsvp -> Unit
+                            else -> CardBubble(card, !busy && !selected, message, query, matchStyle)
+                        }
                         var overlay = false
                         val voice = entry.media?.let { it.playable && !it.video && !it.image } == true
                         val marks = listOfNotNull(R.drawable.ic_timer.takeIf { entry.expires > 0 }, R.drawable.ic_pin.takeIf { entry.pinned }, R.drawable.star_filled.takeIf { entry.starred })
@@ -1235,6 +1253,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         }
                         if (!voice) entry.media?.let { file ->
                             overlay = thumbnail(if (entry.text.isBlank()) time + ticks else "", preview, toggle)
+                            if (file.hd && file.image) HdBadge(Modifier.padding(top = 4.dp))
                             if ((!overlay || query.isNotBlank() && file.name.contains(query.trim(), true)) && (file.playable || file.image || file.video)) {
                                 Text(highlighted(file.name, query, matchStyle), maxLines = 2,
                                     overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -1353,7 +1372,7 @@ private fun MenuAction(icon: Int, label: String, detail: String? = null, danger:
 internal fun TimedMessage(body: androidx.compose.ui.text.AnnotatedString, time: String, muted: Color,
                          status: String, read: Color, marks: List<Int> = emptyList(), modifier: Modifier = Modifier) {
     androidx.compose.ui.layout.Layout(modifier = modifier, content = {
-        if (body.isNotEmpty()) Text(body, style = webType.bodyMedium.webLine().copy(letterSpacing = .2.sp))
+        if (body.isNotEmpty()) Text(body, style = chatStyle(webType.bodyMedium.webLine().copy(letterSpacing = .2.sp)))
         if (time.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             marks.forEach { Glyph(it, size = 12, color = muted) }
