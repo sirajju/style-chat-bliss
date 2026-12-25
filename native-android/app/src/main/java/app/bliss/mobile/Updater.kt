@@ -45,6 +45,8 @@ internal fun releaseFrom(platform: JSONObject, origin: String): AppRelease? {
 
 internal sealed interface UpdateState {
     data object Idle : UpdateState
+    data object Checking : UpdateState                              // only for a check the person asked for
+    data object UpToDate : UpdateState
     data class Downloading(val version: String, val percent: Int) : UpdateState
     data class Ready(val version: String) : UpdateState            // installing, or waiting for the person to confirm
     data class NeedsPermission(val version: String) : UpdateState  // "Install unknown apps" is off for Bliss
@@ -64,15 +66,26 @@ internal object AppUpdater {
 
     suspend fun check(context: Context, origin: String?, force: Boolean = false) = withContext(Dispatchers.IO) {
         if (!BuildConfig.AUTO_UPDATE || origin.isNullOrBlank() || !origin.startsWith("https://")) return@withContext
-        val busy = state.value is UpdateState.Downloading
+        val busy = state.value is UpdateState.Downloading || state.value is UpdateState.Checking
         if (busy || (!force && System.currentTimeMillis() - lastCheck < 30 * 60_000)) return@withContext
         lastCheck = System.currentTimeMillis()
-        val release = runCatching {
+        if (force) state.value = UpdateState.Checking
+        val answer = runCatching {
             client.newCall(Request.Builder().url(origin.trimEnd('/') + "/api/platform").build()).execute().use {
-                if (!it.isSuccessful) null else releaseFrom(JSONObject(it.body!!.string()), origin)
+                check(it.isSuccessful)
+                releaseFrom(JSONObject(it.body!!.string()), origin)
             }
-        }.getOrNull() ?: return@withContext
-        if (release.code <= BuildConfig.VERSION_CODE) { clean(context, keep = null); return@withContext }
+        }
+        if (answer.isFailure) {
+            if (force) state.value = UpdateState.Failed("")
+            return@withContext
+        }
+        val release = answer.getOrNull()
+        if (release == null || release.code <= BuildConfig.VERSION_CODE) {
+            clean(context, keep = null)
+            if (force) state.value = UpdateState.UpToDate
+            return@withContext
+        }
         val apk = runCatching { download(context, release) }.getOrNull()
         if (apk == null) { state.value = UpdateState.Failed(release.version); return@withContext }
         install(context, apk, release.version)
@@ -180,7 +193,7 @@ internal fun UpdateBar() {
     val state by AppUpdater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val s = state
-    AnimatedVisibility(s !is UpdateState.Idle) {
+    AnimatedVisibility(s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.UpToDate && !(s is UpdateState.Failed && s.version.isEmpty())) {
         Row(Modifier.fillMaxWidth().background(Color(0xff00a884).copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val text = when (s) {
@@ -188,7 +201,7 @@ internal fun UpdateBar() {
                 is UpdateState.Ready -> "Installing Bliss ${s.version}"
                 is UpdateState.NeedsPermission -> "Bliss ${s.version} is ready. Allow Bliss to install updates."
                 is UpdateState.Failed -> "Couldn't update to Bliss ${s.version}"
-                UpdateState.Idle -> ""
+                else -> ""
             }
             Column(Modifier.weight(1f)) {
                 Text(text, style = webType.bodySmall, fontWeight = FontWeight.Medium)
@@ -207,4 +220,15 @@ internal fun UpdateBar() {
             }
         }
     }
+}
+
+/** What Settings → App updates says under the version. */
+internal fun updateDetail(state: UpdateState): String = "Bliss ${BuildConfig.VERSION_NAME} · " + when (state) {
+    UpdateState.Idle -> "Tap to check for updates"
+    UpdateState.Checking -> "Checking…"
+    UpdateState.UpToDate -> "You're up to date"
+    is UpdateState.Downloading -> "Downloading ${state.version}… ${state.percent}%"
+    is UpdateState.Ready -> "Installing ${state.version}"
+    is UpdateState.NeedsPermission -> "${state.version} is ready: allow Bliss to install updates"
+    is UpdateState.Failed -> if (state.version.isEmpty()) "Couldn't reach the server. Tap to try again" else "Couldn't update to ${state.version}. Tap to try again"
 }
