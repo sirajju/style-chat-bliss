@@ -37,7 +37,9 @@ android {
         // Optimised, non-debuggable build: debuggable apps run interpreted, which made Compose lag.
         // Signed with the local debug key so it installs over the debug copy and keeps its data.
         getByName("release") {
-            isMinifyEnabled = false
+            // R8 makes Compose noticeably faster and the APK smaller. Rules: proguard-rules.pro.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
