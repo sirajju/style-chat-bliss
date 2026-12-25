@@ -1,4 +1,5 @@
 import { saveLocalBlob, IncompleteSaveError } from "@/lib/native-file-save";
+import { preparePhoto } from "@/lib/photo-quality";
 import type { BeginOutgoing, OutgoingMessage } from "@/lib/outgoing";
 import { jumpToMessage } from "./StarredMessages";
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
@@ -43,8 +44,8 @@ import { EncryptionDialog } from "./EncryptionDialog";
 import { SelfChatBadge } from "./SelfChatBadge";
 import { ContactInfo } from "./ContactInfo";
 import { MessageInfo } from "./MessageInfo";
-import { ShareContactDialog, ShareLocationDialog } from "./ShareCards";
-import { MapPin, UserRound } from "lucide-react";
+import { ShareContactDialog, ShareEventDialog, ShareLocationDialog } from "./ShareCards";
+import { CalendarDays, MapPin, UserRound } from "lucide-react";
 import { isReadOnlyChat, READ_ONLY_CHAT_MESSAGE } from "@/lib/bliss-notes";
 import { useRecoverySetup } from "./RecoveryReminder";
 
@@ -94,7 +95,7 @@ interface ChatAreaProps {
 }
 
 export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, appLocked, sharedAttachments, onSharedAttachmentsConsumed, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch, onRemind, reminderJump, onReminderJumpHandled }: ChatAreaProps) {
-  const [share, setShare] = useState<"location" | "contact" | null>(null);
+  const [share, setShare] = useState<"location" | "contact" | "event" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
   const { toast } = useToast();
@@ -444,6 +445,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
       {onSendCard && <ShareContactDialog open={share === "contact"} onOpenChange={o => { if (!o) setShare(null); }} chats={chats} onSend={onSendCard} />}
+      {onSendCard && !selectedChat.group && <ShareEventDialog open={share === "event"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
       {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
       {!preview && !selectedChat.self && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => { previewFocus.current = root.current?.querySelector<HTMLElement>('[title="Contact info"]') ?? null; setPreviewId(id); }} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
@@ -550,14 +552,17 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         appLocked={appLocked} sharedAttachments={sharedAttachments} onSharedAttachmentsConsumed={onSharedAttachmentsConsumed}
         message={draft?.text ?? ""} attachmentRecipient={selectedChat.name} allowViewOnce={!selectedChat.self}
         setMessage={text => onDraftChange({ text })}
-        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} beginOutgoing={beginOutgoing} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }, ...(!selectedChat.group && selectedChat.encrypted ? [{ label: "Event", icon: CalendarDays, color: "bg-rose-500", onSelect: () => setShare("event") }] : [])] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} beginOutgoing={beginOutgoing} />} onAttachment={preview ? undefined : async (picked, signal, progress, options) => {
+        // N58: photos from the send preview are recompressed for the chosen quality
+        // (EXIF stripped, orientation kept). Documents and direct uploads stay as they are.
+        const { file, hd } = options?.hd === undefined ? { file: picked, hd: false } : await preparePhoto(picked, options.hd ? "hd" : "standard");
         const chat = encodeURIComponent(selectedChat.id);
         const caption = options?.viewOnce ? "" : options?.caption?.trim() || "";
         if (signal.aborted || !validCaption(caption) || (selectedChat.self && options?.viewOnce)) return "failed";
         if (options?.viewOnce) { // no thumbnail or preview metadata
           if (!/^(image|video)\//.test(file.type)) { toast({title:'Upload failed',description:'View once works with photos and videos.',variant:'destructive'}); return 'failed'; }
           const finish = beginOutgoing?.(selectedChat.id, file.type.startsWith("video/") ? "View once video" : "View once photo");
-          const once = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, viewOnce: true}, {signal, progress, requireEncrypted: selectedChat.encrypted},
+          const once = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, viewOnce: true, hd}, {signal, progress, requireEncrypted: selectedChat.encrypted},
             () => fetch('/chats/'+chat+'/attachments?'+new URLSearchParams({name: file.name, viewOnce: '1'}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))}));
           finish?.(once);
           const outcome = attachmentOutcome(once.status, once.data?.code);
@@ -568,7 +573,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         const finish = beginOutgoing?.(selectedChat.id, caption ? label + " · " + caption : label);
         const meta = await describeMedia(file).catch(() => ({} as Awaited<ReturnType<typeof describeMedia>>));
         if (signal.aborted) { finish?.({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return "failed"; }
-        const result = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, meta, caption}, {signal, progress, requireEncrypted: selectedChat.encrypted}, async () => {
+        const result = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, meta, caption, hd}, {signal, progress, requireEncrypted: selectedChat.encrypted}, async () => {
         if (signal.aborted) return {status:0,data:{code:'ABORTED_BEFORE_SEND'}};
         let params: Record<string, string> = {name: file.name, ...metaParams(meta)};
         if (meta.thumb) {

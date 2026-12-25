@@ -1,12 +1,15 @@
 import { useChatViewport } from "@/hooks/use-chat-viewport";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { API_BASE } from "@/lib/api-base";
+import { withAccount } from "@/lib/accounts";
 import { abortOutgoing, settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearNativePush } from "@/lib/android-push";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
-import { OPEN_CHAT, type Card } from "@/lib/cards";
+import { OPEN_CHAT, SEND_CARD, cardLabel, isN58Card, validateN58Card, type Card, type SendCardRequest } from "@/lib/cards";
+import { RESET_NOTICE, RESET_NOTICE_KEY, finishAccountReset } from "@/lib/account-reset";
+import { ACCOUNT_NOTICE_KEY } from "@/lib/accounts";
 import { indexDecryptedMessages, removeChatFromSearchIndex } from "@/lib/local-search";
 import { NativeShareTray, type SharedAttachments } from "@/components/android/NativeShareTray";
 import { clearNativeShares, type NativeShareContent } from "@/lib/android-media-picker";
@@ -123,6 +126,8 @@ export interface Message {
     /** End-to-end encrypted; e2ee holds the keys once decrypted here. */
     encrypted?: boolean;
     e2ee?: import("@/lib/e2ee-files").E2EEAttachment["e2ee"];
+    /** Photo sent in HD (encrypted media info `hd`). */
+    hd?: boolean;
   };
   /** Unix seconds when a disappearing message goes away. */
   expiresAt?: number;
@@ -199,11 +204,12 @@ const Index = () => {
   useEffect(() => {
     if (preview) return;
     const base = API_BASE;
-    const stream = new EventSource(base + "/events?v=2", { withCredentials: true });
+    const stream = new EventSource(withAccount(base + "/events?v=2"), { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
   const [editProfile, setEditProfile] = useState(false);
+  const [resetNotice, setResetNotice] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const quickOpenRef = useRef(false);
   const quickOrigin = useRef<HTMLElement | null>(null);
@@ -662,14 +668,18 @@ const Index = () => {
   };
 
   const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx,forwarded?:boolean) => {
-    const finish = beginOutgoing(id, text || (card?.type === "location" ? "Shared location" : "Shared contact"));
+    // N58 cards are end-to-end only and strictly validated before sending.
+    if (isN58Card(card) && !validateN58Card(card)) { toast({title:"Message not sent",description:"Check the details and try again.",variant:"destructive"}); return Promise.resolve(false); }
+    const plainCard = card && !isN58Card(card) ? card : undefined;
+    const plainText = text || (isN58Card(card) ? cardLabel(card) : "");
+    const finish = beginOutgoing(id, text || (card ? (card.type === "location" ? "Shared location" : card.type === "contact" ? "Shared contact" : cardLabel(card)) : ""));
     // Serialize sends per conversation, without making the composer read-only.
     const send = async () => {
       if (!alive.current) { finish({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return false; }
       const post=async(force:boolean)=>{
         const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{}),...(forwarded?{fw:true}:{})},force);
         if (!alive.current) return {status:0,data:{code:"ABORTED_BEFORE_SEND"}};
-        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text:plainText,...(plainCard?{card:plainCard}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
       };
       let res;
       try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
@@ -720,6 +730,35 @@ const Index = () => {
     window.addEventListener(OPEN_CHAT, open);
     return () => window.removeEventListener(OPEN_CHAT, open);
   });
+  // Event RSVPs and status replies/reactions ask to send a card into a chat.
+  useEffect(() => {
+    const send = (e: Event) => {
+      const detail = (e as CustomEvent<SendCardRequest>).detail;
+      if (!detail || preview || detail.handled) return;
+      detail.handled = true;
+      if (chats.some(c => c.id === detail.chatId && c.blocked)) { detail.resolve(false); return; }
+      void Promise.resolve(sendTo(detail.chatId, detail.text, undefined, detail.card)).then(detail.resolve, () => detail.resolve(false));
+    };
+    window.addEventListener(SEND_CARD, send);
+    return () => window.removeEventListener(SEND_CARD, send);
+  });
+  // One-time notices after a reload: account reset, or an account switch.
+  useEffect(() => {
+    if (preview) return;
+    try {
+      if (sessionStorage.getItem(RESET_NOTICE_KEY)) { sessionStorage.removeItem(RESET_NOTICE_KEY); toast({ title: RESET_NOTICE }); setResetNotice(true); }
+      const note = sessionStorage.getItem(ACCOUNT_NOTICE_KEY);
+      if (note) { sessionStorage.removeItem(ACCOUNT_NOTICE_KEY); toast({ title: note }); }
+    } catch { /* storage unavailable */ }
+  }, [preview, toast]);
+  // Another session reset this account: forget local data and reload.
+  useEffect(() => {
+    const stream = eventStream.current;
+    if (preview || !stream) return;
+    const reset = () => { void finishAccountReset(accountId ? String(accountId) : null); };
+    stream.addEventListener("reset", reset);
+    return () => stream.removeEventListener("reset", reset);
+  }, [preview, accountId]);
   const openChatById = (id: string) => {
     callReturn.current = null;
     const c = chats.find(x => x.id === id);
@@ -976,6 +1015,10 @@ const Index = () => {
       className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background">
       <EffectLayer />
       {!preview && <NativeShareTray chats={chats} locked={appLocked} canReview={activePanel === "chat"} onAccept={acceptNativeShare} />}
+      {resetNotice && <div role="status" className="flex shrink-0 items-center justify-center gap-3 border-b border-border bg-[var(--bliss-selected)] px-4 py-2 text-sm text-[var(--bliss-selected-text)]">
+        <span>{RESET_NOTICE}. Your chats, status and saved items were cleared; you're still signed in.</span>
+        <button type="button" onClick={() => setResetNotice(false)} className="rounded-md px-2 py-0.5 text-xs font-semibold hover:bg-background/40">Dismiss</button>
+      </div>}
       <SidebarProvider className="!min-h-0 flex-1 overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 

@@ -1,4 +1,4 @@
-import { cardLabel, parseCard, type Card } from "./cards";
+import { cardLabel, cardPreview, parseCard, type Card } from "./cards";
 import { fileLabel, mergeFileInfo, parseFileInfo, type E2EEAttachment } from "./e2ee-files";
 import { parseFx } from "./message-fx";
 import { OutboxReviewRequired, OutboxTemporaryError, type OutboxPayload } from "./outbox-core";
@@ -303,6 +303,9 @@ class E2EEClient {
         next = { ...next, text: r.text, encrypted: true, e2eeError: !r.ok || undefined };
         const card = r.ok ? parseCard(r.payload?.c) : undefined;
         if (card) next = { ...next, card };
+        // A card this version can't read (unknown type or invalid fields): keep
+        // the message and show its text, or say what it is when there is none.
+        else if (r.ok && r.payload?.c !== undefined && !r.text.trim() && !r.payload?.f) next = { ...next, text: "This message isn't supported on this version of Bliss." };
         const fx = r.ok ? parseFx(r.payload?.x) : undefined;
         if (fx) next = { ...next, fx };
         if (r.ok && r.payload?.fw === true) next = { ...next, forwarded: true };
@@ -323,14 +326,15 @@ class E2EEClient {
   }
 
   /** Chat-list previews of encrypted last messages. */
-  async decryptPreviews<T extends { id: string; lastMessage: string; lastE2ee?: unknown }>(chats: T[]): Promise<T[]> {
+  async decryptPreviews<T extends { id: string; lastMessage: string; lastE2ee?: unknown; name?: string; lastSenderName?: string; lastOwn?: boolean }>(chats: T[]): Promise<T[]> {
     return Promise.all(chats.map(async c => {
       if (!c.lastE2ee) return c;
       const r = await this.open(c.id, c.lastE2ee as Envelope);
       const f = r.ok ? parseFileInfo(r.payload?.f) : undefined;
       const card = r.ok ? parseCard(r.payload?.c) : undefined;
       const gift = r.ok && parseFx(r.payload?.x)?.g;
-      return { ...c, lastMessage: r.ok ? gift ? "🎁 Gift" : r.text || (card ? cardLabel(card) : f ? fileLabel(f) : "") : "🔒 Encrypted message" };
+      const who = c.lastOwn ? "You" : c.lastSenderName || c.name || "Someone";
+      return { ...c, lastMessage: r.ok ? gift ? "🎁 Gift" : card ? cardPreview(card, r.text, who) : r.text || (f ? fileLabel(f) : "") : "🔒 Encrypted message" };
     }));
   }
 

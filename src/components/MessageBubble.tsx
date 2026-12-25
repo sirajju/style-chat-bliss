@@ -7,6 +7,8 @@ import { isLocalMessage } from "@/lib/outbox";
 import { DeleteScope, Message } from "@/pages/Index";
 import { Ban } from "lucide-react";
 import { CardBubble } from "./CardBubble";
+import { EventBubble, StatusQuote, StatusReaction } from "./N58Cards";
+import type { RsvpSummary } from "@/lib/cards";
 import { attachmentCaption, canDeleteMessageForEveryone, hasLink, linkify, mediaKind, tileSize } from "@/lib/media";
 import { FormattedText } from "./FormattedText";
 import { plainText } from "@/lib/format";
@@ -53,6 +55,8 @@ interface MessageBubbleProps {
   quickReactionEnabled?: boolean;
   onSaveSticker?: (messageId: string) => void;
   onAuthor?: (userId: string) => void;
+  /** Event cards: RSVP counts and the viewer's answer. */
+  rsvp?: RsvpSummary;
 }
 
 /** Formatted text with the time and ticks at the bottom right, WhatsApp
@@ -134,7 +138,7 @@ export function MessageBubble({
   onBookmark, onRemind,
   onReport, 
   onInfo, 
-  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, favouriteReaction, quickReactionEnabled, onSaveSticker, onAuthor
+  onDownload, onPreview, onRestore, contactName, chatId, authorSlot, onReact, favouriteReaction, quickReactionEnabled, onSaveSticker, onAuthor, rsvp
 }: MessageBubbleProps) {
   const now = Date.now() / 1000;
   const canDeleteForEveryone = canDeleteMessageForEveryone(message, now);
@@ -253,18 +257,21 @@ export function MessageBubble({
             ? <button type="button" onClick={() => onAuthor(message.authorId!)} className="mb-1 block break-all text-left text-xs font-semibold text-emerald-700 hover:underline focus-visible:outline focus-visible:outline-2 dark:text-emerald-300">{message.author}</button>
             : <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 break-all mb-1">{message.author}</p>)}
           {message.forwarded && !message.deleted && !sticker && <p data-forwarded className={`mb-1 flex items-center gap-1 text-xs italic opacity-70 ${mediaOverlay ? "px-1.5 pt-0.5" : ""}`}><Forward className="h-3 w-3" aria-hidden="true" />Forwarded</p>}
-          {message.replyTo && <button type="button" data-reply-jump aria-label="Jump to replied message" onClick={e => { e.stopPropagation(); onJumpToReply?.(message.replyTo!.id); }} className={`block w-full text-left focus-visible:outline focus-visible:outline-2 hover:brightness-95 mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="line-clamp-2 text-xs opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></button>}
+          {message.replyTo && <button type="button" data-reply-jump aria-label="Jump to replied message" onClick={e => { e.stopPropagation(); onJumpToReply?.(message.replyTo!.id); }} className={`block w-full text-left focus-visible:outline focus-visible:outline-2 hover:brightness-95 mb-2 rounded-lg border-l-[3px] px-2.5 py-1.5 ${message.isOwn ? "border-[var(--bliss-own-border)] bliss-own-inset" : "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30"}`}><p className={`text-xs font-semibold ${message.isOwn ? "bliss-own-muted" : "text-emerald-600 dark:text-emerald-400"}`}>{message.replyTo.sender}</p><p className="chat-quote line-clamp-2 opacity-90"><PackedEmojiText text={plainText(message.replyTo.text)} /></p></button>}
           {message.attachment ? (
             message.attachment.viewOnce ? <ViewOnceBubble message={message} chatId={chatId} />
             : sticker && chatId ? <StickerImage chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />
             : gif && chatId ? <GifTile chatId={chatId} messageId={message.id} attachment={message.attachment} metadata={{ message }} />
-            : visual && chatId ? <MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} metadata={{ message }} />
+            : visual && chatId ? <div className="relative"><MediaTile chatId={chatId} messageId={message.id} attachment={message.attachment} onOpen={id => onPreview?.(id)} metadata={{ message }} />{message.attachment.hd && <span data-hd-badge className="pointer-events-none absolute left-2 top-2 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white">HD</span>}</div>
             : kind === "audio" && chatId ? <AudioPlayer chatId={chatId} messageId={message.id} attachment={message.attachment} isOwn={message.isOwn} message={message} />
             : <DocumentCard attachment={message.attachment} isOwn={message.isOwn} message={message} onDownload={() => onDownload(message.id)} />
           ) : <>
-            {message.card && <CardBubble card={message.card} own={message.isOwn} message={message.text ? undefined : message} />}
+            {message.card?.type === "status" ? <StatusQuote card={message.card} own={message.isOwn} />
+              : message.card?.type === "event" ? <EventBubble card={message.card} own={message.isOwn} message={message} chatId={chatId} rsvp={rsvp} />
+              : message.card && message.card.type !== "rsvp" && <CardBubble card={message.card} own={message.isOwn} message={message.text ? undefined : message} />}
             {chatId && !message.encrypted && !message.card && hasLink(message.text) && <LinkPreviewCard chatId={chatId} messageId={message.id} isOwn={message.isOwn} />}
-            {(!message.card || message.text) && <MessageText message={message} />}
+            {message.card?.type === "status" && message.card.emoji && !message.text.trim() ? <StatusReaction card={message.card} message={message} />
+              : (!message.card || message.text || message.card.type === "status" || message.card.type === "rsvp") && <MessageText message={message} />}
           </>}
           {caption && <p data-attachment-caption dir="auto" className="chat-text px-2 pb-1 pt-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {linkify(caption).map((part, i) => part.href

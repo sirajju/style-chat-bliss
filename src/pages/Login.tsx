@@ -1,4 +1,5 @@
 import { pendingSignup } from "@/lib/pending-signup";
+import { AddAccountNotice } from "@/components/accounts/AddAccountNotice";
 import { accountGate, maintenanceFrom, rememberGate } from "@/lib/platform-gate";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -328,6 +329,7 @@ const Login = () => {
 
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to pick up your conversations">
+      <AddAccountNotice />
       <form onSubmit={handleCredentialsSubmit} className="space-y-6">
         <div className="space-y-2">
           <Label
