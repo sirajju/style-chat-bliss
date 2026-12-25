@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { formatSize } from "@/lib/media";
+import { readPhotoQuality, recompressibleType } from "@/lib/photo-quality";
 import { attachmentOutcome, captionBytes, isVisualFile, MAX_ATTACHMENT_BATCH, MAX_CAPTION_BYTES, moveAttachment, settleAttachment, validAttachment, validCaption, type AttachmentDraft, type AttachmentOptions, type AttachmentOutcome } from "@/lib/attachment-drafts";
 
 export type AttachmentSender = (file: File, signal: AbortSignal, progress: (value: number) => void, options?: AttachmentOptions) => Promise<AttachmentOutcome>;
@@ -31,8 +32,10 @@ function LocalPreview({ file }: { file: File }) {
 
 /** Local-only drafts until explicit Send. One request at a time; acknowledged
  * files leave the queue, and unknown commit outcomes cannot be retried here. */
-export function AttachmentPreviewDialog({ files, viewOnce, recipientName, disabled, onSend, onClose, onRestoreFocus }: {
+export function AttachmentPreviewDialog({ files, viewOnce, keepOriginal, recipientName, disabled, onSend, onClose, onRestoreFocus }: {
   files: File[]; viewOnce: boolean; recipientName?: string; disabled?: boolean;
+  /** Sent as documents: never recompressed (N58). */
+  keepOriginal?: boolean;
   onSend: AttachmentSender; onClose: () => void; onRestoreFocus: () => void;
 }) {
   const [items, setItems] = useState<AttachmentDraft[]>(() => files.map((file, id) => ({ file, id, caption: "" })));
@@ -40,6 +43,8 @@ export function AttachmentPreviewDialog({ files, viewOnce, recipientName, disabl
   const [active, setActive] = useState<{ id: number; progress: number } | null>(null);
   const [notice, setNotice] = useState("");
   const [sentCount, setSentCount] = useState(0);
+  // Photo quality for this send starts from Settings › Storage and data.
+  const [hd, setHd] = useState(() => readPhotoQuality() === "hd");
   const input = useRef<HTMLInputElement>(null);
   const nextId = useRef(files.length);
   const running = useRef<AbortController | null>(null);
@@ -83,7 +88,7 @@ export function AttachmentPreviewDialog({ files, viewOnce, recipientName, disabl
         try {
           outcome = await onSend(item.file, controller.signal, value => {
             if (live.current && !controller.signal.aborted) setActive({ id: item.id, progress: Math.max(0, Math.min(100, Math.round(value))) });
-          }, { viewOnce, caption: viewOnce ? undefined : item.caption.trim() });
+          }, { viewOnce, caption: viewOnce ? undefined : item.caption.trim(), ...(keepOriginal ? {} : { hd }) });
         } catch {
           outcome = attachmentOutcome(0);
         }
@@ -141,6 +146,14 @@ export function AttachmentPreviewDialog({ files, viewOnce, recipientName, disabl
           className="min-h-[3.5rem] resize-y text-base" placeholder="Add a caption…" disabled={busy || current.outcome === "uncertain"}
           onChange={e => setItems(prev => prev.map(item => item.id === current.id ? { ...item, caption: e.target.value } : item))} />
         <p id="attachment-caption-limit" className={`text-xs ${validCaption(current.caption) ? "text-muted-foreground" : "text-destructive"}`}>{captionBytes(current.caption)} / {MAX_CAPTION_BYTES} bytes{!validCaption(current.caption) ? " · Caption is too long or invalid" : ""}</p>
+      </div>}
+      {!keepOriginal && items.some(item => recompressibleType(item.file.type)) && <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Photo quality</p>
+          <p className="text-xs text-muted-foreground">{hd ? "HD: sharper photos, larger files." : "Standard: smaller, faster uploads."}</p>
+        </div>
+        <button type="button" role="switch" aria-checked={hd} aria-label="Send photos in HD" disabled={busy} onClick={() => setHd(v => !v)}
+          className={`inline-flex h-8 min-w-[3.25rem] items-center justify-center rounded-lg border px-2 text-xs font-bold tracking-wide transition-colors focus-visible:outline focus-visible:outline-2 disabled:opacity-60 ${hd ? "border-teal-700 bg-teal-700 text-white" : "border-border text-muted-foreground hover:bg-muted"}`}>HD</button>
       </div>}
       {active && <div className="space-y-1" role="status">
         <p className="text-sm">{active.progress === 100 ? "Waiting for confirmation…" : `Sending · ${active.progress}%`}</p>

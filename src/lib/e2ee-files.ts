@@ -11,6 +11,7 @@ import { openVideoStream } from "./video-stream.ts";
 import { initialTransfer, readMediaResponse, type TransferListener, type TransferProgress } from "./media-transfer.ts";
 
 import { API_BASE } from "./api-base.ts";
+import { withAccount } from "./accounts.ts";
 const AAD = new TextEncoder().encode("bliss-e2ee-v1 media");
 
 export interface FileKey { k: string; iv: string; v?: 2 }
@@ -27,6 +28,7 @@ export interface FileInfo extends FileKey {
   th?: FileKey;         // encrypted thumbnail
   kind?: "sticker" | "gif";
   once?: boolean;       // view once
+  hd?: boolean;         // photo sent in HD (N58)
 }
 
 /** Types shown inline; anything else is offered as a download only. */
@@ -74,7 +76,7 @@ export function parseFileInfo(v: unknown): FileInfo | undefined {
   return {
     ...key, n: name, m: (str(o.m, 100) || "application/octet-stream").toLowerCase(), s: num(o.s) || 0,
     w: num(o.w), h: num(o.h), d: num(o.d), p: p && /^[A-Za-z0-9+/=]+$/.test(p) ? p : undefined,
-    wf: str(o.wf, 400), th: fkey(o.th), kind, once: o.once === true || undefined,
+    wf: str(o.wf, 400), th: fkey(o.th), kind, once: o.once === true || undefined, hd: o.hd === true || undefined,
   };
 }
 
@@ -85,6 +87,7 @@ export interface E2EEAttachment {
   placeholder?: string; waveform?: string; kind?: "sticker" | "gif";
   viewOnce?: boolean; opened?: boolean; openedCount?: number;
   encrypted?: boolean; e2ee?: { file: FileKey; thumb?: FileKey; info?: FileInfo };
+  hd?: boolean;
 }
 
 export function mergeFileInfo<A extends E2EEAttachment>(att: A, f: FileInfo): A {
@@ -92,7 +95,7 @@ export function mergeFileInfo<A extends E2EEAttachment>(att: A, f: FileInfo): A 
     ...att, name: f.n, size: f.s || att.size, mime: f.m, inline: INLINE_TYPES.has(f.m),
     width: f.w, height: f.h, duration: f.d, waveform: f.wf,
     placeholder: f.p && !att.viewOnce ? "data:image/jpeg;base64," + f.p : undefined,
-    thumb: !!f.th && !!att.thumb, kind: att.kind ?? f.kind,
+    thumb: !!f.th && !!att.thumb, kind: att.kind ?? f.kind, hd: f.hd && f.m.startsWith("image/") ? true : undefined,
     e2ee: { file: { k: f.k, iv: f.iv, ...(f.v === 2 ? { v: 2 as const } : {}) }, thumb: att.thumb ? f.th : undefined, info: f },
   };
 }
@@ -108,7 +111,7 @@ export function fileLabel(f: FileInfo): string {
 }
 
 function rawUrl(chatId: string, messageId: string, thumb: boolean) {
-  return `${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/media${thumb ? "?thumb=1" : ""}`;
+  return withAccount(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/media${thumb ? "?thumb=1" : ""}`);
 }
 
 /** Downloads and decrypts; the Blob gets the real type only if it is displayable. */

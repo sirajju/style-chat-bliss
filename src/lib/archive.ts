@@ -1,5 +1,5 @@
 import { readZip } from "./zip";
-import { parseCard } from "./cards";
+import { cardLabel, parseCard } from "./cards";
 
 export async function readArchive(blob: Blob) {
   const files = await readZip(blob);
@@ -23,11 +23,13 @@ export async function readArchive(blob: Blob) {
       const details =
         card?.type === "contact"
           ? [card.name, card.email, card.phone].filter(Boolean).join(" · ")
-          : card
+          : card?.type === "location"
             ? [card.label, card.lat, card.lng]
                 .filter((v) => v != null)
                 .join(" · ")
-            : "";
+            : card
+              ? cardLabel(card)
+              : "";
       const attachment =
         typeof m.file === "string" && /^media\/[^/]+$/.test(m.file)
           ? m.file

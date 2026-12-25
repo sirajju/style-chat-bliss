@@ -18,6 +18,7 @@ import { quickReactEligible } from "@/lib/quick-reaction";
 import { chatScrollPosition } from "@/lib/chat-scroll";
 import { blissNoteKind } from "@/lib/bliss-notes";
 import { BlissNote } from "./BlissNote";
+import { RSVP_LABELS, aggregateRsvps } from "@/lib/cards";
 
 interface MessagesAreaProps {
   selection: Set<string> | null;
@@ -201,6 +202,8 @@ export function MessagesArea({
     if (content) observer?.observe(content);
     return () => observer?.disconnect();
   }, [rows, readIntersectingDay, jump, syncPosition]);
+  // Event RSVPs: the latest answer per person per event wins.
+  const rsvps = useMemo(() => aggregateRsvps(messages), [messages]);
   const lastId = outgoing.at(-1)?.id ?? messages.at(-1)?.id;
   const showStale = loadState.hasSnapshot && loadState.failed;
   useLayoutEffect(() => {
@@ -279,6 +282,16 @@ export function MessagesArea({
         const note = official ? blissNoteKind(message.system) : null;
         if (note && message.system) return wrap(<BlissNote key={message.id} id={message.id} text={message.text} timestamp={message.timestamp} kind={note} system={message.system} onDecide={onDecideRequest} onRecoverySetup={onRecoverySetup} />);
         if (message.system) return wrap(<div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>);
+        if (message.card?.type === "rsvp" && !message.deleted) {
+          const event = messages.find(m => m.id === (message.card as { event: string }).event);
+          const who = message.isOwn ? "You" : message.author || contactName || "Someone";
+          return wrap(<div key={message.id} data-message={message.id} data-rsvp-line className="mt-2 flex justify-center">
+            <p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1 text-center text-xs text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">
+              <span className="font-medium text-foreground">{who}: {RSVP_LABELS[message.card.answer]}</span>
+              {event?.card?.type === "event" && <span> · 📅 {event.card.title}</span>}
+            </p>
+          </div>);
+        }
         if (row.length > 1 && chatId) return wrap(<div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>);
         return wrap(
         <SelectableRow key={message.id} {...props} onSwipeReply={onSwipeReply}>
@@ -308,6 +321,7 @@ export function MessagesArea({
           quickReactionEnabled={!!onQuickReact && !selection && quickReactEligible(message)}
           onSaveSticker={onSaveSticker}
           onAuthor={onAuthor}
+          rsvp={message.card?.type === "event" ? rsvps.get(message.id) : undefined}
         /></SelectableRow>);
       })}
       {outgoing.map(m => <OutgoingRow key={m.id} message={m} onDismiss={onDismissOutgoing} onRetry={onRetryOutgoing} onCancel={onCancelOutgoing} />)}
