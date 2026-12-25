@@ -181,6 +181,48 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         request("auth/passkey/register/verify", answer.put("challengeId", challengeId).put("label", "Bliss on ${android.os.Build.MODEL}".take(60)), expected = 201)
     }
 
+    internal fun passkeys(): List<PasskeyInfo> = JSONArray(request("auth/passkey/list")).rows {
+        PasskeyInfo(it.getString("id"), it.optString("label"), it.optLong("created"), it.optLong("lastUsed"))
+    }
+    internal fun removePasskey(id: String) {
+        // Credential ids are base64url, so they stay one path segment.
+        require(id.matches(Regex("[A-Za-z0-9_=-]{1,1024}")))
+        request("auth/passkey/$id", null, "DELETE")
+    }
+
+    /** Settings › Account: email verification and the saved ways back into the account. */
+    internal fun security(): AccountSecurity {
+        val json = JSONObject(request("security"))
+        // Older servers don't report recoveryCode / recoveryKey: don't remind about what we can't see.
+        return AccountSecurity(json.optBoolean("verified"), json.optBoolean("mail"),
+            json.optBoolean("recoveryCode", true), json.optBoolean("recoveryKey", true))
+    }
+    /** A new one-time recovery code (replaces any older one); 403 PASSWORD_REQUIRED on a wrong password. */
+    internal fun newRecoveryCode(password: String): String =
+        JSONObject(request("security/recovery", JSONObject().put("password", password))).getString("code")
+    /** Without a challenge the server emails a code and answers { challenge }; with one it checks the code. */
+    internal fun verifyEmail(challenge: String, code: String): String? {
+        val raw = request("security/verify", JSONObject().put("challenge", challenge).put("code", code))
+        if (challenge.isEmpty()) return JSONObject(raw).getString("challenge").also { require(it.isNotBlank()) }
+        return null
+    }
+
+    /** Encryption recovery key: null when the account has none. */
+    internal fun recoveryStatus(): Long? = try { JSONObject(request("e2ee/recovery")).optLong("created") }
+        catch (e: ApiFailure) { if (e.status == 404) null else throw e }
+    internal fun saveRecovery(made: NewRecovery) {
+        request("e2ee/recovery", JSONObject().put("enc", made.enc).put("sig", made.sig).put("sealed", made.sealed), "PUT", expected = 201)
+    }
+    internal fun removeRecovery() { request("e2ee/recovery", null, "DELETE") }
+
+    /** The server's preview of a plain (not end-to-end encrypted) text message's first link; null when there is none. */
+    internal fun linkPreview(chat: String, message: String): LinkPreview? {
+        require(chat.matches(Regex("[a-zA-Z0-9_-]+")) && message.matches(Regex("[0-9]+")))
+        val raw = request("chats/$chat/messages/$message/link-preview", timeoutSeconds = 12)
+        if (raw.isBlank()) return null
+        return linkPreviewFrom(JSONObject(raw))
+    }
+
     /** The owner approves or declines an account request from the Bliss chat. */
     internal fun decideRequest(user: String, approve: Boolean) {
         require(user.matches(Regex("[A-Za-z0-9_-]{1,80}")))

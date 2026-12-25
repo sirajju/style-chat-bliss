@@ -67,9 +67,12 @@ internal fun GatePage(gate: Gate, signedIn: Boolean, retry: () -> Unit, leave: (
     }
 }
 
-/** A message from Bliss in its read-only chat. The owner's account requests carry Approve and Decline. */
+/**
+ * A message from Bliss in its read-only chat. The owner's account requests carry Approve and Decline;
+ * the recovery tip carries Set up.
+ */
 @Composable
-internal fun BlissNote(entry: Entry, kind: String, busy: Boolean, decide: (String, Boolean) -> Unit) {
+internal fun BlissNote(entry: Entry, kind: String, busy: Boolean, decide: (String, Boolean) -> Unit, setup: () -> Unit = {}) {
     val lines = entry.text.trim().lines()
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
         Surface(shape = RoundedCornerShape(14.dp), color = webCard, border = BorderStroke(1.dp, edge)) {
@@ -83,6 +86,8 @@ internal fun BlissNote(entry: Entry, kind: String, busy: Boolean, decide: (Strin
                     Button({ decide(user, true) }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xff00a884))) { Text("Approve") }
                     OutlinedButton({ decide(user, false) }, enabled = !busy) { Text("Decline", color = MaterialTheme.colorScheme.error) }
                 }
+                if (kind == "recovery-tip") Button(setup, Modifier.padding(top = 6.dp), enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xff00a884))) { Text("Set up") }
             }
         }
     }

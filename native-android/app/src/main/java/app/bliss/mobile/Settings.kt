@@ -282,6 +282,8 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
                 PrivacySwitch("App lock", "Unlock Bliss with your Android screen lock. Calls keep playing.", locked, !s.busy, toggleLock)
                 if (lockError.isNotEmpty()) PrivacyNote(lockError, MaterialTheme.colorScheme.error)
                 PrivacyLink("Linked devices", "${p.devices.size} linked", !s.busy) { sub = "devices" }
+                // As on the web: lets a newly linked phone or browser read older messages. The list of devices changes with it.
+                RecoveryKeySetting(model, !s.busy && s.account != null) { model.preferences() }
                 PrivacyLink("Storage on this phone", if (s.cacheEnabled) "Offline history on" else "Offline history off", !s.busy) { sub = "storage" }
             }
         }
