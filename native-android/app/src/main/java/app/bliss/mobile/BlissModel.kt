@@ -464,6 +464,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private var api: BlissApi? = null
     private var challenge = ""
     private var recovery: ReaderKey? = null
+    /** GET /security, for the recovery reminder and Settings › Account. Null until read. */
+    internal val accountSecurity = MutableStateFlow<AccountSecurity?>(null)
     private val access = Mutex()
     private val drafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
     val draftState = drafts.asStateFlow()
@@ -719,8 +721,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { service.passkeySave(id, answer) }
                 "Passkey saved. Next time, tap \"Sign in with a passkey\"."
             } catch (_: PasskeyCancelled) { null }
-            catch (e: ApiFailure) { if (e.reason == "PASSKEY_LIMIT_REACHED") "You already have the most passkeys allowed. Remove one on the web first." else "Couldn't save the passkey." }
+            catch (e: ApiFailure) { if (e.reason == "PASSKEY_LIMIT_REACHED") "You already have the most passkeys allowed. Remove one above, then add this one." else "Couldn't save the passkey." }
             catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; "Couldn't save the passkey: ${e.message ?: "try again"}" }
+        }
+    }
+
+    internal fun loadSecurity() {
+        val service = api ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val read = runCatching { service.security() }.getOrNull() ?: return@launch
+            if (api === service) accountSecurity.value = read
         }
     }
 
@@ -2044,6 +2054,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         offline.clear()
         Alerts(getApplication<Application>()).clear()
         recovery = null
+        accountSecurity.value = null
         drafts.value = emptyMap()
         incomingShare.value = null
         pending = null

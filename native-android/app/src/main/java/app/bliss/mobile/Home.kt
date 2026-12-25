@@ -155,6 +155,8 @@ internal fun ChatList(s: Screen, model: BlissModel) {
             else if (shownTab == "updates") UpdatesScreen(s, model, inline = true)
             else LazyColumn(Modifier.fillMaxSize(), state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Keep a way back in: shown while a recovery code or key is missing, unless put off for a week.
+                if (s.account != null && !searching && view.isEmpty()) item(key = "recovery-reminder", contentType = "reminder") { RecoveryReminderCard(s, model) }
                 if (s.account == null) item { TextButton(model::refresh, enabled = !s.busy) { Text("Retry loading chats") } }
                 if (searching) item { TextButton({ section = "Search" }, enabled = enabled) { Text("Search messages") } }
                 else if (view == "Archived") item {
@@ -434,13 +436,13 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
     // WhatsApp's settings: your profile on top, then plain rows that open their own pages.
     var sub by rememberSaveable { mutableStateOf("") }
     if (sub.isNotEmpty()) {
-        BackHandler { sub = if (sub == "server") "account" else "" }
-        val title = mapOf("account" to "Account", "server" to "Server", "chats" to "Chats", "storage" to "Storage and data", "lists" to "Lists")[sub].orEmpty()
+        BackHandler { sub = if (sub == "server" || sub == "passkeys") "account" else "" }
+        val title = mapOf("account" to "Account", "server" to "Server", "passkeys" to "Passkeys", "chats" to "Chats", "storage" to "Storage and data", "lists" to "Lists")[sub].orEmpty()
         val top = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-        Dialog({ sub = if (sub == "server") "account" else "" }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Dialog({ sub = if (sub == "server" || sub == "passkeys") "account" else "" }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             FullScreenWindow()
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top)) {
-                PanelTitle(title, { sub = if (sub == "server") "account" else "" }, true)
+                PanelTitle(title, { sub = if (sub == "server" || sub == "passkeys") "account" else "" }, true)
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     fun go(action: () -> Unit) { sub = ""; action() }
                     // A page of its own covers Settings; keep this sub-page so Back returns to it.
@@ -449,14 +451,24 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                         "account" -> {
                             SettingLink(R.drawable.ic_user, "Profile", "Name, about, photo, phone number", enabled) { stay(model::profile) }
                             SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { stay { model.openPrivacy("devices") } }
-                            val passkeyNote by model.passkeyNote.collectAsStateWithLifecycle()
-                            val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-                            SettingLink(R.drawable.ic_keyround, "Passkeys", passkeyNote ?: "Sign in with your fingerprint or screen lock instead of a password", enabled && activity != null) {
-                                activity?.let(model::createPasskey)
-                            }
+                            SettingLink(R.drawable.ic_keyround, "Passkeys", "Sign in with your fingerprint or screen lock instead of a password", enabled) { sub = "passkeys" }
+                            val security by model.accountSecurity.collectAsStateWithLifecycle()
+                            LaunchedEffect(Unit) { model.loadSecurity() }
+                            var recoveryCode by remember { mutableStateOf(false) }
+                            var verifying by remember { mutableStateOf(false) }
+                            if (recoveryCode) RecoveryCodeDialog(model) { recoveryCode = false }
+                            if (verifying) VerifyEmailDialog(model) { verifying = false }
+                            SettingLink(R.drawable.ic_lock, "Recovery code", when (security?.recoveryCode) {
+                                true -> "Saved · reset your password without email. Make a new one to replace it."
+                                false -> "Not set up · reset your password without email"
+                                null -> "Reset your password without email"
+                            }, enabled) { recoveryCode = true }
+                            if (security?.canVerify == true)
+                                SettingLink(R.drawable.ic_mail, "Verify email", "Confirm your account email with a six-digit code", enabled) { verifying = true }
                             SettingLink(R.drawable.ic_server, "Server", s.server.removePrefix("https://").removeSuffix("/"), !s.busy) { sub = "server" }
                             SettingLink(R.drawable.ic_logout, "Sign out", "Sign out of Bliss on this phone", !s.busy) { go { model.leave(false) } }
                         }
+                        "passkeys" -> PasskeysPage(model, enabled)
                         "chats" -> {
                             SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
                             SettingLink(R.drawable.ic_search, "Search messages", "Search messages saved on this phone", enabled) { go { section("Search") } }

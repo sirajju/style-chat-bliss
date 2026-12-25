@@ -1136,8 +1136,13 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
         return
     }
     val blissKind = entry.notice
-    if (entry.system && blissKind != null && (blissKind.startsWith("approval") || blissKind == "notice")) {
-        BlissNote(entry, blissKind, busy, model::decideRequest)
+    if (entry.system && blissKind != null && (blissKind.startsWith("approval") || blissKind == "notice" || blissKind == "recovery-tip")) {
+        var setup by remember { mutableStateOf(false) }
+        if (setup) {
+            val security by model.accountSecurity.collectAsState()
+            RecoverySetup(model, security) { setup = false }
+        }
+        BlissNote(entry, blissKind, busy, model::decideRequest) { model.loadSecurity(); setup = true }
         return
     }
     if (entry.system) {
@@ -1258,6 +1263,11 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                         }
                         val showTime = !overlay || entry.text.isNotBlank()
+                        // Like the web: a preview card for the first link of a plain (not end-to-end encrypted) text.
+                        val previewChat = model.screen.value.selected?.id
+                        if (previewChat != null && remember(entry) { wantsPreview(entry) })
+                            LinkPreviewCard(model, previewChat, entry, outgoing, !busy && !selecting)
+                        val linkContext = LocalContext.current
                         if (!voiceTime && (showTime || entry.pinned || entry.starred || entry.edited || entry.expires > 0)) {
                             val body = androidx.compose.ui.text.buildAnnotatedString {
                                 // A message encrypted only for your other devices: say so quietly, like WhatsApp's notices.
@@ -1274,8 +1284,12 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 }
                                 pushStyle(fxSpan(entry.fx?.style))
                                 if (jumbo > 0) pushStyle(androidx.compose.ui.text.SpanStyle(fontSize = when (jumbo) { 1 -> 46.sp; 2 -> 38.sp; else -> 32.sp }))
+                                val textStart = length
                                 if (!sealed) append(highlighted(if (entry.fx?.style == "strong") entry.text.uppercase() else entry.text,
                                     query, matchStyle))
+                                // Tappable http(s) links; while selecting, a tap selects instead.
+                                if (!sealed && entry.fx?.style != "strong" && jumbo == 0)
+                                    addLinks(entry.text, textStart, Color.Unspecified) { href -> if (selecting) toggle() else openLink(linkContext, href) }
                                 if (jumbo > 0) pop()
                                 pop()
                             }
