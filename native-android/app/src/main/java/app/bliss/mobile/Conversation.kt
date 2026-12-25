@@ -854,7 +854,8 @@ internal fun History(s: Screen, model: BlissModel) {
                                 tally = if (entry.card is MessageCard.Event) remember(entries, entry.id) { rsvpTally(entries, entry.id) } else null,
                                 answer = if (entry.card is MessageCard.Event && !chat.group && ready && entry.id.toLongOrNull()?.let { it > 0 } == true)
                                     { a -> model.rsvp(chat, entry, a) } else null,
-                                openStatus = { model.openStatus(it) }, myId = s.account?.id.orEmpty(), peerName = chat.name) {
+                                openStatus = { model.openStatus(it) }, myId = s.account?.id.orEmpty(), peerName = chat.name,
+                                rsvpEvent = (entry.card as? MessageCard.Rsvp)?.let { r -> (entries.find { it.id == r.event }?.card as? MessageCard.Event)?.name }) {
                                 // Like WhatsApp: long-press selects the message; while selecting, taps add or remove.
                                 if (!selecting) { if (!entry.system && !entry.deleted || entry.deleted && entry.own) selected = setOf(entry.id) }
                                 else selected = when {
@@ -1119,7 +1120,7 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
                        palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (String, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedOwn: Boolean = false,
                        tally: RsvpTally? = null, answer: ((String) -> Unit)? = null, openStatus: (MessageCard.Status) -> Unit = {},
-                       myId: String = "", peerName: String = "", toggle: () -> Unit) {
+                       myId: String = "", peerName: String = "", rsvpEvent: String? = null, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val call = if (entry.system) callEvent(entry.text) else null
     if (call != null) {
@@ -1140,7 +1141,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
     }
     // N58: an RSVP is a small centred line, not a bubble.
     (entry.card as? MessageCard.Rsvp)?.takeIf { !entry.deleted }?.let { card ->
-        RsvpLine(if (entry.own) "You" else entry.author.ifBlank { peerName.ifBlank { "They" } }, card, chatTime(entry.timestamp))
+        RsvpLine(if (entry.own) "You" else entry.author.ifBlank { peerName.ifBlank { "They" } }, card, rsvpEvent, chatTime(entry.timestamp))
         return
     }
     val blissKind = entry.notice

@@ -12,13 +12,12 @@ import java.util.TimeZone
 /** The six quick reactions under someone else's status, in the web order. */
 internal val statusReactions = listOf("😂", "😮", "😍", "😢", "👏", "🔥")
 
-/** Status ids are opaque; the server's "id" when it sends one, otherwise author and creation time. */
+/** Status cards name a status as "<owner user id>:<created unix seconds>", the same as the web (the server lists no id). */
 internal val statusIdPattern = Regex("[A-Za-z0-9:_-]{1,100}")
-internal fun StatusRow.statusId(): String = id?.takeIf { statusIdPattern.matches(it) } ?: "$author:$created"
+internal fun StatusRow.statusId(): String = "$author:$created"
 
-/** Whether a status card still points at [row]: the same id, or (for ids from another client) the same owner and time. */
-internal fun MessageCard.Status.matches(row: StatusRow) =
-    row.author == owner && (status == row.statusId() || status == "$owner:${row.created}" || status == row.id)
+/** Whether a status card points at [row]: the same owner and creation time. */
+internal fun MessageCard.Status.matches(row: StatusRow) = row.author == owner && status == row.statusId()
 
 internal fun statusPreview(text: String) = text.replace(Regex("\\s+"), " ").trim().take(120)
 
@@ -106,11 +105,17 @@ internal fun eventWhen(start: Long, end: Long?, allDay: Boolean, locale: Locale 
         else "$day · $from – ${date.format(Date(end * 1000))} ${time.format(Date(end * 1000))}"
 }
 
-/** An event has ended once its end (or start, or the end of its day when all day) is past. */
-internal fun eventEnded(card: MessageCard.Event, now: Long) = now >= when {
+/** Ended (as on the web): after the end; with no end, at the start for timed events and at the end of the local day when all day. */
+internal fun eventEnded(card: MessageCard.Event, now: Long, zone: TimeZone = TimeZone.getDefault()) = now >= when {
     card.end != null -> card.end
-    card.allDay -> card.start + 86400
-    else -> card.start + 3600
+    card.allDay -> java.util.Calendar.getInstance(zone).run {
+        timeInMillis = card.start * 1000
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        add(java.util.Calendar.DAY_OF_MONTH, 1)
+        timeInMillis / 1000
+    }
+    else -> card.start
 }
 
 // Several accounts on one phone (up to five).
@@ -146,3 +151,7 @@ internal fun rememberAccount(list: List<SavedAccount>, account: SavedAccount): P
 
 /** The text shown when an RSVP is the latest message of a chat. */
 internal fun rsvpPreview(name: String, card: MessageCard.Rsvp) = "$name: ${rsvpLabel(card.answer)}"
+
+/** The centred timeline line for an RSVP: "Sam: Going · 📅 Dinner" (the title when the event is loaded). */
+internal fun rsvpLine(name: String, card: MessageCard.Rsvp, event: String?) =
+    rsvpPreview(name, card) + (event?.let { " · 📅 $it" } ?: "")

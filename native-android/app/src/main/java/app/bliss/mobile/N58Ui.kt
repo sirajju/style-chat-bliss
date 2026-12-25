@@ -310,13 +310,13 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
 
 /** RSVPs are not bubbles: a small centred line, WhatsApp style ("Sam: Going"). */
 @Composable
-internal fun RsvpLine(name: String, card: MessageCard.Rsvp, time: String) {
+internal fun RsvpLine(name: String, card: MessageCard.Rsvp, event: String?, time: String) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
         Surface(shape = RoundedCornerShape(10.dp), color = webCard.copy(alpha = .92f), border = BorderStroke(1.dp, edge)) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Glyph(R.drawable.ic_calendar, size = 12, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(rsvpPreview(name, card), style = webType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(rsvpLine(name, card, event), style = webType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(time, style = webType.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .7f))
             }
         }
