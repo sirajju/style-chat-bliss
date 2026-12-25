@@ -508,7 +508,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.status == 401 -> start.copy(notice = "Check your email and password.")
                     // A full page explains these (GatePage); no extra notice.
                     e.reason == "ACCOUNT_PENDING" || e.reason == "ACCOUNT_BANNED" || e.reason == "MAINTENANCE" -> start.copy(notice = null)
-                    e.reason == "READ_ONLY_CHAT" -> start.copy(notice = "Only Bliss can send messages in this chat.")
+                    e.reason == "READ_ONLY_CHAT" -> start.copy(notice = "Only Bliss can send messages.")
                     e.status == 413 -> start.copy(notice = "File exceeds the server size limit.")
                     e.status == 429 -> start.copy(notice = "Too many attempts. Please wait before retrying.")
                     e.reason == "INVALID_CODE" -> start.copy(notice = "Invalid or expired code.")

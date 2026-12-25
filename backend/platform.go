@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"io"
 	"strconv"
@@ -182,6 +183,20 @@ func (s *server) registrationsFull(ctx context.Context) bool {
 
 const maxWaitingAccounts = 25
 
+//go:embed bliss-avatar.jpg
+var blissAvatar []byte
+
+// blissAvatarVersion changes only when the picture does, so clients cache it like any profile photo.
+var blissAvatarVersion = func() string { sum := sha256.Sum256(blissAvatar); return hex.EncodeToString(sum[:16]) }()
+
+// ensureBlissPhoto gives the system account the Bliss logo as its profile photo (web and app show it like any other).
+func (s *server) ensureBlissPhoto(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO profile_photos(user_id,version,data) SELECT id,?,? FROM users WHERE id=?
+ON CONFLICT(user_id) DO UPDATE SET version=excluded.version,data=excluded.data WHERE profile_photos.version<>excluded.version`,
+		blissAvatarVersion, blissAvatar, blissSystemID)
+	return err
+}
+
 // systemChat returns the Bliss chat for a person, creating the system account and the chat on first use.
 func (s *server) systemChat(ctx context.Context, uid string) (string, error) {
 	if uid == blissSystemID {
@@ -195,6 +210,9 @@ func (s *server) systemChat(ctx context.Context, uid string) (string, error) {
 		if _, err := s.db.ExecContext(ctx, q, blissSystemID); err != nil {
 			return "", err
 		}
+	}
+	if err := s.ensureBlissPhoto(ctx); err != nil {
+		return "", err
 	}
 	a, b := blissSystemID, uid
 	if a > b {
@@ -233,9 +251,13 @@ func (s *server) mailLater(to, subject, text string) {
 
 // admitRegistration decides what a brand-new account is: the first one owns the
 // platform; later ones wait for the owner. It reports whether the account is pending.
+// recoveryTip is the note that asks a new member to save both ways back into their account.
+const recoveryTip = "Keep a way back in\nSave a recovery code (Settings › Account) so you can reset your password without email, and a recovery key (Settings › Privacy) so a new phone or browser can read your older messages. Keep both somewhere safe, like a password manager: Bliss can't recover them for you."
+
 func (s *server) admitRegistration(ctx context.Context, id, name, email string) (bool, error) {
 	owner, _ := s.platformState(ctx)
 	if owner == "" || owner == id {
+		_ = s.systemNote(ctx, id, recoveryTip, "recovery-tip")
 		return false, nil
 	}
 	if _, err := s.db.ExecContext(ctx, "INSERT INTO account_status VALUES(?,'pending','',?)", id, time.Now().Unix()); err != nil {
@@ -263,6 +285,7 @@ func (s *server) decideRequest(ctx context.Context, target string, approve bool)
 			return err
 		}
 		_ = s.systemNote(ctx, target, "Welcome to Bliss\nYour account was approved. Messages and calls here are end-to-end encrypted.", "notice")
+		_ = s.systemNote(ctx, target, recoveryTip, "recovery-tip")
 		s.mailLater(email, "Bliss: your account is approved", "Hi "+name+",\r\nYour Bliss account was approved. You can sign in now.")
 	} else {
 		if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=?", target); err != nil {
