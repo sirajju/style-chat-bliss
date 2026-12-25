@@ -173,9 +173,14 @@ private fun EmojiGrid(context: Context, insert: (String) -> Unit) {
 
 @Composable
 private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: () -> Unit) {
-    var saved by remember { mutableStateOf<List<String>?>(null) }
+    // The saved list from last time shows at once; the server's list replaces it when it arrives.
+    val owner = model.screen.collectAsStateWithLifecycle().value.account?.id.orEmpty()
+    var saved by remember(owner) { mutableStateOf(model.cachedStickerIds(owner)) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) { saved = withContext(Dispatchers.IO) { runCatching { api.stickers() }.getOrDefault(saved.orEmpty()) } }
+    LaunchedEffect(reload, owner) {
+        val fresh = withContext(Dispatchers.IO) { runCatching { api.stickers() }.getOrNull() }
+        if (fresh != null) { saved = fresh; if (owner.isNotEmpty()) model.rememberStickerIds(owner, fresh) }
+    }
     val list = saved.orEmpty()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -202,7 +207,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
                 removing = null
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { runCatching { api.removeSticker(id) }.isSuccess }
-                    if (ok) model.stickerUsage.forget(id)
+                    if (ok) { model.stickerUsage.forget(id); model.forgetSticker(id) }
                     notice = if (ok) "Sticker removed" else "Couldn’t remove the sticker. Try again."
                     reload++
                 }
@@ -255,8 +260,8 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Send $symbol sticker") {
                     pick(StickerChoice("sticker", symbol, symbol, emoji = true))
                 }, contentAlignment = Alignment.Center) { Text(symbol, fontSize = 46.sp) }
-            } else LibraryTile(key, "Sticker", { api.libraryFile(key, false) }, { removing = key }) {
-                pick(StickerChoice("sticker", key, "Sticker", fetch = { api.libraryFile(key, false) }))
+            } else LibraryTile(key, "Sticker", { model.stickerBytes(key) }, { removing = key }) {
+                pick(StickerChoice("sticker", key, "Sticker", fetch = { model.stickerBytes(key) }))
             }
         }
         if (recent.isNotEmpty()) {
