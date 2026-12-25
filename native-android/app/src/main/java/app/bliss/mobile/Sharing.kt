@@ -129,7 +129,8 @@ internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
 }
 
 @Composable
-internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
+internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (String) -> Unit, choose: (Array<String>) -> Unit,
+                          events: Boolean = false, close: () -> Unit) {
     // WhatsApp's attachment sheet: a full-width card above the composer with a grid of round icons.
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }
     val position = remember(gap) {
@@ -147,6 +148,8 @@ internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (St
         add(Triple("Audio", R.drawable.ic_mic, Color(0xfff96533)) to { choose(arrayOf("audio/*")) })
         add(Triple("Location", R.drawable.ic_mappin, Color(0xff1fa855)) to { card("location") })
         add(Triple("Contact", R.drawable.ic_user, Color(0xff009de2)) to { card("contact") })
+        // N58: events in direct chats and your own chat (groups stay on hold).
+        if (events) add(Triple("Event", R.drawable.ic_calendar, Color(0xffe11d48)) to { card("event") })
         if (viewOnce != null) add(Triple("View once", R.drawable.ic_eye, Color(0xff0d9488)) to viewOnce)
     }
     androidx.compose.ui.window.Popup(position, onDismissRequest = close,
@@ -275,6 +278,18 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tool(R.drawable.ic_x, "Discard", !busy, 20, 44, Color.White) { cancel() }
                     Spacer(Modifier.weight(1f))
+                    // N58: send this batch's photos in HD or Standard; starts from Settings › Storage and data.
+                    if (!file.once && items.any { it.file.photo && it.file.kind == null }) {
+                        val standard by model.photoHd.collectAsState()
+                        val hd = draft.hd ?: standard
+                        Text("HD", Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(6.dp))
+                            .border(1.5.dp, Color.White.copy(alpha = if (hd) 1f else .5f), RoundedCornerShape(6.dp))
+                            .background(if (hd) Color.White else Color.Transparent)
+                            .clickable(enabled = !busy, onClickLabel = if (hd) "Send in standard quality" else "Send in HD") {
+                                model.setDraftHd(chat.id, !hd)
+                            }.padding(horizontal = 8.dp, vertical = 3.dp),
+                            color = if (hd) Color.Black else Color.White.copy(alpha = .8f), style = webText(12, 16, FontWeight.Bold))
+                    }
                     if (!file.once && items.size > 1) {
                         Tool(R.drawable.ic_arrowleft, "Move attachment earlier", !busy && index > 0, 18, 44, Color.White) { move(index - 1) }
                         Tool(R.drawable.ic_arrowright, "Move attachment later", !busy && index < items.lastIndex, 18, 44, Color.White) { move(index + 1) }
