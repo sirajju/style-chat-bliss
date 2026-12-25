@@ -365,9 +365,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.value.copy(page = Page.Calls, calls = checkNotNull(api).calls())
     }
 
-    /** Stickers and GIFs being sent: shown in the chat at once, like a message, with an X to stop. */
-    internal data class PendingSticker(val chat: String, val gif: Boolean, val preview: Bitmap? = null)
-    internal val pendingSticker = MutableStateFlow<PendingSticker?>(null)
+    /** Stickers and GIFs being sent: each shows in the chat at once, like a message, with its own X. Sent in order. */
+    internal data class PendingSticker(val key: Long, val chat: String, val kind: String, val id: String, val emoji: Boolean,
+                                       val preview: Bitmap? = null) { val gif get() = kind == "gif" }
+    internal val pendingStickers = MutableStateFlow<List<PendingSticker>>(emptyList())
+    private val stickerKeys = java.util.concurrent.atomic.AtomicLong()
+    private val stickerWorker = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var activeSticker = 0L
     internal val stickerUsage = StickerUsage(app.getSharedPreferences("sticker-usage", 0))
     /** Ask before sending a sticker or GIF (Settings › Chats); on unless turned off. */
     internal val confirmStickers = MutableStateFlow(app.getSharedPreferences("connection", 0).getBoolean("confirm-stickers", true))
@@ -376,41 +380,117 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().getSharedPreferences("connection", 0).edit().putBoolean("confirm-stickers", on).apply()
     }
 
-    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null) {
-        if (state.value.busy || pendingSticker.value != null) return
-        // The bubble appears before anything is downloaded, so even a slow fetch looks like a message on its way.
-        pendingSticker.value = PendingSticker(chat.id, kind == "gif", preview)
-        stopBatch = false
-        sendingMedia.value = true
-        runRequest {
-            try { sendLibrary(chat, kind, id, emoji) }
-            finally { sendingMedia.value = false; pendingSticker.value = null }
-        }
-        if (!state.value.busy) { sendingMedia.value = false; pendingSticker.value = null } // runRequest refused
+    /** Saved sticker ids, remembered per account so the sticker tab opens filled; refreshed in the background. */
+    internal val savedStickers = MutableStateFlow<List<String>?>(null)
+    private val stickerLibrary = app.getSharedPreferences("sticker-library", 0)
+    private val stickerMemory = object : android.util.LruCache<String, ByteArray>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray) = value.size
+    }
+    private val stickerDir get() = java.io.File(getApplication<Application>().noBackupFilesDir, "stickers")
+
+    internal fun cachedStickerIds(account: String): List<String>? {
+        if (savedStickers.value == null) savedStickers.value = stickerLibrary.getString(account, null)
+            ?.split(',')?.filter { it.matches(Regex("[a-f0-9]{32}")) }
+        return savedStickers.value
+    }
+    internal fun rememberStickerIds(account: String, ids: List<String>) {
+        savedStickers.value = ids
+        stickerLibrary.edit().putString(account, ids.joinToString(",")).apply()
     }
 
-    private fun sendLibrary(chat: Chat, kind: String, id: String, emoji: Boolean): Screen {
-        val s = state.value
-        require(s.selected?.id == chat.id && kind in setOf("sticker", "gif"))
+    /** A saved sticker's bytes: memory, then this phone's private storage, then the server. Wiped on sign-out. */
+    internal fun stickerBytes(id: String): ByteArray {
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        stickerMemory.get(id)?.let { return it }
+        val file = java.io.File(stickerDir, id)
+        val bytes = runCatching { file.takeIf { it.length() in 1..(1L shl 20) }?.readBytes() }.getOrNull()
+            ?: checkNotNull(api).libraryFile(id, false).also { data ->
+                runCatching { stickerDir.mkdirs(); java.io.File(stickerDir, "$id.part").apply { writeBytes(data); renameTo(file) } }
+            }
+        stickerMemory.put(id, bytes)
+        return bytes
+    }
+
+    internal fun forgetSticker(id: String) {
+        stickerMemory.remove(id)
+        runCatching { java.io.File(stickerDir, id).delete() }
+        savedStickers.value?.let { ids -> savedStickers.value = ids - id }
+    }
+
+    private fun clearStickerCache() {
+        stickerMemory.evictAll()
+        savedStickers.value = null
+        stickerLibrary.edit().clear().apply()
+        runCatching { stickerDir.deleteRecursively() }
+    }
+
+    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null) {
+        if (kind !in setOf("sticker", "gif")) return
+        // The bubble appears before anything is downloaded; tapping again queues another, like sending messages quickly.
+        pendingStickers.update { it + PendingSticker(stickerKeys.incrementAndGet(), chat.id, kind, id, emoji, preview) }
+        drainStickers()
+    }
+
+    /** Stop one sticker: the one being sent is cancelled, a waiting one is simply dropped. */
+    internal fun cancelSticker(key: Long) {
+        if (key == activeSticker && sendingMedia.value) stopSending()
+        else pendingStickers.update { list -> list.filterNot { it.key == key } }
+    }
+
+    private fun drainStickers() {
+        if (!stickerWorker.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                while (true) {
+                    val next = pendingStickers.value.firstOrNull() ?: break
+                    state.first { !it.busy }
+                    if (pendingStickers.value.none { it.key == next.key }) continue // cancelled while waiting
+                    val chat = state.value.selected?.takeIf { it.id == next.chat } ?: state.value.chats.find { it.id == next.chat }
+                    if (chat == null) { pendingStickers.update { l -> l.filterNot { it.key == next.key } }; continue }
+                    val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    stopBatch = false
+                    activeSticker = next.key
+                    sendingMedia.value = true
+                    val accepted = tryRequest({ done.complete(Unit) }) {
+                        try { sendLibrary(chat, next) }
+                        finally {
+                            sendingMedia.value = false
+                            activeSticker = 0
+                            pendingStickers.update { l -> l.filterNot { it.key == next.key } }
+                        }
+                    }
+                    if (accepted) done.await() else sendingMedia.value = false
+                }
+            } finally { stickerWorker.set(false) }
+            if (pendingStickers.value.isNotEmpty()) drainStickers()
+        }
+    }
+
+    private fun sendLibrary(chat: Chat, item: PendingSticker): Screen {
+        val gif = item.gif
         if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
         if (chat.blocked) throw MessagingError("Unblock this contact first.")
-        val gif = kind == "gif"
-        val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
+        val data = if (item.emoji) emojiSticker(item.id) else if (gif) checkNotNull(api).libraryFile(item.id, true) else stickerBytes(item.id)
         if (stopBatch) throw TransferStopped()
-        if (!gif && pendingSticker.value?.preview == null)
-            pendingSticker.update { it?.copy(preview = runCatching { scaledPhoto(data, 240) }.getOrNull()) }
+        if (!gif && item.preview == null) {
+            val still = runCatching { scaledPhoto(data, 240) }.getOrNull()
+            pendingStickers.update { l -> l.map { if (it.key == item.key) it.copy(preview = still) else it } }
+        }
         val webp = !gif && isWebp(data) // animated stickers stay WebP
         val doc = Document(null, if (gif) "gif.mp4" else if (webp) "sticker.webp" else "sticker.png",
-            if (gif) "video/mp4" else if (webp) "image/webp" else "image/png", data.size.toLong(), data, kind = kind)
+            if (gif) "video/mp4" else if (webp) "image/webp" else "image/png", data.size.toLong(), data, kind = item.kind)
         // Typed text stays in the box.
         val typed = drafts.value[chat.id]
         sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return it }
-        if (!gif) s.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (emoji) "e:$id" else id) }
+        if (!gif) state.value.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (item.emoji) "e:${item.id}" else item.id) }
         drafts.update { if (typed == null || typed.text.isBlank()) it - chat.id else it + (chat.id to typed.copy(reply = null)) }
         val service = checkNotNull(api)
         return try {
             val refreshed = service.chats()
-            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
+            // Only reload the chat if it is still the one on screen; never pull the person back into it.
+            val now = state.value
+            if (now.selected?.id == chat.id && now.page == Page.History) load(refreshed.find { it.id == chat.id } ?: chat, now.copy(chats = refreshed))
+            else now.copy(chats = refreshed)
         } catch (e: Exception) {
             if (e is ApiFailure && e.status == 401) throw e
             state.value.copy(notice = "Sent. Refresh to see the latest messages.")
@@ -484,9 +564,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     // Only one operation can own the session. A late response cannot populate
     // another server's UI or write its cookies after a switch.
-    private fun runRequest(work: () -> Screen) {
+    private fun runRequest(work: () -> Screen) { tryRequest(null, work) }
+
+    /** Like runRequest, but says whether it started and calls [onFinish] once the result is applied. */
+    private fun tryRequest(onFinish: (() -> Unit)?, work: () -> Screen): Boolean {
         val start = state.value
-        if (start.busy) return
+        if (start.busy) return false
         retry.value = null
         state.value = start.copy(busy = true, notice = null)
         viewModelScope.launch(Dispatchers.IO) {
@@ -549,7 +632,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     result.copy(openingId = 0, entries = current.entries)
                 else result.copy(openingId = 0)
             }
+            onFinish?.invoke()
         }
+        return true
     }
 
     fun connect(address: String, restoring: Boolean = false) = runRequest {
@@ -2040,7 +2125,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         gifCache.evictAll()
         stillStickers.clear()
         stickerUsage.clear()
-        pendingSticker.value = null
+        pendingStickers.value = emptyList()
+        clearStickerCache()
         avatars.evictAll()
         homeProfile = null
         retry.value = null
