@@ -6,7 +6,7 @@ import { PasskeySettings } from "./security/PasskeySettings";
 
 export function AccountSecurity() {
   const { fetch, loading } = useAxios();
-  const [state, setState] = useState<{ verified: boolean; mail: boolean }>();
+  const [state, setState] = useState<{ verified: boolean; mail: boolean; recoveryCode?: boolean }>();
   const [challenge, setChallenge] = useState("");
   const [backup, setBackup] = useState("");
   const [error, setError] = useState("");
@@ -76,7 +76,8 @@ export function AccountSecurity() {
             </form>
           )}
           <form
-            className="space-y-3 border-t pt-4"
+            id="recovery-code"
+            className="scroll-mt-4 space-y-3 border-t pt-4"
             onSubmit={async (e) => {
               e.preventDefault();
               setError("");
@@ -87,7 +88,7 @@ export function AccountSecurity() {
                 data: { password: new FormData(form).get("password") },
               });
               form.reset();
-              if (status === 200) setBackup(data.code);
+              if (status === 200) { setBackup(data.code); setState({ ...state, recoveryCode: true }); }
               else
                 setError(
                   status === 429
@@ -101,6 +102,11 @@ export function AccountSecurity() {
               Save this code offline to reset your password without email.
               Generating a code replaces your previous one.
             </p>
+            {state.recoveryCode !== undefined && (
+              <p className="text-sm font-medium">
+                {state.recoveryCode ? "A recovery code is saved." : "You haven't saved a recovery code yet."}
+              </p>
+            )}
             <Input
               required
               name="password"

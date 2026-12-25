@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Camera, Check, KeyRound, Lock, MessageSquarePlus, MoreVertical, Search, Sparkles, X } from "lucide-react";
+import { Bell, Camera, Check, KeyRound, LifeBuoy, Lock, MessageSquarePlus, MoreVertical, Search, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAxios } from "@/hooks/use-axios";
 import { recoveryKey } from "@/lib/e2ee-client";
@@ -22,6 +22,7 @@ export function WelcomePane({ chatCount, onPanelChange, preview = false }: { cha
   const [name, setName] = useState("");
   const [hasPhoto, setHasPhoto] = useState<boolean | null>(null);
   const [recovery, setRecovery] = useState<boolean | null>(null);
+  const [recoveryCode, setRecoveryCode] = useState<boolean | null>(null);
   const [notify, setNotify] = useState(() => typeof Notification !== "undefined" && Notification.permission === "granted");
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISSED_KEY) === "1");
 
@@ -34,6 +35,7 @@ export function WelcomePane({ chatCount, onPanelChange, preview = false }: { cha
       setHasPhoto(!!r.data?.avatar);
     });
     void recoveryKey.status().then(s => { if (live && s) setRecovery(s.on); }).catch(() => undefined);
+    void fetch("/security").then(r => { if (live && r.status === 200 && typeof r.data?.recoveryCode === "boolean") setRecoveryCode(r.data.recoveryCode); });
     const onFocus = () => setNotify(typeof Notification !== "undefined" && Notification.permission === "granted");
     window.addEventListener("focus", onFocus);
     return () => { live = false; window.removeEventListener("focus", onFocus); };
@@ -43,6 +45,8 @@ export function WelcomePane({ chatCount, onPanelChange, preview = false }: { cha
   const steps: Step[] = [
     { id: "chat", icon: MessageSquarePlus, title: "Start your first chat", body: "Find a friend by the email they signed up with.", done: chatCount > 0, action: "Find a friend", go: () => onPanelChange("new-chat") },
     { id: "photo", icon: Camera, title: "Add a profile photo", body: "Help friends recognise you. You choose who can see it.", done: hasPhoto === true, action: "Add photo", go: () => onPanelChange("profile") },
+    // Older servers don't report the recovery code: leave the step out rather than nag.
+    ...(recoveryCode === null ? [] : [{ id: "recovery-code", icon: LifeBuoy, title: "Save a recovery code", body: "So you can reset your password without email.", done: recoveryCode, action: "Set up", go: () => openSettings("Security#recovery-code") }]),
     { id: "recovery", icon: KeyRound, title: "Save a recovery key", body: "So a new phone or browser can read your encrypted messages.", done: recovery === true, action: "Set up", go: () => openSettings("Privacy#recovery-key") },
     { id: "notify", icon: Bell, title: "Turn on notifications", body: "Know when a message arrives, even with Bliss in the background.", done: notify, action: "Turn on", go: () => openSettings("Notifications") },
   ];
