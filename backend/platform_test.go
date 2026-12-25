@@ -132,3 +132,29 @@ func TestAndroidDownload(t *testing.T) {
 		t.Fatalf("post: %d", post.Code)
 	}
 }
+
+func TestBlissChatWriteAllowList(t *testing.T) {
+	for _, tc := range []struct {
+		method, rest string
+		want         bool
+	}{
+		{"PUT", "abc/receipt", true},
+		{"PUT", "abc/prefs", true},
+		{"POST", "abc/search", true},
+		{"POST", "abc/delete-messages", true},
+		{"PUT", "abc/messages/m1/flags", true},
+		{"POST", "abc/messages", false},
+		{"POST", "abc/stickers", false},
+		{"POST", "abc/gifs", false},
+		{"POST", "abc/calls", false},
+		{"PUT", "abc/disappearing", false},
+		{"PUT", "abc/messages/m1/reaction", false},
+		{"PUT", "abc/messages/m1/x/flags", false},
+		{"DELETE", "abc/block", false},
+		{"POST", "abc", false},
+	} {
+		if got := blissChatWrite(tc.method, tc.rest); got != tc.want {
+			t.Errorf("%s %s: got %v", tc.method, tc.rest, got)
+		}
+	}
+}

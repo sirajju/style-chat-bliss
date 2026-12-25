@@ -130,7 +130,7 @@ func (s *server) group(w http.ResponseWriter, r *http.Request, u user) {
 		}
 		for _, email := range x.Emails {
 			var target string
-			if tx.QueryRow("SELECT id FROM users WHERE email=?", strings.ToLower(strings.TrimSpace(email))).Scan(&target) != nil {
+			if tx.QueryRow("SELECT id FROM users WHERE email=? AND id NOT IN (SELECT user_id FROM account_status)", strings.ToLower(strings.TrimSpace(email))).Scan(&target) != nil {
 				fail(w, 400, "CHECK_MEMBERS")
 				return
 			}
