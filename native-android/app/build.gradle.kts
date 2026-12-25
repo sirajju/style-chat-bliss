@@ -51,8 +51,8 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "1.0.9"
+        versionCode = 54
+        versionName = "1.0.10"
         manifestPlaceholders["appLabel"] = if (production) "Bliss" else "Bliss Dev"
         // Only the public app updates itself; dev copies are installed by hand.
         buildConfigField("boolean", "AUTO_UPDATE", production.toString())

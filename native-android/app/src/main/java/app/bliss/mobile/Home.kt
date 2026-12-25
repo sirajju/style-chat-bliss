@@ -400,7 +400,7 @@ private fun NewChat(s: Screen, model: BlissModel, back: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WebInput(email, "Their email address", Modifier.weight(1f), enabled, KeyboardType.Email, icon = R.drawable.ic_mail) { email = it }
                 Button({ model.startChat(email.trim()) }, Modifier.height(44.dp), enabled = enabled && email.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xff059669))) { Text("Chat") }
+                    shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xff059669))) { if (s.busy) ButtonSpinner(); Text("Chat") }
             }
             Text("Use the email they signed up to Bliss with. They'll see your name and photo.", color = subtle, style = webType.bodySmall)
         }

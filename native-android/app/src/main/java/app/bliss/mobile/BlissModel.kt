@@ -68,7 +68,9 @@ data class Screen(
     val older: Boolean = false,
     val preview: Preview? = null,
     val security: Security? = null,
-    val notice: String? = null
+    val notice: String? = null,
+    /** Opening the app: still finding out whether a session is saved, so show the logo, not the sign-in form. */
+    val starting: Boolean = false
 ) {
     val opening get() = openingId != 0L
 }
@@ -557,9 +559,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     init {
         val saved = prefs.getString("server", null)
         if (saved != null) {
-            state.value = Screen(server = saved)
+            state.value = Screen(server = saved, starting = true)
             connect(saved, restoring = true)
-        } else if (BuildConfig.DEFAULT_SERVER.isNotBlank()) connect(BuildConfig.DEFAULT_SERVER)  // straight to sign-in
+        } else if (BuildConfig.DEFAULT_SERVER.isNotBlank()) {
+            state.value = Screen(starting = true)
+            connect(BuildConfig.DEFAULT_SERVER)  // straight to sign-in
+        }
     }
 
     // Only one operation can own the session. A late response cannot populate
@@ -809,6 +814,29 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             catch (e: ApiFailure) { if (e.reason == "PASSKEY_LIMIT_REACHED") "You already have the most passkeys allowed. Remove one above, then add this one." else "Couldn't save the passkey." }
             catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; "Couldn't save the passkey: ${e.message ?: "try again"}" }
         }
+    }
+
+    /**
+     * "Set up" from the reminder or the Bliss chat: the steps still missing ("code", then "key"; "done" if none),
+     * decided once when tapped so saving the code can't swap the dialog underneath. Shown by RecoverySetupHost.
+     */
+    internal val recoverySteps = MutableStateFlow<List<String>>(emptyList())
+    internal fun startRecoverySetup() {
+        val service = api ?: return
+        if (recoverySteps.value.isNotEmpty()) return
+        recoverySteps.value = listOf("loading")
+        viewModelScope.launch(Dispatchers.IO) {
+            val read = runCatching { service.security() }.getOrNull() ?: accountSecurity.value
+            if (read != null && api === service) accountSecurity.value = read
+            recoverySteps.value = buildList {
+                if (read?.recoveryCode != true) add("code")
+                if (read?.recoveryKey != true) add("key")
+            }.ifEmpty { listOf("done") }
+        }
+    }
+    /** [finished]: the step was completed, go on; otherwise the person cancelled, stop. */
+    internal fun recoveryStepClosed(finished: Boolean) {
+        recoverySteps.update { if (finished) it.drop(1) else emptyList() }
     }
 
     internal fun loadSecurity() {
@@ -1812,7 +1840,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         var draft = checkNotNull(drafts.value[chat.id])
         if (!draft.readyToUpload) throw MessagingError("Review the remaining attachments before sending.")
         val service = checkNotNull(api)
-        sendingMedia.value = draft.file != null
+        sendingMedia.value = draft.file != null || draft.card != null
         try {
             while (true) {
                 if (stopBatch) return@runRequest state.value.copy(notice = "Sending stopped. Unsent files are still here.")
@@ -1853,13 +1881,24 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
         var localThumb: Bitmap? = null
+        var sentGif: ByteArray? = null
+        var sealed: ByteArray? = null
         val upload = file?.let {
             val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
             // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
             if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { scaledPhoto(plain, 720) }.getOrNull()
+            if (!it.once && it.mime.startsWith("video/") && android.os.Build.VERSION.SDK_INT >= 27) localThumb = runCatching {
+                val retriever = android.media.MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(MemorySource(plain))
+                    retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720)
+                } finally { retriever.release() }
+            }.getOrNull()
+            if (!it.once && it.kind == "gif") sentGif = plain.clone()
             val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind, it.duration, it.waveform) } finally { plain.fill(0) }
             if (stopBatch) throw TransferStopped()
+            sealed = bytes
             info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
@@ -1881,6 +1920,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 media = upload.first, encrypted = true, reply = draft.reply,
                 expires = if (chat.timer > 0) timestamp + chat.timer else 0L)
             localThumb?.let { sentThumbs[serverId] = it }
+            sentGif?.let { gifCache.put(serverId, it) }
+            // Keep what was uploaded as this phone's saved copy, so the bubble never downloads its own file back.
+            sealed?.let { bytes -> runCatching { offline.save(service.sessionTag(), chat.id, row, bytes) } }
             state.update { it.copy(entries = it.entries + row) }
         }
         return null

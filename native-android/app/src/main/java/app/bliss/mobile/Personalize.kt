@@ -392,7 +392,8 @@ private fun noteSticker(model: BlissModel, id: String, plain: ByteArray) {
 
 internal fun Entry.autoPreview(enabled: Boolean): Boolean {
     val file = media ?: return false
-    return category in listOf("Photos", "Videos") && (file.kind == "sticker" || enabled)
+    // Stickers, GIFs and your own photos always show, like WhatsApp; others follow the auto-download setting.
+    return category in listOf("Photos", "Videos") && (file.kind == "sticker" || file.kind == "gif" || own || enabled)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -444,6 +445,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
     // GIFs play on their own while visible, like WhatsApp: decrypt once the still frame is in.
     val gif = file.kind == "gif" && file.video
     var loop by remember(chat.id, entry.id) { mutableStateOf(if (gif) model.gifCache.get(entry.id) else null) }
+    var loopFailed by remember(chat.id, entry.id) { mutableStateOf(false) }
     if (gif && bitmap != null) LaunchedEffect(chat.id, entry.id) {
         if (loop != null) return@LaunchedEffect
         loop = previewSlots.withPermit {
@@ -451,6 +453,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                 runCatching { model.mediaBytes(model.callApi(), chat, entry) }.getOrNull()
             }
         }?.also { model.gifCache.put(entry.id, it) }
+        loopFailed = loop == null
     }
     // Animated WebP stickers play on Android 9+ (the still frame stays on older phones).
     var moving by remember(chat.id, entry.id) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
@@ -474,9 +477,9 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
     val frame = Modifier.width(width).aspectRatio(ratio)
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
-        else Row(frame.background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
+        else Row(frame.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
-            CircularProgressIndicator(Modifier.size(24.dp))
+            CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp)
             ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
         }
         return !failed
@@ -491,9 +494,12 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         else Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
         loop?.let { GifLoop(it, Modifier.fillMaxSize()) }
-        if (gif && loop == null) Text("GIF", Modifier.align(Alignment.Center)
-            .background(Color.Black.copy(alpha = .6f), CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
-            color = Color.White, style = MaterialTheme.typography.labelLarge)
+        // Loading the animation: a spinner over the still frame; "GIF" only if it couldn't be loaded.
+        if (gif && loop == null) Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = .5f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            if (loopFailed) Text("GIF", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            else CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
+        }
         if (file.video && !gif) Text("▶", Modifier.align(Alignment.Center)
             .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
         if (timestamp.isNotEmpty()) Text(timestamp, Modifier.align(Alignment.BottomEnd)

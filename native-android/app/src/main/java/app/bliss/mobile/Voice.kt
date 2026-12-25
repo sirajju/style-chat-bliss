@@ -220,7 +220,8 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
         val scale by animateFloatAsState(if (holding) 1.9f else 1f, spring(dampingRatio = .6f, stiffness = 500f), label = "mic")
         DisposableEffect(Unit) { onDispose { if (capture != null && !locked) cancel() } }
         // The mic sits where the system's back swipe starts on many phones; keep that gesture off it.
-        Box(Modifier.size(36.dp).systemGestureExclusion().semantics {
+        // As tall as the message box, so the mic lines up with the emoji button inside it.
+        Box(Modifier.size(width = 40.dp, height = 44.dp).systemGestureExclusion().semantics {
             contentDescription = "Record voice message"
             role = Role.Button
             onClick("Record voice message") { hint = true; true }
