@@ -339,7 +339,8 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
                 if (ticket != null) TextButton(ticket::cancel) { Text("Cancel") }
             }
         }
-        if (label.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+        // A plain wait shows its bar only if it lasts: quick requests finish without a flash of loader.
+        if (label.isEmpty()) SlowLoader(Modifier.fillMaxWidth(), reserve = false)
         else LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
     }
 }

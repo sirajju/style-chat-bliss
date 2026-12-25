@@ -68,6 +68,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     var profile by remember(s.account?.id) { mutableStateOf(model.homeProfile) }
     LaunchedEffect(s.account?.id) {
         if (s.account != null) profile = withContext(Dispatchers.IO) { runCatching { model.homeProfile ?: model.loadHomeProfile() }.getOrNull() ?: profile }
+        if (s.account != null) model.preload()
     }
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
     s.chats.find { it.id == managing }?.let { chat -> ChatControls(chat, model, true) { managing = null } }
