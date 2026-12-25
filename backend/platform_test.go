@@ -161,3 +161,44 @@ func TestBlissChatWriteAllowList(t *testing.T) {
 		}
 	}
 }
+
+func TestBlissSystemAccountHasLogoPhoto(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec("INSERT INTO users(id,name,email,password) VALUES('u1','A','a@example.com',X'00')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.systemChat(ctx, "u1"); err != nil {
+		t.Fatal(err)
+	}
+	var version string
+	var data []byte
+	if err := s.db.QueryRow("SELECT version,data FROM profile_photos WHERE user_id=?", blissSystemID).Scan(&version, &data); err != nil {
+		t.Fatal(err)
+	}
+	if version != blissAvatarVersion || len(data) == 0 {
+		t.Fatalf("unexpected photo %q (%d bytes)", version, len(data))
+	}
+	if _, err := cleanPhoto(data); err != nil {
+		t.Fatalf("logo must be a valid 256px profile photo: %v", err)
+	}
+	if err := s.ensureBlissPhoto(ctx); err != nil { // idempotent
+		t.Fatal(err)
+	}
+}
+
+func TestFirstAccountIsToldToSaveRecovery(t *testing.T) {
+	s := fixture(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec("INSERT INTO users(id,name,email,password) VALUES('first','A','a@example.com',X'00')"); err != nil {
+		t.Fatal(err)
+	}
+	owner, _ := s.platformState(ctx) // the oldest account owns the server
+	if pending, err := s.admitRegistration(ctx, owner, "A", "a@example.com"); err != nil || pending {
+		t.Fatalf("first account must not wait: %v %v", pending, err)
+	}
+	var n int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM messages WHERE sender_id=? AND system='recovery-tip'", blissSystemID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("want one recovery tip, got %d (%v)", n, err)
+	}
+}

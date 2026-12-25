@@ -180,6 +180,7 @@ func serve(start func(*http.Server,*server) error){
  path:=os.Getenv("BLISS_DB");if path==""{path="bliss.db"};db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on&_secure_delete=on");if err!=nil{log.Fatal(err)};defer db.Close();db.SetMaxOpenConns(1);if err=schema(db);err!=nil{log.Fatal(err)}
  s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},max(2,runtime.NumCPU())),androidEvidenceVerifier:verifier}
  if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
+ if err:=s.ensureBlissPhoto(context.Background());err!=nil{log.Printf("bliss photo: %v",err)}
  fcm,err:=loadFCM(os.Getenv("BLISS_FCM_SERVICE_ACCOUNT_FILE"));if err!=nil{log.Fatal(err)};s.fcm=fcm
  go s.janitor()
  go s.adminServe()
