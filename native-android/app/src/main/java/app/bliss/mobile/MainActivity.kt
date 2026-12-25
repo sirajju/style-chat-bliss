@@ -128,7 +128,10 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     screen.account?.let { CallHost(it, model, lock) }
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                    if (lock.locked) {
+                    val gate by PlatformGate.state.collectAsStateWithLifecycle()
+                    val gated = gate
+                    if (gated != null && !lock.locked) GatePage(gated, screen.account != null, model::gateRetry, model::gateLeave)
+                    else if (lock.locked) {
                         // Ask straight away, like WhatsApp; the button retries after a cancel.
                         LaunchedEffect(Unit) { lock.authenticate(true) }
                         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),

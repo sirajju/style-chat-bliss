@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
@@ -33,6 +34,14 @@ func mailSettings() mailConfig {
 	return c
 }
 func (c mailConfig) deliver(to, purpose, code string) error {
+	return c.message(to, "Bliss "+purpose+" code", "Your "+purpose+" code is "+code+". It expires in 10 minutes. Do not share it.")
+}
+
+// message sends one plain-text email. Line breaks in subject or recipient are refused.
+func (c mailConfig) message(to, subject, text string) error {
+	if strings.ContainsAny(to+subject, "\r\n") {
+		return errors.New("invalid header")
+	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host, c.Port), 4*time.Second)
 	if err != nil {
 		return err
@@ -68,7 +77,7 @@ func (c mailConfig) deliver(to, purpose, code string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(body, "From: %s\r\nTo: %s\r\nSubject: Bliss %s code\r\n\r\nYour %s code is %s. It expires in 10 minutes. Do not share it.\r\n", c.From, to, purpose, purpose, code)
+	_, err = fmt.Fprintf(body, "From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n", c.From, to, subject, text)
 	if err != nil {
 		return err
 	}

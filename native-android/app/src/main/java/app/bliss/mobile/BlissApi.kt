@@ -25,7 +25,9 @@ data class Chat(val id: String, val name: String, val preview: String, val times
                 val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
                 val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0, val incoming: Long = 0,
                 /** Whether the last message is yours (for a call: you placed it). Null on servers that don't say. */
-                val lastOwn: Boolean? = null)
+                val lastOwn: Boolean? = null,
+                /** The read-only chat with Bliss itself: notices, and for the owner, account requests. */
+                val official: Boolean = false)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -34,7 +36,9 @@ data class Entry(val id: String, val text: String, val own: Boolean, val timesta
                  val once: MediaInfo? = null, val recovered: Boolean = false,
                  val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null,
                  val viewOnce: Boolean = false, val legacy: BackupFile? = null, val authorId: String = "", val fx: MessageFx? = null,
-                 val forwarded: Boolean = false)
+                 val forwarded: Boolean = false,
+                 /** The server's system tag, such as "approval:<id>" on an account request. Null on older saved copies. */
+                 val notice: String? = null)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
                    val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null, val fx: MessageFx? = null,
                    val forwarded: Boolean = false)
@@ -53,7 +57,7 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
         it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
         it.optString("lastIncomingId").toLongOrNull() ?: 0L,
-        if (it.has("lastOwn")) it.optBoolean("lastOwn") else null)
+        if (it.has("lastOwn")) it.optBoolean("lastOwn") else null, it.optBoolean("official"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -79,7 +83,8 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
         content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card,
-        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy, it.optString("authorId"), content.fx, content.forwarded)
+        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy, it.optString("authorId"), content.fx, content.forwarded,
+        if (it.isNull("system")) null else it.optString("system"))
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -110,8 +115,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             val body = response.body ?: throw IOException()
             if (body.source().request(8L * 1024 * 1024 + 1)) throw IOException("Response too large")
             val text = body.string()
-            if (!response.isSuccessful) throw ApiFailure(response.code,
-                runCatching { JSONObject(text).optString("code") }.getOrDefault(""))
+            if (!response.isSuccessful) {
+                val failure = runCatching { JSONObject(text) }.getOrNull()
+                val code = failure?.optString("code").orEmpty()
+                // The account is waiting, banned, or the server is in maintenance: one page explains it.
+                PlatformGate.from(response.code, code, failure)?.let { PlatformGate.state.value = it }
+                throw ApiFailure(response.code, code)
+            }
             if (expected != null && response.code != expected) throw IOException("Unexpected response")
             return text
         }
@@ -150,8 +160,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (page == Page.Reset) { require(raw.trim() == "true"); return null }
         val result = JSONObject(raw)
         if (result.has("challenge")) return result.getString("challenge").also { require(it.isNotBlank()) }
+        if (result.optString("code") == "REGISTER_PENDING") {
+            PlatformGate.state.value = Gate("pending", "", 0)
+            throw ApiFailure(403, "ACCOUNT_PENDING")
+        }
         if (page == Page.Forgot || !hasSession()) throw IOException()
         return null
+    }
+
+    /** The owner approves or declines an account request from the Bliss chat. */
+    internal fun decideRequest(user: String, approve: Boolean) {
+        require(user.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        request("platform/requests/$user", JSONObject().put("approve", approve))
     }
 
     fun chats() = chatsFrom(request("chats"))
