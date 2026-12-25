@@ -18,8 +18,10 @@ export const resetReady = (password: string, confirm: string) => password.length
 export function resetOutcome(status: number, code?: string): ResetOutcome {
   if (status === 204 || status === 200) return { ok: true };
   if (status === 403 && code === "WRONG_PASSWORD") return { ok: false, field: "password", message: "That password isn't right." };
-  if (status === 400) return { ok: false, field: "confirm", message: `Type ${RESET_CONFIRM_WORD} to confirm.` };
-  if (status === 429) return { ok: false, message: "Too many attempts. Wait a few minutes and try again." };
+  // Server codes: 400 CONFIRM_REQUIRED, 403 WRONG_PASSWORD, 429 TRY_AGAIN_LATER.
+  if (status === 400 && (code === "CONFIRM_REQUIRED" || code === "INVALID_JSON")) return { ok: false, field: "confirm", message: `Type ${RESET_CONFIRM_WORD} to confirm.` };
+  if (status === 400 && code === "INVALID_ACCOUNT_SLOT") return { ok: false, message: "This account isn't signed in on this browser any more. Switch accounts and try again." };
+  if (status === 429 || code === "TRY_AGAIN_LATER") return { ok: false, message: "Too many attempts. Wait a few minutes and try again." };
   if (status === 401) return { ok: false, message: "Your session ended. Sign in again." };
   if (status === 0) return { ok: false, message: "Couldn't reach Bliss. Check your connection and try again." };
   return { ok: false, message: "Couldn't reset your account. Nothing was changed; try again." };

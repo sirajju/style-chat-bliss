@@ -207,8 +207,9 @@ test("reset account: confirm word, server answers, account-scoped local keys", (
   assert.equal(resetReady("", "RESET"), false);
   assert.deepEqual(resetOutcome(204), { ok: true });
   assert.equal(resetOutcome(403, "WRONG_PASSWORD").field, "password");
-  assert.equal(resetOutcome(400, "INVALID_JSON").field, "confirm");
-  assert.match(resetOutcome(429).message, /Too many attempts/);
+  assert.equal(resetOutcome(400, "CONFIRM_REQUIRED").field, "confirm");
+  assert.equal(resetOutcome(400, "INVALID_ACCOUNT_SLOT").field, undefined);
+  assert.match(resetOutcome(429, "TRY_AGAIN_LATER").message, /Too many attempts/);
   assert.equal(resetOutcome(500).ok, false);
   const keys = ["bliss.sticker-usage.v1.account:u1", "bliss.sticker-usage.v1.account:u2", "bliss-devices:u1:c1", "bliss-devices:u2:c1", "bliss.voice-transcripts", "bliss:text-size", "bliss:accounts"];
   const wiped = accountStorageKeys("u1", keys);
