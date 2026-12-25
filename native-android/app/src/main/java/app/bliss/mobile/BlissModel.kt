@@ -660,11 +660,27 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("theme", choice.name).apply()
     }
 
-    fun profile() = runRequest {
-        val service = checkNotNull(api)
-        val profile = cachedRequest(service, "profile", Profile::class.java) { service.profile() }
-        homeProfile = profile
-        state.value.copy(page = Page.Profile, profile = profile)
+    fun profile() {
+        val service = api
+        val warm = homeProfile
+        if (service == null || warm == null || state.value.busy) {
+            runRequest {
+                val client = checkNotNull(api)
+                val profile = cachedRequest(client, "profile", Profile::class.java) { client.profile() }
+                homeProfile = profile
+                state.value.copy(page = Page.Profile, profile = profile)
+            }
+            return
+        }
+        // Open from the saved copy at once, then refresh quietly.
+        state.update { if (it.busy) it else it.copy(page = Page.Profile, profile = warm, notice = null) }
+        if (deliveryOffline.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val fresh = runCatching { service.profile() }.getOrNull() ?: return@launch
+            runCatching { offline.put(service.sessionTag(), "profile", fresh) }
+            if (api === service) homeProfile = fresh
+            state.update { if (it.page == Page.Profile && !it.busy && it.profile === warm) it.copy(profile = fresh) else it }
+        }
     }
 
     fun profileEditing(edit: Boolean) {
@@ -914,8 +930,64 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             cached = offline.read(service.sessionTag(), summary = true), cacheBytes = offline.bytes())
     }
 
-    fun preferences() = runRequest { settings().copy(notificationsOnly = false) }
-    fun notifications() = runRequest { settings().copy(notificationsOnly = true) }
+    fun preferences() = openSettings(false)
+    fun notifications() = openSettings(true)
+
+    /** The last settings read this session, so the page opens at once. Also saved in the offline cache. */
+    @Volatile private var warmPreferences: Preferences? = null
+    /** The last status list read this session, so Updates opens without a loader. */
+    @Volatile internal var statusRows: List<StatusRow>? = null
+
+    /**
+     * Opens Settings from the saved copy straight away and refreshes it quietly.
+     * Only a first-ever open, with nothing saved yet, waits for the server.
+     */
+    private fun openSettings(only: Boolean) {
+        val service = api
+        if (service == null || state.value.busy) { runRequest { settings().copy(notificationsOnly = only) }; return }
+        viewModelScope.launch(Dispatchers.IO) {
+            val tag = service.sessionTag()
+            val saved = warmPreferences ?: runCatching { offline.get(tag, "preferences", Preferences::class.java) }.getOrNull()
+            if (saved == null) { runRequest { settings().copy(notificationsOnly = only) }; return@launch }
+            val enabled = offline.enabled(tag)
+            val cached = runCatching { offline.read(tag, summary = true) }.getOrNull()
+            val bytes = runCatching { offline.bytes() }.getOrDefault(0L)
+            var shown = false
+            state.update {
+                if (it.busy || api !== service) it
+                else { shown = true; it.copy(page = Page.Settings, preferences = saved, notificationsOnly = only, notice = null,
+                    cacheEnabled = enabled, cached = cached ?: it.cached, cacheBytes = bytes) }
+            }
+            if (!shown || deliveryOffline.value) return@launch
+            val fresh = runCatching { readPreferences(service) }.getOrNull() ?: return@launch
+            warmPreferences = fresh
+            runCatching { offline.put(tag, "preferences", fresh) }
+            state.update { if (it.page == Page.Settings && !it.busy && api === service && it.preferences == saved) it.copy(preferences = fresh) else it }
+        }
+    }
+
+    private var preloaded: String? = null
+    /**
+     * Once the chat list is up and nothing heavy is running, reads what the other pages need
+     * (settings, profile, status updates) so they open without a loader.
+     */
+    internal fun preload() {
+        val service = api ?: return
+        val tag = runCatching { service.sessionTag() }.getOrNull() ?: return
+        if (preloaded == tag) return
+        preloaded = tag
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(1200)
+            repeat(20) { if (state.value.busy || sendingMedia.value) delay(500) }
+            if (api !== service || state.value.account == null || deliveryOffline.value) { preloaded = null; return@launch }
+            runCatching { readPreferences(service) }.getOrNull()?.let {
+                warmPreferences = it
+                runCatching { offline.put(tag, "preferences", it) }
+            }
+            runCatching { homeProfile ?: loadHomeProfile() }
+            runCatching { service.statuses() }.getOrNull()?.let { if (api === service) statusRows = it }
+        }
+    }
     fun changePreference(key: String, value: Boolean) = runRequest {
         checkNotNull(api).preference(key, value)
         settings()
@@ -1847,6 +1919,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearPrivateState() {
+        warmPreferences = null
+        statusRows = null
+        preloaded = null
         previews.clear()
         clearSignedInTraces(getApplication())
         pendingAlert.value = null

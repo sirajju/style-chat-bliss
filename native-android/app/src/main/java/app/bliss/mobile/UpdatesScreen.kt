@@ -53,7 +53,8 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var rows by remember { mutableStateOf<List<StatusRow>?>(null) }
+    // Starts from the list read earlier this session, so the page opens without a loader.
+    var rows by remember { mutableStateOf(model.statusRows) }
     var refresh by remember { mutableIntStateOf(0) }
     var unavailable by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(nowSeconds()) }
@@ -91,13 +92,13 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
                 try {
                     val latest = withContext(Dispatchers.IO) { client.api.statuses() }
                     rows = latest
+                    model.statusRows = latest
                     if (latest.none { it.key == opened }) opened = null
                     unavailable = false
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
-                    rows = emptyList()
-                    opened = null
-                    unavailable = true
+                    // Keep showing what was already loaded; say "unavailable" only when there is nothing.
+                    if (rows == null) { rows = emptyList(); opened = null; unavailable = true }
                 }
                 delay(30000)
             }
@@ -219,7 +220,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
                             Text("Updates unavailable.", Modifier.weight(1f), style = webType.bodyMedium, color = subtle)
                             TextButton({ refresh++ }) { Text("Retry") }
                         }
-                        rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                        rows == null -> SlowLoader(Modifier.fillMaxWidth().padding(16.dp))
                         others.isEmpty() -> Text("No recent updates from your contacts.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             style = webType.bodyMedium.webLine(), color = subtle)
                     }
@@ -514,7 +515,7 @@ private fun StatusPreview(file: StatusDraft, close: () -> Unit) = key(file) {
         LaunchedEffect(file) {
             photo = withContext(Dispatchers.IO) { runCatching { scaledPhoto(file.bytes, 1280) } }
         }
-        if (photo == null) LinearProgressIndicator()
+        if (photo == null) SlowLoader()
         else photo?.getOrNull()?.let { Image(it.asImageBitmap(), "Status photo", Modifier.fillMaxWidth().heightIn(max = 340.dp)) }
             ?: Text("Photo preview unavailable")
     }

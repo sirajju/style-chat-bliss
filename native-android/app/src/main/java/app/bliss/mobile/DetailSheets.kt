@@ -60,7 +60,7 @@ internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -
                             Text("Details unavailable. Check your connection and try again.")
                             OutlinedButton({ attempt++ }) { Text("Try again") }
                         }
-                        details == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        details == null -> SlowLoader(Modifier.fillMaxWidth())
                         else -> content(checkNotNull(details))
                     }
                 }
@@ -88,7 +88,7 @@ internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -
                                 Text("Details unavailable. Check your connection and try again.")
                                 OutlinedButton({ attempt++ }) { Text("Try again") }
                             }
-                            details == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                            details == null -> SlowLoader(Modifier.fillMaxWidth())
                             else -> content(checkNotNull(details))
                         }
                     }
