@@ -33,7 +33,14 @@ import {
   Smartphone,
   SmilePlus,
   Sticker,
+  Type,
+  Users,
+  HardDrive,
+  RotateCcw,
 } from 'lucide-react';
+import { AccountsPanel } from "./accounts/AccountsPanel";
+import { ChatTextSettings, PhotoQualitySetting } from "./settings/N58Settings";
+import { ResetAccountPage } from "./settings/ResetAccountPage";
 import { ChatBackupSetting } from './ExportChat';
 import { SETTINGS_SECTION_KEY } from '@/lib/settings-section';
 import { Button } from '@/components/ui/button';
@@ -88,6 +95,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
     return { name: name || null, anchor };
   });
   const [section, setSection] = useState<string | null>(wanted.name);
+  const [resetPage, setResetPage] = useState(false);
   const sectionTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!wanted.anchor) return;
@@ -155,6 +163,8 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
         { icon: Lock, label: 'Bliss Vault', description: 'Zero-knowledge encrypted private notes' },
         { icon: Shield, label: 'Privacy', description: 'Profile photo, blocked contacts, devices, recovery key' },
         { icon: Bell, label: 'Notifications', description: native ? 'In-app alerts and Android notifications' : 'In-app alerts, browser alerts and Web Push' },
+        ...(!native ? [{ icon: Users, label: 'Accounts', description: 'Add, switch or sign out of accounts on this browser' }] : []),
+        { icon: RotateCcw, label: 'Reset account', description: 'Delete your chats and data but stay signed in', danger: true },
       ]
     },
     {
@@ -162,6 +172,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       items: [
         { icon: SmilePlus, label: 'Reactions', description: 'Double-tap and favourite emoji' },
         { icon: Sticker, label: 'Stickers & GIFs', description: 'Confirm before sending, recent stickers' },
+        { icon: Type, label: 'Text size', description: 'Size of message text on this device' },
+        { icon: Type, label: 'Chat font', description: 'System, Rounded, Serif or Monospace' },
+        { icon: HardDrive, label: 'Storage and data', description: 'Photo upload quality' },
         { icon: Search, label: 'Local search', description: 'Search your encrypted message index' },
         { icon: Smartphone, label: 'Device transfer', description: 'Encrypted pairing bundle to another device' },
         { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
@@ -183,6 +196,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       ]
     }
   ];
+
+  const signOut = async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); clearAllStickerUsage(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});};
+  if (resetPage && !preview) return <ResetAccountPage onBack={() => setResetPage(false)} />;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background min-w-0">
@@ -283,15 +299,16 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
                     key={itemIndex}
                     onClick={event => {
                       if (item.label === "Profile") onPanelChange?.("profile");
+                      else if (item.label === "Reset account") { if (preview) toast({ title: "Sign in to reset your account" }); else setResetPage(true); }
                       else { sectionTrigger.current = event.currentTarget; setSection(item.label); }
                     }}
                     className="bliss-row-focus flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-accent"
                   >
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]">
+                    <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${"danger" in item && item.danger ? "bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-300" : "bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]"}`}>
                       <item.icon className="shrink-0" size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-foreground">{item.label}</div>
+                      <div className={`font-medium ${"danger" in item && item.danger ? "text-red-600 dark:text-red-400" : "text-foreground"}`}>{item.label}</div>
                       <div className="text-sm text-muted-foreground">{item.description}</div>
                     </div>
                     <ChevronRight className="shrink-0 text-muted-foreground" size={20} />
@@ -307,7 +324,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           <Button 
             variant="destructive" 
             className="bliss-danger-button w-full py-3"
-            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); clearAllStickerUsage(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
+            disabled={loggingOut} onClick={() => void signOut()}
           >
             Sign Out
           </Button>
@@ -344,6 +361,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
             </p>
           </div> :
           section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
+          section === "Accounts" ? (preview ? <p className="text-sm text-muted-foreground">Sign in to manage accounts.</p> : <AccountsPanel onSignOutActive={signOut} />) :
+          section === "Text size" || section === "Chat font" ? <ChatTextSettings /> :
+          section === "Storage and data" ? <PhotoQualitySetting /> :
           section === "Stickers & GIFs" ? <StickerSendSettings accountId={accountId ? String(accountId) : null} disabled={preview} /> :
           section === "Reactions" ? <QuickReactionSettings preference={quickReaction} onChange={onQuickReactionChange} /> :
           section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"><AppearanceSettings signedIn={!preview} /></div> :

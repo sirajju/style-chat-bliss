@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { Loader2, LocateFixed, MapPin, UserRound } from "lucide-react";
+import { CalendarDays, Loader2, LocateFixed, MapPin, UserRound } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAxios } from "@/hooks/use-axios";
-import { coords, type Card, type ContactCard, type LocationCard } from "@/lib/cards";
+import { buildEventCard, coords, EVENT_LIMITS, type Card, type ContactCard, type LocationCard } from "@/lib/cards";
 import type { Chat } from "@/pages/Index";
 
 type Send = (card: Card, caption?: string) => Promise<boolean> | boolean;
@@ -153,6 +155,70 @@ export function ShareContactDialog({ open, onOpenChange, chats, onSend }: { open
             </Button>
           </DialogFooter>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+/** Attach menu › Event: a title, a day, a time or All day, and optional place and note. */
+export function ShareEventDialog({ open, onOpenChange, onSend }: { open: boolean; onOpenChange: (open: boolean) => void; onSend: Send }) {
+  const [form, setForm] = useState({ title: "", date: today(), allDay: false, start: "", end: "", place: "", note: "" });
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  useEffect(() => { if (open) { setForm({ title: "", date: today(), allDay: false, start: "", end: "", place: "", note: "" }); setError(""); } }, [open]);
+  const set = (change: Partial<typeof form>) => { setForm(f => ({ ...f, ...change })); setError(""); };
+  const send = async () => {
+    if (sending) return;
+    const card = buildEventCard(form);
+    if (typeof card === "string") { setError(card); return; }
+    setSending(true);
+    const ok = await onSend(card);
+    setSending(false);
+    if (ok) onOpenChange(false);
+  };
+  return (
+    <Dialog open={open} onOpenChange={o => { if (!sending) onOpenChange(o); }}>
+      <DialogContent className="max-h-[90dvh] max-w-sm overflow-y-auto">
+        <DialogHeader className="text-left">
+          <span className="mb-1 grid h-11 w-11 place-items-center rounded-full bg-rose-100 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300"><CalendarDays className="h-5 w-5" /></span>
+          <DialogTitle>Create event</DialogTitle>
+          <DialogDescription>Everyone in this chat can answer Going, Maybe or Can't go.</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); void send(); }}>
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Title</span>
+            <Input value={form.title} maxLength={EVENT_LIMITS.title} required autoFocus placeholder="e.g. Dinner at ours" onChange={e => set({ title: e.target.value })} />
+          </label>
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Date</span>
+            <Input type="date" value={form.date} required onChange={e => set({ date: e.target.value })} />
+          </label>
+          <label className="flex items-center justify-between gap-3 text-sm font-medium">
+            <span>All day</span>
+            <Switch checked={form.allDay} onCheckedChange={allDay => set({ allDay })} aria-label="All day" />
+          </label>
+          {!form.allDay && <div className="grid grid-cols-2 gap-2">
+            <label className="block space-y-1 text-sm font-medium"><span>Starts</span><Input type="time" value={form.start} required onChange={e => set({ start: e.target.value })} /></label>
+            <label className="block space-y-1 text-sm font-medium"><span>Ends <span className="font-normal text-muted-foreground">(optional)</span></span><Input type="time" value={form.end} onChange={e => set({ end: e.target.value })} /></label>
+          </div>}
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Place <span className="font-normal text-muted-foreground">(optional)</span></span>
+            <Input value={form.place} maxLength={EVENT_LIMITS.place} placeholder="Where" onChange={e => set({ place: e.target.value })} />
+          </label>
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Note <span className="font-normal text-muted-foreground">(optional)</span></span>
+            <Textarea value={form.note} maxLength={EVENT_LIMITS.note} rows={3} className="resize-y" placeholder="Anything to bring?" onChange={e => set({ note: e.target.value })} />
+          </label>
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" disabled={sending} onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700" disabled={sending || !form.title.trim()}>
+              {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CalendarDays className="mr-2 h-4 w-4" />}Send event
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { StatusReplyBar, statusThumb, type StatusTarget } from "./StatusReplyBar";
 import { Image, Video, LoaderCircle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "./ui/dialog";
@@ -7,7 +8,9 @@ import { downloadStatusMedia, statusMediaUrl, type StatusMedia } from "@/lib/sta
 import { openVideoStream } from "@/lib/video-stream";
 import { initialTransfer, transferLabel, transferPercent, type TransferProgress } from "@/lib/media-transfer";
 
-export function StatusMediaViewer({ name, created, media, caption }: { name: string; created: number; media: StatusMedia; caption: string }) {
+export function StatusMediaViewer({ name, created, media, caption, replyTarget }: { name: string; created: number; media: StatusMedia; caption: string; replyTarget?: StatusTarget }) {
+  const player = useRef<HTMLVideoElement>(null);
+  const resume = useRef(false);
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
   const [source, setSource] = useState<string | null>(null);
@@ -83,11 +86,18 @@ export function StatusMediaViewer({ name, created, media, caption }: { name: str
           <LoaderCircle aria-hidden="true" className="h-7 w-7 animate-spin motion-reduce:animate-none" />
           <span>{transferLabel(progress)}</span>
           {percent !== undefined && <progress className="w-44 accent-emerald-500" value={percent} max={100} aria-label="Status download progress" />}
-        </div> : video ? <video src={source} controls playsInline preload="metadata" className="h-full w-full object-contain" aria-label="Video status" onError={() => { if (source.startsWith("/bliss-video/") && !fullDownload) { setSource(null); setFullDownload(true); } else setFailed(true); }} /> :
+        </div> : video ? <video ref={player} src={source} controls playsInline preload="metadata" className="h-full w-full object-contain" aria-label="Video status" onError={() => { if (source.startsWith("/bliss-video/") && !fullDownload) { setSource(null); setFullDownload(true); } else setFailed(true); }} /> :
           <img src={source} alt={caption || "Photo status"} className="h-full w-full object-contain" onError={() => setFailed(true)} />}
       </div>
       {caption && <p className="max-h-[24dvh] overflow-y-auto whitespace-pre-wrap break-words text-sm"><PackedEmojiText text={caption} /></p>}
       <span className="text-xs text-muted-foreground">Expires {new Date(expiry).toLocaleString()}</span>
+      {replyTarget && <StatusReplyBar target={replyTarget} thumb={!video && source ? () => statusThumb(source) : undefined}
+        onPause={paused => {
+          const v = player.current;
+          if (!v) return;
+          if (paused) { resume.current = !v.paused; v.pause(); }
+          else if (resume.current) { resume.current = false; void v.play().catch(() => undefined); }
+        }} />}
     </DialogContent>
   </Dialog>;
 }

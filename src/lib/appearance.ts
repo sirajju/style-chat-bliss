@@ -1,6 +1,7 @@
 import type { Accent, Wallpaper } from "@/contexts/ThemeContext";
 
 import { API_BASE } from "./api-base.ts";
+import { withAccount } from "./accounts.ts";
 
 export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
   { id: "emerald", label: "Emerald", swatch: "#0f766e" },
@@ -27,7 +28,7 @@ export const GRADIENTS: Record<string, string> = {
   g8: "linear-gradient(160deg, #42275a 0%, #734b6d 100%)",
 };
 
-export const wallpaperUrl = (id: string) => `${API_BASE}/appearance/wallpapers/${encodeURIComponent(id)}`;
+export const wallpaperUrl = (id: string) => withAccount(`${API_BASE}/appearance/wallpapers/${encodeURIComponent(id)}`);
 
 export function wallpaperFor(chatWallpapers: Record<string, Wallpaper> | undefined, fallback: Wallpaper, chatId?: string): Wallpaper {
   return (chatId && chatWallpapers?.[chatId]) || fallback;
