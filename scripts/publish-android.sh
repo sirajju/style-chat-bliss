@@ -8,7 +8,7 @@ host=${BLISS_HOST:-sirajju@192.168.1.230}
 sdk=${ANDROID_HOME:-$LOCALAPPDATA/Android/Sdk}
 tools=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
 badge=$("$tools/aapt2" dump badging "$apk" | head -1)
-pkg=$(sed -n "s/.*name='\([^']*\)'.*/\1/p" <<<"$badge")
+pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$badge")
 code=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badge")
 name=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<<"$badge")
 [ "$pkg" = app.bliss.messenger ] || { echo "not the production app ($pkg)"; exit 1; }
