@@ -178,7 +178,7 @@ internal fun ReactionButton(entry: Entry, model: BlissModel, enabled: Boolean, r
                         }
                         when {
                             failed -> Text("Could not load stickers.", style = webType.bodyMedium)
-                            ids == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                            ids == null -> SlowLoader(Modifier.fillMaxWidth())
                             ids.isNullOrEmpty() -> Text("No saved stickers.", style = webType.bodyMedium)
                             else -> ReactionGrid(ids.orEmpty(), 5) { id ->
                                 LibraryTile(id, "React with this sticker", { checkNotNull(api).libraryFile(id, false) }) {
