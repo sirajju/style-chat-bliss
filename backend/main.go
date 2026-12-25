@@ -72,7 +72,8 @@ func(s *server) authBound(h http.HandlerFunc) http.HandlerFunc{return func(w htt
 func(s *server) register(w http.ResponseWriter,r *http.Request){
  var x struct{FirstName string;LastName string;Challenge,Code string;Email string;Password string}
  if !decode(w,r,&x){return};x.Email=strings.ToLower(strings.TrimSpace(x.Email));name:=strings.TrimSpace(x.FirstName+" "+x.LastName)
- a,err:=mail.ParseAddress(x.Email);if err!=nil||a.Address!=x.Email||len(x.Email)>254||len(name)==0||len(name)>120||len(x.Password)<8||len(x.Password)>72{fail(w,400,"INVALID_REGISTRATION");return}
+ a,err:=mail.ParseAddress(x.Email);if err!=nil||a.Address!=x.Email||len(x.Email)>254||len(name)==0||len(name)>120||len(x.Password)<8||len(x.Password)>72||strings.HasSuffix(x.Email,".invalid")||!plainName(name){fail(w,400,"INVALID_REGISTRATION");return}
+ if s.registrationsFull(r.Context()){fail(w,429,"REGISTRATIONS_PAUSED");return}
  verify:=mailSettings().Host!=""
  if verify {
  if x.Challenge==""{s.issue(w,r,x.Email,"register",true);return}
@@ -88,14 +89,14 @@ func(s *server) register(w http.ResponseWriter,r *http.Request){
 }
 func(s *server) login(w http.ResponseWriter,r *http.Request){
  var x struct{Email string;Password string};if !decode(w,r,&x){return};if len(x.Password)>72{fail(w,401,"INVALID_EMAIL_OR_PASSWORD");return}
- if s.limited(w,r,"login"+strings.ToLower(strings.TrimSpace(x.Email)),10,900){return}
+ loginKey:="login"+strings.ToLower(strings.TrimSpace(x.Email));if s.limited(w,r,loginKey+"|"+clientIP(r),10,900)||s.limited(w,r,loginKey,100,900){return}
  var id string;var hash []byte;err:=s.db.QueryRowContext(r.Context(),"SELECT id,password FROM users WHERE email=?",strings.ToLower(strings.TrimSpace(x.Email))).Scan(&id,&hash)
  if err!=nil{if !errors.Is(err,sql.ErrNoRows){fail(w,500,"LOGIN_FAILED");return};hash=[]byte("$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxavcZlXIfmCqB7C/5o6ZP3Xj8K")}
  valid:=bcrypt.CompareHashAndPassword(hash,[]byte(x.Password))==nil
  if err!=nil||!valid{fail(w,401,"INVALID_EMAIL_OR_PASSWORD");return}
  // The password is right, so it is safe to say why the account can't sign in.
  var gated *accountError;if status,reason:=s.accountStatus(r.Context(),id);errors.As(accountGate(status,reason),&gated){failAccount(w,gated);return}else if status=="system"{fail(w,401,"INVALID_EMAIL_OR_PASSWORD");return}
- _,_=s.db.Exec("DELETE FROM auth_limits WHERE bucket=?",digest("login"+strings.ToLower(strings.TrimSpace(x.Email))))
+ _,_=s.db.Exec("DELETE FROM auth_limits WHERE bucket IN (?,?)",digest(loginKey),digest(loginKey+"|"+clientIP(r)))
  if s.session(w,r,id,hash){send(w,200,map[string]string{"code":"LOGIN_SUCCESS"})}
 }
 func(s *server) logout(w http.ResponseWriter,r *http.Request,u user){
