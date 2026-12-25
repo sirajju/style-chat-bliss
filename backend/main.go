@@ -20,7 +20,7 @@ import (
  "golang.org/x/crypto/bcrypt"
 )
 
-type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub; fcm *fcmTransport; androidEvidenceVerifier androidEnrollmentEvidenceVerifier }
+type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub; platform platformCache; admin adminSessions; fcm *fcmTransport; androidEvidenceVerifier androidEnrollmentEvidenceVerifier }
 type user struct { ID string `json:"id"`; Name string `json:"name"`; Email string `json:"email"` }
 func token() string { b:=make([]byte,32); if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b) }
 func digest(s string) string { h:=sha256.Sum256([]byte(s));return hex.EncodeToString(h[:]) }
@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS message_pins(message_id INTEGER PRIMARY KEY REFERENCE
 CREATE TABLE IF NOT EXISTS message_bookmarks(user_id TEXT NOT NULL REFERENCES users(id),message_id INTEGER NOT NULL REFERENCES messages(id),PRIMARY KEY(user_id,message_id));
 CREATE TABLE IF NOT EXISTS message_attachments(message_id INTEGER PRIMARY KEY REFERENCES messages(id),name TEXT NOT NULL,data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS message_replies(message_id INTEGER PRIMARY KEY REFERENCES messages(id), reply_id INTEGER NOT NULL REFERENCES messages(id));
-`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if err=migrateSelfChatSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema+callSchema+updateSchema);err!=nil{return err};if err=migrateMediaSchema(db);err!=nil{return err};if err=migrateMediaMetaSchema(db);err!=nil{return err};if err=migrateLinkPreviewSchema(db);err!=nil{return err};if err=migratePhotoSchema(db);err!=nil{return err};if err=migrateAppearanceSchema(db);err!=nil{return err};if err=migrateReactionSchema(db);err!=nil{return err};if err=migrateStickerSchema(db);err!=nil{return err};if err=migrateStickerPackSchema(db);err!=nil{return err};if err=migrateVaultSchema(db);err!=nil{return err};if err=migrateTransferSchema(db);err!=nil{return err};if err=migratePasskeySchema(db);err!=nil{return err};if err=migrateBlockSchema(db);err!=nil{return err};if err=migrateViewOnceSchema(db);err!=nil{return err};if err=migrateDisappearSchema(db);err!=nil{return err};if err=migrateDeletionSchema(db);err!=nil{return err};if err=migrateE2EESchema(db);err!=nil{return err};if err=migrateAndroidSchema(db);err!=nil{return err};if err=migrateRecoverySchema(db);err!=nil{return err};if err=migrateContactSchema(db);err!=nil{return err};if err=migrateChatPrefsSchema(db);err!=nil{return err};if err=migrateMsgInfoSchema(db);err!=nil{return err};if err=migrateCardsSchema(db);err!=nil{return err};if err=migrateStickerReactionSchema(db);err!=nil{return err};if err=migrateMessageStyleSchema(db);err!=nil{return err};if err=migrateMessageClientSchema(db);err!=nil{return err};_,err=db.Exec(callTimelineSchema+scheduledSchema+outboxSchema+reminderSchema+androidPushSchema);return err }
+`);if err!=nil{return err};if err=groupSchema(db);err!=nil{return err};if err=migratePlatformSchema(db);err!=nil{return err};if err=migrateSelfChatSchema(db);err!=nil{return err};if _,err=db.Exec(reportSchema+callSchema+updateSchema);err!=nil{return err};if err=migrateMediaSchema(db);err!=nil{return err};if err=migrateMediaMetaSchema(db);err!=nil{return err};if err=migrateLinkPreviewSchema(db);err!=nil{return err};if err=migratePhotoSchema(db);err!=nil{return err};if err=migrateAppearanceSchema(db);err!=nil{return err};if err=migrateReactionSchema(db);err!=nil{return err};if err=migrateStickerSchema(db);err!=nil{return err};if err=migrateStickerPackSchema(db);err!=nil{return err};if err=migrateVaultSchema(db);err!=nil{return err};if err=migrateTransferSchema(db);err!=nil{return err};if err=migratePasskeySchema(db);err!=nil{return err};if err=migrateBlockSchema(db);err!=nil{return err};if err=migrateViewOnceSchema(db);err!=nil{return err};if err=migrateDisappearSchema(db);err!=nil{return err};if err=migrateDeletionSchema(db);err!=nil{return err};if err=migrateE2EESchema(db);err!=nil{return err};if err=migrateAndroidSchema(db);err!=nil{return err};if err=migrateRecoverySchema(db);err!=nil{return err};if err=migrateContactSchema(db);err!=nil{return err};if err=migrateChatPrefsSchema(db);err!=nil{return err};if err=migrateMsgInfoSchema(db);err!=nil{return err};if err=migrateCardsSchema(db);err!=nil{return err};if err=migrateStickerReactionSchema(db);err!=nil{return err};if err=migrateMessageStyleSchema(db);err!=nil{return err};if err=migrateMessageClientSchema(db);err!=nil{return err};_,err=db.Exec(callTimelineSchema+scheduledSchema+outboxSchema+reminderSchema+androidPushSchema);return err }
 func(s *server) session(w http.ResponseWriter,r *http.Request,id string,hash []byte) bool{
  raw:=token(); expires:=time.Now().Add(7*24*time.Hour)
  var issued string
@@ -63,9 +63,11 @@ func(s *server) session(w http.ResponseWriter,r *http.Request,id string,hash []b
 }
 func(s *server) current(r *http.Request)(user,error){
  var u user;c,err:=r.Cookie("bliss_session");if err!=nil{return u,err}
- err=s.db.QueryRowContext(r.Context(),"SELECT u.id,u.name,u.email FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.hash=? AND s.expires>?",digest(c.Value),time.Now().Unix()).Scan(&u.ID,&u.Name,&u.Email);return u,err
+ var status,reason string
+ err=s.db.QueryRowContext(r.Context(),"SELECT u.id,u.name,u.email,COALESCE(a.status,''),COALESCE(a.reason,'') FROM users u JOIN sessions s ON s.user_id=u.id LEFT JOIN account_status a ON a.user_id=u.id WHERE s.hash=? AND s.expires>?",digest(c.Value),time.Now().Unix()).Scan(&u.ID,&u.Name,&u.Email,&status,&reason)
+ if err==nil{err=accountGate(status,reason)};if err!=nil{return user{},err};return u,nil
 }
-func(s *server) authenticated(h func(http.ResponseWriter,*http.Request,user)) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){u,err:=s.current(r);if err!=nil{if !errors.Is(err,sql.ErrNoRows)&&!errors.Is(err,http.ErrNoCookie){fail(w,500,"SESSION_FAILED");return};fail(w,401,"UNAUTHORIZED");return};h(w,r,u)}}
+func(s *server) authenticated(h func(http.ResponseWriter,*http.Request,user)) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){u,err:=s.current(r);var gated *accountError;if errors.As(err,&gated){failAccount(w,gated);return};if err==nil&&!s.platformGate(w,r,u){return};if err!=nil{if !errors.Is(err,sql.ErrNoRows)&&!errors.Is(err,http.ErrNoCookie){fail(w,500,"SESSION_FAILED");return};fail(w,401,"UNAUTHORIZED");return};h(w,r,u)}}
 func(s *server) authBound(h http.HandlerFunc) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){ip,_,_:=net.SplitHostPort(r.RemoteAddr);if s.limited(w,r,"ip"+ip+r.URL.Path,30,900){return};select{case s.authSlots<-struct{}{}:defer func(){<-s.authSlots}();h(w,r);default:fail(w,429,"TRY_AGAIN_LATER")}}}
 func(s *server) register(w http.ResponseWriter,r *http.Request){
  var x struct{FirstName string;LastName string;Challenge,Code string;Email string;Password string}
@@ -76,9 +78,12 @@ func(s *server) register(w http.ResponseWriter,r *http.Request){
  if x.Challenge==""{s.issue(w,r,x.Email,"register",true);return}
  if !s.consume(x.Email,"register",x.Challenge,x.Code){fail(w,400,"INVALID_CODE");return}
  }
+ if _,m:=s.platformState(r.Context());m!=nil{failMaintenance(w,m);return}
  pw,err:=bcrypt.GenerateFromPassword([]byte(x.Password),12);if err!=nil{fail(w,500,"REGISTRATION_FAILED");return}
  id:=token();if _,err=s.db.ExecContext(r.Context(),"INSERT INTO users VALUES(?,?,?,?)",id,name,x.Email,pw);err!=nil{fail(w,409,"REGISTRATION_FAILED");return}
  if verify {if _,err=s.db.Exec("INSERT INTO verified VALUES(?)",id);err!=nil{fail(w,500,"VERIFY_FAILED");return}}
+ // Everyone after the platform's first account waits for the owner's approval.
+ if pending,err:=s.admitRegistration(r.Context(),id,name,x.Email);err!=nil{fail(w,500,"REGISTRATION_FAILED");return}else if pending{send(w,202,map[string]string{"code":"REGISTER_PENDING"});return}
  if s.session(w,r,id,pw){send(w,201,map[string]string{"code":"REGISTER_SUCCESS"})}
 }
 func(s *server) login(w http.ResponseWriter,r *http.Request){
@@ -88,6 +93,8 @@ func(s *server) login(w http.ResponseWriter,r *http.Request){
  if err!=nil{if !errors.Is(err,sql.ErrNoRows){fail(w,500,"LOGIN_FAILED");return};hash=[]byte("$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxavcZlXIfmCqB7C/5o6ZP3Xj8K")}
  valid:=bcrypt.CompareHashAndPassword(hash,[]byte(x.Password))==nil
  if err!=nil||!valid{fail(w,401,"INVALID_EMAIL_OR_PASSWORD");return}
+ // The password is right, so it is safe to say why the account can't sign in.
+ var gated *accountError;if status,reason:=s.accountStatus(r.Context(),id);errors.As(accountGate(status,reason),&gated){failAccount(w,gated);return}else if status=="system"{fail(w,401,"INVALID_EMAIL_OR_PASSWORD");return}
  _,_=s.db.Exec("DELETE FROM auth_limits WHERE bucket=?",digest("login"+strings.ToLower(strings.TrimSpace(x.Email))))
  if s.session(w,r,id,hash){send(w,200,map[string]string{"code":"LOGIN_SUCCESS"})}
 }
@@ -98,7 +105,7 @@ func(s *server) logout(w http.ResponseWriter,r *http.Request,u user){
 func(s *server) member(ctx context.Context,id,uid string) bool{var n int;return s.db.QueryRowContext(ctx,"SELECT 1 FROM participants WHERE chat_id=? AND user_id=?",id,uid).Scan(&n)==nil}
 func(s *server) createChat(w http.ResponseWriter,r *http.Request,u user){
  var x struct{Email string};if !decode(w,r,&x){return};var peer string
- if s.db.QueryRowContext(r.Context(),"SELECT id FROM users WHERE email=?",strings.ToLower(strings.TrimSpace(x.Email))).Scan(&peer)!=nil||peer==u.ID{fail(w,404,"CONTACT_NOT_FOUND");return}
+ if s.db.QueryRowContext(r.Context(),"SELECT id FROM users WHERE email=? AND id NOT IN (SELECT user_id FROM account_status)",strings.ToLower(strings.TrimSpace(x.Email))).Scan(&peer)!=nil||peer==u.ID{fail(w,404,"CONTACT_NOT_FOUND");return}
  a,b:=u.ID,peer;if a>b{a,b=b,a};id:=token()
  if _,err:=s.db.ExecContext(r.Context(),"INSERT INTO chats VALUES(?,?,?) ON CONFLICT(a,b) DO NOTHING",id,a,b);err!=nil{fail(w,500,"CHAT_FAILED");return}
  if s.db.QueryRowContext(r.Context(),"SELECT id FROM chats WHERE a=? AND b=?",a,b).Scan(&id)!=nil{fail(w,500,"CHAT_FAILED");return};s.events.notify(a,b);send(w,200,map[string]string{"id":id})
@@ -107,7 +114,7 @@ func(s *server) chats(w http.ResponseWriter,r *http.Request,u user){
  ringing:=s.ringingMessage(u.ID)
  rows,err:=s.db.QueryContext(r.Context(),`SELECT c.id,COALESCE(g.name,p.name),g.chat_id IS NOT NULL,COALESCE((SELECT CASE WHEN lm.system=?2 THEN replace(lm.body,'· missed','· ringing') WHEN lm.body='' AND lm.card IS NULL AND lm.e2ee IS NULL THEN COALESCE((SELECT '📎 '||ma.name FROM message_attachments ma WHERE ma.message_id=lm.id),'') ELSE `+cardPreview("lm")+` END FROM messages lm WHERE lm.chat_id=c.id AND lm.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=lm.id) AND COALESCE(lm.system,'') NOT LIKE 'security:%' ORDER BY lm.id DESC LIMIT 1),''),COALESCE((SELECT created FROM messages WHERE chat_id=c.id AND deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=messages.id) AND COALESCE(messages.system,'') NOT LIKE 'security:%' ORDER BY id DESC LIMIT 1),0),(SELECT COUNT(*) FROM messages m WHERE m.chat_id=c.id AND m.sender_id<>?1 AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=m.id) AND m.id>max(COALESCE((SELECT read_id FROM chat_receipts WHERE chat_id=c.id AND user_id=?1),0),COALESCE((SELECT read_id FROM private_reads WHERE chat_id=c.id AND user_id=?1),0))) ,COALESCE((SELECT MAX(id) FROM messages WHERE chat_id=c.id AND sender_id<>?1 AND deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=messages.id)),0),COALESCE((SELECT delivered FROM chat_receipts WHERE chat_id=c.id AND user_id=?1),0),COALESCE((SELECT version FROM profile_photos pp WHERE pp.user_id=p.id AND `+photoVisibleSQL("p.id")+`),''),COALESCE((SELECT version FROM group_photos WHERE chat_id=c.id),''),COALESCE((SELECT disappear_seconds FROM chat_settings WHERE chat_id=c.id),0),EXISTS(SELECT 1 FROM user_blocks ub WHERE ub.blocker=?1 AND ub.blocked=p.id),COALESCE((SELECT e2ee FROM messages WHERE chat_id=c.id AND deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=messages.id) AND COALESCE(messages.system,'') NOT LIKE 'security:%' ORDER BY id DESC LIMIT 1),''),EXISTS(SELECT 1 FROM chat_e2ee WHERE chat_id=c.id),COALESCE(cp.pinned,0) AS pin_ts,COALESCE(cp.archived,0),CASE WHEN cp.muted_until=-1 OR cp.muted_until>unixepoch() THEN cp.muted_until ELSE 0 END,COALESCE(cp.marked_unread,0),sc.owner IS NOT NULL,COALESCE((SELECT u.name FROM messages lm JOIN users u ON u.id=lm.sender_id WHERE lm.chat_id=c.id AND lm.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=lm.id) AND COALESCE(lm.system,'') NOT LIKE 'security:%' ORDER BY lm.id DESC LIMIT 1),''),COALESCE((SELECT lm.sender_id=?1 FROM messages lm WHERE lm.chat_id=c.id AND lm.deleted=0 AND NOT EXISTS(SELECT 1 FROM message_hidden h WHERE h.user_id=?1 AND h.message_id=lm.id) AND COALESCE(lm.system,'') NOT LIKE 'security:%' ORDER BY lm.id DESC LIMIT 1),0) FROM chats c LEFT JOIN self_chats sc ON sc.chat_id=c.id LEFT JOIN groups_meta g ON g.chat_id=c.id LEFT JOIN chat_prefs cp ON cp.chat_id=c.id AND cp.user_id=?1 LEFT JOIN users p ON p.id=COALESCE(sc.owner,CASE WHEN c.a=?1 THEN c.b ELSE c.a END) WHERE sc.owner=?1 OR c.a=?1 OR c.b=?1 OR c.id IN (SELECT chat_id FROM group_members WHERE user_id=?1) ORDER BY pin_ts>0 DESC,pin_ts DESC,sc.owner IS NOT NULL DESC,5 DESC LIMIT 200`,u.ID,ringing,u.ID,u.ID)
  if err!=nil{fail(w,500,"CHAT_FAILED");return};defer rows.Close();out:=[]map[string]any{}
- for rows.Next(){var group,self bool;var id,name,last,lastSender,photo,groupPhoto string;var ts,unread,incoming,delivered,disappear int64;var blocked,encrypted,archived,markedUnread bool;var pinTs,mutedUntil int64;var lastEnv string;var lastOwn bool;if rows.Scan(&id,&name,&group,&last,&ts,&unread,&incoming,&delivered,&photo,&groupPhoto,&disappear,&blocked,&lastEnv,&encrypted,&pinTs,&archived,&mutedUntil,&markedUnread,&self,&lastSender,&lastOwn)!=nil{fail(w,500,"CHAT_FAILED");return};out=append(out,map[string]any{"id":id,"name":name,"group":group,"self":self,"avatar":func()string{if group{return groupPhotoPath(groupPhoto)};return photoPath(photo)}(),"lastMessage":last,"lastSenderName":lastSender,"lastOwn":lastOwn,"timestamp":ts,"unreadCount":unread,"lastIncomingId":strconv.FormatInt(incoming,10),"pendingDelivery":func()string{if incoming>delivered{return strconv.FormatInt(incoming,10)};return ""}(),"isOnline":false,"disappearing":disappear,"blocked":blocked,"encrypted":encrypted,"pinned":pinTs>0,"archived":archived,"mutedUntil":mutedUntil,"markedUnread":markedUnread,"lastE2ee":func()any{if lastEnv==""{return nil};return json.RawMessage(lastEnv)}()})};if rows.Err()!=nil{fail(w,500,"CHAT_FAILED");return};send(w,200,out)
+ for rows.Next(){var group,self bool;var id,name,last,lastSender,photo,groupPhoto string;var ts,unread,incoming,delivered,disappear int64;var blocked,encrypted,archived,markedUnread bool;var pinTs,mutedUntil int64;var lastEnv string;var lastOwn bool;if rows.Scan(&id,&name,&group,&last,&ts,&unread,&incoming,&delivered,&photo,&groupPhoto,&disappear,&blocked,&lastEnv,&encrypted,&pinTs,&archived,&mutedUntil,&markedUnread,&self,&lastSender,&lastOwn)!=nil{fail(w,500,"CHAT_FAILED");return};out=append(out,map[string]any{"id":id,"name":name,"group":group,"self":self,"avatar":func()string{if group{return groupPhotoPath(groupPhoto)};return photoPath(photo)}(),"lastMessage":last,"lastSenderName":lastSender,"lastOwn":lastOwn,"official":strings.HasPrefix(id,"bliss-"),"timestamp":ts,"unreadCount":unread,"lastIncomingId":strconv.FormatInt(incoming,10),"pendingDelivery":func()string{if incoming>delivered{return strconv.FormatInt(incoming,10)};return ""}(),"isOnline":false,"disappearing":disappear,"blocked":blocked,"encrypted":encrypted,"pinned":pinTs>0,"archived":archived,"mutedUntil":mutedUntil,"markedUnread":markedUnread,"lastE2ee":func()any{if lastEnv==""{return nil};return json.RawMessage(lastEnv)}()})};if rows.Err()!=nil{fail(w,500,"CHAT_FAILED");return};send(w,200,out)
 }
 func(s *server) messages(w http.ResponseWriter,r *http.Request,u user){
  id:=r.PathValue("chat");if !s.member(r.Context(),id,u.ID){fail(w,404,"CHAT_NOT_FOUND");return}
@@ -144,6 +151,9 @@ func(s *server) routes() http.Handler{
  m.HandleFunc("POST /groups",s.authenticated(s.group))
  m.HandleFunc("GET /groups/{chat}",s.authenticated(s.group))
  m.HandleFunc("PATCH /groups/{chat}",s.authenticated(s.group))
+ m.HandleFunc("GET /platform",s.platformInfo)
+ m.HandleFunc("GET /platform/requests",s.authenticated(s.platformRequests))
+ m.HandleFunc("POST /platform/requests/{user}",s.authenticated(s.platformRequests))
  m.HandleFunc("POST /auth/forgot",s.authBound(s.recoverAccount))
  m.HandleFunc("POST /auth/reset",s.authBound(s.recoverAccount))
  m.HandleFunc("GET /security",s.authenticated(s.security))
@@ -169,6 +179,7 @@ func serve(start func(*http.Server,*server) error){
  if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
  fcm,err:=loadFCM(os.Getenv("BLISS_FCM_SERVICE_ACCOUNT_FILE"));if err!=nil{log.Fatal(err)};s.fcm=fcm
  go s.janitor()
+ go s.adminServe()
  if scheduledEnabled(){go s.scheduledWorker()}
  go s.pushWorker()
  if fcm!=nil{go s.androidPushWorker()}
