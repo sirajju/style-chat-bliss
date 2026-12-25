@@ -729,16 +729,17 @@ internal fun History(s: Screen, model: BlissModel) {
             timeline.scrollToItem(0)
         }
     }
-    val pendingSticker by model.pendingSticker.collectAsStateWithLifecycle()
+    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
+    val stickersOut = pendingStickers.filter { it.chat == chat.id }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave), dim)
-            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && pendingSticker?.chat != chat.id) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = !largest,
                 contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
-                val stickerOut = pendingSticker
-                if (stickerOut != null && stickerOut.chat == chat.id && !browsing) item(key = "sticker-sending") {
+                // Newest at the bottom: the list is drawn bottom-up unless the screen is large.
+                if (!browsing) items(if (largest) stickersOut else stickersOut.reversed(), key = { "sticker-sending-${it.key}" }) { stickerOut ->
                     // A sticker or GIF on its way: shown at once like any message, with an X to stop it.
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.size(if (stickerOut.gif) 180.dp else 150.dp).clip(RoundedCornerShape(14.dp))
@@ -755,7 +756,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 Text("Sending", Modifier.padding(start = 4.dp), style = webType.labelSmall, color = Color.White)
                             }
                             Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape).background(Color(0x99000000))
-                                .clickable(onClickLabel = "Stop sending", onClick = model::stopSending), contentAlignment = Alignment.Center) {
+                                .clickable(onClickLabel = "Stop sending") { model.cancelSticker(stickerOut.key) }, contentAlignment = Alignment.Center) {
                                 Glyph(R.drawable.ic_x, "Stop sending", 16, Color.White)
                             }
                         }
