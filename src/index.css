@@ -296,9 +296,19 @@
 }
 
 .chat-text {
-  font-size: var(--chat-text);
+  font-size: calc(var(--chat-text) * var(--bliss-text-scale, 1));
   line-height: 1.45;
 }
+
+/* N58: device text size scales quotes and the composer too (not the rest of the UI). */
+.chat-quote { font-size: calc(0.75rem * var(--bliss-text-scale, 1)); }
+textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1)); }
+@media (min-width: 768px) {
+  textarea[data-bliss-composer] { font-size: calc(0.875rem * var(--bliss-text-scale, 1)); }
+}
+:root[data-chat-font="rounded"] :is(.chat-text, .chat-quote, textarea[data-bliss-composer]) { font-family: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, sans-serif; }
+:root[data-chat-font="serif"] :is(.chat-text, .chat-quote, textarea[data-bliss-composer]) { font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif; }
+:root[data-chat-font="mono"] :is(.chat-text, .chat-quote, textarea[data-bliss-composer]) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
 
 /* Chat surfaces follow the chosen accent without using an action-colour fill
    for every outgoing message. Media overlays retain their own dark scrim. */

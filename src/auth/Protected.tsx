@@ -11,8 +11,31 @@ import type { ReactNode } from "react";
 import { detectPlatform } from "@/lib/platform";
 import { clearNativePush, reconcileNativePush } from "@/lib/android-push";
 import { accountGate, maintenanceFrom, rememberGate } from "@/lib/platform-gate";
+import { ACCOUNT_NOTICE_KEY, ACTIVE_SLOT, readAccounts, removeAccount, slotAfterSignOut, switchToSlot, upsertAccount, writeAccounts } from "@/lib/accounts";
 
 export const AccountIdContext = createContext<string | null>(null);
+
+/** Drops this slot from the account list after a sign-out; true when the page moves to another account. */
+function signedOutSlot(): boolean {
+  const list = readAccounts();
+  if (!list.some(a => a.slot === ACTIVE_SLOT)) return false;
+  writeAccounts(removeAccount(list, ACTIVE_SLOT));
+  const next = slotAfterSignOut(list, ACTIVE_SLOT);
+  if (next === null) return false;
+  switchToSlot(next);
+  return true;
+}
+
+/** Records the signed-in account for this slot. The same person signed in on a
+ * second slot is signed out there and taken back to the first one. */
+function rememberAccount(data: { id?: unknown; name?: unknown; email?: unknown }, api: (url: string, config?: { method?: string }) => Promise<unknown>): boolean {
+  const entry = { slot: ACTIVE_SLOT, id: String(data.id), name: typeof data.name === "string" ? data.name : "", email: typeof data.email === "string" ? data.email : "" };
+  const { list, duplicateOf } = upsertAccount(readAccounts(), entry);
+  if (duplicateOf === undefined) { writeAccounts(list); return false; }
+  try { sessionStorage.setItem(ACCOUNT_NOTICE_KEY, "You're already signed in to this account."); } catch { /* notice is optional */ }
+  void api("/auth/logout", { method: "POST" }).finally(() => switchToSlot(duplicateOf));
+  return true;
+}
 
 type SessionState = "checking" | "authenticated" | "anonymous" | "unavailable" | "banned" | "maintenance";
 
@@ -35,11 +58,14 @@ export default function Protected({children,isPublic}:{children:ReactNode;isPubl
       if(gate)rememberGate(gate);
       const next:SessionState=response.status===200?"authenticated":response.status===401?"anonymous":gate?"banned":maintenanceFrom(response.status,response.data)?"maintenance":"unavailable";
       if (next === "anonymous" || next === "banned") { clearAccountDrafts(); clearAllStickerUsage(); void clearNativePush(); void clearNativeShares(); }
+      // Several accounts: a signed-out slot leaves the list; go to another signed-in account.
+      if (next === "anonymous" && signedOutSlot()) return;
       const accountId = next === "authenticated" ? response.data?.id : undefined;
       if (next === "authenticated" && !accountId) {
         setResult({ path, state: "unavailable" });
         return;
       }
+      if (next === "authenticated" && rememberAccount(response.data, fetch)) return;
       setResult({ path, state: next, accountId });
       if (next === "authenticated" && accountId) void reconcileNativePush(String(accountId), fetch);
     };

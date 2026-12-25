@@ -54,7 +54,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
   const mounted = useRef(true);
   const [nativePicking, setNativePicking] = useState(false);
   const nativeMedia = nativeMediaAvailable();
-  const [preview, setPreview] = useState<{ files: File[]; viewOnce: boolean; externalShare?: boolean } | null>(null);
+  const [preview, setPreview] = useState<{ files: File[]; viewOnce: boolean; externalShare?: boolean; document?: boolean } | null>(null);
   const transfer=useRef<AbortController|null>(null);
   const [progress,setProgress]=useState<number|null>(null);
   const [batch,setBatch]=useState<{index:number;total:number}|null>(null);
@@ -85,7 +85,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
     if (!files.length) return;
     setShowAttachments(false);
     onTyping?.(false);
-    setPreview({ files, viewOnce: mode === 'once' });
+    setPreview({ files, viewOnce: mode === 'once', document: mode === 'document' });
   };
   const latestPrepare = useRef(prepareAttachments);
   latestPrepare.current = prepareAttachments;
@@ -361,7 +361,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
         )}
       </div>
 
-      {preview && onAttachment && <AttachmentPreviewDialog files={preview.files} viewOnce={preview.viewOnce} recipientName={attachmentRecipient}
+      {preview && onAttachment && <AttachmentPreviewDialog files={preview.files} viewOnce={preview.viewOnce} keepOriginal={preview.document} recipientName={attachmentRecipient}
         disabled={disabled || (preview.externalShare && !!appLocked)} onSend={onAttachment} onClose={() => { setPreview(null); requestAnimationFrame(restorePreviewFocus); }}
         onRestoreFocus={restorePreviewFocus} />}
       {/* Recording Indicator */}
