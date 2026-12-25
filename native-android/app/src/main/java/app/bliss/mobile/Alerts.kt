@@ -29,6 +29,9 @@ internal class Alerts(private val context: Context) {
             context.getSystemService(NotificationManager::class.java)!!.areNotificationsEnabled()
     }
 
+    /** N58: whether alerts are registered for the account [api] is signed in as. */
+    fun boundTo(api: BlissApi) = prefs.getString("binding", null)?.let { matches(api, it) } == true
+
     fun matches(api: BlissApi, binding: String) = binding.isNotBlank() &&
         binding == prefs.getString("binding", null) && api.sessionTag() == prefs.getString("session", null)
 
@@ -64,7 +67,8 @@ internal class Alerts(private val context: Context) {
     private fun session(): BlissApi? {
         if (!prefs.contains("binding")) return null
         val origin = serverOrigin(context.getSharedPreferences("connection", 0).getString("server", null) ?: return null)
-        val saved = KeyStoreSession(context, origin).snapshot() ?: return null
+        // N58: alerts belong to the account on screen (the active slot); another account's session never matches.
+        val saved = KeyStoreSession(context, origin, AccountStore(context).active).snapshot() ?: return null
         val api = BlissApi(origin, SessionJar(origin, object : SessionStore {
             override fun read() = saved
             override fun write(value: String) = Unit

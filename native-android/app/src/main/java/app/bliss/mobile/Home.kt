@@ -74,7 +74,12 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     if (panel.isNotEmpty()) DeliveryPanel(s, model, panel) { panel = "" }
     s.chats.find { it.id == managing }?.let { chat -> ChatControls(chat, model, true) { managing = null } }
     fun home() { section = "" }
+    // N58: after a reset, close Settings and show the empty chat list with its notice.
+    val resets by model.resetEpoch.collectAsStateWithLifecycle()
+    LaunchedEffect(resets) { if (resets > 0) section = "" }
     when (section) {
+        "Accounts" -> { AccountsPage(s, model) { section = "Settings" }; return }
+        "Reset" -> { ResetAccountPage(s, model) { section = "Settings" }; return }
         "Search" -> { MessageSearch(s, model, query, ::home); return }
         "New" -> { NewChat(s, model, ::home); return }
         "Settings" -> {
@@ -118,6 +123,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                     DropdownMenuItem({ Text("Starred messages") }, { menu = false; model.stars() }, enabled = enabled)
                     DropdownMenuItem({ Text("Reminders") }, { menu = false; panel = "reminders" }, enabled = enabled)
                     DropdownMenuItem({ Text("Switch conversation") }, { menu = false; quick = true }, enabled = enabled)
+                    DropdownMenuItem({ Text("Accounts") }, { menu = false; section = "Accounts" }, enabled = !s.busy)
                     DropdownMenuItem({ Text("Settings") }, { menu = false; section = "Settings" }, enabled = !s.busy)
                 }
             }
@@ -466,11 +472,28 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                             if (security?.canVerify == true)
                                 SettingLink(R.drawable.ic_mail, "Verify email", "Confirm your account email with a six-digit code", enabled) { verifying = true }
                             SettingLink(R.drawable.ic_server, "Server", s.server.removePrefix("https://").removeSuffix("/"), !s.busy) { sub = "server" }
+                            SettingLink(R.drawable.ic_userplus, "Accounts", "Add, switch or sign out of accounts on this phone", !s.busy) { go { section("Accounts") } }
                             SettingLink(R.drawable.ic_logout, "Sign out", "Sign out of Bliss on this phone", !s.busy) { go { model.leave(false) } }
+                            HorizontalDivider(color = edge)
+                            // N58: below the sign-out style actions, in red.
+                            Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { go { section("Reset") } }
+                                .padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Glyph(R.drawable.ic_rotateccw, size = 22, color = Color(0xffdc2626))
+                                Column(Modifier.weight(1f).padding(start = 24.dp)) {
+                                    Text("Reset account", style = webType.bodyLarge, color = Color(0xffdc2626))
+                                    Text("Delete your chats, statuses and stickers and start fresh. You stay signed in.",
+                                        style = webType.bodyMedium, color = subtle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                         "passkeys" -> PasskeysPage(model, enabled)
                         "chats" -> {
                             SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
+                            val chatText by ChatText.setting.collectAsStateWithLifecycle()
+                            var textSize by remember { mutableStateOf(false) }
+                            if (textSize) TextSizeDialog { textSize = false }
+                            SettingLink(R.drawable.ic_type, "Text size", chatText.size.label + " · messages, quotes and the message box", enabled) { textSize = true }
+                            SettingLink(R.drawable.ic_type, "Chat font", chatText.font.label, enabled) { textSize = true }
                             SettingLink(R.drawable.ic_search, "Search messages", "Search messages saved on this phone", enabled) { go { section("Search") } }
                             SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { stay(model::backup) }
                             val confirmStickers by model.confirmStickers.collectAsStateWithLifecycle()
@@ -496,13 +519,17 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                             SettingLink(R.drawable.ic_refreshcw, "Refresh now", "Reload chats and settings from the server", !s.busy) { go(model::refresh) }
                             SettingLink(R.drawable.ic_logout, "Switch server", "Sign out here and connect to another Bliss server", !s.busy) { switching = true }
                             if (switching) AlertDialog(onDismissRequest = { switching = false }, title = { Text("Switch server?") },
-                                text = { Text("You'll be signed out on this phone, and messages saved offline will be removed.") },
+                                text = { Text("Every account on this phone will be signed out, and messages saved offline will be removed.") },
                                 confirmButton = { TextButton({ switching = false; go { model.leave(true) } }) { Text("Sign out and switch") } },
                                 dismissButton = { TextButton({ switching = false }) { Text("Cancel") } })
                         }
                         "storage" -> {
                             SettingLink(R.drawable.ic_archive, "Offline history", "Read conversations saved on this phone", enabled) { stay(model::offlineHistory) }
                             SettingLink(R.drawable.ic_send, "Outbox", "Messages waiting to send", enabled) { go { section("Outbox") } }
+                            val hd by model.photoHd.collectAsStateWithLifecycle()
+                            var quality by remember { mutableStateOf(false) }
+                            if (quality) PhotoQualityDialog(model) { quality = false }
+                            SettingLink(R.drawable.ic_image, "Photo upload quality", if (hd) "HD" else "Standard", enabled) { quality = true }
                         }
                         "lists" -> {
                             SettingLink(R.drawable.ic_mail, "Unread", "Chats with unread messages", enabled) { go { section("Unread") } }
@@ -527,10 +554,12 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         HorizontalDivider(color = edge)
         Spacer(Modifier.height(6.dp))
         SettingLink(R.drawable.ic_user, "Account", "Profile, linked devices, sign out", enabled) { sub = "account" }
+        val signedIn by model.accounts.collectAsStateWithLifecycle()
+        SettingLink(R.drawable.ic_userplus, "Accounts", if (signedIn.size > 1) "${signedIn.size} accounts on this phone" else "Add another account", !s.busy) { section("Accounts") }
         SettingLink(R.drawable.ic_lock, "Privacy", "Blocked contacts, read receipts, app lock", enabled, model::preferences)
-        SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Theme, backup, call history", enabled) { sub = "chats" }
+        SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Theme, text size, backup, call history", enabled) { sub = "chats" }
         SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts", enabled) { model.notifications() }
-        SettingLink(R.drawable.ic_harddrive, "Storage and data", "Offline history, outbox", enabled) { sub = "storage" }
+        SettingLink(R.drawable.ic_harddrive, "Storage and data", "Offline history, outbox, photo quality", enabled) { sub = "storage" }
         SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { sub = "lists" }
         if (BuildConfig.AUTO_UPDATE) {
             val update by AppUpdater.state.collectAsStateWithLifecycle()

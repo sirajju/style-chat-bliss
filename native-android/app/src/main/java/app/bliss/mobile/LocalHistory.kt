@@ -30,9 +30,9 @@ internal class LocalRecords(key: ByteArray, private val scope: String) {
 
 // Android Keystore protects a per-session database key. No message bodies, account
 // names, avatars or attachment keys are written in plaintext to SQLite or its journal.
-internal class LocalHistory(context: Context, private val tag: String) {
-    private val vault = context.noBackupFilesDir.resolve("library.db")
-    private val wrapper = SealedFile(context, "library-key", "bliss.library.v1", tag)
+internal class LocalHistory(context: Context, private val tag: String, space: String = "") {
+    private val vault = context.noBackupFilesDir.resolve("library$space.db")
+    private val wrapper = SealedFile(context, "library-key$space", "bliss.library.v1$space", tag)
     private val records: LocalRecords
     private val db: SQLiteDatabase
     private val gson = Gson()
