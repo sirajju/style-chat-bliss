@@ -932,6 +932,14 @@ func (s *server) passkeyLoginVerify(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "PASSKEY_FAILED")
 		return
 	}
+	var gated *accountError
+	if status, reason := s.accountStatus(r.Context(), uid); errors.As(accountGate(status, reason), &gated) {
+		failAccount(w, gated)
+		return
+	} else if status == "system" {
+		fail(w, 401, "PASSKEY_FAILED")
+		return
+	}
 	if s.session(w, r, uid, pwHash) {
 		send(w, 200, map[string]any{
 			"code": "LOGIN_SUCCESS",

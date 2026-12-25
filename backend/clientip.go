@@ -24,6 +24,10 @@ func clientIP(r *http.Request) string {
 		return host
 	}
 	if forwarded := net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); forwarded != nil {
+		if forwarded.To4() == nil {
+			// One IPv6 subscriber usually holds a whole /64: count it as one visitor.
+			return forwarded.Mask(net.CIDRMask(64, 128)).String() + "/64"
+		}
 		return forwarded.String()
 	}
 	return host
@@ -49,4 +53,14 @@ func localPeer(ip net.IP) bool {
 		}
 	})
 	return ownAddresses.set[ip.String()]
+}
+
+// plainName refuses names that could fake extra lines or reversed text in notes and emails.
+func plainName(name string) bool {
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || r == 0x2028 || r == 0x2029 {
+			return false
+		}
+	}
+	return true
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"errors"
 	"crypto/rand"
 	"crypto/tls"
@@ -33,6 +34,28 @@ func mailSettings() mailConfig {
 	}
 	return c
 }
+// deliverRetry sends a code, trying a second time after a short pause, and logs why a send failed.
+func (c mailConfig) deliverRetry(to, purpose, code string) error {
+	err := c.deliver(to, purpose, code)
+	if err != nil {
+		log.Printf("mail: %s code to %s failed, retrying: %v", purpose, maskEmail(to), err)
+		time.Sleep(time.Second)
+		if err = c.deliver(to, purpose, code); err != nil {
+			log.Printf("mail: %s code to %s failed: %v", purpose, maskEmail(to), err)
+		}
+	}
+	return err
+}
+
+// maskEmail keeps logs useful without writing whole addresses: "si***@gmail.com".
+func maskEmail(email string) string {
+	user, domain, _ := strings.Cut(email, "@")
+	if len(user) > 2 {
+		user = user[:2]
+	}
+	return user + "***@" + domain
+}
+
 func (c mailConfig) deliver(to, purpose, code string) error {
 	return c.message(to, "Bliss "+purpose+" code", "Your "+purpose+" code is "+code+". It expires in 10 minutes. Do not share it.")
 }
@@ -47,7 +70,7 @@ func (c mailConfig) message(to, subject, text string) error {
 		return err
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(8 * time.Second))
+	conn.SetDeadline(time.Now().Add(20 * time.Second)) // Gmail can take several seconds to accept a login
 	cfg := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
 	if c.Port == "465" {
 		conn = tls.Client(conn, cfg)
@@ -110,7 +133,17 @@ func (s *server) issue(w http.ResponseWriter, r *http.Request, email, purpose st
 		fail(w, 503, "MAIL_DISABLED")
 		return
 	}
-	if s.limited(w, r, "send"+purpose+email, 1, 60) {
+	// A code went out less than a minute ago (the page was reloaded, or the button pressed twice):
+	// continue with that one instead of refusing. The code itself is only in the email.
+	if exists {
+		var pending string
+		if s.db.QueryRow("SELECT challenge FROM challenges WHERE email=? AND purpose=? AND expires>? AND attempts<5",
+			email, purpose, time.Now().Unix()+540).Scan(&pending) == nil {
+			send(w, 202, map[string]any{"challenge": pending, "resumed": true})
+			return
+		}
+	}
+	if s.limited(w, r, "send"+purpose+email, 1, 60) || s.limited(w, r, "send-day"+email, 12, 86400) || s.limited(w, r, "send-all", 120, 3600) {
 		return
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
@@ -132,7 +165,9 @@ func (s *server) issue(w http.ResponseWriter, r *http.Request, email, purpose st
 					_, _ = s.db.Exec("DELETE FROM challenges WHERE challenge=?", challenge)
 				}
 			}()
-		} else if c.deliver(email, purpose, code) != nil {
+		} else if err := c.deliverRetry(email, purpose, code); err != nil {
+			_, _ = s.db.Exec("DELETE FROM challenges WHERE challenge=?", challenge)
+			_, _ = s.db.Exec("DELETE FROM auth_limits WHERE bucket=?", digest("send"+purpose+email)) // let them try again at once
 			fail(w, 503, "MAIL_FAILED")
 			return
 		}
@@ -176,7 +211,7 @@ func (s *server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_PASSWORD")
 		return
 	}
-	if s.limited(w, r, "reset"+email, 10, 900) {
+	if s.limited(w, r, "reset"+email+"|"+clientIP(r), 10, 900) || s.limited(w, r, "reset"+email, 100, 900) {
 		return
 	}
 	offline := x.Challenge == ""

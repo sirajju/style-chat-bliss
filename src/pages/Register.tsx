@@ -14,6 +14,7 @@ import { toast } from '@/hooks/use-toast';
 import { ServerAddressField } from '@/components/android/ServerAddressField';
 import { apiServerOrigin } from '@/lib/api-base';
 import { apiErrorMessage } from '@/lib/api-errors';
+import { forgetPendingSignup, pendingSignup, rememberPendingSignup } from '@/lib/pending-signup';
 
 const Register = () => {
   const {fetch} = useAxios();
@@ -34,6 +35,14 @@ const Register = () => {
   const [canResend, setCanResend] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  // After a reload the code screen comes back; the password is never stored, so it is asked again there.
+  const [needsPassword, setNeedsPassword] = useState(false);
+  useEffect(() => {
+    const saved = pendingSignup();
+    if (!saved) return;
+    setFormData(f => ({ ...f, firstName: saved.firstName, lastName: saved.lastName, email: saved.email }));
+    setChallenge(saved.challenge); setStep('otp'); setNeedsPassword(true); setTimeLeft(0); setCanResend(true);
+  }, []);
 
   useEffect(() => {
     if (step === 'otp' && timeLeft > 0) {
@@ -81,13 +90,17 @@ const Register = () => {
       const {firstName,lastName,email,password}=formData;
       const {status,data}=await fetch("/auth/register",{method:"POST",data:{firstName,lastName,email,password,challenge:code?challenge:"",code}});
       const gate=accountGate(status,data);
+      if(status===201||gate) forgetPendingSignup();
       if(status===201) navigate("/chat");
       else if(gate){rememberGate(gate);navigate("/banned");}
       else if(maintenanceFrom(status,data)) navigate("/maintenance");
       else if(status===202){
         setStep("otp");setChallenge(data.challenge);setOtp("");setTimeLeft(60);setCanResend(false);
-      } else if(status===0||status>=500||(status===403&&["CROSS_SITE_REQUEST","ORIGIN_NOT_ALLOWED"].includes(data?.code))) toast({title:"Couldn't create your account",description:apiErrorMessage({status,code:data?.code,detail:data?.detail},apiServerOrigin()),variant:"destructive"});
-      else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send email":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
+        rememberPendingSignup({firstName,lastName,email,challenge:data.challenge});
+        if(data.resumed) toast({title:"Code already sent",description:"Use the code in the email we just sent you."});
+      } else if(data?.code==="MAIL_FAILED") toast({title:"Couldn't send the code",description:"The email didn't go out. Wait a moment and try again.",variant:"destructive"});
+      else if(status===0||status>=500||(status===403&&["CROSS_SITE_REQUEST","ORIGIN_NOT_ALLOWED"].includes(data?.code))) toast({title:"Couldn't create your account",description:apiErrorMessage({status,code:data?.code,detail:data?.detail},apiServerOrigin()),variant:"destructive"});
+      else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send the email. Try again in a moment.":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
     } finally {setIsLoading(false)}
   };
   const handleOTPSubmit = async (e:React.FormEvent) => {e.preventDefault();if(otp.length===6)await register(otp)};
@@ -100,6 +113,7 @@ const Register = () => {
   };
 
   const handleBackToDetails = () => {
+    forgetPendingSignup(); setNeedsPassword(false);
     setStep('details');
     setOtp('');
     setTimeLeft(60);
@@ -131,6 +145,15 @@ const Register = () => {
           </div>
 
           <form onSubmit={handleOTPSubmit} className="space-y-6">
+            {needsPassword && (
+              <div className="space-y-2">
+                <Label htmlFor="resume-password">Your password</Label>
+                <Input id="resume-password" type="password" autoComplete="new-password" value={formData.password}
+                  onChange={e => setFormData(f => ({ ...f, password: e.target.value, confirmPassword: e.target.value }))}
+                  placeholder="The password you chose" />
+                <p className="text-xs text-muted-foreground">You reloaded the page, so enter your password again with the code.</p>
+              </div>
+            )}
             <div className="space-y-4">
               <div className="flex justify-center">
                 <InputOTP

@@ -142,19 +142,41 @@ func (s *server) platformGate(w http.ResponseWriter, r *http.Request, u user) bo
 		failMaintenance(w, m)
 		return false
 	}
-	if r.Method == "POST" || r.Method == "PUT" {
-		if rest, ok := strings.CutPrefix(r.URL.Path, "/chats/bliss-"); ok {
-			if i := strings.IndexByte(rest, '/'); i >= 0 {
-				switch tail := rest[i:]; {
-				case tail == "/messages", tail == "/typing", strings.HasPrefix(tail, "/blobs"), strings.HasPrefix(tail, "/attachments"), strings.HasPrefix(tail, "/e2ee"):
-					fail(w, 403, "READ_ONLY_CHAT")
-					return false
-				}
-			}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/chats/bliss-"); ok && !blissChatWrite(r.Method, rest) {
+			fail(w, 403, "READ_ONLY_CHAT")
+			return false
 		}
 	}
 	return true
 }
+
+// blissChatWrite lists the only changes a person can make in their Bliss chat; everything else is refused.
+// rest is the path after "/chats/bliss-".
+func blissChatWrite(method, rest string) bool {
+	i := strings.IndexByte(rest, '/')
+	if i < 0 {
+		return false
+	}
+	tail := rest[i:]
+	switch {
+	case method == http.MethodPut && (tail == "/receipt" || tail == "/prefs"):
+		return true
+	case method == http.MethodPost && (tail == "/search" || tail == "/delete-messages"):
+		return true
+	case method == http.MethodPut && strings.HasPrefix(tail, "/messages/") && strings.HasSuffix(tail, "/flags") && strings.Count(tail, "/") == 3:
+		return true
+	}
+	return false
+}
+
+// registrationsFull pauses sign-ups while many requests already wait for the owner, so a flood cannot bury them.
+func (s *server) registrationsFull(ctx context.Context) bool {
+	var waiting int
+	return s.db.QueryRowContext(ctx, "SELECT count(*) FROM account_status WHERE status='pending'").Scan(&waiting) == nil && waiting >= maxWaitingAccounts
+}
+
+const maxWaitingAccounts = 25
 
 // systemChat returns the Bliss chat for a person, creating the system account and the chat on first use.
 func (s *server) systemChat(ctx context.Context, uid string) (string, error) {
