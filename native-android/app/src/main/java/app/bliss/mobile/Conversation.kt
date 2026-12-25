@@ -246,7 +246,7 @@ internal fun History(s: Screen, model: BlissModel) {
     // Where a message sits in the full (unfiltered) timeline, counting the upload row when it shows.
     fun timelinePosition(id: String): Int {
         val at = timelineRows(entries, false, local.map { it.bubble() }, false).position(id)
-        return if (at < 0) -1 else at + if (sendingMedia && draft.file != null) 1 else 0
+        return if (at < 0) -1 else at + if (sendingMedia && (draft.file != null || draft.card != null)) 1 else 0
     }
     val selection = remember(results, selected) {
         if (selected.isEmpty()) emptyList() else results.filter { it.id in selected && !it.deleted }
@@ -736,6 +736,11 @@ internal fun History(s: Screen, model: BlissModel) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Paper(design / 6, Color(palette.wave), dim)
             if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            // Opening with nothing saved on the phone yet: a spinner instead of an empty wallpaper.
+            if (s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
+                Surface(Modifier.align(Alignment.Center).size(44.dp), shape = CircleShape, color = webCard, shadowElevation = 2.dp) {
+                    Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp) }
+                }
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = !largest,
                 contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
                 // Newest at the bottom: the list is drawn bottom-up unless the screen is large.
@@ -762,23 +767,9 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                     }
                 }
-                if (sendingMedia && draft.file != null && !browsing) item(key = "upload") {
-                    val transfer by model.transfer.collectAsStateWithLifecycle()
-                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.CenterEnd) {
-                        Surface(shape = bubbleShape(true, false), color = Color(palette.bg), contentColor = Color(palette.fg)) {
-                            Column(Modifier.widthIn(max = 240.dp).padding(12.dp, 8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Glyph(R.drawable.ic_clock, "Sending", 14, Color(palette.muted))
-                                    Text(if (draft.file.once) "View once" else draft.file.name,
-                                        Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Tool(R.drawable.ic_x, "Stop sending", size = 16, box = 32, click = model::stopSending)
-                                }
-                                if (transfer.first.isNotBlank()) LinearProgressIndicator({ transfer.second / 100f }, Modifier.fillMaxWidth())
-                                if (draft.remaining.isNotEmpty() || draft.sentCount > 0)
-                                    Text("${draft.sentCount} sent · ${draft.remaining.size + 1} remaining", style = webType.bodySmall)
-                            }
-                        }
-                    }
+                if (sendingMedia && (draft.file != null || draft.card != null) && !browsing) item(key = "upload") {
+                    // What you're sending shows at once, from the phone, like WhatsApp: the picture with a ring.
+                    SendingBubble(draft, palette, model)
                 }
                 itemsIndexed(displayed, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
                     val sending = local.firstOrNull { it.id == entry.id }
@@ -913,7 +904,7 @@ internal fun History(s: Screen, model: BlissModel) {
             selected = emptySet()
             if (needsApproval) confirmDevices = true else model.send()
         }
-        if (ready) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
+        if (ready && !sendingMedia) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
         val byteLimit = if (draft.file == null && draft.card == null) 16000 else 2048
         val byteCount = draft.text.trim().toByteArray().size
         val invalid = byteCount > byteLimit || '\u0000' in draft.text
@@ -967,7 +958,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         if (holding) Spacer(Modifier.weight(1f).height(44.dp))
                         if (!holding) {
                         if (plain) Box {
-                            Tool(R.drawable.ic_paperclip, "Attach file", !s.busy, 16, 36, colors.onSurface) { attaching = true }
+                            Tool(R.drawable.ic_paperclip, "Attach file", !s.busy, 16, 36, colors.onSurface, Modifier.padding(bottom = 4.dp)) { attaching = true }
                             if (attaching && !s.busy) AttachPicker(camera,
                                 if (!chat.group && !chat.self && draft.text.isBlank()) {
                                     { oncePicker.launch(arrayOf("image/*", "video/*")) }
@@ -979,7 +970,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 attaching = false
                             }
                         }
-                        if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", composing, 16, 36, colors.onSurface) {
+                        if (plain) Tool(R.drawable.ic_sticker, "Stickers and GIFs", composing, 16, 36, colors.onSurface, Modifier.padding(bottom = 4.dp)) {
                             expressionTab = 1
                             keyboard?.hide()
                             expressions = true
@@ -1064,10 +1055,14 @@ internal fun History(s: Screen, model: BlissModel) {
                         val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null)
                             microphone()
+                        else if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(40.dp).background(Color(0xff0f766e), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        }
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && (ready || chat.self) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 16, color = Color.White,
-                            modifier = Modifier.popIn().background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
+                            modifier = Modifier.padding(bottom = 2.dp).popIn().background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
                             sendHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             activity.edited(false)
                             picking = false
@@ -1138,12 +1133,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
     }
     val blissKind = entry.notice
     if (entry.system && blissKind != null && (blissKind.startsWith("approval") || blissKind == "notice" || blissKind == "recovery-tip")) {
-        var setup by remember { mutableStateOf(false) }
-        if (setup) {
-            val security by model.accountSecurity.collectAsState()
-            RecoverySetup(model, security) { setup = false }
-        }
-        BlissNote(entry, blissKind, busy, model::decideRequest) { model.loadSecurity(); setup = true }
+        BlissNote(entry, blissKind, busy, model::decideRequest) { model.startRecoverySetup() }
         return
     }
     if (entry.system) {
@@ -1524,6 +1514,77 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
         }
         Box(Modifier.size(32.dp).border(1.5.dp, LocalContentColor.current.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
             Glyph(R.drawable.ic_download, size = 16, color = LocalContentColor.current)
+        }
+    }
+}
+
+/** The bubble for a file, voice note or card on its way: its own preview with a round progress ring and an X. */
+@Composable
+private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, model: BlissModel) {
+    val transfer by model.transfer.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val file = draft.file
+    val percent = transfer.second.takeIf { transfer.first.isNotBlank() }
+    val preview by produceState<android.graphics.Bitmap?>(null, file) {
+        if (file == null || file.once || !(file.visual)) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val bytes = file.bytes ?: file.uri?.let { context.contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
+                    ?: return@runCatching null
+                if (file.mime.startsWith("image/")) scaledPhoto(bytes, 480)
+                else if (android.os.Build.VERSION.SDK_INT >= 27) {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(MemorySource(bytes))
+                        retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
+                    } finally { retriever.release() }
+                } else null
+            }.getOrNull()
+        }
+    }
+    @Composable fun Ring(tint: Color, size: Int = 44) {
+        Box(Modifier.size(size.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).clickable(onClickLabel = "Stop sending", onClick = model::stopSending),
+            contentAlignment = Alignment.Center) {
+            if (percent != null && percent in 1..99) CircularProgressIndicator({ percent / 100f }, Modifier.size((size - 8).dp), color = tint, strokeWidth = 2.5.dp, trackColor = tint.copy(alpha = .25f))
+            else CircularProgressIndicator(Modifier.size((size - 8).dp), color = tint, strokeWidth = 2.5.dp)
+            Glyph(R.drawable.ic_x, "Stop sending", 14, tint)
+        }
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
+        Surface(shape = bubbleShape(true, false), color = Color(palette.bg), contentColor = Color(palette.fg)) {
+            Column(Modifier.widthIn(max = 260.dp).padding(4.dp)) {
+                val image = preview
+                when {
+                    draft.card != null -> Box {
+                        Box(Modifier.padding(8.dp)) { CardBubble(draft.card, false, {}, "", androidx.compose.ui.text.SpanStyle()) }
+                        Box(Modifier.align(Alignment.Center)) { Ring(Color.White) }
+                    }
+                    file != null && file.visual && !file.once -> Box(Modifier.width(220.dp).aspectRatio(
+                        if (image != null && image.height > 0) (image.width.toFloat() / image.height).coerceIn(.6f, 1.8f) else 1.2f)
+                        .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
+                        if (image != null) androidx.compose.foundation.Image(image.asImageBitmap(), file.name, Modifier.fillMaxSize(),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        Ring(Color.White)
+                    }
+                    file != null && file.recording -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Ring(Color(0xff00a884), 40)
+                        Glyph(R.drawable.ic_mic, "Voice message", 18, Color(palette.muted))
+                        Text(voiceClock((file.duration ?: 0).toLong()), style = webType.bodyMedium)
+                    }
+                    file != null -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Ring(Color(0xff00a884), 40)
+                        Text(if (file.once) "View once" else file.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (draft.text.isNotBlank()) Text(draft.text, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.align(Alignment.End).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (draft.remaining.isNotEmpty() || draft.sentCount > 0)
+                        Text("${draft.sentCount} sent · ${draft.remaining.size + 1} left  ", style = webType.bodySmall, color = Color(palette.muted))
+                    Glyph(R.drawable.ic_clock, "Sending", 12, Color(palette.muted))
+                }
+            }
         }
     }
 }

@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
             BlissTheme(palette) {
                 Surface(Modifier.fillMaxSize()) {
                     screen.account?.let { CallHost(it, model, lock) }
+                    if (screen.account != null && !lock.locked) RecoverySetupHost(model)
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     val gate by PlatformGate.state.collectAsStateWithLifecycle()
                     val gated = gate
@@ -179,7 +180,8 @@ class MainActivity : ComponentActivity() {
                                 contentKey = ::pageKey, label = "page") { s ->
                                 // An opaque page, so the one sliding out doesn't show through.
                                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                    when (s.page) {
+                                    if (s.starting) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BlissMark(72) }
+                                    else when (s.page) {
                                         Page.Chats, Page.Calls, Page.Updates ->
                                             holder.SaveableStateProvider("list-" + s.account?.id.orEmpty()) { ChatList(s, model) }
                                         Page.Offline -> OfflineScreen(s, model)
@@ -272,7 +274,7 @@ private fun Access(s: Screen, model: BlissModel) {
                 Page.Forgot -> "Send email code"
                 Page.Reset -> "Reset password"
                 else -> "Sign In"
-            }, !s.busy && valid) {
+            }, !s.busy && valid, busy = s.busy && valid) {
                 model.submit(Form(email, password, name, code, surname))
             }
             if (login && !server) {
@@ -307,7 +309,7 @@ private fun Access(s: Screen, model: BlissModel) {
                                 KeyboardType.Uri, 40, radius = 6, font = 12) { address = it }
                             Button({ model.connect(address) }, enabled = !s.busy && address.isNotBlank(), shape = RoundedCornerShape(6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
-                                    contentColor = MaterialTheme.colorScheme.surface)) { Text("Save") }
+                                    contentColor = MaterialTheme.colorScheme.surface)) { if (s.busy) ButtonSpinner(); Text("Save") }
                         }
                         Text("Save your HTTPS server before signing in.", Modifier.padding(top = 6.dp), style = webType.bodySmall, color = subtle)
                     }
