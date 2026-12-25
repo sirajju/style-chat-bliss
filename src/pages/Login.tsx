@@ -1,3 +1,4 @@
+import { accountGate, maintenanceFrom, rememberGate } from "@/lib/platform-gate";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -98,6 +99,9 @@ const Login = () => {
       withCredentials: true,
     });
     if (status === 429) { setLoading(false); return setError("Too many attempts. Try again in 15 minutes."); }
+    const gate = accountGate(status, data);
+    if (gate) { rememberGate(gate); setLoading(false); return navigate("/banned"); }
+    if (maintenanceFrom(status, data)) { setLoading(false); return navigate("/maintenance"); }
     if ([401, 404].includes(status)) {
       setLoading(false);
       return setError("Invalid email or password");

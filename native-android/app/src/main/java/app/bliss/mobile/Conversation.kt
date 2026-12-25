@@ -404,7 +404,7 @@ internal fun History(s: Screen, model: BlissModel) {
         Spacer(Modifier.width(4.dp))
         if (chat.group) {
             Tool(R.drawable.ic_users, "Group settings", !s.busy, 19) { groupInfo = true }
-        } else if (!chat.self && !chat.blocked) {
+        } else if (!chat.self && !chat.blocked && !chat.official) {
             Tool(R.drawable.ic_phone, "Voice call", !s.busy, 16, color = colors.onSurface) { model.requestCall(chat, false) }
             Spacer(Modifier.width(4.dp))
             Tool(R.drawable.ic_video, "Video call", !s.busy, 16, color = colors.onSurface) { model.requestCall(chat, true) }
@@ -895,6 +895,8 @@ internal fun History(s: Screen, model: BlissModel) {
         when {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
+            chat.official -> Text("Only Bliss can send messages here.", Modifier.fillMaxWidth().padding(16.dp),
+                textAlign = TextAlign.Center, style = webType.bodySmall, color = subtle)
             // Same size and look as the composer, so nothing jumps when the chat finishes loading.
             s.opening -> Column {
                 HorizontalDivider()
@@ -1112,6 +1114,11 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 }
             }
         }
+        return
+    }
+    val blissKind = entry.notice
+    if (entry.system && blissKind != null && (blissKind.startsWith("approval") || blissKind == "notice")) {
+        BlissNote(entry, blissKind, busy, model::decideRequest)
         return
     }
     if (entry.system) {
