@@ -75,11 +75,12 @@ class MainActivity : ComponentActivity() {
         }
         lock.protect()
         // Like a store: look for a newer Bliss each time the app comes to the front (at most every 30 minutes).
+        // The download itself runs outside this screen, so leaving Bliss doesn't cancel it.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val origin = getSharedPreferences("connection", 0).getString("server", null) ?: BuildConfig.DEFAULT_SERVER
-                AppUpdater.resume(applicationContext)
-                AppUpdater.check(applicationContext, origin)
+                AppUpdater.foreground = true
+                AppUpdater.start(applicationContext, origin(applicationContext))
+                try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.foreground = false }
             }
         }
         askAlerts
