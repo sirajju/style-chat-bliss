@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -448,6 +449,11 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                         "account" -> {
                             SettingLink(R.drawable.ic_user, "Profile", "Name, about, photo, phone number", enabled) { stay(model::profile) }
                             SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { stay { model.openPrivacy("devices") } }
+                            val passkeyNote by model.passkeyNote.collectAsStateWithLifecycle()
+                            val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                            SettingLink(R.drawable.ic_key, "Passkeys", passkeyNote ?: "Sign in with your fingerprint or screen lock instead of a password", enabled && activity != null) {
+                                activity?.let(model::createPasskey)
+                            }
                             SettingLink(R.drawable.ic_server, "Server", s.server.removePrefix("https://").removeSuffix("/"), !s.busy) { sub = "server" }
                             SettingLink(R.drawable.ic_logout, "Sign out", "Sign out of Bliss on this phone", !s.busy) { go { model.leave(false) } }
                         }
@@ -510,6 +516,17 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts", enabled) { model.notifications() }
         SettingLink(R.drawable.ic_harddrive, "Storage and data", "Offline history, outbox", enabled) { sub = "storage" }
         SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { sub = "lists" }
+        if (BuildConfig.AUTO_UPDATE) {
+            val update by AppUpdater.state.collectAsStateWithLifecycle()
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val scope = rememberCoroutineScope()
+            SettingLink(R.drawable.ic_refreshcw, "App updates", updateDetail(update), update !is UpdateState.Checking && update !is UpdateState.Downloading) {
+                scope.launch {
+                    AppUpdater.resume(context.applicationContext)
+                    AppUpdater.check(context.applicationContext, s.server.ifBlank { BuildConfig.DEFAULT_SERVER }, force = true)
+                }
+            }
+        }
         Text("Connected to ${s.server.removePrefix("https://").removeSuffix("/")}", Modifier.fillMaxWidth().padding(24.dp),
             style = webType.bodySmall, color = subtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
