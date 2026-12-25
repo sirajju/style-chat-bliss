@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api-base";
+import { withAccount } from "@/lib/accounts";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Mic, MicOff, Video, VideoOff, Phone, PhoneOff, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,7 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
     const base = API_BASE;
     const controller = createCallSession({
       id, uid, request: fetch,
-      events: () => new EventSource(base + "/events", { withCredentials: true }),
+      events: () => new EventSource(withAccount(base + "/events"), { withCredentials: true }),
       getMedia: constraints => {
         if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(Error("Camera and microphone require HTTPS or localhost."));
         return navigator.mediaDevices.getUserMedia(constraints);

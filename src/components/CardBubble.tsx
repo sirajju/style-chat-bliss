@@ -90,5 +90,7 @@ function ContactBubble({ card, own, message }: { card: ContactCard; own: boolean
 }
 
 export function CardBubble({ card, own, message }: { card: Card; own: boolean; message?: Message }) {
-  return card.type === "location" ? <LocationBubble card={card} own={own} message={message} /> : <ContactBubble card={card} own={own} message={message} />;
+  if (card.type === "location") return <LocationBubble card={card} own={own} message={message} />;
+  if (card.type === "contact") return <ContactBubble card={card} own={own} message={message} />;
+  return null;
 }

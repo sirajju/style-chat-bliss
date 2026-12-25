@@ -11,6 +11,7 @@
  * Resolved once per page load; changing the server reloads the app.
  */
 import { detectPlatform, resolveApiBase } from "./platform.ts";
+import { installAccountTransport } from "./accounts.ts";
 
 export function buildTimeApiBase(): string {
   return (import.meta.env?.VITE_API_BASE_URL || "/api").replace(/\/+$/, "") || "/api";
@@ -21,6 +22,9 @@ export function resolveRuntimeApiBase(): string {
 }
 
 export const API_BASE: string = resolveRuntimeApiBase();
+// Several accounts (N58): every request carries the active slot. Runs before
+// any client module creates its Axios instance, because they all import this.
+installAccountTransport(API_BASE);
 
 /** Android build with no usable server: the user must pick one before signing in. */
 export function apiServerMissing(base = API_BASE): boolean {

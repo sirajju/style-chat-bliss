@@ -2,8 +2,9 @@
 // character, kept as SVG and turned into a 512 px PNG when sent.
 
 import { API_BASE } from "./api-base.ts";
+import { withAccount } from "./accounts.ts";
 import { STICKER_MAX_BYTES, isUploadableAnimatedWebp } from "./webp.ts";
-export const stickerUrl = (id: string) => `${API_BASE}/stickers/${encodeURIComponent(id)}`;
+export const stickerUrl = (id: string) => withAccount(`${API_BASE}/stickers/${encodeURIComponent(id)}`);
 
 const BODY = "M100 26c43 0 74 30 74 72 0 45-31 78-74 78S26 143 26 98s31-72 74-72z";
 const INK = "#1f2937";
