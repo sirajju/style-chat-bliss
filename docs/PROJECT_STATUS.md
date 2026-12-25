@@ -14,6 +14,14 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **N41 (branch `android/n41-smooth`, December 25, 2026): speed and motion.**
+  - **R8 is on for release builds** (`native-android/app/proguard-rules.pro`). Libraries are optimised; the app's own classes are kept as written because the offline cache stores them by field name. Measured on the Xiaomi M2101K7AI: cold start 1747 → 720 ms; opening a chat, worst 1% of frames 150 → 36 ms; chat scroll worst 1% 57 → 42 ms; APK 57.6 → 51.5 MB. Checked after the change: login session, encrypted send, a voice call ringing and ending, Updates, Calls, Settings, stickers.
+  - **Page transitions** (`Motion.kt`): going into a chat, Settings, Profile or Backup slides the page in from the right; Back slides it away while the previous page eases back in. The three bottom tabs cross-fade.
+  - **Lists:** chat rows glide to their new position when a chat moves up; a new message fades in (bubbles never move on their own, so the keyboard can't make them drift).
+  - **Small motion:** the send button, the jump-to-latest button and unread badges pop in; the line under the chat name cross-fades between online, "Typing…" and "Recording audio…"; a light haptic tick on send.
+  - **Fix:** a sticker or GIF as the last message now previews as "Sticker" / "GIF" in the chat list and in forwarding, not "📷 Photo".
+  - **Still open:** Back to the chat list still has one or two slow frames (about 80 ms) while the list is rebuilt. The emoji panel still appears without a slide, on purpose: animating it fought the keyboard hand-off.
+
 - **N40 (branch `android/n40-server`, December 25, 2026; needs the N40 server):**
   - **GIFs** play by themselves, muted, once each time the bubble comes on screen (WhatsApp's rule). When one ends it rests on its last frame with a "GIF" badge, and tapping the badge plays it again. Scrolling away and back plays it again. The cache is cleared on logout.
   - **"Recording audio…":** while you record a voice note, the other person's header (Android and web) says "Recording audio…" instead of "Typing…". The server's `PUT /chats/{chat}/typing` takes an optional `"activity": "typing"|"recording"`, and `GET` returns `activity`. Older clients still work.
@@ -620,7 +628,7 @@ Branch `android/n33-ux`, PR #27 (open, not merged). Tested on a Xiaomi M2101K7AI
 - [x] (N34) `TimedMessage` takes a `marks` icon list. Use it for the disappearing-message timer icon too (it's still a "◷" text prefix).
 - [x] (N35) Remove now-unused `SettingsHeading`/`QuickPreference` in `Home.kt`, if nothing else uses them.
 - [x] (N37) Update `native-android/README.md` with an N33 section.
-- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N40-ux.apk`.
+- [ ] Copy the final APK for testers. The latest is `C:\Users\munna\Downloads\Bliss-Dev-N41-ux.apk`.
 
 
 ### Phase 6 follow-ups
