@@ -484,6 +484,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     e.status == 413 -> start.copy(notice = "File exceeds the server size limit.")
                     e.status == 429 -> start.copy(notice = "Too many attempts. Please wait before retrying.")
                     e.reason == "INVALID_CODE" -> start.copy(notice = "Invalid or expired code.")
+                    e.reason == "WEAK_PASSWORD" -> start.copy(notice = "That password is too easy to guess. Pick a longer or less common one.")
                     e.reason == "DEVICE_REVOKED" -> start.copy(notice = "This phone was unlinked. Check Linked Devices.")
                     e.reason == "TOO_MANY_DEVICES" -> start.copy(notice = "Remove an old device before linking another.")
                     e.reason == "NO_RECOVERY_KEY" -> start.copy(notice = "No encryption recovery key is registered.")

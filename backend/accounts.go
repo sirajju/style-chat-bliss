@@ -211,6 +211,10 @@ func (s *server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_PASSWORD")
 		return
 	}
+	if weakPassword(x.Password, email) {
+		fail(w, 400, "WEAK_PASSWORD")
+		return
+	}
 	if s.limited(w, r, "reset"+email+"|"+clientIP(r), 10, 900) || s.limited(w, r, "reset"+email, 100, 900) {
 		return
 	}
