@@ -15,6 +15,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -182,6 +183,18 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
     var notice by remember { mutableStateOf("") }
     // Long-press a saved sticker to remove it, like WhatsApp's "Remove from favourites".
     var removing by remember { mutableStateOf<String?>(null) }
+    val account = model.screen.collectAsStateWithLifecycle().value.account
+    LaunchedEffect(account?.id) { account?.let { model.stickerUsage.load(it.id) } }
+    val uses by model.stickerUsage.uses.collectAsStateWithLifecycle()
+    val confirm by model.confirmStickers.collectAsStateWithLifecycle()
+    var confirming by remember { mutableStateOf<StickerChoice?>(null) }
+    fun send(choice: StickerChoice) { attached(); model.attachLibrary(chat, choice.kind, choice.id, choice.emoji) }
+    fun pick(choice: StickerChoice) { if (confirm) confirming = choice else send(choice) }
+    confirming?.let { choice ->
+        ConfirmSendDialog(choice, { confirming = null }, remove = if (choice.emoji) null else { { confirming = null; removing = choice.id } }) {
+            confirming = null; send(choice)
+        }
+    }
     removing?.let { id ->
         androidx.compose.material3.AlertDialog({ removing = null }, title = { Text("Remove this sticker?") },
             text = { Text("It is removed from your saved stickers. Chats that have it keep it.") },
@@ -189,6 +202,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
                 removing = null
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { runCatching { api.removeSticker(id) }.isSuccess }
+                    if (ok) model.stickerUsage.forget(id)
                     notice = if (ok) "Sticker removed" else "Couldn’t remove the sticker. Try again."
                     reload++
                 }
@@ -231,20 +245,34 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
                 }
             }
         }
-        if (list.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Saved") }
-            items(list) { id ->
-                LibraryTile(id, "Sticker", { api.libraryFile(id, false) }, { removing = id }) {
-                    attached(); model.attachLibrary(chat, "sticker", id)
-                }
+        // Recent and most used, kept on this phone; stickers removed from Saved drop out.
+        val usable = { key: String -> if (key.startsWith("e:")) key.removePrefix("e:") in stickerSymbols else saved != null && key in list }
+        val recent = recentStickers(uses.filterKeys(usable))
+        val frequent = mostUsedStickers(uses.filterKeys(usable)).filterNot { it in recent.take(4) }
+        @Composable fun Tile(key: String) {
+            if (key.startsWith("e:")) {
+                val symbol = key.removePrefix("e:")
+                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Send $symbol sticker") {
+                    pick(StickerChoice("sticker", symbol, symbol, emoji = true))
+                }, contentAlignment = Alignment.Center) { Text(symbol, fontSize = 46.sp) }
+            } else LibraryTile(key, "Sticker", { api.libraryFile(key, false) }, { removing = key }) {
+                pick(StickerChoice("sticker", key, "Sticker", fetch = { api.libraryFile(key, false) }))
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Emoji stickers") }
-        items(stickerSymbols) { symbol ->
-            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Send $symbol sticker") {
-                attached(); model.attachLibrary(chat, "sticker", symbol, true)
-            }, contentAlignment = Alignment.Center) { Text(symbol, fontSize = 46.sp) }
+        if (recent.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Recent") }
+            items(recent, key = { "recent:$it" }) { Tile(it) }
         }
+        if (frequent.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Most used") }
+            items(frequent, key = { "frequent:$it" }) { Tile(it) }
+        }
+        if (list.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Saved") }
+            items(list, key = { "saved:$it" }) { Tile(it) }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Emoji stickers") }
+        items(stickerSymbols, key = { "emoji:$it" }) { Tile("e:$it") }
     }
 }
 
@@ -254,6 +282,11 @@ private fun GifGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: () -
     var submitted by remember { mutableStateOf("") }
     var gifs by remember { mutableStateOf(emptyList<GifChoice>()) }
     var notice by remember { mutableStateOf("") }
+    val confirm by model.confirmStickers.collectAsStateWithLifecycle()
+    var confirming by remember { mutableStateOf<StickerChoice?>(null) }
+    confirming?.let { choice ->
+        ConfirmSendDialog(choice, { confirming = null }) { confirming = null; attached(); model.attachLibrary(chat, "gif", choice.id) }
+    }
     // Search as you type, like WhatsApp, after a short pause.
     LaunchedEffect(query) {
         delay(450)
@@ -275,8 +308,36 @@ private fun GifGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: () -
         if (notice.isNotEmpty()) Text(notice, Modifier.padding(horizontal = 16.dp), color = subtle)
         LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             items(gifs) { gif ->
-                LibraryTile(gif.id, gif.title.ifBlank { "GIF" }, { api.gifPreview(gif.preview) }) { attached(); model.attachLibrary(chat, "gif", gif.id) }
+                LibraryTile(gif.id, gif.title.ifBlank { "GIF" }, { api.gifPreview(gif.preview) }) {
+                    if (confirm) confirming = StickerChoice("gif", gif.id, gif.title.ifBlank { "GIF" }, fetch = { api.gifPreview(gif.preview) })
+                    else { attached(); model.attachLibrary(chat, "gif", gif.id) }
+                }
             }
         }
     }
+}
+
+/** A sticker or GIF the person tapped; [fetch] loads its picture for the confirmation. */
+internal data class StickerChoice(val kind: String, val id: String, val label: String, val emoji: Boolean = false,
+                                  val fetch: (() -> ByteArray)? = null)
+
+/** "Send this sticker?" with a large preview; saved stickers can also be removed from here. */
+@Composable
+private fun ConfirmSendDialog(choice: StickerChoice, dismiss: () -> Unit, remove: (() -> Unit)? = null, send: () -> Unit) {
+    androidx.compose.material3.AlertDialog(dismiss,
+        title = { Text(if (choice.kind == "gif") "Send this GIF?" else "Send this sticker?") },
+        text = {
+            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                val fetch = choice.fetch
+                if (choice.emoji) Text(choice.id, fontSize = 120.sp)
+                else if (fetch != null) Box(Modifier.size(200.dp)) { LibraryTile("confirm:${choice.id}", choice.label, fetch, choose = null) }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(send) { Text("Send") } },
+        dismissButton = {
+            Row {
+                if (remove != null) androidx.compose.material3.TextButton(remove) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                androidx.compose.material3.TextButton(dismiss) { Text("Cancel") }
+            }
+        })
 }
