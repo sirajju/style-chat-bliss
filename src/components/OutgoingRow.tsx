@@ -9,7 +9,34 @@ export function OutgoingRow({ message, onDismiss, onRetry, onCancel }: { message
     message.state === "queued" ? "Queued" : message.state === "review" ? "Device review required" :
     message.state === "cancelling" ? "Cancellation pending" : message.state === "failed" ? "Not sent" : "Delivery not confirmed";
   const Icon = failed ? AlertCircle : message.state === "sent" ? Check : Clock;
-  return <div className="my-1.5 flex justify-end" data-outgoing={message.state}>
+  const media = message.media;
+  if (media) {
+    const sending = message.state === "sending";
+    const gif = media.kind === "gif";
+    return <div className="my-1.5 flex justify-end" data-outgoing={message.state} data-outgoing-media={media.kind}>
+      <div className="flex min-w-0 max-w-[85%] flex-col items-end">
+        <div className="relative">
+          <img src={media.url} alt={message.text} draggable={false}
+            className={gif ? "block max-h-56 w-56 max-w-full rounded-2xl bg-muted object-cover" : "block h-32 w-32 object-contain"}
+            style={gif && media.width && media.height ? { aspectRatio: `${media.width} / ${media.height}` } : undefined} />
+          {sending && <span className={`pointer-events-none absolute inset-0 ${gif ? "rounded-2xl bg-black/15" : ""}`} aria-hidden="true" />}
+          {sending && message.abortable && <button type="button" aria-label={`Cancel sending ${gif ? "GIF" : "sticker"}`} title="Cancel"
+            onClick={() => onCancel?.(message.id)}
+            className="absolute right-1 top-1 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white shadow hover:bg-black/75 focus-visible:outline focus-visible:outline-2">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>}
+        </div>
+        <span className="mt-0.5 inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground" role={sending ? "status" : undefined} title={label}>
+          {sending && <span>Sending</span>}{message.timestamp}<Icon className="h-3.5 w-3.5" role="img" aria-label={label} />
+        </span>
+        {failed && !message.durable && <div className="mt-1 flex items-center gap-2 text-xs" role="status">
+          <span>{label}{message.state === "uncertain" ? " — check chat before resending" : ""}</span>
+          <button type="button" aria-label="Dismiss send notice" className="rounded p-1 focus-visible:outline focus-visible:outline-2" onClick={() => onDismiss?.(message.id)}><X className="h-4 w-4" /></button>
+        </div>}
+      </div>
+    </div>;
+  }
+  return<div className="my-1.5 flex justify-end" data-outgoing={message.state}>
     <div className="bliss-own-bubble max-w-[85%] min-w-0 rounded-2xl px-3.5 py-2 text-sm leading-relaxed">
       <div className="relative whitespace-pre-wrap [overflow-wrap:anywhere]">
         <FormattedText text={message.text} tail={<span aria-hidden="true" className="invisible ml-2 inline-flex whitespace-nowrap text-xs">{message.timestamp}<Clock className="ml-1 h-3.5 w-3.5" /></span>} />

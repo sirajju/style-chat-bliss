@@ -10,9 +10,21 @@ export interface OutgoingMessage {
   durable?: boolean;
   notice?: string;
   canRetry?: boolean;
+  /** Local preview of a sticker or GIF while it is being sent. */
+  media?: OutgoingMedia;
+  /** The send can still be aborted from the row (removes it, sends nothing). */
+  abortable?: boolean;
 }
+export type OutgoingMedia = { url: string; kind: "sticker" | "gif"; width?: number; height?: number };
 export type SendResult = { status: number; data?: { id?: unknown; code?: string } };
-export type BeginOutgoing = (chatId: string, text: string) => (result: SendResult) => void;
+export type BeginOutgoingOptions = { media?: OutgoingMedia; abort?: AbortController };
+export type BeginOutgoing = (chatId: string, text: string, options?: BeginOutgoingOptions) => (result: SendResult) => void;
+
+/** Cancel from the row: only a still-sending, abortable row disappears. */
+export function abortOutgoing(messages: OutgoingMessage[], id: string): OutgoingMessage[] {
+  const index = messages.findIndex(m => m.id === id && m.abortable && m.state === "sending");
+  return index < 0 ? messages : [...messages.slice(0, index), ...messages.slice(index + 1)];
+}
 
 export function settleOutgoing(message: OutgoingMessage, result: SendResult): OutgoingMessage {
   const id = result.data?.id;

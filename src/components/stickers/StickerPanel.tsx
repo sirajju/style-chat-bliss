@@ -1,6 +1,19 @@
 import { saveLocalBlob } from "@/lib/native-file-save";
 import type { BeginOutgoing, SendResult } from "@/lib/outgoing";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { AccountIdContext } from "@/auth/Protected";
+import {
+  builtinStickerKey,
+  mostUsedStickers,
+  pruneStickerUsage,
+  readConfirmStickers,
+  readStickerUsage,
+  recentStickers,
+  recordStickerUse,
+  savedStickerKey,
+  writeStickerUsage,
+  type StickerUsage,
+} from "@/lib/sticker-usage";
 import { ArrowLeft, ArrowRight, ChevronLeft, Download, FolderPlus, ImagePlus, Loader2, Pencil, Search, Sticker, Trash2, Upload, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
@@ -37,17 +50,46 @@ async function imageSize(blob: Blob): Promise<{ width?: number; height?: number 
 type Gif = { id: string; title: string; preview: string; width: number; height: number };
 type GifStatus = { enabled: boolean; provider?: string };
 
+/** What a tap in the panel chose to send. `url` is a preview the browser can
+ * already show, so the pending row appears before any bytes are fetched. */
+type StickerPick =
+  | { kind: "saved"; id: string; url: string; remove?: () => Promise<boolean>; removeLabel?: string }
+  | { kind: "builtin"; id: string; label: string; svg: string; url: string }
+  | { kind: "gif"; id: string; title: string; url: string; width: number; height: number };
+
+const BUILTIN_IDS = new Set(BUILTIN_STICKERS.map(s => s.id));
+const usageKey = (pick: StickerPick) => pick.kind === "saved" ? savedStickerKey(pick.id) : pick.kind === "builtin" ? builtinStickerKey(pick.id) : null;
+
 /** Composer button: stickers (built-in, your own, and custom packs) and GIF search. */
 export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: string; disabled?: boolean; beginOutgoing?: BeginOutgoing }) {
+  const accountId = useContext(AccountIdContext);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"stickers" | "gifs">("stickers");
-  const [sending, setSending] = useState(false);
+  const [confirmFirst, setConfirmFirst] = useState(() => readConfirmStickers(accountId));
+  const [pending, setPending] = useState<StickerPick | null>(null);
+  const [usage, setUsage] = useState<StickerUsage>(() => readStickerUsage(accountId));
   const { toast } = useToast();
   const { fetch } = useAxios();
 
-  const download = async (url: string, kind: "sticker" | "gif", name: string, mime: string): Promise<OutgoingFile> => {
-    const r = await fetch(url, { responseType: "blob", timeout: 60000 });
-    if (r.status !== 200 || !(r.data instanceof Blob)) throw { status: r.status, code: (r.data as { code?: string } | undefined)?.code };
+  useEffect(() => {
+    if (!open) { setPending(null); return; }
+    // Settings may have changed while the panel was closed.
+    setConfirmFirst(readConfirmStickers(accountId));
+    setUsage(readStickerUsage(accountId));
+  }, [open, accountId]);
+
+  const updateUsage = useCallback((change: (usage: StickerUsage) => StickerUsage) => {
+    setUsage(previous => {
+      const next = change(previous);
+      if (next !== previous) writeStickerUsage(accountId, next);
+      return next;
+    });
+  }, [accountId]);
+  const pruneUsage = useCallback((saved: ReadonlySet<string>) => updateUsage(u => pruneStickerUsage(u, saved, BUILTIN_IDS)), [updateUsage]);
+
+  const download = async (url: string, kind: "sticker" | "gif", name: string, mime: string, signal: AbortSignal): Promise<OutgoingFile> => {
+    const r = await fetch(url, { responseType: "blob", timeout: 60000, signal });
+    if (r.status !== 200 || !(r.data instanceof Blob)) throw { status: r.status, code: signal.aborted ? "ABORTED_BEFORE_SEND" : (r.data as { code?: string } | undefined)?.code };
     const h = ("headers" in r ? r.headers : {}) as Record<string, string | undefined>;
     const meta = kind === "gif" ? { width: Number(h["x-gif-width"]) || undefined, height: Number(h["x-gif-height"]) || undefined } : await imageSize(r.data);
     // Saved stickers may be animated WebP; keep their real type.
@@ -56,24 +98,67 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
     }
     return { data: r.data, name, mime, kind, meta };
   };
-  const post = async (path: string, data?: unknown, headers?: Record<string, string>, file?: () => Promise<OutgoingFile>, started?: (result: SendResult) => void) => {
-    if (!chatId) { toast({ title: "Sign in to send stickers and GIFs" }); return; }
-    setSending(true);
-    const finish = started ?? beginOutgoing?.(chatId, path.startsWith("/gifs") ? "GIF" : "Sticker");
+
+  const deliver = async (chat: string, pick: StickerPick, signal: AbortSignal, finish?: (result: SendResult) => void) => {
+    const plain = (path: string, data?: unknown, headers?: Record<string, string>) => () =>
+      fetch(`/chats/${encodeURIComponent(chat)}${path}`, { method: "POST", data, headers, timeout: 60000, signal });
     try {
-      const plain = () => fetch(`/chats/${encodeURIComponent(chatId)}${path}`, { method: "POST", data, headers, timeout: 60000 });
-      const r = file ? await sendFile(fetch, chatId, file, {}, plain) : await plain();
+      let r: SendResult;
+      if (pick.kind === "builtin") {
+        let png: Blob;
+        try { png = await builtinStickerPng(pick.svg); }
+        catch {
+          if (signal.aborted) return;
+          finish?.({ status: 0, data: { code: "FILE_UNAVAILABLE" } });
+          toast({ title: "Not sent", variant: "destructive" });
+          return;
+        }
+        if (signal.aborted) return;
+        r = await sendFile(fetch, chat, async () => ({ data: png, name: "sticker.png", mime: "image/png", kind: "sticker", meta: await imageSize(png) }), { signal },
+          plain("/stickers", png, { "Content-Type": "image/png" }));
+      } else if (pick.kind === "saved") {
+        r = await sendFile(fetch, chat, () => download("/stickers/" + encodeURIComponent(pick.id), "sticker", "sticker.png", "image/png", signal), { signal },
+          plain("/stickers?" + new URLSearchParams({ id: pick.id })));
+      } else {
+        r = await sendFile(fetch, chat, () => download("/gifs/file?" + new URLSearchParams({ id: pick.id }), "gif", "gif.mp4", "video/mp4", signal), { signal },
+          plain("/gifs", { id: pick.id }));
+      }
+      // Cancelled from the pending row: the row is gone and nothing is reported.
+      if (signal.aborted) return;
       finish?.(r);
-      if (r.status === 201) { setOpen(false); return; }
+      if (r.status === 201) {
+        const key = usageKey(pick);
+        // Read-modify-write outside React state: the panel may have unmounted mid-send.
+        if (key) { const next = recordStickerUse(readStickerUsage(accountId), key); writeStickerUsage(accountId, next); setUsage(next); }
+        return;
+      }
       const code = (r.data as { code?: string } | undefined)?.code;
       const uncertain = r.status === 0 || r.status >= 500 || r.status === 408 || r.status === 499;
       toast({ title: uncertain ? "Delivery not confirmed" : "Not sent", description: uncertain ? "Check the chat before sending again." : code === "TOO_MANY_REQUESTS" ? "Slow down a little and try again." : code === "GIF_TOO_LARGE" ? "That GIF is too large." : code === "ATTACHMENT_QUOTA" ? "Your storage is full." : "Please try again.", variant: "destructive" });
     } catch {
+      if (signal.aborted) return;
       finish?.({ status: 0 });
       toast({ title: "Delivery not confirmed", description: "Check the chat before sending again.", variant: "destructive" });
-    } finally {
-      setSending(false);
     }
+  };
+
+  /** Shows the pending row at once (with an X that aborts), then uploads. */
+  const send = (pick: StickerPick) => {
+    if (!chatId) { toast({ title: "Sign in to send stickers and GIFs" }); return; }
+    const controller = new AbortController();
+    const gif = pick.kind === "gif";
+    const finish = beginOutgoing?.(chatId, gif ? "GIF" : "Sticker", {
+      media: pick.kind === "gif" ? { url: pick.url, kind: "gif", width: pick.width || undefined, height: pick.height || undefined } : { url: pick.url, kind: "sticker" },
+      abort: controller,
+    });
+    // Close so the pending row (and its cancel button) is visible right away.
+    setOpen(false);
+    void deliver(chatId, pick, controller.signal, finish);
+  };
+
+  const choose = (pick: StickerPick) => {
+    if (!chatId) { toast({ title: "Sign in to send stickers and GIFs" }); return; }
+    if (confirmFirst) setPending(pick); else send(pick);
   };
 
   return (
@@ -83,10 +168,11 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
           <Sticker className="h-4 w-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-[min(23rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl p-0">
+      <PopoverContent side="top" align="start" className="w-[min(23rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl p-0"
+        onEscapeKeyDown={e => { if (pending) { e.preventDefault(); setPending(null); } }}>
         <div className="flex border-b border-border" role="tablist">
           {(["stickers", "gifs"] as const).map(t => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setPending(null); }}
               className={`min-h-10 flex-1 text-sm font-medium transition-colors ${tab === t ? "border-b-2 border-[var(--bliss-focus)] text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {t === "stickers" ? "Stickers" : "GIFs"}
             </button>
@@ -94,17 +180,49 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
         </div>
         <div className="relative h-[23rem] max-h-[68vh]">
           {tab === "stickers"
-            ? <StickerTab signedIn={!!chatId} busy={sending} onSendBuiltin={async svg => { if (!chatId) return; const finish = beginOutgoing?.(chatId, "Sticker"); setSending(true); try { const png = await builtinStickerPng(svg); await post("/stickers", png, { "Content-Type": "image/png" }, async () => ({ data: png, name: "sticker.png", mime: "image/png", kind: "sticker", meta: await imageSize(png) }), finish); } catch { finish?.({ status: 0, data: { code: "FILE_UNAVAILABLE" } }); toast({ title: "Not sent", variant: "destructive" }); } finally { setSending(false); } }}
-                onSendSaved={id => void post("/stickers?" + new URLSearchParams({ id }), undefined, undefined, () => download("/stickers/" + encodeURIComponent(id), "sticker", "sticker.png", "image/png"))} />
-            : <GifTab signedIn={!!chatId} busy={sending} onSend={id => void post("/gifs", { id }, undefined, () => download("/gifs/file?" + new URLSearchParams({ id }), "gif", "gif.mp4", "video/mp4"))} />}
-          {sending && <div className="absolute inset-0 grid place-items-center bg-background/60" role="status" aria-label="Sending"><Loader2 className="h-6 w-6 animate-spin" /></div>}
+            ? <StickerTab signedIn={!!chatId} usage={usage} onPrune={pruneUsage} onPick={choose} />
+            : <GifTab signedIn={!!chatId} onPick={choose} />}
+          {pending && <SendPreview pick={pending} onCancel={() => setPending(null)}
+            onSend={() => { const pick = pending; setPending(null); send(pick); }}
+            onDelete={pending.kind === "saved" && pending.remove ? async () => {
+              const remove = pending.remove!;
+              setPending(null);
+              if (!await remove()) toast({ title: "Couldn't delete sticker", variant: "destructive" });
+            } : undefined}
+            deleteLabel={pending.kind === "saved" ? pending.removeLabel : undefined} />}
         </div>
       </PopoverContent>
     </Popover>
   );
 }
 
-function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: boolean; busy: boolean; onSendBuiltin: (svg: string) => void; onSendSaved: (id: string) => void }) {
+/** Confirm-before-send preview, drawn over the panel (no nested dialog). */
+function SendPreview({ pick, onSend, onCancel, onDelete, deleteLabel }: { pick: StickerPick; onSend: () => void; onCancel: () => void; onDelete?: () => void; deleteLabel?: string }) {
+  const gif = pick.kind === "gif";
+  const what = gif ? "GIF" : "sticker";
+  const send = useRef<HTMLButtonElement>(null);
+  useEffect(() => { send.current?.focus(); }, [pick]);
+  return (
+    <div className="absolute inset-0 z-10 flex flex-col bg-background/95 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={`Send this ${what}?`}>
+      <div className="grid min-h-0 flex-1 place-items-center">
+        <img src={pick.url} alt={pick.kind === "builtin" ? `${pick.label} sticker` : pick.kind === "gif" ? pick.title || "GIF" : "Your sticker"}
+          className={gif ? "max-h-full max-w-full rounded-xl object-contain" : "h-44 w-44 max-h-full object-contain"}
+          style={pick.kind === "gif" && pick.width && pick.height ? { aspectRatio: `${pick.width} / ${pick.height}` } : undefined} />
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        {onDelete && <Button type="button" variant="ghost" className="min-h-10 text-destructive hover:text-destructive" onClick={onDelete}>
+          <Trash2 className="mr-1.5 h-4 w-4" />{deleteLabel || "Delete"}
+        </Button>}
+        <div className="ml-auto flex gap-2">
+          <Button type="button" variant="outline" className="min-h-10" onClick={onCancel}>Cancel</Button>
+          <Button ref={send} type="button" className="min-h-10" onClick={onSend}>Send</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StickerTab({ signedIn, usage, onPrune, onPick }: { signedIn: boolean; usage: StickerUsage; onPrune: (saved: ReadonlySet<string>) => void; onPick: (pick: StickerPick) => void }) {
   const { fetch } = useAxios();
   const { toast } = useToast();
   const [mine, setMine] = useState<string[]>([]);
@@ -118,6 +236,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
   const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
   const [packForm, setPackForm] = useState<{ mode: "create" | "edit"; id?: string; name: string; author: string; license: string } | null>(null);
   const [savingPack, setSavingPack] = useState(false);
+  const [loaded, setLoaded] = useState({ mine: false, packs: false });
   const file = useRef<HTMLInputElement>(null);
   const pack = useRef<HTMLInputElement>(null);
 
@@ -126,14 +245,19 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
 
   const refreshPacks = useCallback(async () => {
     const r = await fetch("/sticker-packs");
-    if (r.status === 200 && Array.isArray(r.data)) setPacks(r.data as StickerPack[]);
+    if (r.status === 200 && Array.isArray(r.data)) { setPacks(r.data as StickerPack[]); setLoaded(l => l.packs ? l : { ...l, packs: true }); }
   }, [fetch]);
 
   useEffect(() => {
     if (!signedIn) return;
-    void fetch("/stickers").then(r => { if (r.status === 200 && Array.isArray(r.data)) setMine(r.data as string[]); });
+    void fetch("/stickers").then(r => { if (r.status === 200 && Array.isArray(r.data)) { setMine(r.data as string[]); setLoaded(l => ({ ...l, mine: true })); } });
     void refreshPacks();
   }, [fetch, signedIn, refreshPacks]);
+
+  // Forget usage of stickers that were deleted, once the real lists are known.
+  useEffect(() => {
+    if (loaded.mine && loaded.packs) onPrune(new Set([...mine, ...packs.flatMap(p => p.stickerIds)]));
+  }, [loaded, mine, packs, onPrune]);
 
   const importStickers = async (picked: File[]) => {
     let items;
@@ -224,18 +348,22 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
     }
   };
 
-  const remove = async (id: string) => {
-    if (selectedPack) {
-      const r = await fetch(`/sticker-packs/${encodeURIComponent(selectedPack.id)}/stickers/${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (r.status === 200) setPacks(list => list.map(p => p.id === selectedPack.id ? { ...p, stickerIds: p.stickerIds.filter(x => x !== id) } : p));
-      return;
+  const remove = async (id: string, from: StickerPack | null = selectedPack): Promise<boolean> => {
+    if (from) {
+      const r = await fetch(`/sticker-packs/${encodeURIComponent(from.id)}/stickers/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (r.status === 200) setPacks(list => list.map(p => p.id === from.id ? { ...p, stickerIds: p.stickerIds.filter(x => x !== id) } : p));
+      return r.status === 200;
     }
     const r = await fetch("/stickers/" + encodeURIComponent(id), { method: "DELETE" });
     if (r.status === 200) {
       setMine(list => list.filter(x => x !== id));
       setPacks(list => list.map(p => ({ ...p, stickerIds: p.stickerIds.filter(x => x !== id) })));
     }
+    return r.status === 200;
   };
+  const pickSaved = (id: string, from: StickerPack | null = selectedPack): StickerPick =>
+    ({ kind: "saved", id, url: stickerUrl(id), remove: () => remove(id, from), removeLabel: from ? "Remove from pack" : "Delete" });
+  const pickBuiltin = (s: (typeof BUILTIN_STICKERS)[number]): StickerPick => ({ kind: "builtin", id: s.id, label: s.label, svg: s.svg, url: svgDataUrl(s.svg) });
 
   const addExistingToPack = async (packId: string, stickerId: string) => {
     const r = await fetch(`/sticker-packs/${encodeURIComponent(packId)}/stickers`, { method: "POST", data: { stickerId } });
@@ -391,6 +519,26 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
 
   const cell = "relative grid aspect-square place-items-center rounded-lg p-1 hover:bg-muted focus-visible:outline focus-visible:outline-2 disabled:opacity-50";
   const attribution = selectedPack ? formatPackAttribution(selectedPack) : "";
+  const recent = recentStickers(usage);
+  // Skip what Recent already shows in its first row.
+  const mostUsed = mostUsedStickers(usage, undefined, recent.slice(0, 4));
+  const usageCell = (key: string) => {
+    const id = key.slice(2);
+    if (key.startsWith("e:")) {
+      const s = BUILTIN_STICKERS.find(b => b.id === id);
+      return s && <button key={key} type="button" className={cell} onClick={() => onPick(pickBuiltin(s))} aria-label={`Send ${s.label} sticker`} title={s.label}>
+        <img src={svgDataUrl(s.svg)} alt="" className="h-full w-full" />
+      </button>;
+    }
+    return <button key={key} type="button" className={cell} onClick={() => onPick(pickSaved(id, null))} aria-label="Send your sticker">
+      <img src={stickerUrl(id)} alt="" loading="lazy" className="h-full w-full object-contain" />
+    </button>;
+  };
+  const usageSection = (title: string, keys: string[]) => keys.length > 0 && <section aria-label={title} className="mb-3">
+    <h4 className="mb-1 px-0.5 text-xs font-semibold text-muted-foreground">{title}</h4>
+    <div className="grid grid-cols-4 gap-1.5">{keys.map(usageCell)}</div>
+  </section>;
+  const showUsage = signedIn && !selectedPack && !managing;
   return (
     <div className="h-full overflow-y-auto p-3">
       {signedIn && <>
@@ -414,6 +562,8 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
             </button>
           )}
         </div>
+        {showUsage && usageSection("Recent", recent)}
+        {showUsage && usageSection("Most used", mostUsed)}
         <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <h4 className="truncate text-xs font-semibold text-muted-foreground">{selectedPack ? selectedPack.name : "My stickers"}</h4>
@@ -458,7 +608,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
           </button>
           {visibleIds.map((id, idx) => (
             <div key={id} className="relative">
-              <button type="button" className={cell + " w-full"} disabled={busy || managing} onClick={() => onSendSaved(id)} aria-label="Send your sticker">
+              <button type="button" className={cell + " w-full"} disabled={managing} onClick={() => onPick(pickSaved(id))} aria-label="Send your sticker">
                 <img src={stickerUrl(id)} alt="" loading="lazy" className="h-full w-full object-contain" />
               </button>
               {managing && (
@@ -496,7 +646,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
       <h4 className="mb-1 px-0.5 text-xs font-semibold text-muted-foreground">Blip</h4>
       <div className="grid grid-cols-4 gap-1.5">
         {BUILTIN_STICKERS.map(s => (
-          <button key={s.id} type="button" className={cell} disabled={busy || !signedIn} onClick={() => onSendBuiltin(s.svg)} aria-label={`Send ${s.label} sticker`} title={s.label}>
+          <button key={s.id} type="button" className={cell} disabled={!signedIn} onClick={() => onPick(pickBuiltin(s))} aria-label={`Send ${s.label} sticker`} title={s.label}>
             <img src={svgDataUrl(s.svg)} alt="" className="h-full w-full" />
           </button>
         ))}
@@ -506,7 +656,7 @@ function StickerTab({ signedIn, busy, onSendBuiltin, onSendSaved }: { signedIn: 
   );
 }
 
-function GifTab({ signedIn, busy, onSend }: { signedIn: boolean; busy: boolean; onSend: (id: string) => void }) {
+function GifTab({ signedIn, onPick }: { signedIn: boolean; onPick: (pick: StickerPick) => void }) {
   const { fetch } = useAxios();
   const [status, setStatus] = useState<GifStatus | null>(null);
   const [query, setQuery] = useState("");
@@ -557,7 +707,7 @@ function GifTab({ signedIn, busy, onSend }: { signedIn: boolean; busy: boolean; 
         {!failed && !loading && items.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No GIFs found.</p>}
         <div className="columns-2 gap-1.5">
           {items.map(g => (
-            <button key={g.id} type="button" disabled={busy} onClick={() => onSend(g.id)} aria-label={g.title ? `Send GIF: ${g.title}` : "Send GIF"}
+            <button key={g.id} type="button" onClick={() => onPick({ kind: "gif", id: g.id, title: g.title, url: API_BASE + g.preview, width: g.width, height: g.height })} aria-label={g.title ? `Send GIF: ${g.title}` : "Send GIF"}
               className="mb-1.5 block w-full overflow-hidden rounded-lg bg-muted focus-visible:outline focus-visible:outline-2" style={g.width && g.height ? { aspectRatio: `${g.width} / ${g.height}` } : undefined}>
               <img src={API_BASE + g.preview} alt="" loading="lazy" className="h-full w-full object-cover" />
             </button>

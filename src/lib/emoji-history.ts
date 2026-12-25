@@ -13,7 +13,8 @@ const SegmenterConstructor = (Intl as unknown as {Segmenter?: new (locale: strin
 const segmenter = SegmenterConstructor ? new SegmenterConstructor(undefined,{granularity:"grapheme"}) : undefined;
 
 /** Only one actual emoji grapheme can enter the history. This never accepts
- * arbitrary search text, message text, sticker identifiers or URLs. */
+ * arbitrary search text, message text, sticker identifiers or URLs. Sticker
+ * use is tracked separately in sticker-usage.ts. */
 export function validPickerEmoji(value: unknown): value is string {
   if (typeof value !== "string" || !value || value.length > 64) return false;
   if (catalogItems.has(value)) return true;
