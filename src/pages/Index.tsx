@@ -1,7 +1,7 @@
 import { useChatViewport } from "@/hooks/use-chat-viewport";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { API_BASE } from "@/lib/api-base";
-import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
+import { abortOutgoing, settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearNativePush } from "@/lib/android-push";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
@@ -31,6 +31,7 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { EmojiHistoryProvider } from "@/contexts/EmojiHistoryContext";
 import { clearAccountDrafts, readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
+import { clearAllStickerUsage } from "@/lib/sticker-usage";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
@@ -171,12 +172,17 @@ const Index = () => {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const sendQueues = useRef(new Map<string, Promise<boolean>>());
   const [outgoing, setOutgoing] = useState<OutgoingMessage[]>([]);
-  const beginOutgoing: BeginOutgoing = useCallback((chatId, text) => {
+  const outgoingAborts = useRef(new Map<string, AbortController>());
+  const beginOutgoing: BeginOutgoing = useCallback((chatId, text, options) => {
     const id = crypto.randomUUID();
-    setOutgoing(prev => [...prev, { id, chatId, text, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), state: "sending" }]);
+    const abort = options?.abort;
+    if (abort) outgoingAborts.current.set(id, abort);
+    setOutgoing(prev => [...prev, { id, chatId, text, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), state: "sending", media: options?.media, abortable: !!abort }]);
     let settled = false;
     return result => {
-      if (settled || !alive.current) return;
+      outgoingAborts.current.delete(id);
+      // A cancelled send already removed its row; never resurrect it.
+      if (settled || !alive.current || abort?.signal.aborted) return;
       settled = true;
       setOutgoing(prev => prev.map(m => m.id === id ? settleOutgoing(m, result) : m));
       refreshPending.current = true;
@@ -873,7 +879,11 @@ const Index = () => {
             onReminderJumpHandled={request => setReminderJump(previous=>previous?.request===request?null:previous)}
             messages={messages}
             outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
-            onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => void outbox.cancel(id)}
+            onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => {
+              const abort = outgoingAborts.current.get(id);
+              if (abort) { outgoingAborts.current.delete(id); abort.abort(); setOutgoing(prev => abortOutgoing(prev, id)); return; }
+              void outbox.cancel(id);
+            }}
             chatLoad={chatLoad}
             historyLoad={historyLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
@@ -994,7 +1004,7 @@ const Index = () => {
         chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
-      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={async () => { const result = await fetch("/auth/logout", { method: "POST" }); if (result.status !== 200 && result.status !== 401) return false; await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); return true; }} />}
+      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={async () => { const result = await fetch("/auth/logout", { method: "POST" }); if (result.status !== 200 && result.status !== 401) return false; await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); clearAllStickerUsage(); return true; }} />}
     </div>
     </EmojiHistoryProvider>
   );

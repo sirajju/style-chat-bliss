@@ -10,6 +10,8 @@ import { DeviceTransferPanel } from "./transfer/DeviceTransferPanel";
 import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
+import { clearAllStickerUsage } from "@/lib/sticker-usage";
+import { StickerSendSettings } from "./stickers/StickerSendSettings";
 import { detectPlatform } from "@/lib/platform";
 import { clearNativePush } from "@/lib/android-push";
 
@@ -30,6 +32,7 @@ import {
   Search,
   Smartphone,
   SmilePlus,
+  Sticker,
 } from 'lucide-react';
 import { ChatBackupSetting } from './ExportChat';
 import { SETTINGS_SECTION_KEY } from '@/lib/settings-section';
@@ -158,6 +161,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
       title: 'Chats',
       items: [
         { icon: SmilePlus, label: 'Reactions', description: 'Double-tap and favourite emoji' },
+        { icon: Sticker, label: 'Stickers & GIFs', description: 'Confirm before sending, recent stickers' },
         { icon: Search, label: 'Local search', description: 'Search your encrypted message index' },
         { icon: Smartphone, label: 'Device transfer', description: 'Encrypted pairing bundle to another device' },
         { icon: Phone, label: 'Call history', description: 'Recent audio and video calls' },
@@ -303,7 +307,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           <Button 
             variant="destructive" 
             className="bliss-danger-button w-full py-3"
-            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
+            disabled={loggingOut} onClick={async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); clearAllStickerUsage(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});}}
           >
             Sign Out
           </Button>
@@ -340,6 +344,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
             </p>
           </div> :
           section === "Call history" ? (preview?"Sign in to see calls":<CallHistory/>) :
+          section === "Stickers & GIFs" ? <StickerSendSettings accountId={accountId ? String(accountId) : null} disabled={preview} /> :
           section === "Reactions" ? <QuickReactionSettings preference={quickReaction} onChange={onQuickReactionChange} /> :
           section === "Theme" ? <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5"><AppearanceSettings signedIn={!preview} /></div> :
           section === "Chat backup" ? <><ChatBackupSetting disabled={preview} /><ImportChats/></> :
