@@ -49,16 +49,20 @@ internal fun stickerFiles(context: Context, tree: Uri): List<Uri> {
     return found.sortedByDescending { it.second }.map { it.first }
 }
 
-/** A WhatsApp sticker (WebP, animated ones by their first frame) as a PNG the server accepts, or null. */
-internal fun stickerPng(context: Context, file: Uri): ByteArray? = runCatching {
+/** The bytes of a sticker file, or null if it can't be read or is over 2 MiB. */
+internal fun stickerBytes(context: Context, file: Uri): ByteArray? = runCatching {
     // At most 2 MiB: WhatsApp stickers are 100 KB (static) to 500 KB (animated).
     val bytes = context.contentResolver.openInputStream(file)?.use { input ->
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(65536)
         while (out.size() <= STICKER_FILE_LIMIT) { val n = input.read(buffer); if (n < 0) break; out.write(buffer, 0, n) }
         out.toByteArray()
-    } ?: return null
-    if (bytes.size > STICKER_FILE_LIMIT) return null
+    }
+    bytes?.takeIf { it.size <= STICKER_FILE_LIMIT }
+}.getOrNull()
+
+/** A sticker (WebP, animated ones by their first frame) as a PNG the server accepts, or null. */
+internal fun stickerPng(bytes: ByteArray): ByteArray? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     val (w, h) = stickerScale(bounds.outWidth, bounds.outHeight) ?: return null
@@ -90,11 +94,21 @@ internal fun importStickers(context: Context, api: BlissApi, files: List<Uri>, p
     var added = 0; var already = 0; var skipped = 0; var full = false
     for ((index, file) in files.withIndex()) {
         progress(index + 1, files.size)
-        val png = stickerPng(context, file)
-        if (png == null) { skipped++; continue }
+        val bytes = stickerBytes(context, file)
+        // Animated WhatsApp stickers are saved as they are so they keep moving; others become PNG.
+        val animated = bytes != null && isUploadableAnimatedWebp(bytes)
+        val upload = if (animated) bytes else bytes?.let(::stickerPng)
+        if (bytes == null || upload == null) { skipped++; continue }
         if (saved.size >= STICKER_LIMIT) { full = true; break }
-        val id = try { api.addSticker(png) }
-        catch (e: ApiFailure) { if (e.status == 409) { full = true; break }; skipped++; continue }
+        val id = try { api.addSticker(upload) }
+        catch (e: ApiFailure) {
+            if (e.status == 409) { full = true; break }
+            // The server refused the animation (an unusual layout): save its first frame instead.
+            val still = if (animated && e.status == 400) stickerPng(bytes) else null
+            if (still == null) { skipped++; continue }
+            try { api.addSticker(still) }
+            catch (again: ApiFailure) { if (again.status == 409) { full = true; break }; skipped++; continue }
+        }
         if (saved.add(id)) added++ else already++
     }
     return StickerImport(added, already, skipped, full)

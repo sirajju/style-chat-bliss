@@ -371,8 +371,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
         val gif = kind == "gif"
         val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
-        val doc = Document(null, if (gif) "gif.mp4" else "sticker.png",
-            if (gif) "video/mp4" else "image/png", data.size.toLong(), data, kind = kind)
+        val webp = !gif && isWebp(data) // animated stickers stay WebP
+        val doc = Document(null, if (gif) "gif.mp4" else if (webp) "sticker.webp" else "sticker.png",
+            if (gif) "video/mp4" else if (webp) "image/webp" else "image/png", data.size.toLong(), data, kind = kind)
         // Like WhatsApp, a sticker or GIF is sent as soon as it is picked; typed text stays in the box.
         if (chat.blocked) throw MessagingError("Unblock this contact first.")
         val typed = drafts.value[chat.id]
@@ -397,6 +398,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         override fun sizeOf(key: String, value: ByteArray) = value.size
         override fun entryRemoved(evicted: Boolean, key: String, old: ByteArray, new: ByteArray?) { if (old !== new) old.fill(0) }
     }
+    /** Sticker messages known to be still pictures, so they aren't fetched again to look for an animation. */
+    internal val stillStickers: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val prefs = app.getSharedPreferences("connection", 0)
     private val state = MutableStateFlow(Screen())
     internal val pendingAlert = MutableStateFlow<AlertRoute?>(null)
@@ -1959,6 +1962,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         recentThumbnails.evictAll()
         sentThumbs.clear()
         gifCache.evictAll()
+        stillStickers.clear()
         avatars.evictAll()
         homeProfile = null
         retry.value = null
