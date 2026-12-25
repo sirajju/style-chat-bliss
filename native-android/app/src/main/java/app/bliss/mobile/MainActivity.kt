@@ -1,5 +1,6 @@
 package app.bliss.mobile
 
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.luminance
 import android.os.Bundle
@@ -73,6 +74,14 @@ class MainActivity : ComponentActivity() {
             model.receiveShare(intent, this)
         }
         lock.protect()
+        // Like a store: look for a newer Bliss each time the app comes to the front (at most every 30 minutes).
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val origin = getSharedPreferences("connection", 0).getString("server", null) ?: BuildConfig.DEFAULT_SERVER
+                AppUpdater.resume(applicationContext)
+                AppUpdater.check(applicationContext, origin)
+            }
+        }
         askAlerts
         // Ask for notification permission at launch when it isn't granted (Android 13+).
         if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -161,6 +170,7 @@ class MainActivity : ComponentActivity() {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()
                             if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            UpdateBar()
                             TransferBar(screen, model)
                             if (screen.page == Page.Chats) DownloadProgress(model)
                             androidx.compose.animation.AnimatedContent(screen, Modifier.weight(1f).fillMaxWidth(),
