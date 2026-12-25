@@ -14,6 +14,10 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **N45 (PRs #42 and #43, deployed December 25, 2026): real visitor addresses behind the tunnel, and a new landing page.**
+  - Rate limits (sign-in, registration, reset, admin login) now use `CF-Connecting-IP` (`backend/clientip.go`), trusted only for requests from this machine (the tunnel or Tailscale serve), so one visitor can no longer lock out everyone on the public address. Requests from other machines keep their own address.
+  - `/` shows the landing page in phone browsers (it used to jump to sign-in on any narrow screen); only the Android app and installed web apps skip it (`skipsLanding` in `src/lib/platform.ts`).
+  - Landing redesign (`src/pages/Landing.tsx`): download-first hero with an animated phone preview, features, privacy, how joining works (owner approval), a download section with a QR code for desktop visitors, FAQ and footer. Checked on the phone at chat.sirajudheen.dev.
 - **N44 (PR #40, deployed December 25, 2026): production Android app 1.0.0 and a download on the landing page.**
   - Build: `./gradlew.bat :app:assembleRelease -PblissProduction` (run in `native-android`). App id `app.bliss.messenger`, version 1.0.0 (code 44), R8 on, the server `https://chat.sirajudheen.dev` built in, so a fresh install opens straight to sign-in. Without `-PblissProduction` the build stays the dev copy.
   - Signing: RSA 4096 key valid to 2056, SHA-256 `2D:20:11:FD:A7:E1:68:1C:9C:36:8C:9B:CA:F5:38:A9:D4:C6:C9:16:58:58:09:1D:FD:C9:BA:4B:E0:64:76:9C`. It lives outside the repo in `C:\Users\munna\.bliss-release\` (copy `keystore.properties` into `native-android/` to build), backed up in `~/bliss-backups/android-signing/` on the server. Every future update must be signed with this key, or Android refuses to install it over the old one. A production build with no key fails on purpose.
