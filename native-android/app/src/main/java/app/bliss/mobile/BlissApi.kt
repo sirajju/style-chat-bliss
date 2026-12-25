@@ -761,7 +761,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(0); close(); return@callbackFlow }
         val stream = client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
             .readTimeout(50, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
-        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").build())
+        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").build())
             .header("Cookie", "${cookie.name}=${cookie.value}").header("Accept", "text/event-stream").build())
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { close() }

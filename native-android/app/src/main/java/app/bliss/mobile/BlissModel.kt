@@ -2465,7 +2465,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (android.os.SystemClock.elapsedRealtime() - resetAt < 30_000) return
         viewModelScope.launch {
             state.first { !it.busy }
-            if (api !== service) return@launch
+            // The event for this phone's own reset can arrive before the reset request returns.
+            if (api !== service || android.os.SystemClock.elapsedRealtime() - resetAt < 30_000) return@launch
             runRequest {
                 resetAt = android.os.SystemClock.elapsedRealtime()
                 wipeForReset()
