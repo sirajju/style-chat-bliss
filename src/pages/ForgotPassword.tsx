@@ -64,6 +64,8 @@ export default function ForgotPassword() {
                   ? "Too many attempts. Try again later."
                   : data.code === "MAIL_DISABLED"
                     ? "Email is disabled on this server. Use a saved recovery code."
+                    : data.code === "WEAK_PASSWORD"
+                    ? "That password is too easy to guess. Pick a longer or less common one."
                     : data.code === "INVALID_PASSWORD"
                       ? "Use 8 to 72 bytes for your password."
                       : "Check your code or request another one.",
