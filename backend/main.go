@@ -9,7 +9,7 @@ import (
  "encoding/json"
  "errors"
  "log"
- "net/http";"net";"io"
+ "net/http";"io"
  "net/mail"
  "os"
  "strings"
@@ -68,7 +68,7 @@ func(s *server) current(r *http.Request)(user,error){
  if err==nil{err=accountGate(status,reason)};if err!=nil{return user{},err};return u,nil
 }
 func(s *server) authenticated(h func(http.ResponseWriter,*http.Request,user)) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){u,err:=s.current(r);var gated *accountError;if errors.As(err,&gated){failAccount(w,gated);return};if err==nil&&!s.platformGate(w,r,u){return};if err!=nil{if !errors.Is(err,sql.ErrNoRows)&&!errors.Is(err,http.ErrNoCookie){fail(w,500,"SESSION_FAILED");return};fail(w,401,"UNAUTHORIZED");return};h(w,r,u)}}
-func(s *server) authBound(h http.HandlerFunc) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){ip,_,_:=net.SplitHostPort(r.RemoteAddr);if s.limited(w,r,"ip"+ip+r.URL.Path,30,900){return};select{case s.authSlots<-struct{}{}:defer func(){<-s.authSlots}();h(w,r);default:fail(w,429,"TRY_AGAIN_LATER")}}}
+func(s *server) authBound(h http.HandlerFunc) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){ip:=clientIP(r);if s.limited(w,r,"ip"+ip+r.URL.Path,30,900){return};select{case s.authSlots<-struct{}{}:defer func(){<-s.authSlots}();h(w,r);default:fail(w,429,"TRY_AGAIN_LATER")}}}
 func(s *server) register(w http.ResponseWriter,r *http.Request){
  var x struct{FirstName string;LastName string;Challenge,Code string;Email string;Password string}
  if !decode(w,r,&x){return};x.Email=strings.ToLower(strings.TrimSpace(x.Email));name:=strings.TrimSpace(x.FirstName+" "+x.LastName)
