@@ -100,7 +100,7 @@ const Register = () => {
         if(data.resumed) toast({title:"Code already sent",description:"Use the code in the email we just sent you."});
       } else if(data?.code==="MAIL_FAILED") toast({title:"Couldn't send the code",description:"The email didn't go out. Wait a moment and try again.",variant:"destructive"});
       else if(status===0||status>=500||(status===403&&["CROSS_SITE_REQUEST","ORIGIN_NOT_ALLOWED"].includes(data?.code))) toast({title:"Couldn't create your account",description:apiErrorMessage({status,code:data?.code,detail:data?.detail},apiServerOrigin()),variant:"destructive"});
-      else toast({title:status===429?"Please wait before trying again":data.code==="MAIL_FAILED"?"Could not send the email. Try again in a moment.":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
+      else toast({title:status===429?"Please wait before trying again":data.code==="WEAK_PASSWORD"?"That password is too easy to guess. Pick a longer or less common one.":data.code==="MAIL_FAILED"?"Could not send the email. Try again in a moment.":data.code==="INVALID_CODE"?"Invalid or expired code":"Check your details or try signing in",variant:"destructive"});
     } finally {setIsLoading(false)}
   };
   const handleOTPSubmit = async (e:React.FormEvent) => {e.preventDefault();if(otp.length===6)await register(otp)};

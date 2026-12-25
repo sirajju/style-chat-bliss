@@ -15,6 +15,7 @@ import (
  "strings"
  "strconv"
  "time"
+ "runtime"
 
  _ "github.com/mattn/go-sqlite3"
  "golang.org/x/crypto/bcrypt"
@@ -68,11 +69,12 @@ func(s *server) current(r *http.Request)(user,error){
  if err==nil{err=accountGate(status,reason)};if err!=nil{return user{},err};return u,nil
 }
 func(s *server) authenticated(h func(http.ResponseWriter,*http.Request,user)) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){u,err:=s.current(r);var gated *accountError;if errors.As(err,&gated){failAccount(w,gated);return};if err==nil&&!s.platformGate(w,r,u){return};if err!=nil{if !errors.Is(err,sql.ErrNoRows)&&!errors.Is(err,http.ErrNoCookie){fail(w,500,"SESSION_FAILED");return};fail(w,401,"UNAUTHORIZED");return};h(w,r,u)}}
-func(s *server) authBound(h http.HandlerFunc) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){ip:=clientIP(r);if s.limited(w,r,"ip"+ip+r.URL.Path,30,900){return};select{case s.authSlots<-struct{}{}:defer func(){<-s.authSlots}();h(w,r);default:fail(w,429,"TRY_AGAIN_LATER")}}}
+func(s *server) authBound(h http.HandlerFunc) http.HandlerFunc{return func(w http.ResponseWriter,r *http.Request){ip:=clientIP(r);if s.limited(w,r,"ip"+ip+r.URL.Path,30,900){return};wait:=time.NewTimer(5*time.Second);defer wait.Stop();select{case s.authSlots<-struct{}{}:defer func(){<-s.authSlots}();h(w,r);case <-wait.C:fail(w,429,"TRY_AGAIN_LATER");case <-r.Context().Done():}}}
 func(s *server) register(w http.ResponseWriter,r *http.Request){
  var x struct{FirstName string;LastName string;Challenge,Code string;Email string;Password string}
  if !decode(w,r,&x){return};x.Email=strings.ToLower(strings.TrimSpace(x.Email));name:=strings.TrimSpace(x.FirstName+" "+x.LastName)
  a,err:=mail.ParseAddress(x.Email);if err!=nil||a.Address!=x.Email||len(x.Email)>254||len(name)==0||len(name)>120||len(x.Password)<8||len(x.Password)>72||strings.HasSuffix(x.Email,".invalid")||!plainName(name){fail(w,400,"INVALID_REGISTRATION");return}
+ if weakPassword(x.Password,x.Email){fail(w,400,"WEAK_PASSWORD");return}
  if s.registrationsFull(r.Context()){fail(w,429,"REGISTRATIONS_PAUSED");return}
  verify:=mailSettings().Host!=""
  if verify {
@@ -176,7 +178,7 @@ func serve(start func(*http.Server,*server) error){
  if _,err:=parseAppOrigins();err!=nil{log.Fatal(err)}
  verifier,err:=newAndroidDiagnosticFromEnv();if err!=nil{log.Fatal("Android diagnostic configuration: ",err)}
  path:=os.Getenv("BLISS_DB");if path==""{path="bliss.db"};db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on&_secure_delete=on");if err!=nil{log.Fatal(err)};defer db.Close();db.SetMaxOpenConns(1);if err=schema(db);err!=nil{log.Fatal(err)}
- s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},2),androidEvidenceVerifier:verifier}
+ s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},max(2,runtime.NumCPU())),androidEvidenceVerifier:verifier}
  if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
  fcm,err:=loadFCM(os.Getenv("BLISS_FCM_SERVICE_ACCOUNT_FILE"));if err!=nil{log.Fatal(err)};s.fcm=fcm
  go s.janitor()
