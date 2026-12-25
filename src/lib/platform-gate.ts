@@ -32,3 +32,13 @@ export function maintenanceFrom(status: number, data: unknown): Maintenance | nu
   if (status !== 503 || body.code !== "MAINTENANCE") return null;
   return { message: typeof body.message === "string" ? body.message.slice(0, 500) : "", until: typeof body.until === "number" ? body.until : 0 };
 }
+
+export type AndroidOffer = { path: string; version: string; megabytes: number };
+
+/** The Android app a server offers in GET /platform, or null. Only this server's own download path is accepted. */
+export function androidOffer(platform: unknown): AndroidOffer | null {
+  const app = (platform as { android?: { path?: unknown; version?: unknown; size?: unknown } } | null)?.android;
+  if (!app || app.path !== "/download/bliss.apk") return null;
+  const size = typeof app.size === "number" && app.size > 0 ? app.size : 0;
+  return { path: app.path, version: typeof app.version === "string" ? app.version.slice(0, 40) : "", megabytes: Math.round(size / 1048576) };
+}

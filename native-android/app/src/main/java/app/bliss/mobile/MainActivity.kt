@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Access(s: Screen, model: BlissModel) {
-    var address by remember { mutableStateOf(s.server) }
+    var address by remember { mutableStateOf(s.server.ifBlank { BuildConfig.DEFAULT_SERVER }) }
     var email by remember(s.server) { mutableStateOf(model.challengeEmail) }
     var name by remember(s.server) { mutableStateOf(model.challengeName) }
     // Do not put passwords or verification codes into saved instance state.
