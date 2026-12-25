@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,6 +104,12 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean) {
                 delay(30000)
             }
         }
+    }
+    // N58: a status quote tapped in a chat opens that status here.
+    val pendingStatus by model.pendingStatus.collectAsState()
+    LaunchedEffect(pendingStatus, rows) {
+        val key = pendingStatus ?: return@LaunchedEffect
+        if (rows.orEmpty().any { it.key == key && it.active(nowSeconds()) }) { opened = key; model.pendingStatus.value = null }
     }
     LaunchedEffect(rows) {
         while (true) {
@@ -440,6 +447,41 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
     var progress by remember { mutableStateOf("Verifying…") }
     var failed by remember { mutableStateOf(false) }
     val shown = remember { Animatable(0f) }
+    // N58: reply and react. Typing, sending or "Sent" pause the status; it continues afterwards.
+    val scope = rememberCoroutineScope()
+    var ready by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf<String?>(null) }
+    var sentNote by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("") }
+    val paused = typing || sending != null || sentNote.isNotEmpty()
+    LaunchedEffect(ready, paused) {
+        if (!ready || paused) return@LaunchedEffect
+        shown.animateTo(1f, tween(((1f - shown.value) * 5000).toInt().coerceAtLeast(1), easing = LinearEasing))
+        close()
+    }
+    fun send(emoji: String) {
+        val target = chat ?: return
+        val text = if (emoji.isEmpty()) reply.trim() else ""
+        if (sending != null || emoji.isEmpty() && text.isEmpty()) return
+        sending = emoji.ifEmpty { "reply" }
+        val media = file
+        scope.launch {
+            try {
+                val kind = when { media == null -> "text"; media.mime.startsWith("video/") -> "video"; else -> "image" }
+                val thumb = withContext(Dispatchers.IO) { runCatching { statusThumb(statusFrame(media)) }.getOrDefault("") }
+                val card = runCatching { MessageCard.Status(row.statusId(), row.author, kind, statusPreview(caption), thumb, emoji) }
+                    .getOrElse { throw MessagingError("Can't reply to this status.") }
+                model.postCard(target.id, card, text)
+                if (emoji.isEmpty()) reply = ""
+                sentNote = "Sent"
+                delay(1200)
+            } catch (e: CancellationException) { throw e }
+            catch (e: MessagingError) { sentNote = e.detail; delay(2500) }
+            catch (_: Exception) { sentNote = "Not sent. Check your connection."; delay(2500) }
+            finally { sending = null; sentNote = "" }
+        }
+    }
     LaunchedEffect(attempt) {
         failed = false
         progress = "Verifying…"
@@ -459,10 +501,7 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
             }
             progress = ""
             // Text and photos show for five seconds, then close; videos play until you close them.
-            if (file?.mime?.startsWith("video/") != true) {
-                shown.animateTo(1f, tween(5000, easing = LinearEasing))
-                close()
-            }
+            if (file?.mime?.startsWith("video/") != true) ready = true
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
@@ -486,7 +525,37 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
                     else -> Text(caption, Modifier.padding(28.dp).verticalScroll(rememberScrollState()), style = statusStyle(look.second))
                 }
             }
-            if (file != null && caption.isNotBlank()) Text(caption, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            val replying = !row.own && chat != null && progress.isEmpty() && !failed
+            if (replying) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).imePadding()
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = bottom + 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (file != null && caption.isNotBlank()) Text(caption, Modifier.fillMaxWidth(), color = Color.White,
+                    style = webType.bodyLarge, textAlign = TextAlign.Center)
+                if (sentNote.isNotEmpty()) Text(sentNote, Modifier.fillMaxWidth(), color = Color.White, style = webType.labelLarge,
+                    textAlign = TextAlign.Center)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    statusReactions.forEach { emoji ->
+                        Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = sending == null, onClickLabel = "React $emoji") { send(emoji) },
+                            contentAlignment = Alignment.Center) {
+                            if (sending == emoji) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                            else Text(emoji, fontSize = 26.sp)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BasicTextField(reply, { reply = it.take(1000) }, Modifier.weight(1f).clip(RoundedCornerShape(22.dp))
+                        .background(Color.White.copy(alpha = .16f)).padding(horizontal = 16.dp, vertical = 11.dp)
+                        .onFocusChanged { typing = it.isFocused }, enabled = sending == null, maxLines = 4,
+                        textStyle = webType.bodyLarge.copy(color = Color.White), cursorBrush = SolidColor(Color.White),
+                        decorationBox = { field ->
+                            if (reply.isEmpty()) Text("Reply", style = webType.bodyLarge, color = Color.White.copy(alpha = .7f))
+                            field()
+                        })
+                    if (sending == "reply") Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else Tool(R.drawable.ic_send, "Send reply", reply.isNotBlank() && sending == null, 18, 44, Color.White) { send("") }
+                }
+            }
+            if (!replying && file != null && caption.isNotBlank()) Text(caption, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Color(0x99000000)).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = bottom + 18.dp),
                 color = Color.White, style = webType.bodyLarge, textAlign = TextAlign.Center)
             Column(Modifier.fillMaxWidth().padding(top = top + 8.dp)) {
@@ -505,6 +574,18 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
             }
         }
     }
+}
+
+/** A still of a status for the reply card's thumbnail: the photo, or a video's first frame. */
+private fun statusFrame(file: StatusDraft?): android.graphics.Bitmap? {
+    file ?: return null
+    if (!file.mime.startsWith("video/")) return scaledPhoto(file.bytes, 192)
+    if (android.os.Build.VERSION.SDK_INT < 27) return null
+    val retriever = android.media.MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(MemorySource(file.bytes))
+        retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192)
+    } finally { retriever.release() }
 }
 
 @Composable

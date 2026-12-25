@@ -57,6 +57,18 @@ internal class StickerUsage(private val prefs: SharedPreferences) {
         account = ""
     }
 
+    /** N58: forget one account's history, leaving the other signed-in accounts' alone. */
+    fun clear(account: String) {
+        prefs.edit().remove(account).apply()
+        if (account == this.account) { uses.value = emptyMap(); this.account = "" }
+    }
+
+    /** Forget what is in memory (switching accounts); the saved history stays. */
+    fun unload() {
+        uses.value = emptyMap()
+        account = ""
+    }
+
     private fun save() {
         val json = JSONObject()
         uses.value.forEach { (k, v) -> json.put(k, org.json.JSONArray().put(v.count).put(v.last)) }

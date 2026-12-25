@@ -26,18 +26,22 @@ enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History
 
 class Document(val uri: Uri?, val name: String, val mime: String, val size: Long?, val bytes: ByteArray? = null,
                     val once: Boolean = false, val kind: String? = null, val recording: Boolean = false,
-                    val duration: Int? = null, val waveform: String? = null) {
+                    val duration: Int? = null, val waveform: String? = null,
+                    /** Picked from the gallery or the camera: re-encoded at the photo quality before sending (N58). */
+                    val photo: Boolean = false) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
 internal fun Document.forViewOnce(chat: Chat, text: String): Document {
     if (chat.group || chat.self || !visual || kind != null || text.isNotBlank())
         throw MessagingError("Choose a supported photo or video without a caption in a direct chat.")
-    return Document(uri, name, mime, size, bytes, true, kind)
+    return Document(uri, name, mime, size, bytes, true, kind, photo = photo)
 }
 
 data class Draft(val text: String = "", val reply: String? = null, val file: Document? = null, val card: MessageCard? = null, val fx: MessageFx? = null,
                  val remaining: List<PendingAttachment> = emptyList(), val unconfirmed: Document? = null,
-                 val sentCount: Int = 0)
+                 val sentCount: Int = 0,
+                 /** The send preview's HD toggle; null follows Settings › Storage and data › Photo upload quality. */
+                 val hd: Boolean? = null)
 class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
 
 data class Screen(
@@ -81,7 +85,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal fun requestCall(chat: Chat, video: Boolean? = null) {
         callTarget.value = CallRequest(chat, video)
     }
-    private val offline = OfflineCache(app)
+    // N58: several accounts. Each slot has its own session, offline library, outbox and sticker cache.
+    private val accountStore = AccountStore(app)
+    @Volatile private var slot = accountStore.active
+    internal val accounts = MutableStateFlow(accountStore.list())
+    internal val activeSlot get() = slot
+    /** Where "Cancel" on the sign-in page returns after Add account. */
+    @Volatile private var returnSlot: Int? = null
+    internal val canCancelAdd get() = returnSlot != null
+    private val offline = OfflineCache(app, slotSpace(slot))
     private val openSequence = java.util.concurrent.atomic.AtomicLong()
     private val recentRows = android.util.LruCache<String, List<Entry>>(6)
     private val recentThumbnails = android.util.LruCache<String, ChatThumbnails>(3)
@@ -96,7 +108,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    private val queue = DeliveryQueue(app)
+    private val queue = DeliveryQueue(app).also { it.use(slotSpace(slot)) }
     internal val outbox = queue.items
     internal val deliveryWaits = MutableStateFlow<Map<String, Int>>(emptyMap())
     internal val deliveryOffline = MutableStateFlow(false)
@@ -388,7 +400,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val stickerMemory = object : android.util.LruCache<String, ByteArray>(6 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray) = value.size
     }
-    private val stickerDir get() = java.io.File(getApplication<Application>().noBackupFilesDir, "stickers")
+    private val stickerDir get() = java.io.File(getApplication<Application>().noBackupFilesDir, "stickers" + slotSpace(slot))
 
     internal fun cachedStickerIds(account: String): List<String>? {
         if (savedStickers.value == null) savedStickers.value = stickerLibrary.getString(account, null)
@@ -419,10 +431,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         savedStickers.value?.let { ids -> savedStickers.value = ids - id }
     }
 
+    /** This account's sticker cache only; other signed-in accounts keep theirs. */
     private fun clearStickerCache() {
         stickerMemory.evictAll()
         savedStickers.value = null
-        stickerLibrary.edit().clear().apply()
+        state.value.account?.id?.let { stickerLibrary.edit().remove(it).apply() }
         runCatching { stickerDir.deleteRecursively() }
     }
 
@@ -557,6 +570,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     val challengeName get() = pending?.name.orEmpty()
 
     init {
+        ChatText.load(app)
         val saved = prefs.getString("server", null)
         if (saved != null) {
             state.value = Screen(server = saved, starting = true)
@@ -642,10 +656,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun connect(address: String, restoring: Boolean = false) = runRequest {
+    fun connect(address: String, restoring: Boolean = false) = runRequest { open(address, restoring) }
+
+    private fun open(address: String, restoring: Boolean): Screen {
         val origin = runCatching { serverOrigin(address) }.getOrNull()
-            ?: return@runRequest Screen(notice = "Enter an HTTPS address without a path, query or credentials.")
-        val store = KeyStoreSession(getApplication<Application>(), origin)
+            ?: return Screen(notice = "Enter an HTTPS address without a path, query or credentials.")
+        val store = KeyStoreSession(getApplication<Application>(), origin, slot)
         val service = BlissApi(origin, SessionJar(origin, store))
         service.control = transfers
         service.progress = { label, percent -> progress.value = label to percent }
@@ -655,18 +671,18 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (service.hasSession()) {
             val tag = service.sessionTag()
             val saved = if (restoring) runCatching { offline.get(tag, "home", LocalHome::class.java) }.getOrNull() else null
-            if (saved == null) signedIn(service) else {
+            return if (saved == null) signedIn(service) else {
                 queue.restore(tag)
                 outboxEnabled.value = runCatching { offline.get(tag, "outbox", Boolean::class.javaObjectType) }.getOrNull() == true
                 homeProfile = runCatching { offline.get(tag, "profile", Profile::class.java) }.getOrNull()
                 autoLink(service, saved.account)
+                rememberSlot(saved.account)
+                rebindAlerts(service)
                 Screen(Page.Chats, origin.toString(), saved.account, chats = saved.chats, cacheEnabled = true)
             }
         }
-        else {
-            offline.clear()
-            Screen(Page.Login, origin.toString())
-        }
+        offline.clear()
+        return Screen(Page.Login, origin.toString())
     }
 
     private val previews = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
@@ -685,7 +701,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             ?: runCatching { offline.messages(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
         val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
         if (last.timestamp < chat.timestamp) return null
+        (last.card as? MessageCard.Rsvp)?.let { return rsvpPreview(if (last.own) "You" else last.author.ifBlank { chat.name }, it) }
         val text = last.text.takeIf { it.isNotBlank() && !it.startsWith("Encrypted message") }
+            ?: (last.card as? MessageCard.Status)?.let { if (it.emoji.isNotEmpty()) "Reacted ${it.emoji} to status" else null }
             ?: last.media?.let { if (it.kind == "sticker") "Sticker" else if (it.kind == "gif") "GIF" else if (it.image) "📷 Photo" else if (it.video) "🎥 Video" else if (it.playable) "🎤 Voice message" else "📎 " + it.name }
             ?: last.card?.title ?: return null
         return if (last.own) "You: $text" else text
@@ -726,6 +744,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 offline.home(tag, LocalHome(user, chats))
             }
             autoLink(service, user)
+            rememberSlot(user)
+            rebindAlerts(service)
             return Screen(Page.Chats, service.origin.toString(), user, chats = chats, cacheEnabled = offline.enabled(tag))
         } catch (e: java.io.IOException) {
             if (e is ApiFailure || e is SSLException || !service.hasSession()) throw e
@@ -911,7 +931,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal fun loadHomeProfile(): Profile? {
         val service = api ?: return null
         val profile = cachedRequest(service, "profile", Profile::class.java) { service.snapshot().profile() }
-        if (api === service && state.value.account != null) homeProfile = profile
+        if (api === service && state.value.account != null) {
+            homeProfile = profile
+            noteProfile(profile)
+        }
         return homeProfile
     }
 
@@ -936,6 +959,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val s = state.value
         val saved = checkNotNull(api).profile(changed)
         homeProfile = saved
+        noteProfile(saved)
         runCatching { offline.put(checkNotNull(api).sessionTag(), "profile", saved.copy(photo = null)) }
         avatars.remove(saved.avatar)
         s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name))
@@ -1349,7 +1373,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val draft = drafts.value[chat] ?: Draft()
         if (append != (draft.file != null)) throw MessagingError("The draft changed. Select the files again.")
         if (draft.attachments.size + uris.size > MAX_ATTACHMENTS) throw MessagingError("Choose up to 30 attachments.")
-        val next = draft.appendMedia(uris.map(::document))
+        val next = draft.appendMedia(uris.map { document(it).asPhoto() })
         drafts.update { it + (chat to next) }
         screen
     }
@@ -1420,7 +1444,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             require(s.selected?.id == chat)
             if (drafts.value[chat]?.file != null) throw MessagingError("Finish your existing attachment first.")
             val data = photo.inputStream().use { readDocument(it, photo.length()) }
-            val doc = Document(null, "Camera-${System.currentTimeMillis()}.jpg", "image/jpeg", data.size.toLong(), data)
+            val doc = Document(null, "Camera-${System.currentTimeMillis()}.jpg", "image/jpeg", data.size.toLong(), data, photo = true)
             drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = doc)) }
             s
         } finally {
@@ -1884,8 +1908,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         var sentGif: ByteArray? = null
         var sealed: ByteArray? = null
         val upload = file?.let {
-            val plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
+            var plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
+            // N58: photos go at Standard or HD quality, EXIF stripped. GIFs, stickers and documents are never touched.
+            val quality = if (draft.hd ?: photoHd.value) PhotoQuality.HD else PhotoQuality.Standard
+            var name = it.name
+            var mime = it.mime
+            if (recompressible(it.mime, it.kind, it.photo)) recompressPhoto(plain, it.mime, quality)?.let { jpeg ->
+                plain.fill(0)
+                plain = jpeg
+                mime = "image/jpeg"
+                name = it.name.substringBeforeLast('.').ifBlank { "photo" } + ".jpg"
+            }
+            val hd = quality == PhotoQuality.HD && it.photo && it.kind == null && mime.startsWith("image/")
             // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
             if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { scaledPhoto(plain, 720) }.getOrNull()
             if (!it.once && it.mime.startsWith("video/") && android.os.Build.VERSION.SDK_INT >= 27) localThumb = runCatching {
@@ -1896,7 +1931,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 } finally { retriever.release() }
             }.getOrNull()
             if (!it.once && it.kind == "gif") sentGif = plain.clone()
-            val (info, bytes) = try { MediaInfo.seal(it.name, it.mime, plain, it.once, it.kind, it.duration, it.waveform) } finally { plain.fill(0) }
+            val (info, bytes) = try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd) } finally { plain.fill(0) }
             if (stopBatch) throw TransferStopped()
             sealed = bytes
             info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
@@ -2111,7 +2146,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     suspend fun observe(account: Account) {
         val service = api ?: return
         while (state.value.account == account && api === service) {
-            service.changes().collect {
+            var handledResets = 0
+            service.changes().collect { resets ->
+                if (resets > handledResets) {
+                    handledResets = resets
+                    // N58: the account was reset on another device (or this one): wipe local data and reload.
+                    if (state.value.account == account && api === service) resetReload(service)
+                    return@collect
+                }
                 delay(300)
                 while (state.value.busy) delay(200)
                 if (state.value.account != account || api !== service) return@collect
@@ -2153,12 +2195,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun clearPrivateState() {
+    /** What this account holds in memory. Kept on disk: switching accounts comes back to it. */
+    private fun forgetMemory() {
         warmPreferences = null
         statusRows = null
         preloaded = null
         previews.clear()
-        clearSignedInTraces(getApplication())
         pendingAlert.value = null
         pendingTexts.value = emptyList()
         recentRows.evictAll()
@@ -2166,27 +2208,36 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         sentThumbs.clear()
         gifCache.evictAll()
         stillStickers.clear()
-        stickerUsage.clear()
+        stickerUsage.unload()
         pendingStickers.value = emptyList()
-        clearStickerCache()
+        stickerMemory.evictAll()
+        savedStickers.value = null
         avatars.evictAll()
         homeProfile = null
         retry.value = null
-        queue.clear()
         deliveryWaits.value = emptyMap()
         deliveryOffline.value = false
         recentDirectory = null
         reminders.value = emptyList()
         scheduledEnabled.value = false
         outboxEnabled.value = false
-        offline.clear()
-        Alerts(getApplication<Application>()).clear()
         recovery = null
         accountSecurity.value = null
         drafts.value = emptyMap()
-        incomingShare.value = null
         pending = null
         challenge = ""
+    }
+
+    private fun clearPrivateState() {
+        clearSignedInTraces(getApplication())
+        state.value.account?.id?.let(stickerUsage::clear)
+        clearStickerCache()
+        forgetMemory()
+        queue.clear()
+        offline.clear()
+        Alerts(getApplication<Application>()).clear()
+        incomingShare.value = null
+        forgetSlot(slot)
     }
 
     private fun expired(previous: Screen): Screen {
@@ -2206,10 +2257,302 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
         clearPrivateState()
         if (switchServer) {
+            // Another server: every account on this phone signs out with it.
+            for (other in accounts.value) runCatching { signOutSlot(service.origin, other) }
+            moveTo(0)
             prefs.edit().remove("server").apply()
             api = null
             Screen(notice = warning)
-        } else Screen(Page.Login, service.origin.toString(), notice = warning)
+        } else {
+            val next = accounts.value.firstOrNull { it.slot != slot }
+            if (next == null) Screen(Page.Login, service.origin.toString(), notice = warning)
+            else {
+                // Like WhatsApp: signing out of one account opens the next one.
+                moveTo(next.slot)
+                try { open(service.origin.toString(), restoring = true).copy(notice = warning ?: "Signed out. Switched to ${next.name}.") }
+                catch (e: Exception) {
+                    if (e is ApiFailure && e.status == 401) throw e
+                    Screen(Page.Chats, service.origin.toString(), notice = "Could not load ${next.name}. Retry loading chats.")
+                }
+            }
+        }
+    }
+
+    // ---- N58: several accounts ----
+
+    private fun saveAccounts(list: List<SavedAccount>) {
+        accounts.value = list
+        accountStore.save(list)
+    }
+
+    /** The signed-in account in this slot; the same person signed in elsewhere moves here. */
+    private fun rememberSlot(user: Account) {
+        val existing = accounts.value.find { it.slot == slot && it.id == user.id }
+        val (list, replaced) = rememberAccount(accounts.value,
+            SavedAccount(slot, user.id, user.name, existing?.email.orEmpty(), existing?.avatar.orEmpty()))
+        saveAccounts(list)
+        returnSlot = null
+        val origin = api?.origin ?: return
+        replaced.forEach { old -> runCatching { wipeSlot(origin, old) } }
+    }
+
+    private fun noteProfile(profile: Profile) {
+        val list = accounts.value
+        val mine = list.find { it.slot == slot } ?: return
+        val updated = mine.copy(name = profile.name, email = profile.email, avatar = profile.avatar)
+        if (updated != mine) saveAccounts(list.map { if (it.slot == slot) updated else it })
+    }
+
+    private fun forgetSlot(target: Int) {
+        if (accounts.value.any { it.slot == target }) saveAccounts(accounts.value.filterNot { it.slot == target })
+    }
+
+    /** Everything this phone keeps for an account that is not on screen, except its device keys. */
+    private fun wipeSlot(origin: okhttp3.HttpUrl, account: SavedAccount) {
+        val app = getApplication<Application>()
+        val space = slotSpace(account.slot)
+        KeyStoreSession(app, origin, account.slot).clear()
+        OfflineCache(app, space).clear()
+        SealedFile(app, "pending$space", "bliss.pending.v1$space", "").clear()
+        runCatching { java.io.File(app.noBackupFilesDir, "stickers$space").deleteRecursively() }
+        stickerLibrary.edit().remove(account.id).apply()
+        stickerUsage.clear(account.id)
+        forgetSlot(account.slot)
+    }
+
+    /** Signs another slot out on the server (best effort) and wipes what this phone kept for it. */
+    private fun signOutSlot(origin: okhttp3.HttpUrl, account: SavedAccount) {
+        if (account.slot == slot) return
+        runCatching { BlissApi(origin, SessionJar(origin, KeyStoreSession(getApplication(), origin, account.slot))).logout() }
+        wipeSlot(origin, account)
+    }
+
+    /** Point the per-account stores at [target]. Callers have already forgotten the previous account's memory. */
+    private fun moveTo(target: Int) {
+        slot = target
+        accountStore.active = target
+        offline.use(slotSpace(target))
+        queue.use(slotSpace(target))
+    }
+
+    @Volatile private var alertsMoving = false
+
+    /** Alerts follow the account on screen: unregister the old one, register the new one when it opens. */
+    private fun releaseAlerts(service: BlissApi?) {
+        val app = getApplication<Application>()
+        if (service == null || !runCatching { Alerts(app).boundTo(service) }.getOrDefault(false)) return
+        alertsMoving = true
+        val old = runCatching { service.snapshot() }.getOrNull()
+        Alerts(app).clear(signOut = false)
+        if (old != null) viewModelScope.launch(Dispatchers.IO) { runCatching { old.unregister() } }
+    }
+
+    private fun rebindAlerts(service: BlissApi) {
+        if (!alertsMoving) return
+        alertsMoving = false
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Alerts(getApplication<Application>()).toggle(service, true) } }
+    }
+
+    /** Opens another signed-in account (or an empty slot's sign-in page). Never shows the previous account's chats. */
+    fun switchAccount(target: Int) {
+        val current = state.value
+        if (current.busy || target !in 0 until MAX_ACCOUNTS || (target == slot && current.account != null)) return
+        val server = api?.origin?.toString() ?: current.server
+        if (server.isBlank()) return
+        releaseAlerts(api)
+        forgetMemory()
+        incomingShare.value = null
+        api = null
+        moveTo(target)
+        state.value = Screen(server = server, starting = true)
+        runRequest {
+            try { open(server, restoring = true) }
+            catch (e: Exception) {
+                if (e is ApiFailure && e.status == 401) throw e
+                if (e is CancellationException) throw e
+                Screen(Page.Chats, server, notice = "Could not load this account. Retry loading chats.")
+            }
+        }
+    }
+
+    /** Settings › Accounts › Add account: the sign-in page in a free slot; Cancel comes back here. */
+    fun addAccount() {
+        if (state.value.busy) return
+        val free = freeSlot(accounts.value, slot)
+        if (free == null) { state.update { it.copy(notice = "You can add up to $MAX_ACCOUNTS accounts.") }; return }
+        returnSlot = slot.takeIf { state.value.account != null }
+        switchAccount(free)
+    }
+
+    fun cancelAddAccount() {
+        val back = returnSlot ?: accounts.value.firstOrNull { it.slot != slot }?.slot ?: return
+        returnSlot = null
+        switchAccount(back)
+    }
+
+    internal val signingOut = MutableStateFlow<Set<Int>>(emptySet())
+
+    /** Signs one account out. The one on screen signs out like Settings › Sign out; others quietly. */
+    fun signOutAccount(target: Int) {
+        if (target == slot) { leave(false); return }
+        val account = accounts.value.find { it.slot == target } ?: return
+        val origin = api?.origin ?: return
+        if (target in signingOut.value) return
+        signingOut.update { it + target }
+        viewModelScope.launch(Dispatchers.IO) {
+            try { signOutSlot(origin, account) } finally { signingOut.update { it - target } }
+        }
+    }
+
+    /** Unread chats in another signed-in account, read with that account's own (read-only) session. */
+    internal suspend fun accountUnread(account: SavedAccount): Int? = withContext(Dispatchers.IO) {
+        if (account.slot == slot) return@withContext state.value.chats.count { !it.archived && it.unread > 0 }
+        val origin = api?.origin ?: return@withContext null
+        runCatching {
+            val saved = KeyStoreSession(getApplication(), origin, account.slot).snapshot() ?: return@runCatching null
+            val client = BlissApi(origin, SessionJar(origin, object : SessionStore {
+                override fun read() = saved
+                override fun write(value: String) = Unit
+                override fun clear() = Unit
+            }))
+            if (!client.hasSession()) null else client.alertChats().count { !it.archived && it.unread > 0 }
+        }.getOrNull()
+    }
+
+    // ---- N58: reset account ----
+
+    /** Bumped after a reset so the chat list closes Settings and shows the notice. */
+    internal val resetEpoch = MutableStateFlow(0)
+    @Volatile private var resetAt = 0L
+
+    /** Everything this phone keeps for the account except its device keys and the sign-in. */
+    private fun wipeForReset() {
+        clearSignedInTraces(getApplication())
+        state.value.account?.id?.let(stickerUsage::clear)
+        clearStickerCache()
+        forgetMemory()
+        queue.clear()
+        offline.clear()
+        MessageAlerts(getApplication<Application>()).dismissAll()
+    }
+
+    fun resetAccount(password: String) = runRequest {
+        val service = checkNotNull(api)
+        try { service.resetAccount(password) }
+        catch (e: ApiFailure) {
+            throw when {
+                e.reason == "WRONG_PASSWORD" || e.status == 403 -> MessagingError("Wrong password. Try again.")
+                e.status == 400 -> MessagingError("Type RESET in capital letters to confirm.")
+                e.status == 429 -> MessagingError("Too many attempts. Please wait before retrying.")
+                else -> e
+            }
+        }
+        resetAt = android.os.SystemClock.elapsedRealtime()
+        wipeForReset()
+        resetEpoch.update { it + 1 }
+        reloadAfterReset(service)
+    }
+
+    private fun reloadAfterReset(service: BlissApi): Screen = try {
+        signedIn(service).copy(notice = "Your account was reset")
+    } catch (e: Exception) {
+        if (e is ApiFailure && e.status == 401) throw e
+        Screen(Page.Chats, service.origin.toString(), state.value.account, notice = "Your account was reset")
+    }
+
+    /** The server said this account was reset elsewhere. Ignored right after this phone reset it. */
+    private fun resetReload(service: BlissApi) {
+        if (android.os.SystemClock.elapsedRealtime() - resetAt < 30_000) return
+        viewModelScope.launch {
+            state.first { !it.busy }
+            // The event for this phone's own reset can arrive before the reset request returns.
+            if (api !== service || android.os.SystemClock.elapsedRealtime() - resetAt < 30_000) return@launch
+            runRequest {
+                resetAt = android.os.SystemClock.elapsedRealtime()
+                wipeForReset()
+                resetEpoch.update { it + 1 }
+                reloadAfterReset(service)
+            }
+        }
+    }
+
+    // ---- N58: status replies, events and RSVP, text size, photo quality ----
+
+    /** Settings › Storage and data › Photo upload quality: HD when on. */
+    internal val photoHd = MutableStateFlow(prefs.getBoolean("photo-hd", false))
+    internal fun setPhotoHd(on: Boolean) {
+        photoHd.value = on
+        prefs.edit().putBoolean("photo-hd", on).apply()
+    }
+
+    internal fun setDraftHd(chat: String, on: Boolean) {
+        if (state.value.busy) return
+        drafts.update { map -> map[chat]?.let { map + (chat to it.copy(hd = on)) } ?: map }
+    }
+
+    /**
+     * Sends a card message straight away (status replies and reactions, RSVPs), without the draft.
+     * Throws [MessagingError] with a sentence to show.
+     */
+    internal suspend fun postCard(chatId: String, card: MessageCard, text: String = "") = withContext(Dispatchers.IO) {
+        val service = api ?: throw MessagingError("Sign in again.")
+        val account = state.value.account ?: throw MessagingError("Sign in again.")
+        val body = text.trim()
+        if (body.toByteArray().size > 2048 || '\u0000' in body) throw MessagingError("Keep it under 2,048 bytes.")
+        access.withLock {
+            if (api !== service || state.value.account?.id != account.id) throw MessagingError("Account changed.")
+            val chat = state.value.chats.find { it.id == chatId } ?: service.chats().find { it.id == chatId }
+                ?: throw MessagingError("Chat unavailable.")
+            if (chat.blocked) throw MessagingError("Unblock this contact first.")
+            val keys = DeviceKeys(getApplication(), state.value.server, account.id)
+            val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+            val directory = service.directory(account.id, chat)
+            var approved = keys.approved(chat.id)
+            var security = directory.security(me, approved)
+            if (approved == null && security.canApprove) {
+                keys.approve(chat.id, security.fingerprint)
+                approved = security.fingerprint
+                security = directory.security(me, approved)
+            }
+            if (!security.linked || !security.approved || security.warning != null)
+                throw MessagingError(security.warning ?: "Open the chat and check encryption first.")
+            val envelope = directory.encrypt(me, approved, body, card = card)
+            service.send(chat, envelope, null)
+        }
+    }
+
+    /** Answers an event in the open chat; the latest answer per person wins. */
+    fun rsvp(chat: Chat, event: Entry, answer: String) {
+        val card = runCatching { MessageCard.Rsvp(event.id, answer) }.getOrNull() ?: return
+        viewModelScope.launch {
+            val result = runCatching { postCard(chat.id, card) }
+            val error = result.exceptionOrNull()
+            if (error != null) {
+                state.update { it.copy(notice = (error as? MessagingError)?.detail ?: "Not sent. Check your connection.") }
+                return@launch
+            }
+            state.first { !it.busy }
+            if (state.value.selected?.id == chat.id) runRequest { load(state.value.selected ?: chat) }
+        }
+    }
+
+    /** A status id to open when the Updates page shows (from a status quote in a chat). */
+    internal val pendingStatus = MutableStateFlow<String?>(null)
+
+    internal fun openStatus(card: MessageCard.Status) {
+        val service = api ?: return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis() / 1000
+            val rows = withContext(Dispatchers.IO) { runCatching { service.snapshot().statuses() }.getOrNull() } ?: statusRows
+            val row = rows?.firstOrNull { it.active(now) && card.matches(it) }
+            if (row == null || api !== service) {
+                state.update { it.copy(notice = "This status is no longer available") }
+                return@launch
+            }
+            statusRows = rows
+            pendingStatus.value = row.key
+            if (!state.value.busy) navigate(Page.Updates)
+        }
     }
 }
 

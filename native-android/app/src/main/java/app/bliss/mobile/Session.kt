@@ -30,8 +30,9 @@ interface SessionStore {
 }
 
 // Only one server is active. The exact origin is authenticated together with the cookie.
-class KeyStoreSession(context: Context, origin: HttpUrl) :
-    SealedFile(context, "session", "bliss.session.v1", origin.toString())
+// N58: each account slot has its own sealed cookie; slot 0 keeps the original file and key.
+class KeyStoreSession(context: Context, origin: HttpUrl, slot: Int = 0) :
+    SealedFile(context, "session" + slotSpace(slot), "bliss.session.v1" + slotSpace(slot), origin.toString())
 
 open class SealedFile internal constructor(context: Context, name: String, private val alias: String, scope: String) : SessionStore {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("$name.bin"))

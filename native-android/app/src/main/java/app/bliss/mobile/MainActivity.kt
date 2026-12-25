@@ -235,8 +235,12 @@ private fun Access(s: Screen, model: BlissModel) {
         Page.Reset -> "Enter your email or recovery code and a new password."
         else -> "Sign in to pick up your conversations"
     }
+    // N58: other accounts stay signed in; Back from this sign-in page returns to one of them.
+    val saved by model.accounts.collectAsStateWithLifecycle()
+    val others = saved.filter { it.slot != model.activeSlot }
     BackHandler(!server) {
-        if (s.page == Page.Login) model.leave(true) else model.navigate(Page.Login)
+        if (s.page == Page.Login && others.isNotEmpty()) model.cancelAddAccount()
+        else if (s.page == Page.Login) model.leave(true) else model.navigate(Page.Login)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -286,6 +290,15 @@ private fun Access(s: Screen, model: BlissModel) {
                     Text("Sign in with a passkey", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onBackground, style = webType.labelLarge)
                 }
             }
+            if (s.page == Page.Login && others.isNotEmpty()) Column(Modifier.fillMaxWidth()) {
+                if (model.canCancelAdd) TextButton(model::cancelAddAccount, Modifier.align(Alignment.CenterHorizontally), enabled = !s.busy) {
+                    Text("Cancel adding an account")
+                } else others.forEach { other ->
+                    TextButton({ model.switchAccount(other.slot) }, Modifier.align(Alignment.CenterHorizontally), enabled = !s.busy) {
+                        Text("Continue as ${other.name.ifBlank { other.email }}")
+                    }
+                }
+            }
             if (login || s.page == Page.Register) {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
                     Text(if (login) "Don't have an account? " else "Already have an account? ", color = subtle)
@@ -299,7 +312,7 @@ private fun Access(s: Screen, model: BlissModel) {
                         Glyph(R.drawable.ic_server, size = 16)
                         Text("Server: " + if (server) "not set" else s.server.removePrefix("https://").trimEnd('/'),
                             Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall)
-                        if (!server) Text("Change", Modifier.clickable(enabled = !s.busy) { model.leave(true) }.padding(8.dp),
+                        if (!server && others.isEmpty()) Text("Change", Modifier.clickable(enabled = !s.busy) { model.leave(true) }.padding(8.dp),
                             style = webType.labelMedium)
                     }
                     if (server) {

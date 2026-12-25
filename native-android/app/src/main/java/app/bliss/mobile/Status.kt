@@ -12,7 +12,7 @@ internal fun validAudience(chats: List<Chat>) = chats.size in 1..10 &&
     chats.all { it.statusEligible && it.id.isNotBlank() } && chats.distinctBy { it.id }.size == chats.size
 
 internal class StatusRow(val author: String, val name: String, val chat: String, val created: Long,
-                         val own: Boolean, val envelope: JSONObject, val mediaId: String?) {
+                         val own: Boolean, val envelope: JSONObject, val mediaId: String?, val id: String? = null) {
     val key = "$author:$chat:$created:${envelope.getString("sig")}:${mediaId.orEmpty()}"
     fun active(now: Long) = created > now - 86400
 }
@@ -22,7 +22,7 @@ internal fun activePeerCount(rows: List<StatusRow>, now: Long) = rows.asSequence
 
 internal fun statusRow(item: JSONObject) = StatusRow(item.getString("author"), item.getString("name"),
     item.getString("chat"), item.getLong("created"), item.getBoolean("own"), item.getJSONObject("envelope"),
-    if (item.has("media")) item.getString("media") else null)
+    if (item.has("media")) item.getString("media") else null, item.optString("id").ifBlank { null })
 
 internal class StatusContent(val text: String, val file: MediaInfo?, val paper: Int = 0, val font: Int = 0)
 

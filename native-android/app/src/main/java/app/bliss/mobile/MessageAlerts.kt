@@ -117,6 +117,12 @@ internal class MessageAlerts(context: Context) {
         }
     }
 
+    /** N58: remove the shown message notifications (after a reset), keeping the alert registration. */
+    fun dismissAll() = synchronized(monitor) {
+        active().forEach { manager.cancel(it.tag, CHILD) }
+        manager.cancel(SUMMARY)
+    }
+
     fun allowFallback() = synchronized(monitor) { visible == null && modes.all.isEmpty() }
 
     private fun ticket(tag: String) = MessageTicket.read(prefs.getString(tag, null))

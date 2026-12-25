@@ -71,9 +71,9 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
             decrypt?.invoke(it) ?: Content("Encrypted message · Open on a linked device", readable = false)
         }.getOrDefault(Content("Unable to verify encrypted message", readable = false))
         !it.isNull("attachment") -> Content("Attachment", readable = false)
-        !it.isNull("card") -> runCatching {
-            Content(it.optString("text"), card = MessageCard.parse(it.getJSONObject("card")))
-        }.getOrDefault(Content("Invalid card", readable = false))
+        !it.isNull("card") -> MessageCard.parseOrNull(it.optJSONObject("card")).let { card ->
+            Content(if (card == null) cardFallbackText(it.optString("text")) else it.optString("text"), card = card)
+        }
         else -> Content(it.optString("text"), fx = parseFx(it.optJSONObject("fx")))
     }
     val reactions = it.optJSONArray("reactions")?.rows { r ->
@@ -749,22 +749,33 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         request("chats/${chat.id}/messages/$id/reaction", JSONObject().put("emoji", emoji), "PUT")
     }
 
+    /** N58: wipe this account on the server (keeps the sign-in). 403 WRONG_PASSWORD, 400 without the confirmation, 429. */
+    internal fun resetAccount(password: String) {
+        request("account/reset", JSONObject().put("password", password).put("confirm", "RESET"))
+    }
+
     // Invalidation only. Never allow a stream to mutate a later login's cookie jar.
-    internal fun changes(): Flow<Unit> = callbackFlow {
-        val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(Unit); close(); return@callbackFlow }
+    // Each value is the number of "reset" events seen on this stream, so a conflated reset is never lost.
+    internal fun changes(): Flow<Int> = callbackFlow {
+        var resets = 0
+        val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(0); close(); return@callbackFlow }
         val stream = client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
             .readTimeout(50, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
-        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").build())
+        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").build())
             .header("Cookie", "${cookie.name}=${cookie.value}").header("Accept", "text/event-stream").build())
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { close() }
             override fun onResponse(call: Call, response: Response) {
                 try {
                     response.use {
-                        if (!it.isSuccessful) { trySend(Unit); return }
+                        if (!it.isSuccessful) { trySend(resets); return }
                         val source = it.body?.source() ?: return
                         while (!call.isCanceled() && !source.exhausted()) {
-                            if (source.readUtf8LineStrict(65536).startsWith("event:")) trySend(Unit)
+                            val line = source.readUtf8LineStrict(65536)
+                            if (line.startsWith("event:")) {
+                                if (line.removePrefix("event:").trim() == "reset") resets++
+                                trySend(resets)
+                            }
                         }
                     }
                 } catch (_: IOException) {
