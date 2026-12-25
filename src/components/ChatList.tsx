@@ -20,14 +20,17 @@ interface ChatListProps {
   onClearSearch?: () => void;
   hasArchived?: boolean;
   onStartChat?: () => void;
+  /** Shown instead of the welcome when a chip (Unread, Groups) leaves nothing to list. */
+  filterEmpty?: string;
 }
 
-export const ChatList = ({ chats, selectedChat, activePanel, onChatSelect, onChatPrefs, loadState = readyLoad, onRetry = () => {}, query, onClearSearch, hasArchived, onStartChat }: ChatListProps) => {
+export const ChatList = ({ chats, selectedChat, activePanel, onChatSelect, onChatPrefs, loadState = readyLoad, onRetry = () => {}, query, onClearSearch, hasArchived, onStartChat, filterEmpty }: ChatListProps) => {
   const feedback = <ChatLoadFeedback state={loadState} kind="chats" onRetry={onRetry} compact />;
   if (!loadState.hasSnapshot) return feedback;
   if (chats.length === 0) {
     if (!canShowEmpty(loadState)) return feedback;
     if (query) return <EmptyState kind="search" query={query} onClear={onClearSearch} />;
+    if (filterEmpty) return <p className="px-4 py-10 text-center text-sm text-muted-foreground">{filterEmpty}</p>;
     if (hasArchived) return <EmptyState kind="archived" />;
     return <EmptyState kind="welcome" onStartChat={onStartChat} />;
   }

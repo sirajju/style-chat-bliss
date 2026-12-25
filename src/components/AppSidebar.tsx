@@ -16,6 +16,8 @@ import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
 import { ReminderListButton } from "./MessageReminders";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
+import { CHAT_FILTERS, isUnreadChat, matchesChatFilter, type ChatFilter } from "@/lib/chat-filters";
+import { RecoveryReminder } from "./RecoveryReminder";
 
 interface AppSidebarProps {
   selectedChat: Chat | null;
@@ -109,6 +111,7 @@ export const mockChats: Chat[] = [
 
 export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelChange, chats = mockChats, chatLoad = readyLoad, onRetryChats = () => {}, onChatPrefs, onOpenStarred, onQuickSwitch, onOpenReminders, remindersDue = 0 }: AppSidebarProps) {
   const [showArchived, setShowArchived] = useState(false);
+  const [filter, setFilter] = useState<ChatFilter>("all");
   const [searchQuery, setSearchQuery] = useState('');
   const { isMobile, setOpenMobile } = useSidebar();
   const select = (chat: Chat) => { onChatSelect(chat); setOpenMobile(false); };
@@ -118,9 +121,10 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
   const archived = chats.filter(chat => chat.archived);
   const archivedUnread = archived.filter(chat => chat.unreadCount > 0 || chat.markedUnread).length;
   const archiveView = showArchived && archived.length > 0;
-  // A search covers every chat; otherwise the archive is its own list.
+  const unreadChats = chats.filter(chat => !chat.archived && isUnreadChat(chat)).length;
+  // A search covers every chat; otherwise the archive is its own list, and the chips narrow the main one.
   const filteredChats = chats.filter(chat =>
-    (query ? true : !!chat.archived === archiveView) &&
+    (query ? true : !!chat.archived === archiveView && (archiveView || matchesChatFilter(chat, filter))) &&
     (chat.name.toLowerCase().includes(query) || (chat.self && "message yourself you".includes(query)) || chat.lastMessage?.toLowerCase().includes(query))
   );
   const showList = activePanel === 'chat' && !selectedChat;
@@ -128,6 +132,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
     if (!showList) return false;
     if (searchQuery) { setSearchQuery(''); return true; }
     if (archiveView) { setShowArchived(false); return true; }
+    if (filter !== "all") { setFilter("all"); return true; }
     return false;
   });
 
@@ -158,7 +163,18 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
       
       <div className="relative flex min-h-0 flex-1 flex-col">
       <SidebarContent className={`p-2 overscroll-contain ${activePanel === "chat" ? "pb-24" : ""}`}>
+        {onOpenStarred && !archiveView && !query && <RecoveryReminder active={activePanel === "chat"} onPanelChange={change} />}
         {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
+        {chatLoad.hasSnapshot && chats.length > 0 && !archiveView && !query && (
+          <div role="group" aria-label="Filter chats" className="mb-1 flex gap-2 overflow-x-auto px-1 py-1">
+            {CHAT_FILTERS.map(f => (
+              <button key={f.id} type="button" aria-pressed={filter === f.id} data-chat-filter={f.id} onClick={() => setFilter(f.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${filter === f.id ? "bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]" : "bg-sidebar-accent text-muted-foreground hover:text-foreground"}`}>
+                {f.id === "unread" && unreadChats > 0 ? `Unread ${unreadChats}` : f.label}
+              </button>
+            ))}
+          </div>
+        )}
         {onOpenReminders && remindersDue > 0 && !query && !archiveView && <ReminderListButton dueCount={remindersDue} onClick={onOpenReminders}/>}
         {archiveView && !query && (
           <div className="mb-1 flex items-center gap-2 px-1">
@@ -191,6 +207,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           query={searchQuery.trim()}
           onClearSearch={() => setSearchQuery('')}
           hasArchived={!archiveView && archived.length > 0}
+          filterEmpty={archiveView || query || filter === "all" ? undefined : filter === "unread" ? "No unread chats" : "No group chats yet"}
           onStartChat={() => change('new-chat')}
         />
       </SidebarContent>

@@ -9,6 +9,7 @@ import { getSearchIndexCount } from "@/lib/local-search";
 type Snapshot = {
   devices: number | null;
   recoveryKey: boolean | null;
+  recoveryCode: boolean | null;
   showPresence: boolean | null;
   readReceipts: boolean | null;
   blocked: number | null;
@@ -20,6 +21,7 @@ type Snapshot = {
 const EMPTY: Snapshot = {
   devices: null,
   recoveryKey: null,
+  recoveryCode: null,
   showPresence: null,
   readReceipts: null,
   blocked: null,
@@ -66,7 +68,7 @@ export function PrivacyDashboard({ accountId, disabled }: { accountId: string | 
     if (disabled || !accountId) return;
     setLoading(true);
     try {
-      const [devR, recR, presR, rcptR, blkR, pushR, idxCount] = await Promise.all([
+      const [devR, recR, presR, rcptR, blkR, pushR, idxCount, secR] = await Promise.all([
         fetch("/devices"),
         fetch("/e2ee/recovery"),
         fetch("/privacy"),
@@ -74,7 +76,9 @@ export function PrivacyDashboard({ accountId, disabled }: { accountId: string | 
         fetch("/blocks"),
         fetch(detectPlatform() === "android" ? "/android/push" : "/push"),
         getSearchIndexCount(accountId),
+        fetch("/security"),
       ]);
+      const recoveryCode = secR.status === 200 && typeof secR.data?.recoveryCode === "boolean" ? secR.data.recoveryCode as boolean : null;
       const devList = devR.status === 200 && Array.isArray(devR.data) ? (devR.data as { recovery?: boolean }[]) : null;
       const activeDevices = devList ? devList.filter(d => !d.recovery).length : null;
       const recoveryKey =
@@ -100,6 +104,7 @@ export function PrivacyDashboard({ accountId, disabled }: { accountId: string | 
       setSnap({
         devices: activeDevices,
         recoveryKey,
+        recoveryCode,
         showPresence,
         readReceipts,
         blocked,
@@ -141,6 +146,12 @@ export function PrivacyDashboard({ accountId, disabled }: { accountId: string | 
           label="Recovery key"
           value={snap.recoveryKey === null ? "Unavailable" : snap.recoveryKey ? "Configured" : "Not set"}
           tone={snap.recoveryKey ? "good" : "neutral"}
+        />
+        <StatTile
+          icon={KeyRound}
+          label="Recovery code"
+          value={snap.recoveryCode === null ? "Unavailable" : snap.recoveryCode ? "Saved" : "Not set"}
+          tone={snap.recoveryCode ? "good" : "neutral"}
         />
         <StatTile
           icon={Lock}

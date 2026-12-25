@@ -35,6 +35,7 @@ import { clearAllStickerUsage } from "@/lib/sticker-usage";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
+import { isReadOnlyChat, READ_ONLY_CHAT_MESSAGE } from "@/lib/bliss-notes";
 import { readQuickReaction, saveQuickReaction, type QuickReactionPreference } from "@/lib/quick-reaction";
 import type { MessageFx } from "@/lib/message-fx";
 import { EffectLayer } from "@/components/effects/SendEffects";
@@ -674,6 +675,7 @@ const Index = () => {
       try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
       catch{finish({status:400,data:{code:"E2EE_PREPARATION_FAILED"}});toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
       finish(res);
+      if(res.status!==201&&isReadOnlyChat(res.status,res.data)){toast({title:READ_ONLY_CHAT_MESSAGE,variant:"destructive"});return false;}
       if(res.status!==201){toast({title:res.status===0||res.status>=500?"Delivery not confirmed":"Message not sent", description:res.status===0||res.status>=500?"Check the chat before sending again.":undefined,variant:"destructive"});return false;}
       return true;
     };
