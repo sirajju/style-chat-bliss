@@ -2,6 +2,7 @@ import { saveLocalBlob } from "@/lib/native-file-save";
 import type { BeginOutgoing, SendResult } from "@/lib/outgoing";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AccountIdContext } from "@/auth/Protected";
+import { isReadOnlyChat, READ_ONLY_CHAT_MESSAGE } from "@/lib/bliss-notes";
 import {
   builtinStickerKey,
   mostUsedStickers,
@@ -133,6 +134,7 @@ export function StickerPanel({ chatId, disabled, beginOutgoing }: { chatId?: str
         return;
       }
       const code = (r.data as { code?: string } | undefined)?.code;
+      if (isReadOnlyChat(r.status, r.data)) { toast({ title: READ_ONLY_CHAT_MESSAGE, variant: "destructive" }); return; }
       const uncertain = r.status === 0 || r.status >= 500 || r.status === 408 || r.status === 499;
       toast({ title: uncertain ? "Delivery not confirmed" : "Not sent", description: uncertain ? "Check the chat before sending again." : code === "TOO_MANY_REQUESTS" ? "Slow down a little and try again." : code === "GIF_TOO_LARGE" ? "That GIF is too large." : code === "ATTACHMENT_QUOTA" ? "Your storage is full." : "Please try again.", variant: "destructive" });
     } catch {

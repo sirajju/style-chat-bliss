@@ -21,6 +21,7 @@ type SavedRequest = {
 const reasons: Record<string,string> = {
   DEVICE_REVIEW: "The chat's devices changed or encryption could not be verified. Review and reschedule.",
   BLOCKED: "This conversation is blocked. The message was not sent.",
+  READ_ONLY_CHAT: "Only Bliss can send messages.",
   MISSED_WINDOW: "The server missed the delivery window. Choose a new time.",
   CHAT_NOT_FOUND: "This conversation is no longer available.",
   INVALID_SCHEDULE_TIME: "Choose a future date within the next year (at least 30 seconds away).",

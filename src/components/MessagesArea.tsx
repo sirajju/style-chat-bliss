@@ -16,6 +16,8 @@ import { chatDateLabel, intersectingDay, localDay, messageDay } from "@/lib/chat
 import { useDoubleTapReaction } from "@/hooks/use-double-tap-reaction";
 import { quickReactEligible } from "@/lib/quick-reaction";
 import { chatScrollPosition } from "@/lib/chat-scroll";
+import { blissNoteKind } from "@/lib/bliss-notes";
+import { BlissNote } from "./BlissNote";
 
 interface MessagesAreaProps {
   selection: Set<string> | null;
@@ -56,11 +58,15 @@ interface MessagesAreaProps {
   encrypted?: boolean;
   self?: boolean;
   onSecurityNotice?: () => void;
+  /** The read-only Bliss chat: its notes render as cards, some with actions. */
+  official?: boolean;
+  onDecideRequest?: (userId: string, approve: boolean) => Promise<boolean>;
+  onRecoverySetup?: () => void;
 }
 
 export function MessagesArea({
   selection, toggle, encrypted = false, self = false,
-  onSecurityNotice, 
+  onSecurityNotice, official = false, onDecideRequest, onRecoverySetup,
   messages, outgoing = [], onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, onJumpToReply,
   loadState = readyLoad, onRetry = () => {},
   onLoadEarlier,
@@ -270,6 +276,8 @@ export function MessagesArea({
             </div>
           </SelectableRow>);
         }
+        const note = official ? blissNoteKind(message.system) : null;
+        if (note && message.system) return wrap(<BlissNote key={message.id} id={message.id} text={message.text} timestamp={message.timestamp} kind={note} system={message.system} onDecide={onDecideRequest} onRecoverySetup={onRecoverySetup} />);
         if (message.system) return wrap(<div key={message.id} data-message={message.id} className="mt-4 flex justify-center"><p className="max-w-[85%] rounded-lg border border-border/60 bg-white/90 px-3 py-1.5 text-center text-xs leading-relaxed text-muted-foreground shadow-sm backdrop-blur-sm dark:bg-card/90">{message.system.startsWith("disappearing") && <Timer className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && <ShieldAlert className="mr-1 inline h-3.5 w-3.5 -translate-y-px align-middle" aria-hidden="true" />}{message.system.startsWith("security:") && onSecurityNotice ? <button type="button" onClick={onSecurityNotice} className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline">{message.text}</button> : message.text}</p></div>);
         if (row.length > 1 && chatId) return wrap(<div key={message.id} className={grouped ? "mt-1.5" : "mt-4"}><AlbumBubble chatId={chatId} messages={row} onOpen={id => onPreviewMessage?.(id)} /></div>);
         return wrap(
