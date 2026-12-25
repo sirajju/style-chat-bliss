@@ -54,3 +54,8 @@ bliss-mail.json
 # Local Android notification configuration and service-account keys
 **/google-services.json
 **/bliss-fcm-service-account.json
+
+# Android release signing: never commit the key or its passwords
+**/keystore.properties
+*.jks
+*.keystore

@@ -28,6 +28,7 @@ func standaloneHandler(api http.Handler, address string, extraHosts ...string) h
 	mux := http.NewServeMux()
 	mux.Handle("/api/", http.StripPrefix("/api", api))
 	mux.Handle("/.well-known/assetlinks.json", api)
+	mux.HandleFunc("/download/bliss.apk", serveAndroidApp)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
