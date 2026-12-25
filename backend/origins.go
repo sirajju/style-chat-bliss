@@ -97,7 +97,7 @@ func appOrigin(origin string) bool {
 
 const (
 	corsAllowMethods  = "GET, HEAD, POST, PUT, PATCH, DELETE"
-	corsAllowHeaders  = "Content-Type, Range, X-Bliss-Caption"
+	corsAllowHeaders  = "Content-Type, Range, X-Bliss-Caption, X-Bliss-Account"
 	corsExposeHeaders = "Content-Range, Content-Length, Content-Encoding, Content-Disposition, Accept-Ranges, X-Gif-Width, X-Gif-Height"
 )
 
