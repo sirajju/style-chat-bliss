@@ -379,7 +379,7 @@ internal fun MessageInfo(chat: Chat, row: Entry, model: BlissModel, design: Int 
                                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = muted)
                                 }
                                 val label = row.text.ifBlank {
-                                    row.card?.title ?: row.media?.let { if (it.image) "📷 Photo" else if (it.video) "🎥 Video"
+                                    row.card?.title ?: row.media?.let { if (it.kind == "sticker") "Sticker" else if (it.kind == "gif") "GIF" else if (it.image) "📷 Photo" else if (it.video) "🎥 Video"
                                         else if (it.playable) "🎤 Voice message" else "📎 " + it.name } ?: "Message"
                                 }
                                 val time = chatTime(row.timestamp)

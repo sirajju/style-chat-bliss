@@ -383,7 +383,8 @@ internal fun History(s: Screen, model: BlissModel) {
                     if (chat.self) SelfBadge()
                     else if (ready && chat.encrypted) Tool(R.drawable.ic_shieldcheck, "Encryption and devices", !s.busy, 16, 24, emerald) { review = true }
                 }
-                Text(when {
+                // The line under the name cross-fades between online, typing and recording.
+                androidx.compose.animation.Crossfade(when {
                     chat.blocked -> "Blocked"
                     chat.self -> "Private notes & files"
                     activity.peer == "recording" -> "Recording audio…"
@@ -391,8 +392,10 @@ internal fun History(s: Screen, model: BlissModel) {
                     chat.group -> groupSubtitle(s.members)
                     activity.online -> "online"
                     else -> "Tap for info"
-                }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (activity.typing) emerald else subtle, style = webType.bodyMedium.webLine())
+                }, animationSpec = androidx.compose.animation.core.tween(160), label = "subtitle") { line ->
+                    Text(line, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (line == "Typing…" || line == "Recording audio…") emerald else subtle, style = webType.bodyMedium.webLine())
+                }
             }
         }
         Tool(R.drawable.ic_search, "Search in conversation", !s.busy, 16, color = colors.onSurface) {
@@ -753,7 +756,9 @@ internal fun History(s: Screen, model: BlissModel) {
                     val before = displayed.getOrNull(if (largest) index - 1 else index + 1)
                     val day = remember(entry.timestamp, today) { messageDay(entry.timestamp) }
                     // reverseLayout reverses sibling placeables too. Keep each date above its first bubble.
-                    Column {
+                    // A new message fades in; nothing else moves on its own, so the keyboard never makes bubbles drift.
+                    Column(Modifier.animateItem(fadeInSpec = androidx.compose.animation.core.tween(160), placementSpec = null,
+                        fadeOutSpec = androidx.compose.animation.core.tween(120))) {
                         if (before == null || remember(before.timestamp, today) { messageDay(before.timestamp) } != day) {
                             MessageDate(day)
                         }
@@ -1034,12 +1039,14 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                         }
                         }
+                        val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null)
                             microphone()
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 16, color = Color.White,
-                            modifier = Modifier.background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
+                            modifier = Modifier.popIn().background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
+                            sendHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             activity.edited(false)
                             picking = false
                             selected = emptySet()

@@ -54,7 +54,7 @@ internal fun LatestButton(list: LazyListState, rows: List<Entry>, enabled: Boole
     LaunchedEffect(away, latest) { if (!away) seen = latest }
     if (!away || !enabled || jumping) return
     val arrivals = remember(rows, seen) { arrivalsAfter(rows, seen) }
-    Box(modifier) {
+    Box(modifier.popIn()) {
         OutlinedIconButton(onClick = {
             jumping = true
             scope.launch {

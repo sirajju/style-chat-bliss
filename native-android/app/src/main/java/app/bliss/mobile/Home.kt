@@ -147,8 +147,10 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
         if (tab == "chats" && s.account != null) DeliveryBar(s, model)
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            if (tab == "calls") CallsScreen(s, model, inline = true)
-            else if (tab == "updates") UpdatesScreen(s, model, inline = true)
+            // Tabs cross-fade instead of snapping.
+            androidx.compose.animation.Crossfade(tab, animationSpec = androidx.compose.animation.core.tween(150), label = "tab") { shownTab ->
+            if (shownTab == "calls") CallsScreen(s, model, inline = true)
+            else if (shownTab == "updates") UpdatesScreen(s, model, inline = true)
             else LazyColumn(Modifier.fillMaxSize(), state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (s.account == null) item { TextButton(model::refresh, enabled = !s.busy) { Text("Retry loading chats") } }
@@ -174,8 +176,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                 if (visible.isEmpty() && s.account != null) item {
                     EmptyChats(query, view, archived.isNotEmpty(), { query = "" }) { section = "New" }
                 }
-                items(visible, key = { it.id }) { chat ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(enabled = enabled,
+                items(visible, key = { it.id }, contentType = { "chat" }) { chat ->
+                    // Rows glide to their new place when a chat moves to the top.
+                    Row(Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(enabled = enabled,
                         onClick = { model.open(chat) }, onLongClickLabel = "Manage chat", onLongClick = { options = chat.id })
                         .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         PresenceAvatar(model, chat, sidebar)
@@ -214,7 +217,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                 if (chat.muted(now)) Glyph(R.drawable.ic_belloff, "Muted", 14)
                                 if (chat.pinned) Box(Modifier.rotate(45f)) { Glyph(R.drawable.ic_pin, "Pinned", 14) }
                                 val marker = if (chat.muted(now)) subtle else Color(0xff00a884)
-                                if (chat.unread > 0) Text(if (chat.unread > 99) "99+" else chat.unread.toString(), Modifier.background(marker, CircleShape).padding(8.dp,2.dp),
+                                if (chat.unread > 0) Text(if (chat.unread > 99) "99+" else chat.unread.toString(), Modifier.popIn().background(marker, CircleShape).padding(8.dp,2.dp),
                                     color = Color.White, style = webText(12,16,FontWeight.Bold))
                                 else if (chat.marked) Box(Modifier.size(12.dp).background(marker, CircleShape))
                                 // Long-press opens the options, like WhatsApp; the menu anchors here.
@@ -223,6 +226,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                         }
                     }
                 }
+            }
             }
             if (enabled && tab == "chats") FloatingActionButton({ section = "New" }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp),
                 shape = RoundedCornerShape(16.dp), containerColor = Color(0xff00a884)) {

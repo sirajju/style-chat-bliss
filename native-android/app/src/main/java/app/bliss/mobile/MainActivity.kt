@@ -160,30 +160,23 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             TransferBar(screen, model)
                             if (screen.page == Page.Chats) DownloadProgress(model)
-                            when (screen.page) {
-                                Page.Chats, Page.Calls, Page.Updates -> {
-                                    holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
-                                        ChatList(screen, model)
+                            androidx.compose.animation.AnimatedContent(screen, Modifier.weight(1f).fillMaxWidth(),
+                                transitionSpec = { pageTransition(pageDepth(initialState.page), pageDepth(targetState.page)) },
+                                contentKey = ::pageKey, label = "page") { s ->
+                                // An opaque page, so the one sliding out doesn't show through.
+                                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                                    when (s.page) {
+                                        Page.Chats, Page.Calls, Page.Updates ->
+                                            holder.SaveableStateProvider("list-" + s.account?.id.orEmpty()) { ChatList(s, model) }
+                                        Page.Offline -> OfflineScreen(s, model)
+                                        Page.Stars -> StarsScreen(s, model)
+                                        Page.Settings -> SettingsScreen(s, model, lock)
+                                        Page.Profile -> ProfileScreen(s, model)
+                                        Page.Backup -> BackupScreen(s, model)
+                                        Page.History -> History(s, model)
+                                        else -> Access(s, model)
                                     }
                                 }
-                                Page.Offline -> OfflineScreen(screen, model)
-                                Page.Stars -> StarsScreen(screen, model)
-                                Page.Settings -> SettingsScreen(screen, model, lock)
-                                Page.Profile -> ProfileScreen(screen, model)
-                                Page.Backup -> BackupScreen(screen, model)
-                                Page.History -> key(screen.selected?.id) {
-                                    val enter = remember { MutableTransitionState(false).apply { targetState = true } }
-                                    // Keep the list underneath while the chat slides in, so no blank frame shows.
-                                    Box(Modifier.fillMaxSize()) {
-                                        if (!enter.isIdle) holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
-                                            ChatList(screen.copy(page = Page.Chats), model)
-                                        }
-                                        androidx.compose.animation.AnimatedVisibility(enter, enter = slideInHorizontally(tween(210)) { it }) {
-                                            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { History(screen, model) }
-                                        }
-                                    }
-                                }
-                                else -> Access(screen, model)
                             }
                         }
                         NoticeSnackbar(screen, model, Modifier.align(Alignment.BottomCenter))
