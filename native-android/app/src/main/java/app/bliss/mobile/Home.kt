@@ -451,7 +451,7 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                             SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "Phones and computers that can read your messages", enabled) { stay { model.openPrivacy("devices") } }
                             val passkeyNote by model.passkeyNote.collectAsStateWithLifecycle()
                             val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
-                            SettingLink(R.drawable.ic_key, "Passkeys", passkeyNote ?: "Sign in with your fingerprint or screen lock instead of a password", enabled && activity != null) {
+                            SettingLink(R.drawable.ic_keyround, "Passkeys", passkeyNote ?: "Sign in with your fingerprint or screen lock instead of a password", enabled && activity != null) {
                                 activity?.let(model::createPasskey)
                             }
                             SettingLink(R.drawable.ic_server, "Server", s.server.removePrefix("https://").removeSuffix("/"), !s.busy) { sub = "server" }
