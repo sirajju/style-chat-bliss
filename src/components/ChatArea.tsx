@@ -45,6 +45,9 @@ import { ContactInfo } from "./ContactInfo";
 import { MessageInfo } from "./MessageInfo";
 import { ShareContactDialog, ShareLocationDialog } from "./ShareCards";
 import { MapPin, UserRound } from "lucide-react";
+
+/** Shown instead of the message box in the Bliss system chat, like WhatsApp's official accounts. */
+export const OFFICIAL_CHAT_NOTE = "Only Bliss can send messages.";
 import type { Card } from "@/lib/cards";
 
 interface ChatAreaProps {
@@ -512,7 +515,11 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           </Button>
         </div>
       )}
-      {selectedChat.blocked ? (
+      {selectedChat.official ? (
+        <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm text-muted-foreground backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="official-chat-footer">
+          {OFFICIAL_CHAT_NOTE}
+        </div>
+      ) : selectedChat.blocked ? (
         <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p className="text-muted-foreground">You blocked {selectedChat.name}.</p>
           <Button variant="link" className="h-auto p-0 font-semibold text-emerald-700 dark:text-emerald-400" onClick={() => void unblock()}>Unblock to send messages</Button>

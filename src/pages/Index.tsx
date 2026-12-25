@@ -61,6 +61,8 @@ export interface Chat {
   disappearing?: number;
   /** You blocked the other person. */
   blocked?: boolean;
+  /** The Bliss system chat: only Bliss posts here. */
+  official?: boolean;
   /** Messages in this chat are end-to-end encrypted. */
   encrypted?: boolean;
   lastE2ee?: unknown;

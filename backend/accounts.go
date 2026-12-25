@@ -271,12 +271,14 @@ func (s *server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 }
 func (s *server) security(w http.ResponseWriter, r *http.Request, u user) {
 	if r.Method == "GET" {
-		var ok bool
-		if s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM verified WHERE user_id=?)", u.ID).Scan(&ok) != nil {
+		var ok, code, key bool
+		if s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM verified WHERE user_id=?),EXISTS(SELECT 1 FROM recovery WHERE user_id=?),
+EXISTS(SELECT 1 FROM key_backups k JOIN user_devices d ON d.id=k.device_id AND d.revoked=0 WHERE k.user_id=?)`, u.ID, u.ID, u.ID).Scan(&ok, &code, &key) != nil {
 			fail(w, 500, "ACCOUNT_FAILED")
 			return
 		}
-		send(w, 200, map[string]bool{"verified": ok, "mail": mailSettings().Host != ""})
+		// recoveryCode / recoveryKey let both apps remind people who have not saved a way back in.
+		send(w, 200, map[string]bool{"verified": ok, "mail": mailSettings().Host != "", "recoveryCode": code, "recoveryKey": key})
 		return
 	}
 	var x struct{ Password, Code, Challenge string }

@@ -923,7 +923,7 @@ internal fun History(s: Screen, model: BlissModel) {
         when {
             filter.isNotEmpty() -> TextButton({ filter = ""; search = null }) { Text("Back to conversation") }
             chat.blocked -> TextButton({ blocking = true }) { Text("Unblock to send messages") }
-            chat.official -> Text("Only Bliss can send messages here.", Modifier.fillMaxWidth().padding(16.dp),
+            chat.official -> Text("Only Bliss can send messages.", Modifier.fillMaxWidth().padding(16.dp),
                 textAlign = TextAlign.Center, style = webType.bodySmall, color = subtle)
             // While the chat opens the real composer shows at once; only sending waits for the encryption check.
             sec == null && !s.opening -> Text("Offline · reconnect to verify encryption.", Modifier.padding(16.dp))
