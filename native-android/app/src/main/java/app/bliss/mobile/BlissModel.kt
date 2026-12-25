@@ -561,7 +561,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
         if (last.timestamp < chat.timestamp) return null
         val text = last.text.takeIf { it.isNotBlank() && !it.startsWith("Encrypted message") }
-            ?: last.media?.let { if (it.image) "📷 Photo" else if (it.video) "🎥 Video" else if (it.playable) "🎤 Voice message" else "📎 " + it.name }
+            ?: last.media?.let { if (it.kind == "sticker") "Sticker" else if (it.kind == "gif") "GIF" else if (it.image) "📷 Photo" else if (it.video) "🎥 Video" else if (it.playable) "🎤 Voice message" else "📎 " + it.name }
             ?: last.card?.title ?: return null
         return if (last.own) "You: $text" else text
     }
