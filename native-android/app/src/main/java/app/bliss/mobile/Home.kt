@@ -461,6 +461,10 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                             SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
                             SettingLink(R.drawable.ic_search, "Search messages", "Search messages saved on this phone", enabled) { go { section("Search") } }
                             SettingLink(R.drawable.ic_filearchive, "Chat backup", "Export or import a Bliss ZIP", enabled) { stay(model::backup) }
+                            val confirmStickers by model.confirmStickers.collectAsStateWithLifecycle()
+                            SettingLink(R.drawable.ic_sticker, "Confirm stickers and GIFs", if (confirmStickers) "On · preview before sending" else "Off · send on tap", enabled) {
+                                model.setConfirmStickers(!confirmStickers)
+                            }
                             SettingLink(R.drawable.ic_phone, "Call history", "Recent audio and video calls", enabled) { go { back(); model.calls() } }
                             SettingLink(R.drawable.ic_circledashed, "Status updates", "Share for 24 hours", enabled) { go { back(); model.navigate(Page.Updates) } }
                         }

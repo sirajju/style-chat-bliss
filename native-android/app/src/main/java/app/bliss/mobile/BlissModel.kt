@@ -365,25 +365,50 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.value.copy(page = Page.Calls, calls = checkNotNull(api).calls())
     }
 
-    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false) = runRequest {
+    /** Stickers and GIFs being sent: shown in the chat at once, like a message, with an X to stop. */
+    internal data class PendingSticker(val chat: String, val gif: Boolean, val preview: Bitmap? = null)
+    internal val pendingSticker = MutableStateFlow<PendingSticker?>(null)
+    internal val stickerUsage = StickerUsage(app.getSharedPreferences("sticker-usage", 0))
+    /** Ask before sending a sticker or GIF (Settings › Chats); on unless turned off. */
+    internal val confirmStickers = MutableStateFlow(app.getSharedPreferences("connection", 0).getBoolean("confirm-stickers", true))
+    internal fun setConfirmStickers(on: Boolean) {
+        confirmStickers.value = on
+        getApplication<Application>().getSharedPreferences("connection", 0).edit().putBoolean("confirm-stickers", on).apply()
+    }
+
+    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null) {
+        if (state.value.busy || pendingSticker.value != null) return
+        // The bubble appears before anything is downloaded, so even a slow fetch looks like a message on its way.
+        pendingSticker.value = PendingSticker(chat.id, kind == "gif", preview)
+        stopBatch = false
+        sendingMedia.value = true
+        runRequest {
+            try { sendLibrary(chat, kind, id, emoji) }
+            finally { sendingMedia.value = false; pendingSticker.value = null }
+        }
+        if (!state.value.busy) { sendingMedia.value = false; pendingSticker.value = null } // runRequest refused
+    }
+
+    private fun sendLibrary(chat: Chat, kind: String, id: String, emoji: Boolean): Screen {
         val s = state.value
         require(s.selected?.id == chat.id && kind in setOf("sticker", "gif"))
         if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
+        if (chat.blocked) throw MessagingError("Unblock this contact first.")
         val gif = kind == "gif"
         val data = if (emoji) emojiSticker(id) else checkNotNull(api).libraryFile(id, gif)
+        if (stopBatch) throw TransferStopped()
+        if (!gif && pendingSticker.value?.preview == null)
+            pendingSticker.update { it?.copy(preview = runCatching { scaledPhoto(data, 240) }.getOrNull()) }
         val webp = !gif && isWebp(data) // animated stickers stay WebP
         val doc = Document(null, if (gif) "gif.mp4" else if (webp) "sticker.webp" else "sticker.png",
             if (gif) "video/mp4" else if (webp) "image/webp" else "image/png", data.size.toLong(), data, kind = kind)
-        // Like WhatsApp, a sticker or GIF is sent as soon as it is picked; typed text stays in the box.
-        if (chat.blocked) throw MessagingError("Unblock this contact first.")
+        // Typed text stays in the box.
         val typed = drafts.value[chat.id]
-        sendingMedia.value = true
-        try {
-            sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return@runRequest it }
-        } finally { sendingMedia.value = false }
+        sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return it }
+        if (!gif) s.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (emoji) "e:$id" else id) }
         drafts.update { if (typed == null || typed.text.isBlank()) it - chat.id else it + (chat.id to typed.copy(reply = null)) }
         val service = checkNotNull(api)
-        try {
+        return try {
             val refreshed = service.chats()
             load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
         } catch (e: Exception) {
@@ -2004,6 +2029,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         sentThumbs.clear()
         gifCache.evictAll()
         stillStickers.clear()
+        stickerUsage.clear()
+        pendingSticker.value = null
         avatars.evictAll()
         homeProfile = null
         retry.value = null
