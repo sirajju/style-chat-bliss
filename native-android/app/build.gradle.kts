@@ -51,8 +51,10 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 44
-        versionName = "1.0.0"
+        versionCode = 46
+        versionName = "1.0.2"
+        // Only the public app updates itself; dev copies are installed by hand.
+        buildConfigField("boolean", "AUTO_UPDATE", production.toString())
     }
     buildTypes {
         // Optimised, non-debuggable build: debuggable apps run interpreted, which made Compose lag.
