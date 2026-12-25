@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -329,7 +331,7 @@ func (s *server) accounts(ctx context.Context, pendingOnly bool) ([]accountRow, 
 // platformInfo handles GET /platform: public, so sign-in pages can show maintenance and that sign-ups need approval.
 func (s *server) platformInfo(w http.ResponseWriter, r *http.Request) {
 	owner, m := s.platformState(r.Context())
-	send(w, 200, map[string]any{"maintenance": m, "approval": owner != ""})
+	send(w, 200, map[string]any{"maintenance": m, "approval": owner != "", "android": androidDownload()})
 }
 
 // platformRequests handles the owner's in-app approvals:
@@ -365,4 +367,40 @@ func (s *server) platformRequests(w http.ResponseWriter, r *http.Request, u user
 	default:
 		send(w, 200, map[string]bool{"ok": true})
 	}
+}
+
+// androidApp is the Android app offered on the landing page: bliss.apk next to the database.
+func androidApp() string {
+	return filepath.Join(filepath.Dir(os.Getenv("BLISS_DB")), "bliss.apk")
+}
+
+// androidDownload describes that file for the landing page, or is nil when the owner has not put one there.
+// The version comes from the optional one-line file bliss.apk.version.
+func androidDownload() map[string]any {
+	info, err := os.Stat(androidApp())
+	if err != nil || info.IsDir() || info.Size() == 0 {
+		return nil
+	}
+	version, _ := os.ReadFile(androidApp() + ".version")
+	label := strings.TrimSpace(string(version))
+	if len(label) > 40 {
+		label = label[:40]
+	}
+	return map[string]any{"path": "/download/bliss.apk", "size": info.Size(), "version": label}
+}
+
+// serveAndroidApp sends the app file. It is never cached, so a new build is what people get.
+func serveAndroidApp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if androidDownload() == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	w.Header().Set("Content-Disposition", `attachment; filename="Bliss.apk"`)
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, androidApp())
 }

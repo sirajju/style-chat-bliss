@@ -1,6 +1,11 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+
 	"context"
 	"strings"
 	"testing"
@@ -93,4 +98,37 @@ func TestOwnerApprovalBanAndMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(t, s, "GET", "/chats", "c", "", 200)
+}
+
+func TestAndroidDownload(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("BLISS_DB", filepath.Join(dir, "bliss.db"))
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		serveAndroidApp(w, httptest.NewRequest(http.MethodGet, "/download/bliss.apk", nil))
+		return w
+	}
+	if androidDownload() != nil || get().Code != 404 {
+		t.Fatal("no app file: nothing is offered")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bliss.apk"), []byte("PK-app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bliss.apk.version"), []byte(" 1.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := androidDownload()
+	if d == nil || d["version"] != "1.0.0" || d["size"] != int64(6) {
+		t.Fatalf("download: %v", d)
+	}
+	w := get()
+	if w.Code != 200 || w.Body.String() != "PK-app" || w.Header().Get("Content-Type") != "application/vnd.android.package-archive" ||
+		w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("serve: %d %v", w.Code, w.Header())
+	}
+	post := httptest.NewRecorder()
+	serveAndroidApp(post, httptest.NewRequest(http.MethodPost, "/download/bliss.apk", nil))
+	if post.Code != 405 {
+		t.Fatalf("post: %d", post.Code)
+	}
 }

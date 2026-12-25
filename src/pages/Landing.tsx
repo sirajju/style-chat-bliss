@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, CheckCheck, EyeOff, FileArchive, Image, Lock, MapPin, Server, ShieldCheck, Smile, Timer } from 'lucide-react';
+import { ArrowRight, Check, Smartphone, CheckCheck, EyeOff, FileArchive, Image, Lock, MapPin, Server, ShieldCheck, Smile, Timer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { BlissLogo, BlissMark } from '@/components/BlissLogo';
+import { API_BASE } from '@/lib/api-base';
+import { androidOffer, type AndroidOffer } from '@/lib/platform-gate';
 
 const features = [
   { icon: Lock, title: 'End-to-end encryption', body: 'Turn it on for any chat. Messages, photos and files are locked on your device, so even the server can\'t read them.' },
@@ -54,6 +57,32 @@ function ChatPreview() {
   );
 }
 
+/** The Android app, when the owner has put one on this server. Nothing is shown otherwise. */
+function AndroidDownload() {
+  const [offer, setOffer] = useState<AndroidOffer | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/platform`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(body => { if (active) setOffer(androidOffer(body)); })
+      .catch(() => { /* offline or an older server: no button */ });
+    return () => { active = false; };
+  }, []);
+  if (!offer) return null;
+  return (
+    <div className="mt-4 flex flex-col items-center gap-1.5 lg:items-start">
+      <a href={offer.path} download="Bliss.apk">
+        <Button size="lg" variant="outline" className="w-full gap-2 border-emerald-600/40 sm:w-auto">
+          <Smartphone className="h-4 w-4" />Download for Android
+        </Button>
+      </a>
+      <p className="text-xs text-muted-foreground">
+        {[offer.version && `Version ${offer.version}`, offer.megabytes && `${offer.megabytes} MB`, 'Android 8 or newer'].filter(Boolean).join(' · ')}
+      </p>
+    </div>
+  );
+}
+
 const Landing = () => (
   <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-white to-teal-50 text-foreground dark:from-background dark:via-background dark:to-card">
     <header className="sticky top-0 z-40 border-b border-emerald-100/70 bg-white/80 backdrop-blur-md dark:border-border dark:bg-background/80">
@@ -86,6 +115,7 @@ const Landing = () => (
             <Link to="/register"><Button size="lg" className="w-full gap-2 bg-emerald-600 text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-700 sm:w-auto">Create your account<ArrowRight className="h-4 w-4" /></Button></Link>
             <Link to="/login"><Button size="lg" variant="outline" className="w-full sm:w-auto">I already have one</Button></Link>
           </div>
+          <AndroidDownload />
           <ul className="mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted-foreground lg:justify-start">
             {['No ads', 'No tracking', 'Free and self-hosted'].map(t => (
               <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-4 w-4 text-emerald-600" />{t}</li>

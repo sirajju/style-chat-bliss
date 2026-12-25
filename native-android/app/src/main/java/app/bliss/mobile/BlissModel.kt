@@ -445,10 +445,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     val challengeName get() = pending?.name.orEmpty()
 
     init {
-        prefs.getString("server", null)?.let {
-            state.value = Screen(server = it)
-            connect(it, restoring = true)
-        }
+        val saved = prefs.getString("server", null)
+        if (saved != null) {
+            state.value = Screen(server = saved)
+            connect(saved, restoring = true)
+        } else if (BuildConfig.DEFAULT_SERVER.isNotBlank()) connect(BuildConfig.DEFAULT_SERVER)  // straight to sign-in
     }
 
     // Only one operation can own the session. A late response cannot populate
