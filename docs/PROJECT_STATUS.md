@@ -14,6 +14,8 @@ For older notes from before the phased roadmap, see [DEVELOPMENT.md](DEVELOPMENT
 
 ## Where we are now
 
+- **Public address (December 25, 2026): `https://chat.sirajudheen.dev`.** A Cloudflare named tunnel `bliss` runs on the server as the user unit `bliss-domain.service` (`cloudflared tunnel run --token-file ~/bliss/tunnel-token`); nothing on the router, no static IP needed. Cloudflare routes the hostname to `https://192.168.1.230:8090`. The origin is allowed in `~/.config/systemd/user/bliss.service.d/zz-bliss-origins.conf` (previous copy in `~/bliss-backups/`). The record is on the `sirajudheen.dev` zone; its other records are untouched. Tailscale and the old quick tunnel are unchanged.
+  - **Open:** passkeys are still bound to the Tailscale host (`BLISS_PASSKEY_RP_ID`); sign-in rate limits see every tunnel visitor as one address (the server reads `RemoteAddr`, not `CF-Connecting-IP`); calls have no TURN relay; the Android build still defaults to the Tailscale address.
 - **N43 (branch `feature/n43-platform`, PR #38, December 25, 2026; NOT deployed yet): platform owner, approval, bans, maintenance.**
   - **Owner:** the first account on the server owns the platform (on the live server that is the earliest existing account; the others stay active). Stored in the new `platform` table.
   - **Approval:** every later registration is `pending` (table `account_status`; no row means active). The owner gets the request in the read-only **Bliss** chat with Approve / Decline (Android), on the admin page, and by email when mail is set up. A declined account is removed so the email can ask again. The person gets a "Welcome to Bliss" note in their own Bliss chat, and an email.
