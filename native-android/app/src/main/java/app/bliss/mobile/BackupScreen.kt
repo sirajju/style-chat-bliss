@@ -328,7 +328,7 @@ private fun ArchiveReader(book: ArchiveBook, chat: ArchivedChat, busy: Boolean, 
     }
     when {
         failed -> Text("Unable to read this archive. Lock it and try again.")
-        rows == null -> LinearProgressIndicator()
+        rows == null -> SlowLoader()
         else -> LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(rows.orEmpty()) { row ->
