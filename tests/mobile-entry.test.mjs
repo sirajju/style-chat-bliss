@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { usesAppEntry } from "../src/lib/platform.ts";
+import { skipsLanding, usesAppEntry } from "../src/lib/platform.ts";
 
 test("mobile and native launch directly into the authenticated app flow", () => {
   assert.equal(usesAppEntry(true, "web", false), true);
@@ -36,4 +36,10 @@ test("system bars use neutral theme surfaces independent of accent", () => {
   assert.match(bridge, /getPropertyValue\("--bliss-system-bar"\)/);
   assert.doesNotMatch(bridge, /--teal-|dataset\.accent/);
   assert.match(read("android/app/src/main/java/app/bliss/messenger/MainActivity.java"), /dark \? "#0c1318" : "#ffffff"/);
+});
+
+test("phone browsers see the landing page; the app and installed web app skip it", () => {
+  assert.equal(skipsLanding("web", false), false);
+  assert.equal(skipsLanding("android", false), true);
+  assert.equal(skipsLanding("web", true), true);
 });
