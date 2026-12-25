@@ -24,6 +24,11 @@ export function usesAppEntry(narrow: boolean, platform: BlissPlatform = detectPl
   return platform === "android" || narrow || standalone;
 }
 
+/** Whether "/" skips the landing page: only inside the Android app or an installed web app. A phone browser sees the landing page, with its download. */
+export function skipsLanding(platform: BlissPlatform = detectPlatform(), standalone = typeof window !== "undefined" && window.matchMedia?.("(display-mode: standalone)").matches === true): boolean {
+  return platform === "android" || standalone;
+}
+
 const SERVER_ORIGIN_KEY = "bliss.server-origin";
 
 export function detectPlatform(): BlissPlatform {
