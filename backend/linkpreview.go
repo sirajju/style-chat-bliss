@@ -104,7 +104,7 @@ func publicIP(ip net.IP) bool {
 	if v4 := ip.To4(); v4 != nil {
 		ip = v4
 	}
-	if ip == nil || !ip.IsGlobalUnicast() {
+	if ip == nil || !ip.IsGlobalUnicast() || localPeer(ip) { // never this machine's own addresses
 		return false
 	}
 	for _, n := range blockedNets {

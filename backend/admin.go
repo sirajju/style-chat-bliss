@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"context"
 	"database/sql"
 	"errors"
@@ -109,7 +110,10 @@ func (s *server) adminLogin(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &x) {
 		return
 	}
-	ip := clientIP(r)
+	ip := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(ip); err == nil {
+		ip = host
+	}
 	if s.limited(w, r, "admin"+ip, 10, 900) {
 		return
 	}

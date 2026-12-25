@@ -1,3 +1,4 @@
+import { pendingSignup } from "@/lib/pending-signup";
 import { accountGate, maintenanceFrom, rememberGate } from "@/lib/platform-gate";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect, useRef, useCallback } from "react";
@@ -104,6 +105,9 @@ const Login = () => {
     if (maintenanceFrom(status, data)) { setLoading(false); return navigate("/maintenance"); }
     if ([401, 404].includes(status)) {
       setLoading(false);
+      const unfinished = pendingSignup();
+      if (unfinished && unfinished.email.toLowerCase() === email.trim().toLowerCase())
+        return setError("This account isn't created yet: finish signing up with the code we emailed you.");
       return setError("Invalid email or password");
     }
     if (status === 0 || status >= 500 || (status === 403 && ["CROSS_SITE_REQUEST", "ORIGIN_NOT_ALLOWED"].includes(data?.code))) {
