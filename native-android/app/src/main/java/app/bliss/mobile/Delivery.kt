@@ -109,7 +109,7 @@ internal class DeliveryQueue(private val app: Application) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         item.confirmOutcome(api, owner)?.let { return it }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val chat = api.chats().singleOrNull { it.id == item.chat && it.encrypted && !it.group && !it.self && !it.blocked }
+        val chat = api.chats().singleOrNull { it.id == item.chat && it.encrypted && !it.group && !it.blocked }
             ?: throw MessagingError("Chat unavailable")
         val security = api.directory(owner, chat).security(keys.linked(), keys.approved(chat.id))
         if (!security.linked || !security.approved || security.warning != null || security.fingerprint != item.fingerprint)

@@ -86,13 +86,14 @@ internal class ChatActivity {
     suspend fun watch(chat: Chat, client: BlissApi, share: Boolean) = coroutineScope {
         launch {
             while (isActive) {
-                peer = withContext(Dispatchers.IO) { runCatching { client.typing(chat) }.getOrDefault("") }
-                delay(2000)
+                // Offline: nothing to ask (saves battery); resume when the server answers again.
+                peer = if (Reach.down) "" else withContext(Dispatchers.IO) { runCatching { client.typing(chat) }.getOrDefault("") }
+                delay(if (Reach.down) 5000 else 2000)
             }
         }
         launch {
             while (isActive) {
-                online = withContext(Dispatchers.IO) { runCatching { client.connected(chat) }.getOrNull() == true }
+                online = !Reach.down && withContext(Dispatchers.IO) { runCatching { client.connected(chat) }.getOrNull() == true }
                 delay(10000)
             }
         }
@@ -105,7 +106,7 @@ internal class ChatActivity {
                     val now = SystemClock.elapsedRealtime()
                     val voice = recording
                     val active = voice || typingActive(lastEdit, now)
-                    if (active != announced || voice != announcedRecording || active && now - lastSent >= 2000) {
+                    if (!Reach.down && (active != announced || voice != announcedRecording || active && now - lastSent >= 2000)) {
                         announced = active
                         announcedRecording = voice
                         lastSent = now
