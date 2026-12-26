@@ -227,15 +227,14 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
         }
         Text("Manage exported files and ZIPs separately in Android Files.",
             style = MaterialTheme.typography.bodySmall)
-        Toggle("Offline history", s.cacheEnabled, !s.busy, model::cacheEnabled)
-        Text("Save readable history, settings and downloaded media encrypted on this phone. Storage grows with usage. Turning this off or signing out erases copies.",
+        Text("Chats, media and settings are kept encrypted on this phone, so everything you've seen opens without internet, like WhatsApp. Signing out erases them.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         if (s.cacheEnabled) {
             var checked by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             var erase by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             Text("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes))
-            Text("Removed chats can sync again. Turn this off to prevent future downloads.",
+            Text("Removed chats download again the next time they're opened.",
                 style = MaterialTheme.typography.bodySmall)
             s.cached.forEach { chat ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) {
@@ -284,7 +283,7 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
                 PrivacyLink("Linked devices", "${p.devices.size} linked", !s.busy) { sub = "devices" }
                 // As on the web: lets a newly linked phone or browser read older messages. The list of devices changes with it.
                 RecoveryKeySetting(model, !s.busy && s.account != null) { model.preferences() }
-                PrivacyLink("Storage on this phone", if (s.cacheEnabled) "Offline history on" else "Offline history off", !s.busy) { sub = "storage" }
+                PrivacyLink("Storage on this phone", "Chats and media saved on this phone", !s.busy) { sub = "storage" }
             }
         }
     }

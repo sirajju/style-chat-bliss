@@ -524,7 +524,6 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
                                 dismissButton = { TextButton({ switching = false }) { Text("Cancel") } })
                         }
                         "storage" -> {
-                            SettingLink(R.drawable.ic_archive, "Offline history", "Read conversations saved on this phone", enabled) { stay(model::offlineHistory) }
                             SettingLink(R.drawable.ic_send, "Outbox", "Messages waiting to send", enabled) { go { section("Outbox") } }
                             val hd by model.photoHd.collectAsStateWithLifecycle()
                             var quality by remember { mutableStateOf(false) }
@@ -559,7 +558,7 @@ private fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, back: 
         SettingLink(R.drawable.ic_lock, "Privacy", "Blocked contacts, read receipts, app lock", enabled, model::preferences)
         SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Theme, text size, backup, call history", enabled) { sub = "chats" }
         SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts", enabled) { model.notifications() }
-        SettingLink(R.drawable.ic_harddrive, "Storage and data", "Offline history, outbox, photo quality", enabled) { sub = "storage" }
+        SettingLink(R.drawable.ic_harddrive, "Storage and data", "Storage used, photo quality", enabled) { sub = "storage" }
         SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { sub = "lists" }
         if (BuildConfig.AUTO_UPDATE) {
             val update by AppUpdater.state.collectAsStateWithLifecycle()

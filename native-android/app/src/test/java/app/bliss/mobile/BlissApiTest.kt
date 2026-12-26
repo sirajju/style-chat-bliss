@@ -63,6 +63,23 @@ class BlissApiTest {
         }
     }
 
+    @Test fun unreachableServerCountsAsOffline() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        api.health()
+        assertFalse(Reach.down)
+        // A tunnel in front answers 530/502 while Bliss itself is down.
+        server.enqueue(MockResponse().setResponseCode(530))
+        runCatching { api.health() }
+        assertTrue(Reach.down)
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        api.health()
+        assertFalse(Reach.down)
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
+        runCatching { api.health() }
+        assertTrue(Reach.down)
+        Reach.answered()
+    }
+
     @Test fun groupAdminRequestsAndReportTime() = withServer { server, api, _ ->
         val group = Chat("group-abc", "Friends", "", 0, 0, false, false, false, group = true)
         server.enqueue(MockResponse().setBody("""{"id":"group-abc"}"""))

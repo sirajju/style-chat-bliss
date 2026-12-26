@@ -87,12 +87,27 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         if (it.isNull("system")) null else it.optString("system"))
 }
 
+/** Whether the Bliss server answered the last request. Unreachable counts as offline, like no network. */
+internal object Reach {
+    @Volatile var down = false
+        private set
+    fun answered() { down = false }
+    fun failed() { down = true }
+}
+
 // All calls are serialized on the repository's IO dispatcher. Never follow a
 // redirect with a password, recovery code or session, even to another HTTPS host.
 class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                transport: OkHttpClient = OkHttpClient()) {
     private val client = transport.newBuilder().cookieJar(jar)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            // Remember whether the server answers, so the app works from the phone while it doesn't.
+            // A proxy in front (e.g. a tunnel) answers 502/504/52x while Bliss itself is down.
+            try { chain.proceed(chain.request()).also { if (it.code == 502 || it.code == 504 || it.code in 520..530) Reach.failed() else Reach.answered() } }
+            catch (e: IOException) { if (!chain.call().isCanceled()) Reach.failed(); throw e }
+        }
         .callTimeout(25, TimeUnit.SECONDS).build()
 
     private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null, timeoutSeconds: Long? = null): String {
@@ -664,10 +679,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return JSONObject(String(response)).getString("id").also { require(statusId.matches(it)) }
     }
 
-    internal fun statusBytes(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray {
+    internal fun statusBytes(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray =
+        file.open(statusCipher(id, file, report))
+
+    internal fun statusCipher(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray {
         require(statusId.matches(id) && (file.video || file.image))
         val url = origin.newBuilder().addPathSegments("api/updates/media").addPathSegment(id).build()
-        return file.open(binary(url, null, file.cipherSize, report, expected = 200))
+        return binary(url, null, file.cipherSize, report, expected = 200)
     }
 
     internal fun upload(chat: Chat, bytes: ByteArray): String {

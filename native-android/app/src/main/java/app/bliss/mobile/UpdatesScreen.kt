@@ -492,7 +492,7 @@ private fun StatusViewer(row: StatusRow, chat: Chat?, client: StatusClient, mode
             val media = content.file
             if (media != null) file = withContext(Dispatchers.IO) {
                 val job = currentCoroutineContext().job
-                val bytes = client.api.statusBytes(checkNotNull(row.mediaId), media) { label, percent ->
+                val bytes = client.media(checkNotNull(row.mediaId), media) { label, percent ->
                     job.ensureActive()
                     check(row.active(nowSeconds()))
                     progress = "$label · $percent%"
