@@ -249,6 +249,11 @@ internal fun History(s: Screen, model: BlissModel) {
         val at = timelineRows(entries, false, local.map { it.bubble() }, false).position(id)
         return if (at < 0) -1 else at + if (sendingMedia && (draft.file != null || draft.card != null)) 1 else 0
     }
+    // Photos and videos sent together show as one album (not while selecting or searching, like the web).
+    val albums = remember(displayed, browsing, selected.isEmpty(), local) {
+        if (browsing || selected.isNotEmpty() || largest) emptyMap() else albumGroups(displayed, local.mapTo(HashSet()) { it.id })
+    }
+    val shownRows = remember(displayed, albums) { foldAlbums(displayed, albums) }
     val selection = remember(results, selected) {
         if (selected.isEmpty()) emptyList() else results.filter { it.id in selected && !it.deleted }
     }
@@ -371,7 +376,9 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     var switching by remember(chat.id) { mutableStateOf(false) }
     if (switching) QuickSwitch(s, model) { switching = false }
-    if (!selecting) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Landscape with the keyboard up leaves about 140 dp: the header steps aside so the composer and messages fit.
+    val compactTyping = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE && imeBottom > 0
+    if (!selecting && !compactTyping) Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Tool(R.drawable.ic_arrowleft, "Back to chats", !s.busy || s.opening, 16, 36, colors.onSurface) { model.navigate(Page.Chats) }
         Spacer(Modifier.width(8.dp))
         fun showContact() { if (chat.group) groupInfo = true else contact = "" }
@@ -709,8 +716,24 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     // Sample the old position before Compose anchors the new rows by key.
     val latest = entries.lastOrNull()?.id
+    // A new message at the bottom: ask for the bottom in the same frame the row is added. Scrolling a frame later
+    // (scrollToItem) resets the list's item animations, which made every bubble fade out and back in after a send.
+    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
+    val stickersOut = pendingStickers.filter { it.chat == chat.id }
+    val head = remember(chat.id) { arrayOfNulls<Any>(2) }
+    val headKey = listOf(displayed.firstOrNull()?.id, stickersOut.size, sendingMedia)
+    if (head[0] != headKey) {
+        val ownNew = (local.firstOrNull()?.id != null && local.firstOrNull()?.id != head[1]) || (sendingMedia && head[0] != null)
+        val atBottom = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            timeline.firstVisibleItemIndex == 0 && timeline.firstVisibleItemScrollOffset == 0
+        }
+        if (head[0] != null && !browsing && !selecting && (atBottom || ownNew)) timeline.requestScrollToItem(0)
+        head[0] = headKey
+        head[1] = local.firstOrNull()?.id
+    }
     LaunchedEffect(local.firstOrNull()?.id, sendingMedia) {
-        if ((local.isNotEmpty() || sendingMedia) && !browsing && !selecting) timeline.scrollToItem(0)
+        // Only when the bottom request above could not apply (for example while a fling was running).
+        if ((local.isNotEmpty() || sendingMedia) && !browsing && !selecting && timeline.firstVisibleItemIndex != 0) timeline.scrollToItem(0)
     }
     val follow = remember(timeline, latest) {
         !timeline.canScrollBackward && !timeline.isScrollInProgress && selection.isEmpty() && !browsing
@@ -726,12 +749,10 @@ internal fun History(s: Screen, model: BlissModel) {
                 timeline.scrollToItem(index)
             }
             model.clearFocus()
-        } else if (follow && latest != null && selection.isEmpty() && !browsing) {
+        } else if (follow && latest != null && selection.isEmpty() && !browsing && timeline.firstVisibleItemIndex != 0) {
             timeline.scrollToItem(0)
         }
     }
-    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
-    val stickersOut = pendingStickers.filter { it.chat == chat.id }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -772,9 +793,10 @@ internal fun History(s: Screen, model: BlissModel) {
                     // What you're sending shows at once, from the phone, like WhatsApp: the picture with a ring.
                     SendingBubble(draft, palette, model)
                 }
-                itemsIndexed(displayed, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
+                itemsIndexed(shownRows, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
                     val sending = local.firstOrNull { it.id == entry.id }
-                    val before = displayed.getOrNull(if (largest) index - 1 else index + 1)
+                    val before = shownRows.getOrNull(if (largest) index - 1 else index + 1)
+                    val album = albums[entry.id]
                     val day = remember(entry.timestamp, today) { messageDay(entry.timestamp) }
                     // reverseLayout reverses sibling placeables too. Keep each date above its first bubble.
                     // A new message fades in; nothing else moves on its own, so the keyboard never makes bubbles drift.
@@ -792,7 +814,9 @@ internal fun History(s: Screen, model: BlissModel) {
                         val quoted = entry.reply?.let { id -> byId[id]?.label ?: "Tap to find original message" }
                         val quotedEntry = entry.reply?.let { byId[it] }
                         val quotedAuthor = quotedEntry?.let { if (it.own) "You" else it.author.ifBlank { chat.name } }
-                        if (sending != null && (sending.draft.file != null || sending.draft.card != null))
+                        if (album != null) AlbumBubble(album, model, chat, thumbnails, autoPhotos && !chat.blocked, palette, !s.busy,
+                            open = { model.fetchMedia(chat.id, it.id) }, select = { if (!it.deleted) selected = setOf(it.id) })
+                        else if (sending != null && (sending.draft.file != null || sending.draft.card != null))
                             SendingBubble(sending.draft, palette, model, queuedId = sending.id.takeIf { sending.queued })
                         else ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
                             entry.readable && draft.file?.once != true && viewer == null, { beginReply(entry) }) {
