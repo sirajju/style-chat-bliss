@@ -1054,7 +1054,8 @@ internal fun History(s: Screen, model: BlissModel) {
                             }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
                                 .onFocusChanged { composerFocused = it.isFocused }
                                 .padding(start = 16.dp, end = if (plain) 72.dp else 16.dp, top = 10.dp, bottom = 10.dp),
-                                enabled = composing && draft.file?.once != true, maxLines = 7,
+                                // Typing only changes the draft on the phone: never wait for the server (a new chat, a refresh).
+                                enabled = draft.file?.once != true, maxLines = 7,
                                 textStyle = chatStyle(webType.bodyLarge).copy(color = colors.onSurface),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
                                 decorationBox = { field ->
@@ -1079,7 +1080,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                     composer.requestFocus()
                                     keyboard?.show()
                                 }, contentAlignment = Alignment.Center) { Text("⌨", fontSize = 18.sp, color = colors.onSurface) }
-                                else Tool(R.drawable.ic_smile, "Emoji", composing, 16, 28, colors.onSurface) {
+                                else Tool(R.drawable.ic_smile, "Emoji", true, 16, 28, colors.onSurface) {
                                     expressionTab = 0
                                     keyboard?.hide()
                                     expressions = true
@@ -1095,7 +1096,7 @@ internal fun History(s: Screen, model: BlissModel) {
                             contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                         }
-                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = !s.busy && (ready || chat.self) && !invalid &&
+                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || (s.busy && sec == null)) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 16, color = Color.White,
                             modifier = Modifier.padding(bottom = 2.dp).popIn().background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {

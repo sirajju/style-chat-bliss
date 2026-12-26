@@ -1838,8 +1838,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun editDraft(text: String, reply: String?) {
+        // Never blocked by a running request: what's typed must never be dropped.
         val chat = state.value.selected ?: return
-        if (state.value.busy) return
         retry.update { it?.takeIf { request -> request.draft == null } }
         drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(text = text, reply = reply)) }
     }
@@ -2234,11 +2234,26 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { runCatching { rememberRows(service.sessionTag(), chat, rows, !state.value.older) } }
     }
 
+    private val sendWaiting = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun send() {
         val screen = state.value
         val chat = screen.selected ?: return
         val draft = drafts.value[chat.id] ?: return
-        if (screen.busy || chat.blocked) return
+        if (chat.blocked) return
+        // Tapped while the chat is still opening or refreshing: send as soon as that finishes, not never.
+        if (screen.busy) {
+            if (sendWaiting.compareAndSet(false, true)) viewModelScope.launch {
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(30_000) { state.first { !it.busy } }
+                } finally { sendWaiting.set(false) }
+                val now = state.value
+                // A security code to review first: leave the message in the box; the next tap shows the review.
+                val review = !chat.self && !workingOffline() && now.security?.let { it.linked && !it.approved } == true
+                if (now.selected?.id == chat.id && !now.busy && !review) send()
+            }
+            return
+        }
         // No connection, or earlier messages to this chat still waiting: it joins the outbox, in order.
         if (workingOffline() || offlineOps.value.any { it.chat == chat.id && it.message && it.failure == null }) {
             queueDraft(chat, draft)

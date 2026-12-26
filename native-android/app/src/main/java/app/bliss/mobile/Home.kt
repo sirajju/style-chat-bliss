@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -167,11 +168,14 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
         if (tab == "chats" && s.account != null) DeliveryBar(s, model)
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            // Tabs cross-fade instead of snapping.
-            androidx.compose.animation.Crossfade(tab, animationSpec = androidx.compose.animation.core.tween(150), label = "tab") { shownTab ->
-            if (shownTab == "calls") CallsScreen(s, model, inline = true)
-            else if (shownTab == "updates") UpdatesScreen(s, model, inline = true)
-            else LazyColumn(Modifier.fillMaxSize(), state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
+            // Chats stays built (laid out, not placed) under Updates and Calls, so coming back shows it at once:
+            // no rebuild and no fade. WhatsApp switches tabs instantly too.
+            val onChats = tab == "chats"
+
+            LazyColumn(Modifier.fillMaxSize().layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { if (onChats) placeable.place(0, 0) }
+            }, state = chatScroll, contentPadding = PaddingValues(8.dp,8.dp,8.dp,96.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Keep a way back in: shown while a recovery code or key is missing, unless put off for a week.
                 if (s.account != null && !searching && view.isEmpty()) item(key = "recovery-reminder", contentType = "reminder") { RecoveryReminderCard(s, model) }
@@ -249,7 +253,8 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                     }
                 }
             }
-            }
+            if (tab == "calls") CallsScreen(s, model, inline = true)
+            else if (tab == "updates") UpdatesScreen(s, model, inline = true)
             if (enabled && tab == "chats") FloatingActionButton({ section = "New" }, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp),
                 shape = RoundedCornerShape(16.dp), containerColor = Color(0xff00a884)) {
                 Glyph(R.drawable.ic_messagesquareplus, "New chat", 24, Color.White)
