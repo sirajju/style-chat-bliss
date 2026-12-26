@@ -1217,6 +1217,28 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var warmPreferences: Preferences? = null
     /** The last status list read this session, so Updates opens without a loader. */
     @Volatile internal var statusRows: List<StatusRow>? = null
+        set(value) {
+            field = value
+            // Keep the list on the phone too, so Updates opens without a connection.
+            val service = api
+            if (value != null && service != null) viewModelScope.launch(Dispatchers.IO) {
+                runCatching { offline.put(service.sessionTag(), "statuses", value.map(SavedStatus::of).toTypedArray()) }
+            }
+        }
+
+    private data class SavedStatus(val author: String, val name: String, val chat: String, val created: Long,
+                                   val own: Boolean, val envelope: String, val mediaId: String?, val id: String?) {
+        fun row() = StatusRow(author, name, chat, created, own, org.json.JSONObject(envelope), mediaId, id)
+        companion object {
+            fun of(r: StatusRow) = SavedStatus(r.author, r.name, r.chat, r.created, r.own, r.envelope.toString(), r.mediaId, r.id)
+        }
+    }
+
+    private fun savedStatuses(tag: String): List<StatusRow>? {
+        val now = System.currentTimeMillis() / 1000
+        return runCatching { offline.get(tag, "statuses", Array<SavedStatus>::class.java) }.getOrNull()
+            ?.mapNotNull { runCatching { it.row() }.getOrNull() }?.filter { it.active(now) }
+    }
 
     /**
      * Opens Settings from the saved copy straight away and refreshes it quietly.
@@ -1281,6 +1303,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (preloaded == tag) return
         preloaded = tag
         viewModelScope.launch(Dispatchers.IO) {
+            if (statusRows == null) savedStatuses(tag)?.let { rows -> if (api === service && statusRows == null) statusRows = rows }
             delay(1200)
             repeat(20) { if (state.value.busy || sendingMedia.value) delay(500) }
             if (api !== service || state.value.account == null || deliveryOffline.value) { preloaded = null; return@launch }
