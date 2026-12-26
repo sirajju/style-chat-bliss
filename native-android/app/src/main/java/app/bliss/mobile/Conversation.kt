@@ -924,7 +924,11 @@ internal fun History(s: Screen, model: BlissModel) {
             chat.official -> Text("Only Bliss can send messages.", Modifier.fillMaxWidth().padding(16.dp),
                 textAlign = TextAlign.Center, style = webType.bodySmall, color = subtle)
             // While the chat opens the real composer shows at once; only sending waits for the encryption check.
-            sec == null && !s.opening -> Text("Offline · reconnect to verify encryption.", Modifier.padding(16.dp))
+            sec == null && !s.opening -> Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = subtle, strokeWidth = 2.dp)
+                Text("Waiting for network…", Modifier.padding(start = 8.dp), color = subtle, style = webType.bodySmall)
+            }
             !ready && !s.opening -> Surface(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(14.dp), color = webCard,
                 border = BorderStroke(1.dp, edge)) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,

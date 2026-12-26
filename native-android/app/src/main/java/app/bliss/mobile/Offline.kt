@@ -132,7 +132,8 @@ internal class OfflineCache(private val context: Context, space: String = "") {
         prefs.edit().putString("tag", tag).remove("disabled").apply()
     }
     @Synchronized fun prepare(tag: String) {
-        if (!enabled(tag) && !prefs.getBoolean("disabled", false)) enable(tag)
+        // Always on, like WhatsApp: chats, media and settings stay on this phone (encrypted) so Bliss works offline.
+        if (!enabled(tag)) enable(tag)
     }
     @Synchronized fun home(tag: String, value: LocalHome) {
         if (!enabled(tag)) return
@@ -154,6 +155,9 @@ internal class OfflineCache(private val context: Context, space: String = "") {
     }
     @Synchronized fun put(tag: String, name: String, value: Any) {
         if (enabled(tag)) db(tag).put(name, value)
+    }
+    @Synchronized fun remove(tag: String, name: String) {
+        if (enabled(tag)) db(tag).drop(name)
     }
     @Synchronized fun <T> get(tag: String, name: String, type: Class<T>): T? =
         if (enabled(tag)) db(tag).get(name, type) else null
@@ -199,6 +203,10 @@ internal class OfflineCache(private val context: Context, space: String = "") {
         val key = mediaCacheKey(tag, chat, row.id, media)
         return files.resolve(key).takeIf { key == db(tag).media(chat, row.id) }
     }
+
+    /** Whether this message's file is already saved on the phone (no need to download it again). */
+    @Synchronized fun saved(tag: String, chat: String, row: Entry): Boolean =
+        location(tag, chat, row)?.let { it.length() == row.media?.cipherSize?.toLong() } == true
 
     @Synchronized fun encrypted(tag: String, chat: String, row: Entry): ByteArray? {
         val file = location(tag, chat, row) ?: return null
@@ -288,7 +296,7 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     HorizontalDivider(color = edge)
     if (s.account == null) TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out and erase copies") }
     if (chat == null) {
-        if (s.cached.isEmpty()) Text("Enable offline history in Settings → Privacy, then open a chat to save recent messages and downloads.", Modifier.padding(16.dp))
+        if (s.cached.isEmpty()) Text("Nothing saved on this phone yet. Chats are saved as soon as Bliss connects.", Modifier.padding(16.dp))
         if (s.cached.isNotEmpty() && results.isEmpty()) Text("No saved matches.", Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxSize().background(sidebar), contentPadding = PaddingValues(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {

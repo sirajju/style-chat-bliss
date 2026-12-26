@@ -174,13 +174,19 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             UpdateBar()
                             TransferBar(screen, model)
-                            if (screen.page == Page.Chats) DownloadProgress(model)
                             androidx.compose.animation.AnimatedContent(screen, Modifier.weight(1f).fillMaxWidth(),
                                 transitionSpec = { pageTransition(pageDepth(initialState.page), pageDepth(targetState.page)) },
                                 contentKey = ::pageKey, label = "page") { s ->
                                 // An opaque page, so the one sliding out doesn't show through.
                                 Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                    if (s.starting) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BlissMark(72) }
+                                    if (s.starting) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        BlissMark(72)
+                                        // Taking a while (no network yet): a quiet spinner, it keeps trying by itself.
+                                        var slow by remember { mutableStateOf(false) }
+                                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_500); slow = true }
+                                        if (slow) CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp).size(22.dp),
+                                            color = Color(0xff00a884), strokeWidth = 2.dp)
+                                    }
                                     else when (s.page) {
                                         Page.Chats, Page.Calls, Page.Updates ->
                                             holder.SaveableStateProvider("list-" + s.account?.id.orEmpty()) { ChatList(s, model) }
