@@ -74,8 +74,9 @@ class BlissApiTest {
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
         api.health()
         assertFalse(Reach.down)
-        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START))
-        runCatching { api.health() }
+        // The server itself is gone: connection refused.
+        server.shutdown()
+        assertTrue(runCatching { api.health() }.isFailure)
         assertTrue(Reach.down)
         Reach.answered()
     }
