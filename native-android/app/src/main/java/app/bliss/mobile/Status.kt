@@ -76,7 +76,17 @@ internal class StatusDraft(val mime: String, val bytes: ByteArray) {
 
 internal class StatusClient(val api: BlissApi, private val owner: String,
                             private val linked: () -> Identity?, private val approval: (String) -> String?,
-                            private val recovery: ReaderKey?) {
+                            private val recovery: ReaderKey?,
+                            /** This phone's saved copy of status files (still encrypted): read, or save when given bytes. */
+                            val saved: (String, ByteArray?) -> ByteArray? = { _, _ -> null }) {
+    /** A status photo or video, downloaded once and then opened from the phone. */
+    fun media(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray {
+        saved(id, null)?.let { sealed -> runCatching { return file.open(sealed) } }
+        val sealed = api.statusCipher(id, file, report)
+        val plain = file.open(sealed)
+        runCatching { saved(id, sealed) }
+        return plain
+    }
     fun open(row: StatusRow, chat: Chat): StatusContent =
         api.directory(owner, chat).openStatus(row, linked(), recovery)
 

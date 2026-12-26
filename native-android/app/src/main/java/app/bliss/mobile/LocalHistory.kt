@@ -65,6 +65,10 @@ internal class LocalHistory(context: Context, private val tag: String, space: St
         db.execSQL("INSERT OR REPLACE INTO records VALUES (?,?)", arrayOf(k, records.seal("record:$k", bytes)))
     }
 
+    fun drop(name: String) {
+        db.execSQL("DELETE FROM records WHERE k=?", arrayOf(index(name)))
+    }
+
     fun <T> get(name: String, type: Class<T>): T? {
         val k = index(name)
         return db.rawQuery("SELECT body FROM records WHERE k=?", arrayOf(k)).use {
