@@ -93,6 +93,10 @@ internal object Reach {
         private set
     fun answered() { down = false }
     fun failed() { down = true }
+    /** Only "can't reach it at all" counts; a slow answer is not the server being down. */
+    fun unreachable(e: IOException) = e is java.net.ConnectException || e is java.net.UnknownHostException ||
+        e is java.net.NoRouteToHostException || e is java.net.PortUnreachableException ||
+        (e is java.net.SocketTimeoutException && e.message.orEmpty().contains("connect", ignoreCase = true))
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -106,7 +110,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             // Remember whether the server answers, so the app works from the phone while it doesn't.
             // A proxy in front (e.g. a tunnel) answers 502/504/52x while Bliss itself is down.
             try { chain.proceed(chain.request()).also { if (it.code == 502 || it.code == 504 || it.code in 520..530) Reach.failed() else Reach.answered() } }
-            catch (e: IOException) { if (!chain.call().isCanceled()) Reach.failed(); throw e }
+            catch (e: IOException) { if (!chain.call().isCanceled() && Reach.unreachable(e)) Reach.failed(); throw e }
         }
         .callTimeout(25, TimeUnit.SECONDS).build()
 
