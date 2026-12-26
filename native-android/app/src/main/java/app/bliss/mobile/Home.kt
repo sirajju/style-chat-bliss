@@ -111,10 +111,43 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     if (quick) QuickSwitch(s, model) { quick = false }
     Column(Modifier.fillMaxSize().background(sidebar)) {
         // WhatsApp's chat list: the app name with a menu, a rounded search bar and filter chips.
+        // Landscape: search and filters sit in the title row, so the list keeps the height.
+        val wide = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val searchBar: @Composable (Modifier) -> Unit = { m ->
+            Row(m.padding(horizontal = 16.dp, vertical = 6.dp).height(46.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(23.dp)).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Glyph(R.drawable.ic_search, size = 18, color = subtle)
+                androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(start = 12.dp),
+                    singleLine = true, textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(teal), decorationBox = { field ->
+                        if (query.isEmpty()) Text("Search", style = webType.bodyLarge, color = subtle)
+                        field()
+                    })
+                if (query.isNotEmpty()) Tool(R.drawable.ic_x, "Clear search", true, 16, 32, subtle) { query = "" }
+            }
+        }
+        val filters: @Composable (Modifier) -> Unit = { m ->
+            if (!searching) Row(m.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val unreadCount = s.chats.count { !it.archived && (it.unread > 0 || it.marked) }
+                listOf("" to "All", "Unread" to (if (unreadCount > 0) "Unread $unreadCount" else "Unread"), "Groups" to "Groups").forEach { (id, label) ->
+                    val on = view == id
+                    Text(label, Modifier.clip(RoundedCornerShape(18.dp))
+                        .background(if (on) teal.copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { view = id }.padding(horizontal = 14.dp, vertical = 7.dp),
+                        style = webType.labelLarge, color = if (on) teal else subtle)
+                }
+            }
+        }
         val tab = when (s.page) { Page.Updates -> "updates"; Page.Calls -> "calls"; else -> "chats" }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(when (tab) { "updates" -> "Updates"; "calls" -> "Calls"; else -> "Bliss" }, Modifier.weight(1f),
+            Text(when (tab) { "updates" -> "Updates"; "calls" -> "Calls"; else -> "Bliss" }, if (wide && tab == "chats") Modifier else Modifier.weight(1f),
                 style = webText(24, 32, FontWeight.Bold), color = if (tab == "chats") teal else MaterialTheme.colorScheme.onSurface)
+            if (wide && tab == "chats") {
+                searchBar(Modifier.weight(1f))
+                filters(Modifier)
+            }
             Box {
                 var menu by remember { mutableStateOf(false) }
                 Tool(R.drawable.ic_ellipsisvertical, "More options", !s.busy, 20, 44, MaterialTheme.colorScheme.onSurface) { menu = true }
@@ -128,30 +161,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                 }
             }
         }
-        if (tab == "chats") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(46.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(23.dp)).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Glyph(R.drawable.ic_search, size = 18, color = subtle)
-                androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(start = 12.dp),
-                    singleLine = true, textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(teal), decorationBox = { field ->
-                        if (query.isEmpty()) Text("Search", style = webType.bodyLarge, color = subtle)
-                        field()
-                    })
-                if (query.isNotEmpty()) Tool(R.drawable.ic_x, "Clear search", true, 16, 32, subtle) { query = "" }
-            }
-            if (!searching) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val unreadCount = s.chats.count { !it.archived && (it.unread > 0 || it.marked) }
-                listOf("" to "All", "Unread" to (if (unreadCount > 0) "Unread $unreadCount" else "Unread"), "Groups" to "Groups").forEach { (id, label) ->
-                    val on = view == id
-                    Text(label, Modifier.clip(RoundedCornerShape(18.dp))
-                        .background(if (on) teal.copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable { view = id }.padding(horizontal = 14.dp, vertical = 7.dp),
-                        style = webType.labelLarge, color = if (on) teal else subtle)
-                }
-            }
+        if (tab == "chats" && !wide) {
+            searchBar(Modifier.fillMaxWidth())
+            filters(Modifier.fillMaxWidth())
         }
         if (tab == "chats" && s.account != null) DeliveryBar(s, model)
         Box(Modifier.fillMaxWidth().weight(1f)) {
