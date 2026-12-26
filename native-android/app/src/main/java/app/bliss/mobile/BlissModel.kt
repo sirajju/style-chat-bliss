@@ -1697,7 +1697,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     return@runRequest previous.copy(notice = "Conversation unavailable.")
                 }
                 if (e is ApiFailure && e.status == 401) throw e
-                // Anything else (no network, server down, a proxy error): keep showing what's on the phone.
+                // A real answer from a reachable server (encryption review, a refused request) still shows as before.
+                if (e is MessagingError || e is SSLException || (e is ApiFailure && !Reach.down)) throw e
+                // No network, server down, a proxy error: keep showing what's on the phone.
                 // Offline text can only enter the opt-in outbox. Delivery revalidates the device list.
                 val trusted = if (outboxEnabled.value && chat.encrypted && !chat.self && !chat.group && !chat.blocked)
                     runCatching {
