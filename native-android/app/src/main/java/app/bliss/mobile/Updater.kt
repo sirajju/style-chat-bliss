@@ -105,11 +105,7 @@ internal object AppUpdater {
             if (force) state.value = UpdateState.UpToDate
             return
         }
-        // Like WhatsApp: big downloads wait for Wi-Fi unless the person asks.
-        if (!force && !mobileData && metered(context) && ready(context, release) == null) {
-            state.value = UpdateState.Available(release.version, ((release.size + 999_999) / 1_000_000).toInt())
-            return
-        }
+        // Updates download by themselves on any connection (resumable), then install when Bliss is open.
         val apk = downloadWithRetries(context, release, origin) ?: return
         if (foreground) install(context, apk, release.version)
         else state.value = UpdateState.Idle // installs the next time Bliss is on screen
@@ -120,10 +116,6 @@ internal object AppUpdater {
             check(it.isSuccessful)
             releaseFrom(JSONObject(it.body!!.string()), origin)
         }
-
-    private fun metered(context: Context) = runCatching {
-        context.getSystemService(android.net.ConnectivityManager::class.java)!!.isActiveNetworkMetered
-    }.getOrDefault(true)
 
     /** A complete, verified download waiting to be installed (for [release], or any newer than this app). */
     private fun ready(context: Context, release: AppRelease? = null): File? {

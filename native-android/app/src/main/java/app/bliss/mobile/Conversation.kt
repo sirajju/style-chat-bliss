@@ -385,7 +385,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     Text(chat.name, Modifier.weight(1f, fill = false), maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = webText(16,24,FontWeight.Bold).webLine())
                     if (chat.self) SelfBadge()
-                    else if (ready && chat.encrypted) Tool(R.drawable.ic_shieldcheck, "Encryption and devices", !s.busy, 16, 24, emerald) { review = true }
+                    else if (ready && chat.encrypted && !sec.offline) Tool(R.drawable.ic_shieldcheck, "Encryption and devices", !s.busy, 16, 24, emerald) { review = true }
                 }
                 // The line under the name cross-fades between online, typing and recording.
                 androidx.compose.animation.Crossfade(when {
@@ -792,7 +792,9 @@ internal fun History(s: Screen, model: BlissModel) {
                         val quoted = entry.reply?.let { id -> byId[id]?.label ?: "Tap to find original message" }
                         val quotedEntry = entry.reply?.let { byId[it] }
                         val quotedAuthor = quotedEntry?.let { if (it.own) "You" else it.author.ifBlank { chat.name } }
-                        ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
+                        if (sending != null && (sending.draft.file != null || sending.draft.card != null))
+                            SendingBubble(sending.draft, palette, model, queuedId = sending.id.takeIf { sending.queued })
+                        else ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
                             entry.readable && draft.file?.once != true && viewer == null, { beginReply(entry) }) {
                             val fx = entry.fx?.effect
                             // Like the web: an effect plays once, the first time it's seen on this phone.
@@ -1544,12 +1546,18 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
 
 /** The bubble for a file, voice note or card on its way: its own preview with a round progress ring and an X. */
 @Composable
-private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, model: BlissModel) {
+private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, model: BlissModel,
+                          /** A message waiting in the offline outbox (clock; X removes it). */ queuedId: String? = null) {
     val transfer by model.transfer.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val file = draft.file
-    val percent = transfer.second.takeIf { transfer.first.isNotBlank() }
-    val preview by produceState<android.graphics.Bitmap?>(null, file) {
+    val percent = transfer.second.takeIf { transfer.first.isNotBlank() && queuedId == null }
+    val preview by produceState<android.graphics.Bitmap?>(null, file, queuedId) {
+        if (queuedId != null) {
+            val op = model.offlineOps.value.firstOrNull { it.id == queuedId } ?: return@produceState
+            value = model.queuedPreview(op)
+            return@produceState
+        }
         if (file == null || file.once || !(file.visual)) return@produceState
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
@@ -1567,8 +1575,16 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
         }
     }
     @Composable fun Ring(tint: Color, size: Int = 44) {
-        Box(Modifier.size(size.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).clickable(onClickLabel = "Stop sending", onClick = model::stopSending),
+        Box(Modifier.size(size.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
+            .clickable(onClickLabel = if (queuedId != null) "Remove from outbox" else "Stop sending") {
+                if (queuedId != null) model.cancelOp(queuedId) else model.stopSending()
+            },
             contentAlignment = Alignment.Center) {
+            if (queuedId != null) {
+                // Waiting for a connection: no spinner (nothing is happening yet), just a way to remove it.
+                Glyph(R.drawable.ic_x, "Remove from outbox", 14, tint)
+                return@Box
+            }
             if (percent != null && percent in 1..99) CircularProgressIndicator({ percent / 100f }, Modifier.size((size - 8).dp), color = tint, strokeWidth = 2.5.dp, trackColor = tint.copy(alpha = .25f))
             else CircularProgressIndicator(Modifier.size((size - 8).dp), color = tint, strokeWidth = 2.5.dp)
             Glyph(R.drawable.ic_x, "Stop sending", 14, tint)
