@@ -489,7 +489,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     val accepted = tryRequest({ done.complete(Unit) }) {
                         try { sendLibrary(chat, next) }
                         catch (e: java.io.IOException) {
-                            if (e is ApiFailure || e is SSLException || stopBatch) throw e
+                            if ((e is ApiFailure && !Reach.down) || e is SSLException || stopBatch) throw e
                             again = true // connection dropped: keep it queued and try again
                             Reach.failed()
                             state.value
@@ -700,7 +700,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val saved = if (restoring) runCatching { offline.get(tag, "home", LocalHome::class.java) }.getOrNull() else null
             return if (saved == null) try { signedIn(service) } catch (e: java.io.IOException) {
                 // No network yet and nothing saved to show: keep the logo and try again, instead of getting stuck.
-                if (!restoring || e is ApiFailure || e is SSLException) throw e
+                if (!restoring || (e is ApiFailure && !Reach.down) || e is SSLException) throw e
                 retryStart(origin.toString())
                 Screen(server = origin.toString(), starting = true)
             } else {
@@ -799,7 +799,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             rebindAlerts(service)
             return Screen(Page.Chats, service.origin.toString(), user, chats = chats, cacheEnabled = offline.enabled(tag))
         } catch (e: java.io.IOException) {
-            if (e is ApiFailure || e is SSLException || !service.hasSession()) throw e
+            if ((e is ApiFailure && !Reach.down) || e is SSLException || !service.hasSession()) throw e
             val copies = offline.read(service.sessionTag())
             if (copies.isEmpty()) throw e
             return Screen(Page.Offline, service.origin.toString(), cached = copies)
@@ -913,8 +913,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal fun loadSecurity() {
         val service = api ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            val tag = runCatching { service.sessionTag() }.getOrNull() ?: return@launch
+            // The saved copy shows at once (and offline); the server's answer replaces it.
+            if (accountSecurity.value == null) runCatching { offline.get(tag, "security", AccountSecurity::class.java) }.getOrNull()
+                ?.let { if (api === service && accountSecurity.value == null) accountSecurity.value = it }
             val read = runCatching { service.security() }.getOrNull() ?: return@launch
             if (api === service) accountSecurity.value = read
+            runCatching { offline.put(tag, "security", read) }
         }
     }
 
@@ -1912,7 +1917,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                 service.directory(account.id, chat)
                             } catch (e: java.io.IOException) {
                                 // Only queue before the first POST, with the verified directory for this chat.
-                                if (e is ApiFailure || e is SSLException || cachedDirectory == null || !chat.encrypted ||
+                                if ((e is ApiFailure && !Reach.down) || e is SSLException || cachedDirectory == null || !chat.encrypted ||
                                     chat.group || chat.self || !outboxEnabled.value) throw e
                                 val envelope = cachedDirectory.encrypt(me, approved, draft.text.trim(), fx = draft.fx)
                                 if (envelope.toString().toByteArray().size > 65000) throw MessagingError("Message too large.")
@@ -2095,7 +2100,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         return try {
             request().also { runCatching { offline.put(tag, name, it) } }
         } catch (e: java.io.IOException) {
-            if (e is ApiFailure || e is SSLException || local == null) throw e
+            if ((e is ApiFailure && !Reach.down) || e is SSLException || local == null) throw e
             local
         }
     }
