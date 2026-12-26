@@ -1822,7 +1822,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** After the security code is reviewed, messages that waited on it go out by themselves. */
     private fun retryFailed(chat: String) {
-        if (offlineOps.value.none { it.chat == chat && it.failure != null }) return
+        val held = heldChats.remove(chat)
+        if (!held && offlineOps.value.none { it.chat == chat && it.failure != null }) return
         offlineOps.update { list -> list.map { if (it.chat == chat && it.failure != null) it.copy(failure = null) else it } }
         persistOps()
         viewModelScope.launch { delay(300); replayOps(force = true) }
@@ -1863,9 +1864,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private val pendingTexts = MutableStateFlow<List<LocalText>>(emptyList())
     internal val offlineOps = MutableStateFlow<List<OfflineOp>>(emptyList())
+    /** Chats whose security code changed since the messages were written: they wait for a review. */
+    private val heldChats: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     /** Messages on their way: being sent now, or waiting in the offline outbox (with a clock). */
     internal val localTexts = kotlinx.coroutines.flow.combine(pendingTexts, offlineOps) { sending, queued ->
-        sending + queued.filter { it.message }.map { op ->
+        // One bubble per message: a send handed to the outbox is in both lists for an instant, never in neither.
+        val ids = sending.mapTo(HashSet()) { it.id }
+        sending + queued.filter { it.message && it.id !in ids }.map { op ->
             LocalText(op.id, op.chat, Draft(text = op.text.orEmpty(), reply = op.reply, fx = op.fx,
                 file = op.file?.document(null), card = op.card?.let { MessageCard.parseOrNull(org.json.JSONObject(it)) }),
                 op.time, failure = op.failure, queued = true)
@@ -2004,6 +2009,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private fun restoreOps(tag: String) {
         offlineOps.value = runCatching { offline.get(tag, "ops", Array<OfflineOp>::class.java)?.toList() }.getOrNull().orEmpty()
+            // 1.0.13 marked messages behind a changed security code as failed; now they simply wait for the review.
+            .map { if (it.failure?.startsWith("Security code changed") == true) it.copy(failure = null) else it }
     }
 
     private fun persistOps() {
@@ -2029,7 +2036,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** X on a queued message, or Dismiss on a failed one. */
     internal fun cancelOp(id: String) {
         val op = offlineOps.value.firstOrNull { it.id == id } ?: return
-        if (opsJob?.isActive == true && offlineOps.value.firstOrNull { it.failure == null }?.id == id && !deliveryOffline.value) {
+        if (opsJob?.isActive == true && offlineOps.value.firstOrNull { it.sendable }?.id == id && !deliveryOffline.value) {
             stopBatch = true // it is going out right now: stop the upload, the worker then drops it
             transfers.active.value?.cancel()
             return
@@ -2097,14 +2104,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** Sends what waits in the outbox, oldest first. Stops quietly when the connection drops again. */
     @Volatile private var opsRetryAt = 0L
+    private class SecurityHold : Exception()
+    private val OfflineOp.sendable get() = failure == null && !(chat in heldChats && (message || kind == "edit"))
     internal fun replayOps(force: Boolean = false) {
         if (opsJob?.isActive == true) return
         if (!force && android.os.SystemClock.elapsedRealtime() < opsRetryAt) return
         val service = api ?: return
-        if (offlineOps.value.none { it.failure == null }) return
+        if (force) heldChats.clear()
+        if (offlineOps.value.none { it.sendable }) return
         opsJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive && api === service && !deliveryOffline.value) {
-                val op = offlineOps.value.firstOrNull { it.failure == null } ?: break
+                val op = offlineOps.value.firstOrNull { it.sendable } ?: break
                 state.first { !it.busy }
                 val failure: String? = try {
                     access.withLock { runOp(service, op) }
@@ -2113,6 +2123,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 } catch (e: TransferStopped) {
                     finishOp(op); continue
+                } catch (e: SecurityHold) {
+                    // The chat's security code changed: its messages keep their clock until it's reviewed, then go by themselves.
+                    heldChats += op.chat; continue
                 } catch (e: ApiFailure) {
                     if (e.status == 401) { state.value = expired(state.value); return@launch }
                     if (Reach.down || e.status >= 500 || e.status == 429) { // server trouble: try again in a while
@@ -2165,10 +2178,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 lastSentId = null
                 stopBatch = false
                 try {
-                    if (sendOne(chat, draft) != null) throw MessagingError("Security code changed. Review it and this sends by itself.")
+                    if (sendOne(chat, draft, bubbleKey = op.id.takeIf { op.kind == "file" }) != null) throw SecurityHold()
                 } finally { bytes?.fill(0) }
                 val id = lastSentId
-                if (op.kind == "text" && id != null) acknowledgeQueued(service, chat, op, id)
+                if (op.kind != "file" && id != null) acknowledgeQueued(service, chat, op, id)
             }
             "star" -> service.star(chat, checkNotNull(op.target), op.flag)
             "react" -> service.react(chat, checkNotNull(op.target), op.value.orEmpty())
@@ -2178,6 +2191,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             "edit" -> {
                 trustFirstUse(service, chat, me)
                 val directory = service.directory(owner(), chat)
+                if (directory.security(me, keys.approved(chat.id)).let { it.warning != null || !it.approved }) throw SecurityHold()
                 service.edit(chat, checkNotNull(op.target), directory.encrypt(me, keys.approved(chat.id), op.text.orEmpty()))
             }
             "forward" -> {
@@ -2198,7 +2212,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** A queued text went out: its bubble becomes the sent message in place, like a normal send. */
     private fun acknowledgeQueued(service: BlissApi, chat: Chat, op: OfflineOp, id: String) {
-        val item = LocalText(op.id, chat.id, Draft(text = op.text.orEmpty(), reply = op.reply, fx = op.fx), op.time)
+        val item = LocalText(op.id, chat.id, Draft(text = op.text.orEmpty(), reply = op.reply, fx = op.fx,
+            card = op.card?.let { MessageCard.parseOrNull(org.json.JSONObject(it)) }), op.time)
         state.update { current ->
             val chats = current.chats.map { if (it.id == chat.id) it.copy(timestamp = op.time, preview = "Encrypted message") else it }
             if (current.selected?.id != chat.id) current.copy(chats = chats)
@@ -2239,7 +2254,6 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (!security.approved || security.warning != null || !security.linked ||
             draft.text.isBlank() || draft.text.trim().toByteArray().size > 16000 || '\u0000' in draft.text) return
         val item = LocalText(java.util.UUID.randomUUID().toString(), chat.id, draft, System.currentTimeMillis() / 1000)
-        val cachedDirectory = recentDirectory?.takeIf { it.owner == account.id && it.chat.id == chat.id }
         pendingTexts.update { it + item }
         drafts.update { it - chat.id }
         state.update { it.copy(notice = null) }
@@ -2260,15 +2274,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                 if (queued || deliveryOffline.value) throw java.io.IOException()
                                 service.directory(account.id, chat)
                             } catch (e: java.io.IOException) {
-                                // Only queue before the first POST, with the verified directory for this chat.
-                                if ((e is ApiFailure && !Reach.down) || e is SSLException || cachedDirectory == null || !chat.encrypted ||
-                                    chat.group || !outboxEnabled.value) throw e
-                                val envelope = cachedDirectory.encrypt(me, approved, draft.text.trim(), fx = draft.fx)
-                                if (envelope.toString().toByteArray().size > 65000) throw MessagingError("Message too large.")
-                                val pending = PendingText(item.id, chat.id, approved, envelope, draft.reply)
-                                queue.restore(service.sessionTag())
-                                queue.replace(pending, pending)
-                                pendingTexts.update { list -> list.map { if (it == item) item.copy(queued = true) else it } }
+                                // No answer before the first POST: the message joins the outbox, where it is sent in place later.
+                                if ((e is ApiFailure && !Reach.down) || e is SSLException) throw e
+                                enqueue(OfflineOp(item.id, "text", chat.id, item.time, text = draft.text.trim(), reply = draft.reply, fx = draft.fx))
+                                pendingTexts.update { it - item }
                                 return@withContext
                             }
                             if (chat.group) directory.checkMembers(screen.members)
@@ -2304,8 +2313,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                             }
                             // The connection dropped before the message reached the server: keep it in the outbox.
                             if (!submitted && e is java.io.IOException && e !is SSLException && (e !is ApiFailure || Reach.down)) {
-                                pendingTexts.update { it - item }
+                                // Into the outbox first, then out of the sending list: the bubble never blinks.
                                 enqueue(OfflineOp(item.id, "text", chat.id, item.time, text = draft.text.trim(), reply = draft.reply, fx = draft.fx))
+                                pendingTexts.update { it - item }
                                 return@withContext
                             }
                             val reason = when {
@@ -2350,7 +2360,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun sendOne(chat: Chat, draft: Draft): Screen? {
+    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null): Screen? {
         val text = draft.text.trim()
         val file = draft.file
         if (file?.once == true && (chat.group || text.isNotEmpty() || chat.self || !file.visual))
@@ -2427,7 +2437,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 if (row.cacheable) offline.update(tag, chat, listOf(row), before = (serverId.toLong() + 1).toString(), complete = false)
                 offline.save(tag, chat.id, row, bytes)
             } }
-            state.update { if (it.selected?.id == chat.id) it.copy(entries = it.entries + row) else it }
+            state.update {
+                if (it.selected?.id != chat.id) it
+                else it.copy(entries = it.entries + row, bubbleKeys = if (bubbleKey == null) it.bubbleKeys else it.bubbleKeys + (serverId to bubbleKey))
+            }
         }
         return null
     }
@@ -2707,6 +2720,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         pendingAlert.value = null
         pendingTexts.value = emptyList()
         offlineOps.value = emptyList()
+        heldChats.clear()
         queuedPreviews.evictAll()
         recentRows.evictAll()
         recentThumbnails.evictAll()

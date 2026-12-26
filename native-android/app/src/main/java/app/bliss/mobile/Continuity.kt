@@ -10,7 +10,7 @@ internal data class LocalText(val id: String, val chat: String, val draft: Draft
             serverId != null -> "sent"
             failure != null -> "failed"
             else -> "sending"
-        }, reply = draft.reply, encrypted = true, fx = draft.fx)
+        }, reply = draft.reply, encrypted = true, fx = draft.fx, card = draft.card)
 }
 
 internal fun List<Entry>.acknowledge(item: LocalText, serverId: String, timer: Long = 0): List<Entry> =

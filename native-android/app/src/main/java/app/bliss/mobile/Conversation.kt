@@ -910,7 +910,7 @@ internal fun History(s: Screen, model: BlissModel) {
             activity.edited(false)
             picking = false
             selected = emptySet()
-            if (needsApproval) confirmDevices = true else model.send()
+            if (needsApproval && !model.deliveryOffline.value) confirmDevices = true else model.send()
         }
         if (ready && !sendingMedia) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
         val byteLimit = if (draft.file == null && draft.card == null) 16000 else 2048
@@ -1080,7 +1080,7 @@ internal fun History(s: Screen, model: BlissModel) {
                             picking = false
                             selected = emptySet()
                             if (editing != null) finishEdit(true, draft.text)
-                            else if (needsApproval) confirmDevices = true else model.send()
+                            else if (needsApproval && !model.deliveryOffline.value) confirmDevices = true else model.send()
                         }
                     }
                 }
@@ -1600,7 +1600,8 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                         Box(Modifier.align(Alignment.Center)) { Ring(Color.White) }
                     }
                     file != null && file.visual && !file.once -> Box(Modifier.width(220.dp).aspectRatio(
-                        if (image != null && image.height > 0) (image.width.toFloat() / image.height).coerceIn(.6f, 1.8f) else 1.2f)
+                        // The same frame as the sent bubble, so nothing resizes when it goes out.
+                        if (file.kind == "gif" && image != null && image.height > 0) (image.width.toFloat() / image.height).coerceIn(.6f, 1.8f) else 1.2f)
                         .clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .08f)), contentAlignment = Alignment.Center) {
                         if (image != null) androidx.compose.foundation.Image(image.asImageBitmap(), file.name, Modifier.fillMaxSize(),
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop)
