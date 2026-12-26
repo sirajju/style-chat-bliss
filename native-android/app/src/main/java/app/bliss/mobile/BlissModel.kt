@@ -1816,7 +1816,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val latest = directory.security(keys.linked(), fingerprint)
         if (!latest.approved || latest.warning != null) throw MessagingError("Device list changed. Refresh and review again.")
         keys.approve(chat.id, fingerprint)
+        retryFailed(chat.id)
         state.value.copy(security = latest)
+    }
+
+    /** After the security code is reviewed, messages that waited on it go out by themselves. */
+    private fun retryFailed(chat: String) {
+        if (offlineOps.value.none { it.chat == chat && it.failure != null }) return
+        offlineOps.update { list -> list.map { if (it.chat == chat && it.failure != null) it.copy(failure = null) else it } }
+        persistOps()
+        viewModelScope.launch { delay(300); replayOps(force = true) }
     }
 
     fun styleDraft(chatId: String, value: MessageFx?) {
@@ -2156,7 +2165,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 lastSentId = null
                 stopBatch = false
                 try {
-                    if (sendOne(chat, draft) != null) throw MessagingError("Security code changed. Open the chat to review, then retry.")
+                    if (sendOne(chat, draft) != null) throw MessagingError("Security code changed. Review it and this sends by itself.")
                 } finally { bytes?.fill(0) }
                 val id = lastSentId
                 if (op.kind == "text" && id != null) acknowledgeQueued(service, chat, op, id)
