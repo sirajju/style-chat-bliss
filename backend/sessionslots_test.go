@@ -100,7 +100,7 @@ func TestSessionSlotsTwoAccountsInOneJar(t *testing.T) {
 	}
 	res, _ = b.do("POST", "/auth/login", "1", `{"email":"b@example.test","password":"bravo-password-2"}`, 200)
 	cookies := res.Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "bliss_session_1" || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].MaxAge != 604800 {
+	if len(cookies) != 1 || cookies[0].Name != "bliss_session_1" || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].MaxAge != int(sessionLifetime/time.Second) {
 		t.Fatalf("slot 1 cookie %+v", cookies)
 	}
 	u, _ := url.Parse(b.srv.URL)
