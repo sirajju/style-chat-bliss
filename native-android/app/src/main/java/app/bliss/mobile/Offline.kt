@@ -115,10 +115,29 @@ internal class OfflineCache(private val context: Context, space: String = "") {
         library = null
         revisions.clear()
     }
+    private val outbox get() = context.noBackupFilesDir.resolve("outbox$space")
+    /** A queued attachment's bytes, encrypted; returns the key to keep in the sealed outbox list. */
+    @Synchronized fun putBlob(tag: String, id: String, plain: ByteArray): String? {
+        if (!enabled(tag)) return null
+        val (key, sealed) = OutboxCipher.seal(plain)
+        outbox.mkdirs()
+        val temp = java.io.File.createTempFile("blob", ".tmp", outbox)
+        temp.writeBytes(sealed)
+        if (!temp.renameTo(outbox.resolve(id))) { temp.delete(); return null }
+        return key
+    }
+    @Synchronized fun blob(tag: String, id: String, key: String): ByteArray? {
+        if (!enabled(tag)) return null
+        val file = outbox.resolve(id).takeIf { it.isFile } ?: return null
+        return runCatching { OutboxCipher.open(key, file.readBytes()) }.getOrNull()
+    }
+    @Synchronized fun dropBlob(id: String) { outbox.resolve(id).delete() }
+
     @Synchronized fun clear() {
         close()
         prefs.edit().remove("tag").apply()
         files.deleteRecursively()
+        outbox.deleteRecursively()
         android.database.sqlite.SQLiteDatabase.deleteDatabase(context.noBackupFilesDir.resolve("library$space.db"))
         SealedFile(context, "library-key$space", "bliss.library.v1$space", "").clear()
         store("").clear()
