@@ -285,6 +285,33 @@ internal fun emojiSticker(symbol: String): ByteArray {
     return ByteArrayOutputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)); it.toByteArray() }
 }
 
+/** Pixels across a photo bubble (220 dp) on this screen. */
+internal val bubblePixels: Int get() = (220 * android.content.res.Resources.getSystem().displayMetrics.density).toInt().coerceIn(320, 900)
+
+/**
+ * A chat photo as its bubble shows it: the centre at 1.2:1, decoded just large enough to fill 220 dp on this
+ * screen. Decoding the whole photo at a fixed small size left tall screenshots blocky once stretched to the bubble.
+ */
+internal fun bubblePhoto(bytes: ByteArray, ratio: Float = 1.2f): Bitmap {
+    val width = bubblePixels
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val w = bounds.outWidth
+    val h = bounds.outHeight
+    require(w > 0 && h > 0)
+    val (cw, ch) = if (w.toFloat() / h > ratio) (h * ratio).toInt() to h else w to (w / ratio).toInt()
+    val region = android.graphics.Rect((w - cw) / 2, (h - ch) / 2, (w - cw) / 2 + cw, (h - ch) / 2 + ch)
+    val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+    while (cw / (opts.inSampleSize * 2) >= width) opts.inSampleSize *= 2
+    val cropped = runCatching {
+        @Suppress("DEPRECATION")
+        val decoder = android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+        try { decoder?.decodeRegion(region, opts) } finally { decoder?.recycle() }
+    }.getOrNull() ?: return scaledPhoto(bytes, maxOf(width, (width * maxOf(w, h).toFloat() / minOf(w, h)).toInt()))
+    if (cropped.width <= width) return cropped
+    return Bitmap.createScaledBitmap(cropped, width, (width / ratio).toInt(), true).also { if (it !== cropped) cropped.recycle() }
+}
+
 internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
@@ -382,7 +409,7 @@ internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(6 * 1024 *
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
-private val previewSlots = Semaphore(2)
+internal val previewSlots = Semaphore(2)
 
 /** Remembers whether a sticker message is animated: its bytes go to the small GIF cache, still ones to a set. */
 private fun noteSticker(model: BlissModel, id: String, plain: ByteArray) {
@@ -425,7 +452,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                     val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
                         if (sticker) noteSticker(model, entry.id, plain)
-                        if (file.image) scaledPhoto(plain, 384)
+                        if (file.image) (if (file.kind != null) scaledPhoto(plain, 384) else bubblePhoto(plain))
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
                         else {
                             val retriever = android.media.MediaMetadataRetriever()

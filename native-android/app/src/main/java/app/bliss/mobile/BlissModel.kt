@@ -2071,7 +2071,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     val bytes = doc.bytes?.clone() ?: doc.uri?.let { uri -> resolver.openInputStream(uri)?.use { readDocument(it, doc.size) } }
                         ?: throw MessagingError("Choose the attachment again.")
                     val id = newOpId()
-                    if (!doc.once && doc.mime.startsWith("image/")) runCatching { scaledPhoto(bytes, 480) }.getOrNull()?.let { queuedPreviews.put(id, it) }
+                    if (!doc.once && doc.mime.startsWith("image/")) runCatching { if (doc.kind == null) bubblePhoto(bytes) else scaledPhoto(bytes, 480) }.getOrNull()?.let { queuedPreviews.put(id, it) }
                     val key = try { offline.putBlob(tag, id, bytes) } finally { bytes.fill(0) }
                         ?: throw MessagingError("Couldn't keep this file on the phone. Check storage.")
                     queued += OfflineOp(id, "file", chat.id, now, text = item.caption.trim(), reply = if (index == 0) draft.reply else null,
@@ -2098,7 +2098,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val service = api ?: return null
         return withContext(Dispatchers.IO) {
             val bytes = offline.blob(service.sessionTag(), op.id, file.key) ?: return@withContext null
-            try { runCatching { scaledPhoto(bytes, 480) }.getOrNull()?.also { queuedPreviews.put(op.id, it) } } finally { bytes.fill(0) }
+            try { runCatching { if (file.kind == null) bubblePhoto(bytes) else scaledPhoto(bytes, 480) }.getOrNull()?.also { queuedPreviews.put(op.id, it) } } finally { bytes.fill(0) }
         }
     }
 
@@ -2396,7 +2396,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             }
             val hd = quality == PhotoQuality.HD && it.photo && it.kind == null && mime.startsWith("image/")
             // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
-            if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { scaledPhoto(plain, 720) }.getOrNull()
+            if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { if (it.kind == null) bubblePhoto(plain) else scaledPhoto(plain, 720) }.getOrNull()
             if (!it.once && it.mime.startsWith("video/") && android.os.Build.VERSION.SDK_INT >= 27) localThumb = runCatching {
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
