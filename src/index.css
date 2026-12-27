@@ -325,6 +325,8 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
     --bliss-own-wave-muted: rgb(var(--teal-800) / .55);
     --bliss-own-receipt: rgb(var(--teal-800));
     --bliss-own-read: #0369a1;
+    --bliss-tick: #667781;
+    --bliss-tick-read: #0b93e0;
     --bliss-chat-selected: #e3f2ee;
     --bliss-chat-selected-fg: #152827;
     --bliss-chat-selected-muted: rgb(var(--teal-900));
@@ -347,6 +349,8 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
     --bliss-own-wave-muted: rgb(255 255 255 / .45);
     --bliss-own-receipt: rgb(var(--emerald-200));
     --bliss-own-read: #bfdbfe;
+    --bliss-tick: rgb(255 255 255 / .6);
+    --bliss-tick-read: #53bdeb;
     --bliss-chat-selected: #13302b;
     --bliss-chat-selected-fg: #fff;
     --bliss-chat-selected-muted: rgb(var(--emerald-100));
@@ -385,10 +389,11 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
   }
   .bliss-selected-chat-text { color: var(--bliss-chat-selected-fg); }
   .bliss-selected-chat-muted { color: var(--bliss-chat-selected-muted); }
-  .bliss-receipt { color: var(--bliss-own-receipt); }
-  .bliss-receipt-read { color: var(--bliss-own-read); }
-  [data-media-timestamp] .bliss-receipt { color: #d1fae5; }
-  [data-media-timestamp] .bliss-receipt-read { color: #bfdbfe; }
+  /* Like WhatsApp: grey ticks for sent and delivered, bright blue once read, whatever the chat colour. */
+  .bliss-receipt { color: var(--bliss-tick); }
+  .bliss-receipt-read { color: var(--bliss-tick-read); }
+  [data-media-timestamp] .bliss-receipt { color: rgb(255 255 255 / .85); }
+  [data-media-timestamp] .bliss-receipt-read { color: #53bdeb; }
 }
 /* Larger artwork only in message text, not compact list rows or quoted previews. */
 .chat-text[data-message-body] [data-emoji-glyph] {
