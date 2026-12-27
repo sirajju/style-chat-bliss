@@ -1342,7 +1342,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun alerts(enabled: Boolean) = runRequest {
-        Alerts(getApplication<Application>()).toggle(checkNotNull(api), enabled)
+        Alerts(getApplication<Application>()).apply { choose(enabled) }.toggle(checkNotNull(api), enabled)
         settings()
     }
 
@@ -2882,7 +2882,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun rebindAlerts(service: BlissApi) {
-        if (!alertsMoving) return
+        if (!alertsMoving) {
+            viewModelScope.launch(Dispatchers.IO) { Alerts(getApplication<Application>()).autoEnable(service) }
+            return
+        }
         alertsMoving = false
         viewModelScope.launch(Dispatchers.IO) { runCatching { Alerts(getApplication<Application>()).toggle(service, true) } }
     }
