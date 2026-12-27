@@ -106,3 +106,18 @@ test("actual React provider renders only the selected account's persisted histor
   assert.equal(render(null),"<span>😮:</span>");
   assert.equal(render("new-account"),"<span>:</span>");
 });
+
+import {colonQuery,emojiSuggestions} from "../src/lib/emoji-history.ts";
+test(":word before the caret opens emoji suggestions like WhatsApp",()=>{
+  assert.deepEqual(colonQuery("hi :smi",7),{start:3,term:"smi"});
+  assert.deepEqual(colonQuery(":he",3),{start:0,term:"he"});
+  assert.equal(colonQuery("hi :s",5),null);
+  assert.equal(colonQuery("12:30",5),null);
+  assert.equal(colonQuery("see http://x",12),null);
+  assert.equal(colonQuery("hi :smile there",15),null);
+  const smile=emojiSuggestions("smil");
+  assert.ok(smile.length>0&&smile.length<=8);
+  assert.ok(smile.some(e=>e.emoji==="😄"));
+  assert.ok(emojiSuggestions("heart").some(e=>e.emoji==="❤️"));
+  assert.deepEqual(emojiSuggestions("x"),[]);
+});

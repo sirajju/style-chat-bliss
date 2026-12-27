@@ -34,10 +34,10 @@ export const SEND_EFFECTS = [
   { id: "stars", label: "Stars", icon: "🌟" },
   { id: "snow", label: "Snow", icon: "❄️" },
   { id: "petals", label: "Petals", icon: "🌸" },
-  { id: "bubbles", label: "Bubbles", icon: "🫧" },
+  { id: "bubbles", label: "Bubbles", icon: "🧼" },
   { id: "money", label: "Money rain", icon: "💸" },
   { id: "rain", label: "Rain", icon: "🌧️" },
-  { id: "lasers", label: "Lasers", icon: "🪩" },
+  { id: "lasers", label: "Lasers", icon: "🔦" },
   { id: "emoji", label: "Emoji rain", icon: "😂" },
 ] as const;
 
