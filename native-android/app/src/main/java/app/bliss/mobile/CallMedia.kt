@@ -83,6 +83,10 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             remoteView = SurfaceViewRenderer(context).apply {
                 init(root.eglBaseContext, null)
                 setZOrderMediaOverlay(true)
+                // Show the whole picture, never a cropped zoom: the call screen gives this view only the space the
+                // video needs (wrap content), centred on black.
+                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                setEnableHardwareScaler(true)
             }
             localView = SurfaceViewRenderer(context).apply {
                 init(root.eglBaseContext, null)
@@ -116,7 +120,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
                 it.addSink(localView!!)
                 peer.addTrack(it, listOf("bliss"))
             }
-            capture.startCapture(640, 480, 24)
+            capture.startCapture(960, 540, 24)
             cameraOn = true
         }
     }
@@ -138,7 +142,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         if (!cameraOn || cameraRetry != null) return
         val retry = Runnable {
             cameraRetry = null
-            if (!closed && cameraOn) runCatching { camera?.stopCapture(); camera?.startCapture(640, 480, 24) }
+            if (!closed && cameraOn) runCatching { camera?.stopCapture(); camera?.startCapture(960, 540, 24) }
         }
         cameraRetry = retry
         handler.postDelayed(retry, 2000)
@@ -226,7 +230,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
     fun cameraVisible(visible: Boolean) {
         val capture = camera ?: return
         if (visible) {
-            capture.startCapture(640, 480, 24)
+            capture.startCapture(960, 540, 24)
             cameraOn = true
             picture?.setEnabled(true)
         } else {
