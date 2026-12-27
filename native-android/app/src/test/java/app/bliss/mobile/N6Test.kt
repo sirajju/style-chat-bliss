@@ -16,7 +16,8 @@ class N6Test {
         assertEquals(listOf(sample), decodeCache(encoded).single().entries)
         // System notes (calls, chat changes) are kept, so they don't pop in when the chat refreshes.
         val note = Entry("2", "Missed voice call", false, 100, true, notice = "call:1")
-        assertEquals(listOf(note), decodeCache(encodeCache(listOf(CachedChat("chat", "Test", 5, listOf(note))))).single().entries)
+        assertTrue(note.cacheable)
+        assertEquals(note, decodeEntry(encodeEntry(note)))
         val many = List(34) { CachedChat("$it", "Chat", 1, List(510) { n -> sample.copy(id = "$n") }) }
         val decoded = decodeCache(encodeCache(many))
         assertEquals(32, decoded.size)
