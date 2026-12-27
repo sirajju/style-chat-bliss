@@ -87,10 +87,14 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         }
         val f = builder.createPeerConnectionFactory().also { factory = it }
         val relay = servers.rows { server ->
-            val urls = server.getJSONArray("urls")
+            val urls = server.optJSONArray("urls") ?: org.json.JSONArray().put(server.optString("urls"))
             PeerConnection.IceServer.builder(List(urls.length()) { urls.getString(it) })
-                .setUsername(server.getString("username")).setPassword(server.getString("credential"))
+                .setUsername(server.optString("username")).setPassword(server.optString("credential"))
                 .createIceServer()
+        }.let { list ->
+            // Always some STUN: without it a call only connects when both phones share a network.
+            if (list.any { server -> server.urls.any { it.startsWith("stun:") } }) list
+            else list + PeerConnection.IceServer.builder(listOf("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302")).createIceServer()
         }
         val config = PeerConnection.RTCConfiguration(relay).apply { sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN }
         val peer = checkNotNull(f.createPeerConnection(config, this)).also { pc = it }

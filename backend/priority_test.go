@@ -49,7 +49,7 @@ func TestRelayAndHistory(t *testing.T) {
 		Username, Credential string
 		URLs                 []string
 	}
-	if json.Unmarshal(w.Body.Bytes(), &config) != nil || len(config) != 1 || len(config[0].URLs) != 2 || strings.Contains(w.Body.String(), "test-only-shared-key") {
+	if json.Unmarshal(w.Body.Bytes(), &config) != nil || len(config) != 2 || len(config[0].URLs) != 2 || config[1].Username != "" || !strings.HasPrefix(config[1].URLs[0], "stun:") || strings.Contains(w.Body.String(), "test-only-shared-key") {
 		t.Fatal("invalid TURN response")
 	}
 	h := hmac.New(sha1.New, []byte("test-only-shared-key"))
