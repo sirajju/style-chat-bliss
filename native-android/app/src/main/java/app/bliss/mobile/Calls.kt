@@ -405,8 +405,10 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
                 }
             }
             // Like WhatsApp: the other person fills the screen, your own camera is a small tile in the corner.
+            // Your own camera: a small tile in the video's own shape (nothing cut off), at most 120 × 180 dp.
             media?.localView?.let { AndroidView(factory = { _ -> it },
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = top + 12.dp, end = 12.dp).size(96.dp, 128.dp)) }
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = top + 12.dp, end = 12.dp)
+                    .sizeIn(maxWidth = 120.dp, maxHeight = 180.dp).wrapContentSize()) }
         }) {
             if (media != null) {
                 val muted = session.muted
