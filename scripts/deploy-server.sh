@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs on the Bliss server itself (its GitHub Actions runner), from a checkout of development.
-#   deploy-server.sh                       build + test web and server, back up, swap, check health, roll back on failure
+# Runs on the Bliss server itself (its GitHub Actions runner). Nothing is built here: GitHub builds and tests.
+#   deploy-server.sh <binary>              back up, swap in the built server, check health, roll back on failure
 #   deploy-server.sh apk <file> <version>  publish a signed APK to in-app updates
 set -euo pipefail
 live=${BLISS_HOME:-$HOME/bliss}
@@ -27,20 +27,15 @@ healthy() {
   return 1
 }
 
-npm ci --no-audit --no-fund --loglevel=error
-VITE_API_BASE_URL=/api node_modules/.bin/vite build --outDir backend/web --logLevel warn
-cd backend
-export CGO_ENABLED=1
-go test -tags standalone ./...
-go build -tags standalone -buildvcs=false -ldflags "-s -w" -o bliss.new .
+new=${1:?built server binary}
+[ -s "$new" ] || { echo "missing $new" >&2; exit 1; }
 
 ts=$(date +%Y%m%d-%H%M%S)
-backup="$backups/$ts-pre-$(git rev-parse --short HEAD)"
+backup="$backups/$ts-pre-${GITHUB_SHA:0:7}"
 mkdir -p "$backup"
 systemctl --user stop bliss
 cp -a "$live/bliss" "$live"/bliss.db* "$backup/"
-install -m 755 bliss.new "$live/bliss"
-rm -f bliss.new
+install -m 755 "$new" "$live/bliss"
 systemctl --user start bliss
 sleep 3
 if ! healthy; then
@@ -53,4 +48,4 @@ fi
 python3 -c "import sqlite3,sys; r=sqlite3.connect(sys.argv[1]).execute('pragma integrity_check').fetchone()[0]; print('db', r); sys.exit(r!='ok')" "$live/bliss.db"
 # Keep only the newest deploy backup (other folders in bliss-backups are left alone).
 ls -d "$backups"/[0-9]*-pre-* | grep -v "^$backup$" | xargs -r rm -rf
-echo "deployed $(git rev-parse --short HEAD), backup $backup"
+echo "deployed ${GITHUB_SHA:0:7}, backup $backup"

@@ -1,9 +1,10 @@
 name: Bliss release
 # On every merge to development:
 #  1. android (GitHub-hosted): when versionName is new, build the signed release APKs and publish a GitHub release.
-#  2. deploy (the Bliss server's own runner, label bliss-server): build + test the server and web app, back up,
-#     swap the binary, check health (roll back if unhealthy), and publish a new APK to in-app updates.
-#     Runs only once the repository variable BLISS_DEPLOY is "on" (the runner must be installed first).
+#  2. server (GitHub-hosted): build the web app into the Go server, run the tests, produce one ready binary.
+#  3. deploy (the Bliss server's own runner, label bliss-server): only downloads, backs up, swaps the binary,
+#     checks health (rolls back if unhealthy) and publishes a new APK. Nothing is built on the server.
+#     Runs only once the repository variable BLISS_DEPLOY is "on".
 on:
   push:
     branches: [development]
@@ -85,19 +86,55 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: npm ci --no-audit --no-fund
+      - run: VITE_API_BASE_URL=/api node_modules/.bin/vite build --outDir backend/web
+      - working-directory: backend
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          go test -tags standalone ./...
+          go build -tags standalone -buildvcs=false -ldflags "-s -w" -o bliss .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bliss-server
+          path: backend/bliss
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
-    needs: android
+    needs: [android, server]
     if: vars.BLISS_DEPLOY == 'on'
     runs-on: [self-hosted, bliss-server]
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts
+            native-android/app/build.gradle.kts
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: bliss-server
+          path: server
       - if: needs.android.outputs.built == 'true'
         uses: actions/download-artifact@v4
         with:
           name: bliss-apk
           path: apk
-      - name: Build, test, back up, swap, check health
-        run: bash scripts/deploy-server.sh
+      - name: Back up, swap, check health
+        run: bash scripts/deploy-server.sh server/bliss
       - if: needs.android.outputs.built == 'true'
         name: Publish APK to in-app updates
         run: bash scripts/deploy-server.sh apk apk/app-universal-release.apk "${{ needs.android.outputs.version }}"
