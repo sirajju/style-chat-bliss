@@ -7,6 +7,7 @@ import { playNotificationSound } from "@/lib/notification-sounds";
 import { detectPlatform } from "@/lib/platform";
 import { formatInAppAlert } from "@/lib/message-alert-preview";
 import { withPermissionHint } from "@/lib/permission-hint";
+import { webPushSupported } from "@/lib/web-push";
 
 type Mode = "off" | "app" | "desktop";
 const supported = () => detectPlatform() !== "android" && window.isSecureContext && "Notification" in window;
@@ -18,8 +19,12 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
       const value = account && localStorage.getItem(key);
       if (value === "desktop" && supported() && Notification.permission === "granted") return "desktop";
       if (value === "desktop" || value === "app") return "app";
+      if (value === "off") return "off";
     } catch { /* Storage may be disabled. */ }
-    return "off";
+    // On by default, like WhatsApp: browser alerts where notifications are allowed but push isn't available
+    // (push replaces them where it is), otherwise in-app alerts.
+    if (supported() && Notification.permission === "granted" && !webPushSupported()) return "desktop";
+    return "app";
   };
   const [mode, setMode] = useState(read);
   const [pending, setPending] = useState(false);
