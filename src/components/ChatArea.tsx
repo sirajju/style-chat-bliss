@@ -193,7 +193,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   const jumpToReply = async (id: string) => {
     const scope = root.current;
     if (!scope || findingReply.current) return;
-    if (scope.querySelector(`[data-message="${CSS.escape(id)}"]`)) {
+    if (scope.querySelector(`[data-message="${CSS.escape(id)}"]`) || find(id)) {
       jumpToMessage(id, undefined, scope);
       return;
     }
