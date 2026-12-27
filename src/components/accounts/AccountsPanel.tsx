@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import axios from "axios";
 import { useToast } from "@/hooks/use-toast";
 import { API_BASE } from "@/lib/api-base";
+import { clearMessageStore } from "@/lib/message-store";
 import {
   ACCOUNT_HEADER, ACTIVE_SLOT, ADD_ACCOUNT_RETURN_KEY, MAX_ACCOUNTS, freeSlot, readAccounts, removeAccount,
   switchToSlot, withAccount, writeAccounts, type AccountEntry,
@@ -63,6 +64,7 @@ export function AccountsPanel({ onSignOutActive }: { onSignOutActive: () => Prom
       if (a.slot === ACTIVE_SLOT) { await onSignOutActive(); return; }
       const r = await fetch("/auth/logout", { method: "POST", headers: { [ACCOUNT_HEADER]: String(a.slot) } });
       if (r.status !== 200 && r.status !== 401) { toast({ title: "Sign out failed", variant: "destructive" }); return; }
+      void clearMessageStore(a.id);
       const next = removeAccount(readAccounts(), a.slot);
       writeAccounts(next); setAccounts(next);
       toast({ title: `Signed out of ${a.name || a.email}` });

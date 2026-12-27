@@ -2,6 +2,7 @@
  * else; this browser then forgets that account's local data. Device keys stay. */
 import { clearAccountDrafts } from "./chat-drafts.ts";
 import { clearSearchIndex } from "./local-search.ts";
+import { clearMessageStore } from "./message-store.ts";
 import { stickerUsageKey } from "./sticker-usage.ts";
 import { emojiHistoryKey } from "./emoji-history.ts";
 
@@ -62,12 +63,13 @@ function deleteOwnerRows(dbName: string, owner: string): Promise<void> {
   });
 }
 
-/** Forgets this account's offline data on this browser: search index, outbox,
+/** Forgets this account's offline data on this browser: stored messages, search index, outbox,
  * imported archives, drafts, recent stickers and emoji, media and E2EE caches.
  * The E2EE device keys stay, so this browser remains a linked device. */
 export async function wipeLocalAccountData(owner: string) {
   await Promise.all([
     clearSearchIndex(owner).catch(() => undefined),
+    clearMessageStore(owner).catch(() => undefined),
     deleteOwnerRows("bliss-outbox-v1", owner),
     deleteOwnerRows("bliss-imports", owner),
   ]);
