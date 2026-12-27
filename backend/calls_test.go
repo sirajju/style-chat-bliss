@@ -39,3 +39,13 @@ func TestCallBothParticipantsKeepAlive(t *testing.T){
  h.prune(now.Add(2*time.Hour))
  if len(h.calls)!=0{t.Fatal("absolute expiry not enforced")}
 }
+
+func TestCallRangWhenCalleeFetches(t *testing.T){
+ s:=fixture(t)
+ w:=request(t,s,"POST","/chats/ab/calls","a",`{"mode":"audio"}`,201)
+ var c callState;if err:=json.Unmarshal(w.Body.Bytes(),&c);err!=nil||c.Rang{t.Fatal("a new call is not ringing yet",err)}
+ rang:=func()bool{var r struct{Call callState};json.Unmarshal(request(t,s,"GET","/calls/"+c.ID,"a","",200).Body.Bytes(),&r);return r.Call.Rang}
+ if rang(){t.Fatal("the caller fetching its own call must not mark it ringing")}
+ request(t,s,"GET","/calls","b","",200)
+ if !rang(){t.Fatal("callee fetching the call should mark it ringing")}
+}

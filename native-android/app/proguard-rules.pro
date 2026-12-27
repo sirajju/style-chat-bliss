@@ -5,6 +5,9 @@
 -keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 # Native-backed libraries call into Java by name.
 -keep class org.webrtc.** { *; }
+# WebRTC 144+ finds its JNI bootstrap (org.jni_zero.JniInit) by name when the native library loads;
+# without this the first call kills the app (SIGTRAP in NativeLibrary.initialize).
+-keep class org.jni_zero.** { *; }
 -keep class livekit.org.webrtc.** { *; }
 -keep class com.google.crypto.tink.** { *; }
 -keep class com.google.gson.** { *; }

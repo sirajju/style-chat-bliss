@@ -74,6 +74,9 @@ internal class Alerts(private val context: Context) {
     }
 
     // Use a read-only cookie snapshot so token rotation cannot replace a foreground login.
+    /** The signed-in session alerts are bound to, for the ringing screen's call checks and Decline. */
+    internal fun callApi(): BlissApi? = session()
+
     private fun session(): BlissApi? {
         if (!prefs.contains("binding")) return null
         val origin = serverOrigin(context.getSharedPreferences("connection", 0).getString("server", null) ?: return null)
@@ -100,13 +103,16 @@ internal class Alerts(private val context: Context) {
         manager.createNotificationChannels(listOf(
             NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_DEFAULT),
             MessageAlerts.quietChannel(),
-            NotificationChannel("calls", "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
+            ringChannel(),
             NotificationChannel("active-audio", "Ongoing calls", NotificationManager.IMPORTANCE_LOW)
         ))
+        // The old silent "calls" channel is replaced by the ringing one (a channel's sound can't change once made).
+        runCatching { manager.deleteNotificationChannel("calls") }
     }
 
-    fun preview(channel: String): Boolean {
-        require(channel in setOf("calls", "messages", QUIET_CHANNEL))
+    fun preview(kind: String): Boolean {
+        require(kind in setOf("calls", "messages", QUIET_CHANNEL))
+        val channel = if (kind == "calls") RING_CHANNEL else kind
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!allowed(context) || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE)
@@ -116,21 +122,32 @@ internal class Alerts(private val context: Context) {
             .setSmallIcon(R.drawable.alert).setContentTitle("Bliss · $label")
             .setContentText("Local notification test").setTimeoutAfter(15_000L)
             .setVisibility(Notification.VISIBILITY_PRIVATE).build()
-        manager.notify(if (channel == "calls") 5 else 4, sample)
+        manager.notify(if (kind == "calls") 5 else 4, sample)
         return true
     }
 
     fun show(data: Map<String, String>) {
         val now = System.currentTimeMillis() / 1000
-        if (!validAlert(data, prefs.getString("binding", null), now)) return
-        val api = session() ?: return
+        if (!validAlert(data, prefs.getString("binding", null), now)) {
+            android.util.Log.i("BlissPush", "push ignored: binding or expiry doesn't match")
+            return
+        }
+        val api = session() ?: run { android.util.Log.i("BlissPush", "push: no matching session"); return }
         val call = data["kind"] == "call"
         val id = if (call) 2 else 1
-        val channel = if (call) "calls" else "messages"
+        val channel = if (call) RING_CHANNEL else "messages"
         if (!allowed(context)) return
         channels()
         if (call) {
-            if (ringing || api.incomingAlert() == null) return
+            if (ringing) { android.util.Log.i("BlissPush", "call push: the call screen is already ringing"); return }
+            val info = api.incomingAlert() ?: run { android.util.Log.i("BlissPush", "call push: no ringing call for this account"); return }
+            android.util.Log.i("BlissPush", "call push: ringing")
+            val expires = data["expires"]?.toLongOrNull() ?: return
+            // Ring like a normal call: ringtone on loop, Answer/Decline, full screen on a locked phone.
+            if (IncomingCallService.ringingId != info.id) runCatching {
+                IncomingCallService.start(context, Ringing(info.id, info.caller, info.callee, info.callerName, info.video, expires))
+                return
+            }
         } else {
             val messages = MessageAlerts(context)
             try {
@@ -164,5 +181,8 @@ internal class Alerts(private val context: Context) {
 
 class BlissMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { AlertRefreshJob.enqueue(this) }
-    override fun onMessageReceived(message: RemoteMessage) { runCatching { Alerts(this).show(message.data) } }
+    override fun onMessageReceived(message: RemoteMessage) {
+        android.util.Log.i("BlissPush", "push received: kind=${message.data["kind"]}, priority=${message.priority}/${message.originalPriority}")
+        runCatching { Alerts(this).show(message.data) }.onFailure { android.util.Log.w("BlissPush", "push not shown: $it") }
+    }
 }

@@ -78,6 +78,7 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
 
   const incoming = phase === "running" && call?.status === "ringing" && call.callee === uid;
   const terminal = phase === "terminal";
+  const liveVideo = connected && call?.mode === "video" && !terminal;
   const ending = phase === "ending";
   const { toast } = useToast();
   useAndroidBack(80, () => {
@@ -87,11 +88,14 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
   });
   const duration = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   return <div data-call-phase={phase} className="relative flex h-[100dvh] flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-zinc-950 via-slate-900 to-black p-4 text-white sm:p-8">
-    <video ref={remote} autoPlay playsInline className="absolute inset-0 h-full w-full object-contain"/>
-    <div className="relative z-10 mt-4 max-w-full rounded-2xl bg-black/60 p-4 text-center sm:mt-8">
-      <Avatar className="mx-auto h-20 w-20 border-4 border-white/20"><AvatarFallback className="bg-teal-900 text-teal-100">{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-      <h1 className="mt-3 break-words text-2xl font-semibold">{name}</h1>
-      <div className="mt-1 flex flex-wrap items-baseline justify-center gap-2 text-sm font-medium text-white"><span role="status" aria-live="polite">{status}</span>{(connected || terminal && seconds > 0) && <span role="timer" aria-live="off" aria-label="Connected duration">{duration}</span>}</div>
+    <video ref={remote} autoPlay playsInline className="absolute inset-0 h-full w-full object-cover"/>
+    {/* Like WhatsApp: once video is live the other person fills the screen; name and timer sit small on top. */}
+    {liveVideo && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/70 to-transparent"/>}
+    {liveVideo && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent"/>}
+    <div className={"relative z-10 max-w-full " + (liveVideo ? "mt-2 self-start px-2 text-left" : "mt-4 rounded-2xl bg-black/60 p-4 text-center sm:mt-8")}>
+      <Avatar className={"mx-auto h-20 w-20 border-4 border-white/20" + (liveVideo ? " hidden" : "")}><AvatarFallback className="bg-teal-900 text-teal-100">{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+      <h1 className={"break-words font-semibold " + (liveVideo ? "text-lg" : "mt-3 text-2xl")}>{name}</h1>
+      <div className={"mt-1 flex flex-wrap items-baseline gap-2 text-sm font-medium text-white " + (liveVideo ? "justify-start" : "justify-center")}><span role="status" aria-live="polite">{status}</span>{(connected || terminal && seconds > 0) && <span role="timer" aria-live="off" aria-label="Connected duration">{duration}</span>}</div>
       {error && <p role="alert" className="mx-auto mt-2 max-w-sm text-sm text-red-200">{error}</p>}
     </div>
     <video ref={local} muted autoPlay playsInline className={"absolute right-4 top-4 aspect-[3/4] w-24 rounded-2xl border-2 border-white/20 object-cover sm:w-40 " + (phase === "running" && call?.mode === "video" && camera ? "" : "hidden")}/>
