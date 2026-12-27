@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -183,12 +184,12 @@ ORDER BY CASE j.kind WHEN 'call' THEN 0 ELSE 1 END,j.retry LIMIT 1`).Scan(&sessi
 	err=s.db.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM participants p WHERE p.chat_id=? AND p.user_id=?
 AND NOT EXISTS(SELECT 1 FROM chat_prefs cp WHERE cp.user_id=p.user_id AND cp.chat_id=p.chat_id AND `+mutedSQL+`))`,chat,uid).Scan(&eligible)
 	if err!=nil{return false}
-	if !eligible || s.blockedChat(ctx,chat,uid){remove();return true}
+	if !eligible || s.blockedChat(ctx,chat,uid){log.Printf("android push %s: skipped (muted or blocked chat)",kind);remove();return true}
 	if kind=="call"{
 		h:=&s.calls;h.mu.Lock();h.prune(time.Now());c:=h.calls[callID]
 		ringing:=c!=nil&&c.Status=="ringing"&&c.Callee==uid&&c.Chat==chat
 		h.mu.Unlock()
-		if !ringing{remove();return true}
+		if !ringing{log.Printf("android push call: skipped (no longer ringing for this device)");remove();return true}
 	}
 	res,err:=s.db.ExecContext(ctx,`UPDATE android_push_jobs SET attempts=attempts+1,retry=unixepoch()+10*(attempts+1)
 WHERE session=? AND kind=? AND generation=? AND expires>unixepoch()
@@ -196,6 +197,7 @@ AND EXISTS(SELECT 1 FROM android_push_devices d JOIN sessions s ON s.hash=d.sess
 		session,kind,generation,session,registration,binding)
 	if err!=nil{return false};n,_:=res.RowsAffected();if n==0{return true}
 	status,invalid:=s.fcm.deliver(ctx,registration,binding,kind,expires)
+	log.Printf("android push %s: FCM status %d",kind,status)
 	if invalid{_,_=s.db.Exec("DELETE FROM android_push_devices WHERE session=? AND token=? AND binding=?",session,registration,binding)}else if status>=200&&status<300{remove()}
 	return true
 }

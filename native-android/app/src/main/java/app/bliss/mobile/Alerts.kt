@@ -128,16 +128,20 @@ internal class Alerts(private val context: Context) {
 
     fun show(data: Map<String, String>) {
         val now = System.currentTimeMillis() / 1000
-        if (!validAlert(data, prefs.getString("binding", null), now)) return
-        val api = session() ?: return
+        if (!validAlert(data, prefs.getString("binding", null), now)) {
+            android.util.Log.i("BlissPush", "push ignored: binding or expiry doesn't match")
+            return
+        }
+        val api = session() ?: run { android.util.Log.i("BlissPush", "push: no matching session"); return }
         val call = data["kind"] == "call"
         val id = if (call) 2 else 1
         val channel = if (call) RING_CHANNEL else "messages"
         if (!allowed(context)) return
         channels()
         if (call) {
-            if (ringing) return
-            val info = api.incomingAlert() ?: return
+            if (ringing) { android.util.Log.i("BlissPush", "call push: the call screen is already ringing"); return }
+            val info = api.incomingAlert() ?: run { android.util.Log.i("BlissPush", "call push: no ringing call for this account"); return }
+            android.util.Log.i("BlissPush", "call push: ringing")
             val expires = data["expires"]?.toLongOrNull() ?: return
             // Ring like a normal call: ringtone on loop, Answer/Decline, full screen on a locked phone.
             if (IncomingCallService.ringingId != info.id) runCatching {
@@ -177,5 +181,8 @@ internal class Alerts(private val context: Context) {
 
 class BlissMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { AlertRefreshJob.enqueue(this) }
-    override fun onMessageReceived(message: RemoteMessage) { runCatching { Alerts(this).show(message.data) } }
+    override fun onMessageReceived(message: RemoteMessage) {
+        android.util.Log.i("BlissPush", "push received: kind=${message.data["kind"]}, priority=${message.priority}/${message.originalPriority}")
+        runCatching { Alerts(this).show(message.data) }.onFailure { android.util.Log.w("BlissPush", "push not shown: $it") }
+    }
 }
