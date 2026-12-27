@@ -32,6 +32,7 @@ internal fun encodeEntry(row: Entry): JSONObject {
         .put("authorId", row.authorId).put("media", row.media?.metadata()).put("fx", row.fx?.json())
         .put("reply", row.reply).put("starred", row.starred).put("edited", row.edited)
         .put("pinned", row.pinned).put("encrypted", row.encrypted).put("forwarded", row.forwarded)
+        .put("system", row.system).put("notice", row.notice)
         .put("reactions", JSONArray(row.reactions.map {
             JSONObject().put("emoji", it.emoji).put("count", it.count).put("mine", it.mine)
         }))
@@ -39,7 +40,7 @@ internal fun encodeEntry(row: Entry): JSONObject {
 
 internal fun decodeEntry(row: JSONObject) = Entry(
     row.getString("id"), row.getString("text"), row.getBoolean("isOwn"), row.getLong("timestamp"),
-    false, status = row.optString("status"), author = row.optString("author"), authorId = row.optString("authorId"),
+    row.optBoolean("system"), notice = row.optString("notice").ifBlank { null }, status = row.optString("status"), author = row.optString("author"), authorId = row.optString("authorId"),
     media = row.optJSONObject("media")?.let { MediaInfo.parse(it) }, fx = parseFx(row.optJSONObject("fx")),
     reply = row.optString("reply").ifBlank { null }, starred = row.optBoolean("starred"),
     edited = row.optBoolean("edited"), pinned = row.optBoolean("pinned"), encrypted = row.optBoolean("encrypted"),
@@ -47,7 +48,8 @@ internal fun decodeEntry(row: JSONObject) = Entry(
     reactions = row.optJSONArray("reactions")?.rows { Reaction(it.getString("emoji"), it.getInt("count"), it.getBoolean("mine")) }.orEmpty()
 )
 
-internal val Entry.cacheable get() = readable && !recovered && !deleted && !system && expires == 0L &&
+// System notes (calls, chat changes) are kept too, so they don't pop in when the chat refreshes from the server.
+internal val Entry.cacheable get() = readable && !recovered && !deleted && expires == 0L &&
     !viewOnce && legacy == null && once == null && card == null && media?.once != true &&
     text.toByteArray().size <= 16000 && (media != null || text.isNotBlank())
 

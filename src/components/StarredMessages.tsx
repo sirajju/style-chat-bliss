@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { e2ee } from "@/lib/e2ee-client";
 import type { Message } from "@/pages/Index";
 import { cardLabel } from "@/lib/cards";
+import { REVEAL_MESSAGE } from "@/lib/message-sync";
 
 type Raw = Omit<Message, "timestamp"> & { timestamp: number };
 type Entry = { chatId: string; chatName: string; group: boolean; message: Raw };
@@ -42,6 +43,7 @@ export function when(seconds: number): string {
 /** Scrolls an open chat to a message and flashes it; waits for it to render. */
 export function jumpToMessage(id: string, onMissing?: () => void, root: ParentNode = document) {
   const started = Date.now();
+  window.dispatchEvent(new CustomEvent(REVEAL_MESSAGE, { detail: { id } }));
   const look = () => {
     if (root instanceof HTMLElement && !root.isConnected) return;
     const el = root.querySelector<HTMLElement>(`[data-message="${CSS.escape(id)}"]`);

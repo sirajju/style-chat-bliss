@@ -17,6 +17,9 @@ import { getAppLockConfig } from "@/lib/app-lock";
 import { AppLockGate } from "@/components/security/AppLockGate";
 import { e2ee } from "@/lib/e2ee-client";
 import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
+import { SYNC_PAGE, applyMessageEvent, blocksCatchUp, compareIds, eachLimited, groupByChat, mapServerRow, mergeNewestPage, parseSyncPage, removeRows, syncProgress, timeLabel, upsertRows } from "@/lib/message-sync";
+import { forgetStoredChat, loadMessages, putMessages, removeMessages, type StoredRow } from "@/lib/message-store";
+import { Button } from "@/components/ui/button";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -201,7 +204,6 @@ const Index = () => {
   }, []);
   const receiptSent = useRef<Record<string,string>>({});
   const visibleChat = useRef<string | null>(null);
-  const fmt = (value: number | string) => typeof value === "number" ? value ? new Date(value * 1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}) : "" : value;
   const eventStream = useRef<EventSource | null>(null);
   useEffect(() => {
     if (preview) return;
@@ -249,6 +251,49 @@ const Index = () => {
   }, []);
   const [histories, setHistories] = useState<Record<string, Message[]>>(() => preview ? Object.fromEntries(mockChats.map(c => [c.id, [{ id: c.id + '-initial', text: c.lastMessage, timestamp: c.timestamp, isOwn: false, status: 'read' }]])) : {});
   visibleChat.current = activePanel === "chat" ? selectedChat?.id || null : null;
+  const historiesRef = useRef(histories);
+  historiesRef.current = histories;
+  // Every message of every chat is kept on this browser (message-store). Once a full
+  // download has completed, any conversation opens from local data without a skeleton.
+  const owner = !preview && accountId ? String(accountId) : null;
+  const [fullHistory, setFullHistory] = useState(false);
+  const fullHistoryRef = useRef(false);
+  fullHistoryRef.current = fullHistory;
+  type SyncView = { blocking: boolean; failed: boolean; measured: boolean; downloaded: number; remaining: number };
+  const [syncView, setSyncView] = useState<SyncView>(() => ({ blocking: !!owner, failed: false, measured: false, downloaded: 0, remaining: 0 }));
+  const syncCursor = useRef<string | null>(null);
+  // Live triggers wait until the stored cursor has been read.
+  const storeLoaded = useRef(false);
+  const syncUnsupported = useRef(false);
+  const syncBusy = useRef(false);
+  const syncAgain = useRef(false);
+  const catchUpRef = useRef<(initial?: boolean) => Promise<void>>(async () => {});
+  // Server rows that couldn't be decrypted yet (chat + "\n" + id), kept to retry after a recovery key.
+  const rawErrors = useRef(new Map<string, Message>());
+  const storeQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const indexQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const decryptFor = useCallback(async (chat: string, rows: Message[]) => {
+    const out = await e2ee.decryptMessages(chat, rows) as Message[];
+    out.forEach((m, i) => {
+      const key = chat + "\n" + m.id;
+      if (m.e2eeError) rawErrors.current.set(key, rows[i]); else rawErrors.current.delete(key);
+    });
+    return out;
+  }, []);
+  /** Serialized writes: rows to keep (per chat), ids to drop, and the sync cursor. */
+  const persist = useCallback((put: [string, Message[]][], drop: [string, string[]][] = [], cursor?: string) => {
+    if (!owner || syncUnsupported.current) return Promise.resolve();
+    const rows: StoredRow<Message>[] = put.flatMap(([chat, list]) => list.map(m => {
+      const raw = m.e2eeError ? rawErrors.current.get(chat + "\n" + m.id) : undefined;
+      return raw ? { chat, message: raw, raw: true } : { chat, message: m };
+    }));
+    const next = storeQueue.current.then(async () => {
+      if (rows.length || cursor !== undefined) await putMessages(owner, rows, cursor);
+      for (const [chat, ids] of drop) await removeMessages(owner, chat, ids);
+    }).catch(() => undefined);
+    storeQueue.current = next;
+    return next;
+  }, [owner]);
   const { refreshAppearance } = useTheme();
   useEffect(() => { if (!preview && accountId) void refreshAppearance(); }, [preview, accountId, refreshAppearance]);
   const [drafts, setDrafts] = useState(() => readDrafts(accountId));
@@ -286,7 +331,10 @@ const Index = () => {
       return next.length === prev.length ? prev : next;
     });
   }, [histories, outgoing]);
-  const historyLoad = preview ? readyLoad : selectedChat ? historyLoads[selectedChat.id] ?? initialLoad : initialLoad;
+  // Held locally (all chats after a full sync, or rows already here): never a skeleton.
+  const historyLoad = preview ? readyLoad : !selectedChat ? initialLoad
+    : fullHistory || histories[selectedChat.id]?.length ? { ...(historyLoads[selectedChat.id] ?? readyLoad), hasSnapshot: true }
+    : historyLoads[selectedChat.id] ?? initialLoad;
   const expiring = rawMessages.some(m => m.expiresAt);
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
@@ -307,7 +355,7 @@ const Index = () => {
     try {
       const {status,data} = await fetch("/chats");
       if(status !== 200 || !Array.isArray(data)) throw Error("Chats unavailable");
-      next = await withPreparationDeadline(e2ee.decryptPreviews(data.map(c => ({...c,timestamp:fmt(c.timestamp)}))));
+      next = await withPreparationDeadline(e2ee.decryptPreviews(data.map(c => ({...c,timestamp:timeLabel(c.timestamp)}))));
     } catch {
       if (current()) setChatLoad(failLoad);
       return null;
@@ -338,22 +386,25 @@ const Index = () => {
       const { status, data } = await fetch(path, { params: before ? { before } : undefined });
       if (status === 403 || status === 404) return { kind: "denied" };
       if (status !== 200 || !Array.isArray(data)) return { kind: "error" };
-      const messages = await e2ee.decryptMessages(id, data.map(message => ({ ...message, sentAt: message.timestamp, timestamp: fmt(message.timestamp) }))) as Message[];
+      const messages = await decryptFor(id, data.map(message => mapServerRow(message) as Message));
       if (!preview && accountId) void indexDecryptedMessages(String(accountId), id, messages);
+      void persist([[id, messages]]);
       return { kind: "ok", messages };
     } catch { return { kind: "error" }; }
-  }, [fetch, preview, accountId]);
+  }, [fetch, preview, accountId, decryptFor, persist]);
 
   const forgetHistory = useCallback((id: string) => {
     requests.current.cancel("history:" + id);
     if (!preview && accountId) void removeChatFromSearchIndex(String(accountId), id);
+    if (owner) { const o = owner; storeQueue.current = storeQueue.current.then(() => forgetStoredChat(o, id)); }
+    for (const key of rawErrors.current.keys()) if (key.startsWith(id + "\n")) rawErrors.current.delete(key);
     setHistories(prev=>{const next={...prev};delete next[id];return next});
     setHistoryLoads(prev=>{const next={...prev};delete next[id];return next});
     setHistoryStart(prev=>{const next={...prev};delete next[id];return next});
     if (expanded.current?.chatId === id) expanded.current = null;
     setSelectedChat(prev => prev?.id === id ? null : prev);
     if (visibleChat.current === id) toast({title:"You no longer have access to this conversation"});
-  }, [toast, preview, accountId]);
+  }, [toast, preview, accountId, owner]);
 
   const loadEarlier = async () => {
     if (!selectedChat || !messages.length) return;
@@ -376,7 +427,7 @@ const Index = () => {
     setHistories(previous => {
       const current = previous[id];
       if (current?.[0]?.id !== before) return previous;
-      return { ...previous, [id]: [...page, ...current] };
+      return { ...previous, [id]: upsertRows(current, page) };
     });
   };
 
@@ -411,17 +462,18 @@ const Index = () => {
       setHistories(prev => {
         const current = prev[id];
         if (!current) return prev;
-        const byId = new Map(pages.flat().map(m => [m.id, m]));
-        for (const message of current) byId.set(message.id, message);
-        const merged = [...byId.values()].sort((a,b) => BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0);
-        return { ...prev, [id]: merged };
+        // Held rows may carry newer live changes than the fetched pages.
+        return { ...prev, [id]: upsertRows(upsertRows([], pages.flat()), current) };
       });
     }
     return found;
   };
 
-  const refreshMessages = useCallback(async (id: string) => {
+  /** Refreshes the newest page(s) of a chat and merges them over the held history.
+   * `reach`: also refresh back to this id (a change to an older message). */
+  const refreshMessages = useCallback(async (id: string, reach?: string) => {
     const version = generation.current;
+    const heldNewest = historiesRef.current[id]?.at(-1)?.id;
     const key = "history:" + id;
     const gate = requests.current;
     const token = gate.begin(key);
@@ -440,8 +492,11 @@ const Index = () => {
     // Refresh edits, flags and deletions throughout the open history window.
     const pages = [data];
     let page = data;
-    while (page.length === PAGE_SIZE && expanded.current?.chatId === id &&
-           BigInt(page[0].id) > BigInt(expanded.current.oldest)) {
+    const floor = () => {
+      const open = expanded.current?.chatId === id ? expanded.current.oldest : undefined;
+      return open && reach ? (compareIds(open, reach) < 0 ? open : reach) : open ?? reach;
+    };
+    while (page.length === PAGE_SIZE && floor() && compareIds(page[0].id, floor()!) > 0) {
       const earlier = await fetchPage(id, page[0].id);
       if (!current()) return;
       if (earlier.kind !== "ok") { applyFailure(earlier); return; }
@@ -457,22 +512,151 @@ const Index = () => {
     if (page.length < PAGE_SIZE && loaded.length) {
       setHistoryStart(previous => ({ ...previous, [id]: loaded[0].id }));
     }
-    const oldest = expanded.current?.chatId === id ? expanded.current.oldest : undefined;
-    const visible = oldest ? loaded.filter(message => BigInt(message.id) >= BigInt(oldest)) : loaded;
-    setHistories(previous => ({ ...previous, [id]: visible }));
+    const merge = { complete: page.length < PAGE_SIZE, heldNewest };
+    const { dropped } = mergeNewestPage(historiesRef.current[id] ?? [], loaded, merge);
+    setHistories(previous => ({ ...previous, [id]: mergeNewestPage(previous[id] ?? [], loaded, merge).list }));
+    if (dropped.length) void persist([], [[id, dropped]]);
     updateLoad(() => readyLoad);
     const incoming = data.filter(m=>!m.isOwn && !m.deleted).at(-1);
     if(incoming && !document.hidden && visibleChat.current===id && BigInt(receiptSent.current[id] || "0") < BigInt(incoming.id)){
       const ack=await fetch("/chats/"+encodeURIComponent(id)+"/receipt",{method:"PUT",data:{messageId:incoming.id,read:true}});
       if(ack.status===200 && current() && BigInt(incoming.id)>BigInt(receiptSent.current[id] || "0"))receiptSent.current[id]=incoming.id;
     }
-  }, [fetch, fetchPage, forgetHistory]);
+  }, [fetch, fetchPage, forgetHistory, persist]);
+
+  /** Decrypts held server rows (by chat) and merges them into the histories and the store. */
+  const ingest = useCallback(async (groups: [string, Message[]][], cursor?: string, invalidate = false) => {
+    const now = Math.floor(Date.now() / 1000);
+    const ready: [string, Message[]][] = [];
+    await eachLimited(groups, 4, async ([chat, rows]) => {
+      const live = rows.filter(m => !m.expiresAt || m.expiresAt > now);
+      if (invalidate && live.some(m => m.system?.startsWith("security:"))) e2ee.invalidate(chat);
+      ready.push([chat, live.length ? await decryptFor(chat, live) : []]);
+    });
+    await persist(ready.filter(([, list]) => list.length), [], cursor);
+    setHistories(previous => {
+      const next = { ...previous };
+      for (const [chat, list] of ready) if (list.length) next[chat] = upsertRows(previous[chat] ?? [], list);
+      return next;
+    });
+    if (owner) {
+      const o = owner;
+      // Search indexing is best effort and must not hold up the download.
+      for (const [chat, list] of ready) if (list.length) indexQueue.current = indexQueue.current.then(() => indexDecryptedMessages(o, chat, list)).catch(() => undefined);
+    }
+  }, [decryptFor, persist, owner]);
+
+  // Downloads every message after the cursor (all of them the first time), page by page.
+  // The first download covers the app with a progress screen; a reload's catch-up does so
+  // only when it is large, and otherwise runs in the background.
+  const catchUp = useCallback(async (initial = false) => {
+    if (!owner || syncUnsupported.current || (!initial && !storeLoaded.current)) return;
+    if (syncBusy.current) { syncAgain.current = true; return; }
+    syncBusy.current = true;
+    const pass = async (initial: boolean) => {
+      const first = !syncCursor.current;
+      let downloaded = 0, decided = !initial || first, blocking = initial && first;
+      let timer: number | undefined;
+      if (initial) {
+        setSyncView({ blocking: true, failed: false, measured: first, downloaded: 0, remaining: 0 });
+        // Stored messages are ready: don't hold the screen for a slow network.
+        if (!first) timer = window.setTimeout(() => { if (!decided) { decided = true; setSyncView(v => ({ ...v, blocking: false })); } }, 3000);
+      }
+      try {
+        for (;;) {
+          const after = syncCursor.current ?? "0";
+          const res = await fetch("/sync/messages", { params: { after, limit: SYNC_PAGE } });
+          if (!alive.current) return;
+          if (res.status === 404 || res.status === 405) { syncUnsupported.current = true; throw Error("Sync unavailable"); }
+          const page = res.status === 200 ? parseSyncPage<Omit<Message, "timestamp"> & { timestamp: number; chat: string }>(res.data) : null;
+          if (!page) throw Error("Sync failed");
+          const groups = [...groupByChat(page.messages)].map(([chat, rows]) => [chat, rows.map(row => mapServerRow(row) as Message)] as [string, Message[]]);
+          await withPreparationDeadline(ingest(groups, page.next, !first));
+          if (!alive.current) return;
+          syncCursor.current = page.next;
+          downloaded += page.messages.length;
+          if (!decided) {
+            decided = true;
+            blocking = !page.done && blocksCatchUp(page.messages.length, page.remaining);
+            if (!blocking) setSyncView(v => ({ ...v, blocking: false }));
+          }
+          if (blocking) setSyncView({ blocking: true, failed: false, measured: true, downloaded, remaining: page.remaining });
+          if (page.done || compareIds(page.next, after) <= 0) break;
+        }
+        setFullHistory(true);
+        setSyncView({ blocking: false, failed: false, measured: false, downloaded, remaining: 0 });
+      } catch {
+        if (!alive.current) return;
+        decided = true;
+        // An older server: carry on with per-chat loading. Otherwise only a blocking
+        // download asks the user; background catch-up retries on the next event.
+        setSyncView(v => ({ ...v, blocking: blocking && !syncUnsupported.current, failed: true }));
+      } finally { window.clearTimeout(timer); }
+    };
+    try {
+      do { syncAgain.current = false; await pass(initial); initial = false; }
+      while (syncAgain.current && alive.current && !syncUnsupported.current);
+    } finally { syncBusy.current = false; }
+  }, [owner, fetch, ingest]);
+  catchUpRef.current = catchUp;
+
+  // Startup: show the stored messages, then catch up.
+  useEffect(() => {
+    if (!owner) return;
+    let cancelled = false;
+    void (async () => {
+      const stored = await loadMessages<Message>(owner);
+      if (cancelled) return;
+      const now = Math.floor(Date.now() / 1000);
+      const held = new Map<string, Message[]>(), raw = new Map<string, Message[]>();
+      const drop = new Map<string, string[]>();
+      for (const d of stored.dropped) drop.set(d.chat, [...(drop.get(d.chat) ?? []), d.id]);
+      for (const row of stored.rows) {
+        const m = row.message;
+        if (m.expiresAt && m.expiresAt <= now) { drop.set(row.chat, [...(drop.get(row.chat) ?? []), m.id]); continue; }
+        const target = row.raw ? raw : held;
+        const list = target.get(row.chat);
+        const relabeled = typeof m.sentAt === "number" ? { ...m, timestamp: timeLabel(m.sentAt) } : m;
+        if (list) list.push(relabeled); else target.set(row.chat, [relabeled]);
+      }
+      // Rows that couldn't be decrypted before may open now (a new device list, a recovery key).
+      const opened: [string, Message[]][] = [];
+      // Bounded: a stalled key preparation must not hold the startup screen.
+      await withPreparationDeadline(eachLimited([...raw], 4, async ([chat, rows]) => { opened.push([chat, await decryptFor(chat, rows)]); }), 10000).catch(() => undefined);
+      if (cancelled) return;
+      for (const [chat, rows] of opened) held.set(chat, [...(held.get(chat) ?? []), ...rows]);
+      const fixed = opened.map(([chat, rows]) => [chat, rows.filter(m => !m.e2eeError)] as [string, Message[]]).filter(([, rows]) => rows.length);
+      if (fixed.length || drop.size) void persist(fixed, [...drop]);
+      setHistories(previous => {
+        const next = { ...previous };
+        // Anything already here arrived live and is fresher.
+        for (const [chat, rows] of held) next[chat] = upsertRows(upsertRows([], rows), previous[chat] ?? []);
+        return next;
+      });
+      syncCursor.current = stored.cursor;
+      storeLoaded.current = true;
+      if (stored.cursor) setFullHistory(true);
+      await catchUpRef.current(true);
+    })();
+    return () => { cancelled = true; };
+  }, [owner, decryptFor, persist]);
+
+  /** Rows a recovery key (or a new device list) may now open. */
+  const retryUndecrypted = useCallback(async () => {
+    const groups = new Map<string, Message[]>();
+    for (const [key, row] of rawErrors.current) {
+      const chat = key.slice(0, key.indexOf("\n"));
+      if (historiesRef.current[chat]) groups.set(chat, [...(groups.get(chat) ?? []), row]);
+    }
+    if (groups.size) await ingest([...groups]);
+  }, [ingest]);
+
   // A recovery key was entered: older messages can now be decrypted.
   useEffect(() => {
-    const again = () => { void refreshChats(); if (visibleChat.current) void refreshMessages(visibleChat.current); };
+    const again = () => { void refreshChats(); void retryUndecrypted(); if (visibleChat.current) void refreshMessages(visibleChat.current); };
     window.addEventListener("bliss:e2ee-restored", again);
     return () => window.removeEventListener("bliss:e2ee-restored", again);
-  }, [refreshChats, refreshMessages]);
+  }, [refreshChats, refreshMessages, retryUndecrypted]);
   useEffect(() => {
     if(preview) return;
     let stopped=false, running=false, queued=false;
@@ -499,30 +683,29 @@ const Index = () => {
       let parsed:MessageEvent2;
       try{parsed=JSON.parse(e.data);}catch{refreshPending.current=true;return;}
       chain=chain.then(async()=>{
-        let d=parsed;
+        const d=parsed;
         if(d.message?.system?.startsWith("security:"))e2ee.invalidate(d.chat);
-        if(d.message&&(d.message.e2ee||d.message.replyTo?.e2ee))d={...d,message:(await e2ee.decryptMessages(d.chat,[d.message]))[0]};
-        applyMessage(d);
+        let message=d.message?mapServerRow(d.message) as Message:undefined;
+        if(message&&(message.e2ee||message.replyTo?.e2ee))message=(await decryptFor(d.chat,[message]))[0];
+        applyMessage(d,message);
       }).catch(()=>{refreshPending.current=true;});
     };
-    const applyMessage=(d:MessageEvent2)=>{
+    // Applied to any chat held locally (every chat after a full sync) and stored, so a
+    // conversation opened later already has it. The cursor only moves with /sync/messages:
+    // a live event after a gap must not skip the messages missed in between.
+    const applyMessage=(d:MessageEvent2,message?:Message)=>{
       if(stopped)return;
-      if(mutation.current||running){refreshPending.current=true;if(running)queued=true;return;}
       const open=visibleChat.current===d.chat&&!document.hidden?d.chat:null;
+      const held=historiesRef.current[d.chat];
+      const event={op:d.op,id:d.id,message};
+      const change=held||fullHistoryRef.current?applyMessageEvent(held??[],event):null;
+      if(change){
+        setHistories(prev=>({...prev,[d.chat]:applyMessageEvent(prev[d.chat]??[],event)!.list}));
+        void persist(change.put?[[d.chat,[change.put]]]:[],change.drop?[[d.chat,[change.drop]]]:[]);
+      }
+      if(open&&(mutation.current||running)){refreshPending.current=true;if(running)queued=true;}
       if(open){
-        let applied=true;
-        setHistories(prev=>{
-          const cur=prev[open];
-          if(!cur){applied=false;return prev;}
-          if(d.op==="hide")return {...prev,[open]:cur.filter(m=>m.id!==d.id)};
-          if(!d.message){applied=false;return prev;}
-          const m:Message={...d.message,sentAt:d.message.timestamp,timestamp:fmt(d.message.timestamp)};
-          const i=cur.findIndex(x=>x.id===m.id);
-          if(i>=0){const next=[...cur];next[i]=m;return {...prev,[open]:next};}
-          if(d.op==="new"&&(!cur.length||BigInt(m.id)>BigInt(cur[cur.length-1].id)))return {...prev,[open]:[...cur,m]};
-          applied=false;return prev;
-        });
-        if(!applied){void tick();return;}
+        if(!change){void tick();return;}
         if(d.op==="new"&&d.message&&!d.message.isOwn&&!d.message.deleted&&visibleChat.current===open&&BigInt(receiptSent.current[open] || "0")<BigInt(d.id)){
           void fetch("/chats/"+encodeURIComponent(open)+"/receipt",{method:"PUT",data:{messageId:d.id,read:true}}).then(ack=>{if(ack.status===200&&BigInt(d.id)>BigInt(receiptSent.current[open] || "0"))receiptSent.current[open]=d.id;});
         }
@@ -536,15 +719,19 @@ const Index = () => {
     stream.addEventListener("change",tick);
     stream.addEventListener("open",tick);
     stream.addEventListener("message",onMessage as EventListener);
-    const visible=()=>{if(!document.hidden)void tick();};
+    // Catch up on messages missed while the stream was down or the tab was hidden.
+    const syncNow=()=>{void catchUpRef.current();};
+    stream.addEventListener("change",syncNow);
+    stream.addEventListener("open",syncNow);
+    const visible=()=>{if(!document.hidden){void tick();syncNow();}};
     document.addEventListener("visibilitychange",visible);
     // An OPEN SSE stream is not proof that a port-forward/proxy is flushing events.
     // Keep a bounded foreground reconciliation path for receipts and system notices.
     reconcile.current = () => { refreshPending.current=false; void tick(); };
-    const timer=window.setInterval(()=>{if(!running && !document.hidden && (visibleChat.current || stream.readyState!==EventSource.OPEN || refreshPending.current)){reconcile.current();}},5000);
+    const timer=window.setInterval(()=>{if(!running && !document.hidden && (visibleChat.current || stream.readyState!==EventSource.OPEN || refreshPending.current)){reconcile.current();}if(!document.hidden&&stream.readyState!==EventSource.OPEN)syncNow();},5000);
     void tick();
-    return()=>{stopped=true;reconcile.current=()=>{};stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
-  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch]);
+    return()=>{stopped=true;reconcile.current=()=>{};stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);stream.removeEventListener("change",syncNow);stream.removeEventListener("open",syncNow);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+  }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch,decryptFor,persist]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
     mutation.current=true;generation.current++;setBusy(true);
@@ -578,7 +765,7 @@ const Index = () => {
         const old=messages.find(m=>m.id===changed.id)!;
         const data=!!old.pinned!==!!changed.pinned?{pinned:!!changed.pinned}:{bookmarked:!!changed.bookmarked};
         const {status}=await fetch("/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(changed.id)+"/flags",{method:"PUT",data});
-        if(status!==200)return requestFailed();await refreshMessages(id);return true;
+        if(status!==200)return requestFailed();await refreshMessages(id,changed.id);return true;
       }
       const target=removed||edited!;
       const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
@@ -587,7 +774,7 @@ const Index = () => {
       try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
       catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}
       const {status}=res;
-      if(status!==200)return requestFailed();await refreshMessages(id);await refreshChats();return true;
+      if(status!==200)return requestFailed();await refreshMessages(id,target.id);await refreshChats();return true;
     });
     setHistories(prev => ({...prev, [id]: next}));
     const last = next[next.length - 1];
@@ -610,7 +797,14 @@ const Index = () => {
       const result = await fetch("/chats/" + encodeURIComponent(id) + "/delete-messages", { method: "POST", data });
       if (result.status !== 200) return requestFailed();
       if (scope === "clear") expanded.current = null;
-      await refreshMessages(id);
+      // Rows gone for this viewer may be older than any refreshed page: drop them here.
+      const gone = (historiesRef.current[id] ?? []).filter(m => scope === "clear" ? compareIds(m.id, ids[0]) <= 0 : scope === "me" && ids.includes(m.id)).map(m => m.id);
+      if (gone.length) {
+        setHistories(prev => ({ ...prev, [id]: removeRows(prev[id] ?? [], gone) }));
+        void persist([], [[id, gone]]);
+      }
+      const oldest = ids.reduce<string | undefined>((low, x) => !low || compareIds(x, low) < 0 ? x : low, undefined);
+      await refreshMessages(id, scope === "everyone" ? oldest : undefined);
       await refreshChats();
       return true;
     });
@@ -630,7 +824,7 @@ const Index = () => {
         return false;
       }
       if (status !== 200) return requestFailed();
-      await refreshMessages(id); await refreshChats(); return true;
+      await refreshMessages(id,messageId); await refreshChats(); return true;
     });
   };
 
@@ -645,11 +839,11 @@ const Index = () => {
       const {status} = await fetch("/chats/" + encodeURIComponent(id) + "/messages/" + encodeURIComponent(messageId) + "/restore", {method: "POST"});
       if (status === 404) {
         toast({title: "Can’t restore this message", description: "Messages can be restored for 24 hours after deleting."});
-        await refreshMessages(id);
+        await refreshMessages(id,messageId);
         return false;
       }
       if (status !== 200) return requestFailed();
-      await refreshMessages(id); await refreshChats(); return true;
+      await refreshMessages(id,messageId); await refreshChats(); return true;
     });
   };
 
@@ -769,14 +963,8 @@ const Index = () => {
   const selectConversation = (contact: Chat | null) => {
     setReminderJump(null);
     callReturn.current = null;
-    const previousId = expanded.current?.chatId;
-    if (previousId && previousId !== contact?.id) {
-      expanded.current = null;
-      setHistories(previous => ({
-        ...previous,
-        [previousId]: previous[previousId].slice(-PAGE_SIZE),
-      }));
-    }
+    // The left chat keeps its whole history (it is held locally); only stop refreshing older pages.
+    if (expanded.current && expanded.current.chatId !== contact?.id) expanded.current = null;
     if (selectedChat?.id !== contact?.id) generation.current++;
     setSelectedChat(contact);
   };
@@ -934,7 +1122,7 @@ const Index = () => {
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
             onRetryHistory={() => { if (!preview && selectedChat && !mutation.current) void refreshMessages(selectedChat.id); }}
             onFindOlderReply={preview ? undefined : findOlderReply}
-            onLoadEarlier={!preview && selectedChat && messages.length >= PAGE_SIZE &&
+            onLoadEarlier={!preview && !fullHistory && selectedChat && messages.length >= PAGE_SIZE &&
               historyStart[selectedChat.id] !== messages[0].id ? loadEarlier : undefined}
             draft={draft}
             onDraftChange={updateDraft}
@@ -1008,6 +1196,18 @@ const Index = () => {
 
   // Continue the same screen that covered the initial auth/JS preparation,
   // until the first chat list is decrypted or a failure needs user attention.
+  if (!preview && activePanel === "chat" && syncView.blocking) {
+    if (syncView.failed) return <GlobalLoader loadingText="Couldn’t load your chats">
+      <div className="flex flex-col items-center gap-3">
+        <p className="bliss-startup-label">Check your connection and try again.</p>
+        <div className="flex gap-2">
+          <Button size="sm" onClick={() => void catchUp(true)}>Retry</Button>
+          <Button size="sm" variant="outline" onClick={() => setSyncView(v => ({ ...v, blocking: false }))}>Continue</Button>
+        </div>
+      </div>
+    </GlobalLoader>;
+    return syncView.measured ? <GlobalLoader loadingText="Loading your chats" progress={syncProgress(syncView.downloaded, syncView.remaining)} /> : <GlobalLoader />;
+  }
   if (!preview && activePanel === "chat" && needsPreparation(chatLoad)) return <GlobalLoader />;
 
   return (
