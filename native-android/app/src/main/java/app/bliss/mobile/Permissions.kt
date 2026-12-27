@@ -73,3 +73,14 @@ internal fun openNotificationSettings(context: android.content.Context) {
             android.net.Uri.fromParts("package", context.packageName, null))) }
     }
 }
+
+/** Android 14+ lets people switch off full-screen call screens; without it a call only shows as a notification. */
+internal fun fullScreenCallsAllowed(context: android.content.Context): Boolean =
+    android.os.Build.VERSION.SDK_INT < 34 ||
+        context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() != false
+
+internal fun openFullScreenCallSettings(context: android.content.Context) {
+    if (android.os.Build.VERSION.SDK_INT < 34) return
+    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+        android.net.Uri.fromParts("package", context.packageName, null))) }.onFailure { openNotificationSettings(context) }
+}

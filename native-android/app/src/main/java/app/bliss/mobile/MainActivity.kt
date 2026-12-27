@@ -39,11 +39,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bliss.prototype.design.BlissTokens
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Process-wide, so turning the phone neither asks again nor drops the dialog. */
 private object NotifyAsk {
     val showing = androidx.compose.runtime.mutableStateOf(false)
+    val fullScreen = androidx.compose.runtime.mutableStateOf(false)
     @Volatile var stoppedAt = -1L // -1: not on screen yet in this process (a fresh open)
     @Volatile var promptAt = 0L
 }
@@ -66,14 +68,51 @@ class MainActivity : ComponentActivity() {
         // nor when coming back from a photo picker a moment later).
         val opened = openedAgain(NotifyAsk.stoppedAt, System.currentTimeMillis())
         NotifyAsk.stoppedAt = 0
-        if (Alerts.allowed(this)) { NotifyAsk.showing.value = false; model.alertsAllowed() } // e.g. just allowed in Android settings
-        else if (opened && notificationsAskDue(this)) NotifyAsk.showing.value = true
+        if (Alerts.allowed(this)) {
+            NotifyAsk.showing.value = false
+            model.alertsAllowed() // e.g. just allowed in Android settings
+            // Calls ring full screen on a locked phone only with this Android 14+ permission.
+            NotifyAsk.fullScreen.value = opened && !fullScreenCallsAllowed(this) && notificationsAskDue(this).not() &&
+                !getSharedPreferences("alerts-choice", 0).getBoolean("off", false)
+        } else if (opened && notificationsAskDue(this)) NotifyAsk.showing.value = true
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        receiveCall(intent)
         model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
+    }
+
+    private var callOverLock: kotlinx.coroutines.Job? = null
+
+    /** Opened from an incoming call: show over the lock screen and wake it, like a phone call; Answer answers at once. */
+    private fun receiveCall(intent: android.content.Intent?) {
+        val action = intent?.action
+        if (action != IncomingCallService.ACTION_SHOW && action != IncomingCallService.ACTION_ANSWER) return
+        val call = Ringing.from(intent)
+        intent.action = null // a later rotation or recreation must not answer again
+        overLockScreen(true)
+        if (action == IncomingCallService.ACTION_ANSWER && call != null) {
+            IncomingCallService.stop(this)
+            model.answerCall.value = call.id
+        }
+        // The lock-screen exception lasts as long as the call: until it has been on screen and is gone again
+        // (or never shows up, if the caller already hung up).
+        callOverLock?.cancel()
+        callOverLock = lifecycleScope.launch {
+            val shown = kotlinx.coroutines.withTimeoutOrNull(20_000) { model.callOnScreen.first { it } }
+            if (shown != null) model.callOnScreen.first { !it }
+            overLockScreen(false)
+        }
+    }
+
+    private fun overLockScreen(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on) }
+        else @Suppress("DEPRECATION") {
+            val flags = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
     }
 
     private val askAlerts by lazy {
@@ -87,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        receiveCall(intent)
         if (savedInstanceState == null) {
             model.receiveAlert(intent.action)
             model.receiveShare(intent, this)
@@ -181,6 +221,11 @@ class MainActivity : ComponentActivity() {
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
+                        if (NotifyAsk.fullScreen.value && !NotifyAsk.showing.value && screen.account != null && !screen.starting)
+                            PermissionPrimer(R.drawable.ic_phone, "Show calls on the lock screen",
+                                "So incoming calls ring full screen like a phone call, even when your phone is locked. Turn on \u201cAllow full screen notifications\u201d for Bliss.",
+                                onContinue = { NotifyAsk.fullScreen.value = false; openFullScreenCallSettings(this@MainActivity) },
+                                onLater = { NotifyAsk.fullScreen.value = false }, action = "Open settings", hint = null)
                         if (NotifyAsk.showing.value && screen.account != null && !screen.starting) {
                             val prompt = notificationPromptPossible(this@MainActivity)
                             PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
