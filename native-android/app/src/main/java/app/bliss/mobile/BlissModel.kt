@@ -307,6 +307,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 delay(1500)
                 continue
             }
+            // Messages the chat list shows as not yet delivered to this phone: confirm them once (the sender's
+            // second tick), like WhatsApp does as soon as messages reach the phone.
+            val undelivered = state.value.chats.filter { c -> c.pendingDelivery != null && deliveredSent[c.id] != c.pendingDelivery }
+            if (undelivered.isNotEmpty()) runCatching { service.deliver(undelivered) }
+                .onSuccess { undelivered.forEach { c -> deliveredSent[c.id] = c.pendingDelivery!! } }
             if (wasOffline) replayOps(force = true)
             else if (offlineOps.value.any { it.failure == null }) replayOps()
             if (wasOffline) backOnline()
@@ -606,6 +611,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     val challengeEmail get() = pending?.email.orEmpty()
     val challengeName get() = pending?.name.orEmpty()
 
+    /** Bumped whenever messages are saved on the phone, so readable previews of encrypted chats refresh. */
+    internal val savedEpoch = MutableStateFlow(0)
+    private val deliveredSent = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     init {
         ChatText.load(app)
         val saved = prefs.getString("server", null)
@@ -763,8 +772,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private fun findPreview(chat: Chat): String? {
         val service = api ?: return null
-        val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() }
+        // The warm copy can predate messages saved in the background (a push): then read the store again.
+        val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() && it.last().timestamp >= chat.timestamp }
             ?: runCatching { offline.messages(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
+                .also { if (it.isNotEmpty()) recentRows.put(chat.id, it) }
         val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
         if (last.timestamp < chat.timestamp) return null
         (last.card as? MessageCard.Rsvp)?.let { return rsvpPreview(if (last.own) "You" else last.author.ifBlank { chat.name }, it) }
@@ -2643,6 +2654,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                         offline.update(tag, chat, batch, before, complete, checkpoint)
                                         // Keep the warm copy current (not dropped), so opening this chat stays instant.
                                         recentRows.put(chat.id, offline.messages(tag, chat.id))
+                                        savedEpoch.value++
                                         true
                                     }
                                 }

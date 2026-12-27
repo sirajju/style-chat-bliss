@@ -27,7 +27,9 @@ data class Chat(val id: String, val name: String, val preview: String, val times
                 /** Whether the last message is yours (for a call: you placed it). Null on servers that don't say. */
                 val lastOwn: Boolean? = null,
                 /** The read-only chat with Bliss itself: notices, and for the owner, account requests. */
-                val official: Boolean = false)
+                val official: Boolean = false,
+                /** The newest message not yet confirmed as delivered to this account (the sender's second tick). */
+                val pendingDelivery: String? = null)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -57,7 +59,8 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
         it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
         it.optString("lastIncomingId").toLongOrNull() ?: 0L,
-        if (it.has("lastOwn")) it.optBoolean("lastOwn") else null, it.optBoolean("official"))
+        if (it.has("lastOwn")) it.optBoolean("lastOwn") else null, it.optBoolean("official"),
+        it.optString("pendingDelivery").ifBlank { null })
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -595,6 +598,15 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             else -> error("Invalid deletion scope")
         }
         request("chats/${chat.id}/delete-messages", body)
+    }
+
+    /** Tells senders their messages reached this phone (their second, grey tick), like WhatsApp. */
+    internal fun deliver(chats: List<Chat>) {
+        val receipts = org.json.JSONArray()
+        chats.mapNotNull { c -> c.pendingDelivery?.let { c.id to it } }.take(200).forEach { (chat, id) ->
+            receipts.put(JSONObject().put("chatId", chat).put("messageId", id))
+        }
+        if (receipts.length() > 0) request("receipts/delivery", JSONObject().put("receipts", receipts), "PUT")
     }
 
     internal fun receipt(chat: Chat, id: String) {

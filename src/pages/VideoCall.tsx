@@ -88,7 +88,7 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
   });
   const duration = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   return <div data-call-phase={phase} className="relative flex h-[100dvh] flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-zinc-950 via-slate-900 to-black p-4 text-white sm:p-8">
-    <video ref={remote} autoPlay playsInline className="absolute inset-0 h-full w-full object-cover"/>
+    <video ref={remote} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-contain"/>
     {/* Like WhatsApp: once video is live the other person fills the screen; name and timer sit small on top. */}
     {liveVideo && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/70 to-transparent"/>}
     {liveVideo && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent"/>}
@@ -98,7 +98,7 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
       <div className={"mt-1 flex flex-wrap items-baseline gap-2 text-sm font-medium text-white " + (liveVideo ? "justify-start" : "justify-center")}><span role="status" aria-live="polite">{status}</span>{(connected || terminal && seconds > 0) && <span role="timer" aria-live="off" aria-label="Connected duration">{duration}</span>}</div>
       {error && <p role="alert" className="mx-auto mt-2 max-w-sm text-sm text-red-200">{error}</p>}
     </div>
-    <video ref={local} muted autoPlay playsInline className={"absolute right-4 top-4 aspect-[3/4] w-24 rounded-2xl border-2 border-white/20 object-cover sm:w-40 " + (phase === "running" && call?.mode === "video" && camera ? "" : "hidden")}/>
+    <video ref={local} muted autoPlay playsInline className={"absolute right-4 top-4 h-auto max-h-[30vh] w-28 rounded-2xl border-2 border-white/20 bg-black object-contain sm:w-48 " + (phase === "running" && call?.mode === "video" && camera ? "" : "hidden")}/>
     <div className="relative z-20 flex max-w-full flex-wrap items-center justify-center gap-3 pb-[env(safe-area-inset-bottom)]">
       {terminal ? <div className="flex flex-col items-center gap-2 text-center">
         <Button ref={returnButton} onClick={() => session.current?.leave()} className="min-h-12 gap-2 rounded-full bg-teal-700 px-5 text-white hover:bg-teal-800 focus-visible:ring-white"><ArrowLeft aria-hidden="true" className="h-5 w-5"/>Return to chat</Button>
