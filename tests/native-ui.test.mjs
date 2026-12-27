@@ -41,12 +41,12 @@ test("Android message styles and effects use the web identifiers, labels and ord
   assert.deepEqual(android, web);
 });
 
-test("Android doodle wallpaper uses the web tile positions and rotations", () => {
+test("Android doodle wallpaper uses the web tile positions, rotations and sizes", () => {
   const web = read("src/components/appearance/ChatWallpaper.tsx");
   const android = read(drawables + "chat_doodle.xml");
-  const placements = [...web.matchAll(/\["\w+", (\d+), (\d+), (-?\d+)\]/g)];
-  assert.equal(placements.length, 16);
-  const groups = [...android.matchAll(/<group android:translateX="(\d+)" android:translateY="(\d+)" android:rotation="(-?\d+)"/g)];
+  const placements = [...web.matchAll(/\["\w+", (-?\d+), (-?\d+), (-?\d+), ([\d.]+)\]/g)];
+  assert.ok(placements.length >= 40);
+  const groups = [...android.matchAll(/<group android:translateX="(-?\d+)" android:translateY="(-?\d+)" android:rotation="(-?\d+)" android:scaleX="([\d.]+)"/g)];
   assert.deepEqual(groups.map(match => match.slice(1)), placements.map(match => match.slice(1)));
   assert.doesNotMatch(android, /NaN|undefined/);
 });

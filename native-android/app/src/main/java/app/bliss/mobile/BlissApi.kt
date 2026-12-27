@@ -23,7 +23,11 @@ import java.util.concurrent.TimeUnit
 data class Chat(val id: String, val name: String, val preview: String, val timestamp: Long,
                 val unread: Int, val pinned: Boolean, val archived: Boolean, val marked: Boolean,
                 val self: Boolean = false, val group: Boolean = false, val blocked: Boolean = false, val avatar: String = "",
-                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0, val incoming: Long = 0)
+                val timer: Long = 0, val encrypted: Boolean = false, val mutedUntil: Long = 0, val incoming: Long = 0,
+                /** Whether the last message is yours (for a call: you placed it). Null on servers that don't say. */
+                val lastOwn: Boolean? = null,
+                /** The read-only chat with Bliss itself: notices, and for the owner, account requests. */
+                val official: Boolean = false)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -32,7 +36,9 @@ data class Entry(val id: String, val text: String, val own: Boolean, val timesta
                  val once: MediaInfo? = null, val recovered: Boolean = false,
                  val pinned: Boolean = false, val edited: Boolean = false, val encrypted: Boolean = false, val card: MessageCard? = null,
                  val viewOnce: Boolean = false, val legacy: BackupFile? = null, val authorId: String = "", val fx: MessageFx? = null,
-                 val forwarded: Boolean = false)
+                 val forwarded: Boolean = false,
+                 /** The server's system tag, such as "approval:<id>" on an account request. Null on older saved copies. */
+                 val notice: String? = null)
 data class Content(val text: String, val media: MediaInfo? = null, val readable: Boolean = true,
                    val once: MediaInfo? = null, val recovered: Boolean = false, val card: MessageCard? = null, val fx: MessageFx? = null,
                    val forwarded: Boolean = false)
@@ -50,7 +56,8 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optBoolean("archived"), it.optBoolean("markedUnread"), it.optBoolean("self"),
         it.optBoolean("group"), it.optBoolean("blocked"), it.optString("avatar"),
         it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
-        it.optString("lastIncomingId").toLongOrNull() ?: 0L)
+        it.optString("lastIncomingId").toLongOrNull() ?: 0L,
+        if (it.has("lastOwn")) it.optBoolean("lastOwn") else null, it.optBoolean("official"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -64,9 +71,9 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
             decrypt?.invoke(it) ?: Content("Encrypted message · Open on a linked device", readable = false)
         }.getOrDefault(Content("Unable to verify encrypted message", readable = false))
         !it.isNull("attachment") -> Content("Attachment", readable = false)
-        !it.isNull("card") -> runCatching {
-            Content(it.optString("text"), card = MessageCard.parse(it.getJSONObject("card")))
-        }.getOrDefault(Content("Invalid card", readable = false))
+        !it.isNull("card") -> MessageCard.parseOrNull(it.optJSONObject("card")).let { card ->
+            Content(if (card == null) cardFallbackText(it.optString("text")) else it.optString("text"), card = card)
+        }
         else -> Content(it.optString("text"), fx = parseFx(it.optJSONObject("fx")))
     }
     val reactions = it.optJSONArray("reactions")?.rows { r ->
@@ -76,7 +83,20 @@ internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = nul
         it.optString("status"), it.optBoolean("deleted"), it.optLong("expiresAt"), reactions,
         it.optJSONObject("replyTo")?.optString("id"), it.optString("author"), content.media, content.readable, it.optBoolean("bookmarked"),
         content.once, content.recovered, it.optBoolean("pinned"), it.optBoolean("edited"), !it.isNull("e2ee"), content.card,
-        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy, it.optString("authorId"), content.fx, content.forwarded)
+        it.optJSONObject("attachment")?.optBoolean("viewOnce") == true, legacy, it.optString("authorId"), content.fx, content.forwarded,
+        if (it.isNull("system")) null else it.optString("system"))
+}
+
+/** Whether the Bliss server answered the last request. Unreachable counts as offline, like no network. */
+internal object Reach {
+    @Volatile var down = false
+        private set
+    fun answered() { down = false }
+    fun failed() { down = true }
+    /** Only "can't reach it at all" counts; a slow answer is not the server being down. */
+    fun unreachable(e: IOException) = e is java.net.ConnectException || e is java.net.UnknownHostException ||
+        e is java.net.NoRouteToHostException || e is java.net.PortUnreachableException ||
+        (e is java.net.SocketTimeoutException && e.message.orEmpty().contains("connect", ignoreCase = true))
 }
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
@@ -85,6 +105,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                transport: OkHttpClient = OkHttpClient()) {
     private val client = transport.newBuilder().cookieJar(jar)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            // Remember whether the server answers, so the app works from the phone while it doesn't.
+            // A proxy in front (e.g. a tunnel) answers 502/504/52x while Bliss itself is down.
+            try { chain.proceed(chain.request()).also { if (it.code == 502 || it.code == 504 || it.code in 520..530) Reach.failed() else Reach.answered() } }
+            catch (e: IOException) { if (!chain.call().isCanceled() && Reach.unreachable(e)) Reach.failed(); throw e }
+        }
         .callTimeout(25, TimeUnit.SECONDS).build()
 
     private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null, timeoutSeconds: Long? = null): String {
@@ -107,8 +134,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             val body = response.body ?: throw IOException()
             if (body.source().request(8L * 1024 * 1024 + 1)) throw IOException("Response too large")
             val text = body.string()
-            if (!response.isSuccessful) throw ApiFailure(response.code,
-                runCatching { JSONObject(text).optString("code") }.getOrDefault(""))
+            if (!response.isSuccessful) {
+                val failure = runCatching { JSONObject(text) }.getOrNull()
+                val code = failure?.optString("code").orEmpty()
+                // The account is waiting, banned, or the server is in maintenance: one page explains it.
+                PlatformGate.from(response.code, code, failure)?.let { PlatformGate.state.value = it }
+                throw ApiFailure(response.code, code)
+            }
             if (expected != null && response.code != expected) throw IOException("Unexpected response")
             return text
         }
@@ -147,8 +179,73 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         if (page == Page.Reset) { require(raw.trim() == "true"); return null }
         val result = JSONObject(raw)
         if (result.has("challenge")) return result.getString("challenge").also { require(it.isNotBlank()) }
+        if (result.optString("code") == "REGISTER_PENDING") {
+            PlatformGate.state.value = Gate("pending", "", 0)
+            throw ApiFailure(403, "ACCOUNT_PENDING")
+        }
         if (page == Page.Forgot || !hasSession()) throw IOException()
         return null
+    }
+
+    /** Passkeys: the server's WebAuthn options, then the phone's signed answer. */
+    internal fun passkeyOptions(login: Boolean): Pair<String, JSONObject> {
+        val body = JSONObject(request("auth/passkey/${if (login) "login" else "register"}/options", JSONObject()))
+        return body.getString("challengeId") to body.getJSONObject("publicKey")
+    }
+    internal fun passkeySignIn(challengeId: String, answer: JSONObject) {
+        request("auth/passkey/login/verify", answer.put("challengeId", challengeId), expected = 200)
+        if (!hasSession()) throw IOException()
+    }
+    internal fun passkeySave(challengeId: String, answer: JSONObject) {
+        request("auth/passkey/register/verify", answer.put("challengeId", challengeId).put("label", "Bliss on ${android.os.Build.MODEL}".take(60)), expected = 201)
+    }
+
+    internal fun passkeys(): List<PasskeyInfo> = JSONArray(request("auth/passkey/list")).rows {
+        PasskeyInfo(it.getString("id"), it.optString("label"), it.optLong("created"), it.optLong("lastUsed"))
+    }
+    internal fun removePasskey(id: String) {
+        // Credential ids are base64url, so they stay one path segment.
+        require(id.matches(Regex("[A-Za-z0-9_=-]{1,1024}")))
+        request("auth/passkey/$id", null, "DELETE")
+    }
+
+    /** Settings › Account: email verification and the saved ways back into the account. */
+    internal fun security(): AccountSecurity {
+        val json = JSONObject(request("security"))
+        // Older servers don't report recoveryCode / recoveryKey: don't remind about what we can't see.
+        return AccountSecurity(json.optBoolean("verified"), json.optBoolean("mail"),
+            json.optBoolean("recoveryCode", true), json.optBoolean("recoveryKey", true))
+    }
+    /** A new one-time recovery code (replaces any older one); 403 PASSWORD_REQUIRED on a wrong password. */
+    internal fun newRecoveryCode(password: String): String =
+        JSONObject(request("security/recovery", JSONObject().put("password", password))).getString("code")
+    /** Without a challenge the server emails a code and answers { challenge }; with one it checks the code. */
+    internal fun verifyEmail(challenge: String, code: String): String? {
+        val raw = request("security/verify", JSONObject().put("challenge", challenge).put("code", code))
+        if (challenge.isEmpty()) return JSONObject(raw).getString("challenge").also { require(it.isNotBlank()) }
+        return null
+    }
+
+    /** Encryption recovery key: null when the account has none. */
+    internal fun recoveryStatus(): Long? = try { JSONObject(request("e2ee/recovery")).optLong("created") }
+        catch (e: ApiFailure) { if (e.status == 404) null else throw e }
+    internal fun saveRecovery(made: NewRecovery) {
+        request("e2ee/recovery", JSONObject().put("enc", made.enc).put("sig", made.sig).put("sealed", made.sealed), "PUT", expected = 201)
+    }
+    internal fun removeRecovery() { request("e2ee/recovery", null, "DELETE") }
+
+    /** The server's preview of a plain (not end-to-end encrypted) text message's first link; null when there is none. */
+    internal fun linkPreview(chat: String, message: String): LinkPreview? {
+        require(chat.matches(Regex("[a-zA-Z0-9_-]+")) && message.matches(Regex("[0-9]+")))
+        val raw = request("chats/$chat/messages/$message/link-preview", timeoutSeconds = 12)
+        if (raw.isBlank()) return null
+        return linkPreviewFrom(JSONObject(raw))
+    }
+
+    /** The owner approves or declines an account request from the Bliss chat. */
+    internal fun decideRequest(user: String, approve: Boolean) {
+        require(user.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        request("platform/requests/$user", JSONObject().put("approve", approve))
     }
 
     fun chats() = chatsFrom(request("chats"))
@@ -199,11 +296,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun connected(chat: Chat): Boolean? =
         JSONObject(request(activityPath(chat) + "/presence")).opt("connected") as? Boolean
 
-    internal fun typing(chat: Chat) =
-        JSONObject(request(activityPath(chat) + "/typing")).getBoolean("typing")
+    /** What the other person is doing: "" (nothing), "typing" or "recording" a voice note. */
+    internal fun typing(chat: Chat): String {
+        val json = JSONObject(request(activityPath(chat) + "/typing"))
+        if (!json.optBoolean("typing")) return ""
+        return if (json.optString("activity") == "recording") "recording" else "typing"
+    }
 
-    internal fun setTyping(chat: Chat, active: Boolean) {
-        request(activityPath(chat) + "/typing", JSONObject().put("typing", active), "PUT")
+    internal fun setTyping(chat: Chat, active: Boolean, recording: Boolean = false) {
+        // Plain typing sends only { typing }, which older servers also accept.
+        val body = JSONObject().put("typing", active)
+        if (active && recording) body.put("activity", "recording")
+        request(activityPath(chat) + "/typing", body, "PUT")
     }
 
     internal fun timer(chat: Chat, seconds: Long) {
@@ -330,6 +434,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun stickers(): List<String> {
         val ids = JSONArray(request("stickers"))
         return List(ids.length()) { ids.getString(it) }.filter { it.matches(Regex("[a-f0-9]{32}")) }
+    }
+
+    /** Saves a PNG or animated WebP (64–512 px a side) to your sticker library and returns its id; the same picture returns the existing id. */
+    internal fun addSticker(png: ByteArray): String {
+        require(png.size in 1..(1 shl 20))
+        val url = origin.newBuilder().addPathSegments("api/stickers").build()
+        return JSONObject(String(binary(url, png, 4096))).getString("id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
+    }
+
+    internal fun removeSticker(id: String) {
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        request("stickers/$id", method = "DELETE")
     }
 
     internal fun gifs(term: String): List<GifChoice> {
@@ -567,10 +683,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return JSONObject(String(response)).getString("id").also { require(statusId.matches(it)) }
     }
 
-    internal fun statusBytes(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray {
+    internal fun statusBytes(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray =
+        file.open(statusCipher(id, file, report))
+
+    internal fun statusCipher(id: String, file: MediaInfo, report: (String, Int) -> Unit): ByteArray {
         require(statusId.matches(id) && (file.video || file.image))
         val url = origin.newBuilder().addPathSegments("api/updates/media").addPathSegment(id).build()
-        return file.open(binary(url, null, file.cipherSize, report, expected = 200))
+        return binary(url, null, file.cipherSize, report, expected = 200)
     }
 
     internal fun upload(chat: Chat, bytes: ByteArray): String {
@@ -652,22 +771,33 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         request("chats/${chat.id}/messages/$id/reaction", JSONObject().put("emoji", emoji), "PUT")
     }
 
+    /** N58: wipe this account on the server (keeps the sign-in). 403 WRONG_PASSWORD, 400 without the confirmation, 429. */
+    internal fun resetAccount(password: String) {
+        request("account/reset", JSONObject().put("password", password).put("confirm", "RESET"))
+    }
+
     // Invalidation only. Never allow a stream to mutate a later login's cookie jar.
-    internal fun changes(): Flow<Unit> = callbackFlow {
-        val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(Unit); close(); return@callbackFlow }
+    // Each value is the number of "reset" events seen on this stream, so a conflated reset is never lost.
+    internal fun changes(): Flow<Int> = callbackFlow {
+        var resets = 0
+        val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(0); close(); return@callbackFlow }
         val stream = client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
             .readTimeout(50, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
-        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").build())
+        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").build())
             .header("Cookie", "${cookie.name}=${cookie.value}").header("Accept", "text/event-stream").build())
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { close() }
             override fun onResponse(call: Call, response: Response) {
                 try {
                     response.use {
-                        if (!it.isSuccessful) { trySend(Unit); return }
+                        if (!it.isSuccessful) { trySend(resets); return }
                         val source = it.body?.source() ?: return
                         while (!call.isCanceled() && !source.exhausted()) {
-                            if (source.readUtf8LineStrict(65536).startsWith("event:")) trySend(Unit)
+                            val line = source.readUtf8LineStrict(65536)
+                            if (line.startsWith("event:")) {
+                                if (line.removePrefix("event:").trim() == "reset") resets++
+                                trySend(resets)
+                            }
                         }
                     }
                 } catch (_: IOException) {

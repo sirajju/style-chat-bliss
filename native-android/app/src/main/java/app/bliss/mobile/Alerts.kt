@@ -20,6 +20,7 @@ internal fun validAlert(data: Map<String, String>, expected: String?, now: Long)
 
 internal class Alerts(private val context: Context) {
     private val prefs = context.getSharedPreferences("alerts", 0)
+    private val choice = context.getSharedPreferences("alerts-choice", 0)
     private val manager = context.getSystemService(NotificationManager::class.java)!!
     companion object {
         @Volatile var ringing = false
@@ -28,6 +29,9 @@ internal class Alerts(private val context: Context) {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             context.getSystemService(NotificationManager::class.java)!!.areNotificationsEnabled()
     }
+
+    /** N58: whether alerts are registered for the account [api] is signed in as. */
+    fun boundTo(api: BlissApi) = prefs.getString("binding", null)?.let { matches(api, it) } == true
 
     fun matches(api: BlissApi, binding: String) = binding.isNotBlank() &&
         binding == prefs.getString("binding", null) && api.sessionTag() == prefs.getString("session", null)
@@ -41,6 +45,15 @@ internal class Alerts(private val context: Context) {
         manager.cancel(5)
         if (configured(context)) FirebaseMessaging.getInstance().isAutoInitEnabled = false
     }
+
+    /** Alerts are on by default, like WhatsApp: once Firebase works and Android allows notifications, unless switched off. */
+    fun autoEnable(api: BlissApi) {
+        if (choice.getBoolean("off", false) || boundTo(api) || !configured(context) || !allowed(context)) return
+        runCatching { toggle(api, true) }
+    }
+
+    /** The person's own choice from Settings, kept apart from the binding that sign-out clears. */
+    fun choose(enabled: Boolean) { choice.edit().putBoolean("off", !enabled).apply() }
 
     fun toggle(api: BlissApi, enabled: Boolean) {
         if (!enabled) {
@@ -64,7 +77,8 @@ internal class Alerts(private val context: Context) {
     private fun session(): BlissApi? {
         if (!prefs.contains("binding")) return null
         val origin = serverOrigin(context.getSharedPreferences("connection", 0).getString("server", null) ?: return null)
-        val saved = KeyStoreSession(context, origin).snapshot() ?: return null
+        // N58: alerts belong to the account on screen (the active slot); another account's session never matches.
+        val saved = KeyStoreSession(context, origin, AccountStore(context).active).snapshot() ?: return null
         val api = BlissApi(origin, SessionJar(origin, object : SessionStore {
             override fun read() = saved
             override fun write(value: String) = Unit

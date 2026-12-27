@@ -30,9 +30,9 @@ internal class LocalRecords(key: ByteArray, private val scope: String) {
 
 // Android Keystore protects a per-session database key. No message bodies, account
 // names, avatars or attachment keys are written in plaintext to SQLite or its journal.
-internal class LocalHistory(context: Context, private val tag: String) {
-    private val vault = context.noBackupFilesDir.resolve("library.db")
-    private val wrapper = SealedFile(context, "library-key", "bliss.library.v1", tag)
+internal class LocalHistory(context: Context, private val tag: String, space: String = "") {
+    private val vault = context.noBackupFilesDir.resolve("library$space.db")
+    private val wrapper = SealedFile(context, "library-key$space", "bliss.library.v1$space", tag)
     private val records: LocalRecords
     private val db: SQLiteDatabase
     private val gson = Gson()
@@ -63,6 +63,10 @@ internal class LocalHistory(context: Context, private val tag: String) {
         }
         val bytes = if (value is ByteArray) value else gson.toJson(value).toByteArray()
         db.execSQL("INSERT OR REPLACE INTO records VALUES (?,?)", arrayOf(k, records.seal("record:$k", bytes)))
+    }
+
+    fun drop(name: String) {
+        db.execSQL("DELETE FROM records WHERE k=?", arrayOf(index(name)))
     }
 
     fun <T> get(name: String, type: Class<T>): T? {

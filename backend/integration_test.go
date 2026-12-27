@@ -98,8 +98,8 @@ func TestTypingHTTPAuthorizationAndIsolation(t *testing.T) {
  expect := func(chat, uid string, want bool) {
   t.Helper()
   w := request(t,s,"GET","/chats/"+chat+"/typing",uid,"",200)
-  expected := "{\"typing\":false}"
-  if want { expected = "{\"typing\":true}" }
+  expected := "{\"activity\":\"\",\"typing\":false}"
+  if want { expected = "{\"activity\":\"typing\",\"typing\":true}" }
   if strings.TrimSpace(w.Body.String()) != expected { t.Fatalf("typing %s/%s: %s",chat,uid,w.Body.String()) }
  }
  request(t,s,"GET",path,"","",401)
@@ -109,6 +109,10 @@ func TestTypingHTTPAuthorizationAndIsolation(t *testing.T) {
  request(t,s,"PUT",path,"a",`{}`,400)
  request(t,s,"PUT",path,"a",`{"typing":null}`,400)
  expect("ab","b",false)
+ request(t,s,"PUT",path,"a",`{"typing":true}`,200)
+ request(t,s,"PUT",path,"a",`{"typing":true,"activity":"dancing"}`,400)
+ request(t,s,"PUT",path,"a",`{"typing":true,"activity":"recording"}`,200)
+ if w:=request(t,s,"GET",path,"b","",200); !strings.Contains(w.Body.String(),`"activity":"recording"`) { t.Fatalf("recording not reported: %s",w.Body.String()) }
  request(t,s,"PUT",path,"a",`{"typing":true}`,200)
  expect("ab","b",true)
  expect("ab","a",false)

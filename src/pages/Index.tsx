@@ -1,12 +1,15 @@
 import { useChatViewport } from "@/hooks/use-chat-viewport";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { API_BASE } from "@/lib/api-base";
-import { settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
+import { withAccount } from "@/lib/accounts";
+import { abortOutgoing, settleOutgoing, visibleOutgoing, type BeginOutgoing, type OutgoingMessage } from "@/lib/outgoing";
 import { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearNativePush } from "@/lib/android-push";
 import { CHATS_CHANGED, useChatPrefs } from "@/components/ChatPrefsMenu";
 import { jumpToMessage } from "@/components/StarredMessages";
-import { OPEN_CHAT, type Card } from "@/lib/cards";
+import { OPEN_CHAT, SEND_CARD, cardLabel, isN58Card, validateN58Card, type Card, type SendCardRequest } from "@/lib/cards";
+import { RESET_NOTICE, RESET_NOTICE_KEY, finishAccountReset } from "@/lib/account-reset";
+import { ACCOUNT_NOTICE_KEY } from "@/lib/accounts";
 import { indexDecryptedMessages, removeChatFromSearchIndex } from "@/lib/local-search";
 import { NativeShareTray, type SharedAttachments } from "@/components/android/NativeShareTray";
 import { clearNativeShares, type NativeShareContent } from "@/lib/android-media-picker";
@@ -31,9 +34,11 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { AccountIdContext } from "@/auth/Protected";
 import { EmojiHistoryProvider } from "@/contexts/EmojiHistoryContext";
 import { clearAccountDrafts, readDrafts, saveDrafts, type ChatDraft } from "@/lib/chat-drafts";
+import { clearAllStickerUsage } from "@/lib/sticker-usage";
 import { useContext, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
 import type { Reaction } from "@/lib/reactions";
+import { isReadOnlyChat, READ_ONLY_CHAT_MESSAGE } from "@/lib/bliss-notes";
 import { readQuickReaction, saveQuickReaction, type QuickReactionPreference } from "@/lib/quick-reaction";
 import type { MessageFx } from "@/lib/message-fx";
 import { EffectLayer } from "@/components/effects/SendEffects";
@@ -41,6 +46,8 @@ import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { useNavigate, useLocation } from "react-router-dom";
+import { NotificationAsk } from "@/components/NotificationAsk";
+import { detectPlatform } from "@/lib/platform";
 
 export interface Chat {
   group?: boolean;
@@ -60,6 +67,8 @@ export interface Chat {
   disappearing?: number;
   /** You blocked the other person. */
   blocked?: boolean;
+  /** The Bliss system chat: only Bliss posts here. */
+  official?: boolean;
   /** Messages in this chat are end-to-end encrypted. */
   encrypted?: boolean;
   lastE2ee?: unknown;
@@ -78,6 +87,8 @@ export interface Message {
   reactions?: Reaction[];
   /** Decorative text style and send effect. */
   fx?: MessageFx;
+  /** Sent as a forward (encrypted payload key "fw"). */
+  forwarded?: boolean;
   id: string;
   text: string;
   timestamp: string;
@@ -117,6 +128,8 @@ export interface Message {
     /** End-to-end encrypted; e2ee holds the keys once decrypted here. */
     encrypted?: boolean;
     e2ee?: import("@/lib/e2ee-files").E2EEAttachment["e2ee"];
+    /** Photo sent in HD (encrypted media info `hd`). */
+    hd?: boolean;
   };
   /** Unix seconds when a disappearing message goes away. */
   expiresAt?: number;
@@ -169,12 +182,17 @@ const Index = () => {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const sendQueues = useRef(new Map<string, Promise<boolean>>());
   const [outgoing, setOutgoing] = useState<OutgoingMessage[]>([]);
-  const beginOutgoing: BeginOutgoing = useCallback((chatId, text) => {
+  const outgoingAborts = useRef(new Map<string, AbortController>());
+  const beginOutgoing: BeginOutgoing = useCallback((chatId, text, options) => {
     const id = crypto.randomUUID();
-    setOutgoing(prev => [...prev, { id, chatId, text, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), state: "sending" }]);
+    const abort = options?.abort;
+    if (abort) outgoingAborts.current.set(id, abort);
+    setOutgoing(prev => [...prev, { id, chatId, text, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), state: "sending", media: options?.media, abortable: !!abort }]);
     let settled = false;
     return result => {
-      if (settled || !alive.current) return;
+      outgoingAborts.current.delete(id);
+      // A cancelled send already removed its row; never resurrect it.
+      if (settled || !alive.current || abort?.signal.aborted) return;
       settled = true;
       setOutgoing(prev => prev.map(m => m.id === id ? settleOutgoing(m, result) : m));
       refreshPending.current = true;
@@ -188,11 +206,12 @@ const Index = () => {
   useEffect(() => {
     if (preview) return;
     const base = API_BASE;
-    const stream = new EventSource(base + "/events?v=2", { withCredentials: true });
+    const stream = new EventSource(withAccount(base + "/events?v=2"), { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
   const [editProfile, setEditProfile] = useState(false);
+  const [resetNotice, setResetNotice] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const quickOpenRef = useRef(false);
   const quickOrigin = useRef<HTMLElement | null>(null);
@@ -563,7 +582,7 @@ const Index = () => {
       }
       const target=removed||edited!;
       const path="/chats/"+encodeURIComponent(id)+"/messages/"+encodeURIComponent(target.id);
-      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,{t:target.text,...(info?{f:info}:{}),...(target.fx?{x:target.fx}:{})},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
+      const patch=async(force:boolean)=>{const info=target.attachment?.e2ee?.info;const env=await e2ee.encrypt(id,{t:target.text,...(info?{f:info}:{}),...(target.fx?{x:target.fx}:{}),...(target.forwarded?{fw:true}:{})},force);return fetch(path,{method:"PATCH",data:env?{e2ee:env}:{text:target.text}});};
       let res;
       try{res=removed?await fetch(path,{method:"DELETE"}):await patch(false);if(!removed&&res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await patch(true);}
       catch{toast({title:"Edit not saved",description:"Couldn't encrypt it on this browser.",variant:"destructive"});return false;}
@@ -650,20 +669,25 @@ const Index = () => {
     return updateMessages([...messages, newMessage]);
   };
 
-  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx) => {
-    const finish = beginOutgoing(id, text || (card?.type === "location" ? "Shared location" : "Shared contact"));
+  const sendTo = (id:string,text:string,replyTo?:Message["replyTo"],card?:Card,fx?:MessageFx,forwarded?:boolean) => {
+    // N58 cards are end-to-end only and strictly validated before sending.
+    if (isN58Card(card) && !validateN58Card(card)) { toast({title:"Message not sent",description:"Check the details and try again.",variant:"destructive"}); return Promise.resolve(false); }
+    const plainCard = card && !isN58Card(card) ? card : undefined;
+    const plainText = text || (isN58Card(card) ? cardLabel(card) : "");
+    const finish = beginOutgoing(id, text || (card ? (card.type === "location" ? "Shared location" : card.type === "contact" ? "Shared contact" : cardLabel(card)) : ""));
     // Serialize sends per conversation, without making the composer read-only.
     const send = async () => {
       if (!alive.current) { finish({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return false; }
       const post=async(force:boolean)=>{
-        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{})},force);
+        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{}),...(forwarded?{fw:true}:{})},force);
         if (!alive.current) return {status:0,data:{code:"ABORTED_BEFORE_SEND"}};
-        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text,...(card?{card}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text:plainText,...(plainCard?{card:plainCard}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
       };
       let res;
       try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
       catch{finish({status:400,data:{code:"E2EE_PREPARATION_FAILED"}});toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
       finish(res);
+      if(res.status!==201&&isReadOnlyChat(res.status,res.data)){toast({title:READ_ONLY_CHAT_MESSAGE,variant:"destructive"});return false;}
       if(res.status!==201){toast({title:res.status===0||res.status>=500?"Delivery not confirmed":"Message not sent", description:res.status===0||res.status>=500?"Check the chat before sending again.":undefined,variant:"destructive"});return false;}
       return true;
     };
@@ -708,6 +732,35 @@ const Index = () => {
     window.addEventListener(OPEN_CHAT, open);
     return () => window.removeEventListener(OPEN_CHAT, open);
   });
+  // Event RSVPs and status replies/reactions ask to send a card into a chat.
+  useEffect(() => {
+    const send = (e: Event) => {
+      const detail = (e as CustomEvent<SendCardRequest>).detail;
+      if (!detail || preview || detail.handled) return;
+      detail.handled = true;
+      if (chats.some(c => c.id === detail.chatId && c.blocked)) { detail.resolve(false); return; }
+      void Promise.resolve(sendTo(detail.chatId, detail.text, undefined, detail.card)).then(detail.resolve, () => detail.resolve(false));
+    };
+    window.addEventListener(SEND_CARD, send);
+    return () => window.removeEventListener(SEND_CARD, send);
+  });
+  // One-time notices after a reload: account reset, or an account switch.
+  useEffect(() => {
+    if (preview) return;
+    try {
+      if (sessionStorage.getItem(RESET_NOTICE_KEY)) { sessionStorage.removeItem(RESET_NOTICE_KEY); toast({ title: RESET_NOTICE }); setResetNotice(true); }
+      const note = sessionStorage.getItem(ACCOUNT_NOTICE_KEY);
+      if (note) { sessionStorage.removeItem(ACCOUNT_NOTICE_KEY); toast({ title: note }); }
+    } catch { /* storage unavailable */ }
+  }, [preview, toast]);
+  // Another session reset this account: forget local data and reload.
+  useEffect(() => {
+    const stream = eventStream.current;
+    if (preview || !stream) return;
+    const reset = () => { void finishAccountReset(accountId ? String(accountId) : null); };
+    stream.addEventListener("reset", reset);
+    return () => stream.removeEventListener("reset", reset);
+  }, [preview, accountId]);
   const openChatById = (id: string) => {
     callReturn.current = null;
     const c = chats.find(x => x.id === id);
@@ -871,7 +924,11 @@ const Index = () => {
             onReminderJumpHandled={request => setReminderJump(previous=>previous?.request===request?null:previous)}
             messages={messages}
             outgoing={pendingRows} beginOutgoing={preview ? undefined : beginOutgoing} onDismissOutgoing={id => setOutgoing(prev => prev.filter(m => m.id !== id))}
-            onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => void outbox.cancel(id)}
+            onRetryOutgoing={id => void outbox.retry(id)} onCancelOutgoing={id => {
+              const abort = outgoingAborts.current.get(id);
+              if (abort) { outgoingAborts.current.delete(id); abort.abort(); setOutgoing(prev => abortOutgoing(prev, id)); return; }
+              void outbox.cancel(id);
+            }}
             chatLoad={chatLoad}
             historyLoad={historyLoad}
             onRetryChats={() => { if (!preview && !mutation.current) void refreshChats(); }}
@@ -916,8 +973,8 @@ const Index = () => {
             busy={busy}
             preview={preview}
             onForward={async (id, text, card) => {
-              if(!preview)return sendTo(id,text,undefined,card);
-              const message: Message = {id: crypto.randomUUID(), text, card, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), sentAt: Math.floor(Date.now()/1000), isOwn: true, status: "sent"};
+              if(!preview)return sendTo(id,text,undefined,card,undefined,true);
+              const message: Message = {id: crypto.randomUUID(), text, card, forwarded: true, timestamp: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}), sentAt: Math.floor(Date.now()/1000), isOwn: true, status: "sent"};
               setHistories(prev => ({...prev, [id]: [...(prev[id] || []), message]}));
               setChats(prev => prev.map(c => c.id === id ? {...c, lastMessage: text, timestamp: message.timestamp} : c));
               return true;
@@ -959,7 +1016,12 @@ const Index = () => {
       style={keyboardViewport ? { position: "fixed", top: keyboardViewport.top, left: 0, right: 0, height: keyboardViewport.height } : undefined}
       className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background">
       <EffectLayer />
+      {!preview && detectPlatform() !== "android" && <NotificationAsk account={accountId} onEnabled={mode => alerts.change(mode)} />}
       {!preview && <NativeShareTray chats={chats} locked={appLocked} canReview={activePanel === "chat"} onAccept={acceptNativeShare} />}
+      {resetNotice && <div role="status" className="flex shrink-0 items-center justify-center gap-3 border-b border-border bg-[var(--bliss-selected)] px-4 py-2 text-sm text-[var(--bliss-selected-text)]">
+        <span>{RESET_NOTICE}. Your chats, status and saved items were cleared; you're still signed in.</span>
+        <button type="button" onClick={() => setResetNotice(false)} className="rounded-md px-2 py-0.5 text-xs font-semibold hover:bg-background/40">Dismiss</button>
+      </div>}
       <SidebarProvider className="!min-h-0 flex-1 overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
           <AppSidebar 
@@ -992,7 +1054,7 @@ const Index = () => {
         chats={chats} onOpenMessage={openReminderMessage} onRestoreFocus={restoreReminderFocus}/>}
       <QuickChatSwitcher open={quickOpen} onOpenChange={setQuickSwitcherOpen} chats={chatLoad.hasSnapshot ? chats : []}
         load={chatLoad} selectedId={selectedChat?.id} onSelect={selectQuickChat} restoreFocus={restoreQuickFocus} />
-      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={async () => { const result = await fetch("/auth/logout", { method: "POST" }); if (result.status !== 200 && result.status !== 401) return false; await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); return true; }} />}
+      {!preview && <AppLockGate accountId={accountId ? String(accountId) : null} onLockChange={setAppLocked} onSignOut={async () => { const result = await fetch("/auth/logout", { method: "POST" }); if (result.status !== 200 && result.status !== 401) return false; await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); clearAllStickerUsage(); return true; }} />}
     </div>
     </EmojiHistoryProvider>
   );

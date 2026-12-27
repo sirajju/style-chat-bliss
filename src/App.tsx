@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
+import { PermissionHint } from "@/components/PermissionHint";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
@@ -21,8 +22,7 @@ import VideoCall from "./pages/VideoCall";
 import Maintenance from "./pages/Maintenance";
 import Banned from "./pages/Banned";
 import Protected from "./auth/Protected";
-import { useIsMobile } from "@/hooks/use-mobile";
-import { usesAppEntry } from "@/lib/platform";
+import { skipsLanding } from "@/lib/platform";
 import { useAndroidBack, useAndroidBackReceiver } from "@/hooks/use-android-back";
 import { androidBackRoute } from "@/lib/android-back";
 
@@ -33,7 +33,7 @@ const N0Benchmark = import.meta.env.VITE_N0_BENCHMARK === "1"
 const AppContent = () => {
   const { isLoading } = useLoader();
   const location = useLocation();
-  const appEntry = usesAppEntry(useIsMobile());
+  const appEntry = skipsLanding();
   const navigate = useNavigate();
   useAndroidBackReceiver();
   useAndroidBack(-100, () => {
@@ -123,6 +123,7 @@ const App = () => (
     <LoaderProvider>
       <TooltipProvider>
         <Toaster />
+        <PermissionHint />
         <Sonner />
         <BrowserRouter>
           <AppContent />

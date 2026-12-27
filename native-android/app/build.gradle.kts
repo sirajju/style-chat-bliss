@@ -1,15 +1,37 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("app.cash.paparazzi")
 }
+
+// Release signing: native-android/keystore.properties (never committed) names the key.
+// Without it, release builds fall back to the debug key so development needs no setup.
+val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
+    Properties().apply { f.inputStream().use { load(it) } }
+}
+// -PblissProduction: the public app (its own id, signed with the release key, with the public server built in).
+val production = project.hasProperty("blissProduction")
 
 android {
     namespace = "app.bliss.mobile"
+    signingConfigs {
+        if (signing != null) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     defaultConfig {
-        applicationId = "app.bliss.messenger.native.dev"
+        applicationId = if (production) "app.bliss.messenger" else "app.bliss.messenger.native.dev"
+        // The server a fresh install connects to. Empty: the person types their own.
+        buildConfigField("String", "DEFAULT_SERVER",
+            "\"" + ((project.findProperty("blissServer") as String?) ?: if (production) "https://chat.sirajudheen.dev" else "") + "\"")
         // Optional public Android client identifiers. Never package a service-account key.
         val config = file("google-services.json")
         if (config.exists()) {
@@ -29,15 +51,31 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "0.33-n33"
+        versionCode = 62
+        versionName = "1.0.18"
+        manifestPlaceholders["appLabel"] = if (production) "Bliss" else "Bliss Dev"
+        // Only the public app updates itself; dev copies are installed by hand.
+        buildConfigField("boolean", "AUTO_UPDATE", production.toString())
     }
     buildTypes {
         // Optimised, non-debuggable build: debuggable apps run interpreted, which made Compose lag.
         // Signed with the local debug key so it installs over the debug copy and keeps its data.
         getByName("release") {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            // R8 makes Compose noticeably faster and the APK smaller. Rules: proguard-rules.pro.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            check(!production || signing != null) { "A production build needs native-android/keystore.properties" }
+            signingConfig = signingConfigs.getByName(if (production && signing != null) "release" else "debug")
+        }
+    }
+    // -PblissAbiSplits: also one smaller APK per processor (for GitHub releases). The universal APK,
+    // which the app's own updater downloads, runs on all of them.
+    splits {
+        abi {
+            isEnable = project.hasProperty("blissAbiSplits")
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
         }
     }
     compileOptions {
@@ -45,7 +83,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].java.srcDir("../../shared/generated")
     sourceSets["test"].resources.srcDir("../../shared/protocol/crypto-test-vectors")
 }
@@ -53,6 +91,8 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

@@ -63,5 +63,5 @@ func (s *server) reactionSticker(w http.ResponseWriter, r *http.Request, u user)
 		fail(w, 500, "STICKER_FAILED")
 		return
 	}
-	serveImage(w, r, "rs-"+key, "image/png", data)
+	serveImage(w, r, "rs-"+key, stickerMime(data), data)
 }

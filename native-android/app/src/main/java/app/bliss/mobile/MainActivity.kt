@@ -1,5 +1,8 @@
 package app.bliss.mobile
 
+import androidx.lifecycle.lifecycleScope
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.luminance
 import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
@@ -61,8 +64,10 @@ class MainActivity : ComponentActivity() {
 
     private val askAlerts by lazy {
         activityResultRegistry.register("bliss.alerts-permission", this,
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.alertsAllowed() }
     }
+    // Bliss's own "Turn on notifications" dialog, shown before Android's prompt.
+    private val askNotify = androidx.compose.runtime.mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,11 +76,18 @@ class MainActivity : ComponentActivity() {
             model.receiveShare(intent, this)
         }
         lock.protect()
+        // Like a store: look for a newer Bliss each time the app comes to the front (at most every 30 minutes).
+        // The download itself runs outside this screen, so leaving Bliss doesn't cancel it.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                AppUpdater.foreground = true
+                AppUpdater.start(applicationContext, origin(applicationContext))
+                try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.foreground = false }
+            }
+        }
         askAlerts
         // Ask for notification permission at launch when it isn't granted (Android 13+).
-        if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        if (savedInstanceState == null && notificationsAskDue(this)) askNotify.value = true
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -86,33 +98,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            val palette = if (dark) darkColorScheme(
-                primary = Color(0xFF5EEAD4), onPrimary = Color(0xFF00382E),
-                background = Color(BlissTokens.DarkColors.background), onBackground = Color(BlissTokens.DarkColors.foreground),
-                surfaceContainerLowest = Color(0xFF080F13), surfaceContainerLow = Color(0xFF131D23),
-                surfaceContainer = Color(0xFF192329), surfaceContainerHigh = Color(0xFF202B32),
-                surfaceContainerHighest = Color(0xFF27353D), surfaceTint = Color(0xFF5EEAD4),
-                secondary = Color(0xFF9BCCC3), onSecondary = Color(0xFF003730),
-                primaryContainer = Color(0xFF0B5446), onPrimaryContainer = Color(0xFFE3FFF8),
-                secondaryContainer = Color(0xFF164D46), onSecondaryContainer = Color(0xFFD1FFF3),
-                outline = Color(0xFF71848C), outlineVariant = Color(0xFF283239),
-                surface = Color(BlissTokens.DarkColors.background),
-                onSurface = Color(BlissTokens.DarkColors.foreground),
-                surfaceVariant = Color(BlissTokens.DarkColors.secondary),
-                onSurfaceVariant = Color(BlissTokens.DarkColors.mutedForeground)
-            ) else lightColorScheme(
-                primary = Color(0xFF0F766E), onPrimary = Color.White,
-                background = Color.White, onBackground = Color(BlissTokens.LightColors.foreground),
-                outlineVariant = Color(BlissTokens.LightColors.border), outline = Color(0xff849a97),
-                primaryContainer = Color(0xFFCDEFE5), onPrimaryContainer = Color(0xFF004637),
-                secondaryContainer = Color(0xFFD4F3EA), onSecondaryContainer = Color(0xFF075C50),
-                surfaceTint = Color(0xFF0F766E), surfaceContainer = Color(0xFFF2F6F5),
-                surfaceContainerHigh = Color(0xFFEAF1EF), surfaceContainerHighest = Color(0xFFE3EBE9),
-                surface = Color(BlissTokens.LightColors.background),
-                onSurface = Color(BlissTokens.LightColors.foreground),
-                surfaceVariant = Color(BlissTokens.LightColors.muted),
-                onSurfaceVariant = Color(BlissTokens.LightColors.mutedForeground)
-            )
+            val palette = blissColors(dark)
             val screen by model.screen.collectAsStateWithLifecycle()
             val route by model.pendingAlert.collectAsStateWithLifecycle()
             LaunchedEffect(route, screen.account, screen.busy, lock.locked) {
@@ -148,13 +134,15 @@ class MainActivity : ComponentActivity() {
                     model.observe(user)
                 }
             }
-            MaterialTheme(colorScheme = palette, typography = webType, shapes = Shapes(
-                extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(8.dp),
-                medium = RoundedCornerShape(12.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(16.dp))) {
+            BlissTheme(palette) {
                 Surface(Modifier.fillMaxSize()) {
                     screen.account?.let { CallHost(it, model, lock) }
+                    if (screen.account != null && !lock.locked) RecoverySetupHost(model)
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                    if (lock.locked) {
+                    val gate by PlatformGate.state.collectAsStateWithLifecycle()
+                    val gated = gate
+                    if (gated != null && !lock.locked) GatePage(gated, screen.account != null, model::gateRetry, model::gateLeave)
+                    else if (lock.locked) {
                         // Ask straight away, like WhatsApp; the button retries after a cancel.
                         LaunchedEffect(Unit) { lock.authenticate(true) }
                         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
@@ -179,41 +167,45 @@ class MainActivity : ComponentActivity() {
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
-                        Column(Modifier.safeDrawingPadding().imePadding()) {
+                        if (askNotify.value && screen.account != null && !screen.starting) PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
+                            "Get alerts for new messages and calls, even when Bliss is closed.",
+                            onContinue = { askNotify.value = false; askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
+                            onLater = { askNotify.value = false; snoozeNotificationsAsk(this@MainActivity) })
+                        Box(Modifier.safeDrawingPadding().imePadding()) {
+                        Column {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()
                             if (forwarding.isNotEmpty()) Text(forwarding, Modifier.padding(horizontal = 16.dp),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            UpdateBar()
                             TransferBar(screen, model)
-                            if (screen.page == Page.Chats) DownloadProgress(model)
-                            if (screen.account != null && screen.page in listOf(Page.Chats, Page.History))
-                                DeliveryBar(screen, model)
-                            when (screen.page) {
-                                Page.Chats, Page.Calls, Page.Updates -> {
-                                    holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
-                                        ChatList(screen, model)
+                            androidx.compose.animation.AnimatedContent(screen, Modifier.weight(1f).fillMaxWidth(),
+                                transitionSpec = { pageTransition(pageDepth(initialState.page), pageDepth(targetState.page)) },
+                                contentKey = ::pageKey, label = "page") { s ->
+                                // An opaque page, so the one sliding out doesn't show through.
+                                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                                    if (s.starting) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        BlissMark(72)
+                                        // Taking a while (no network yet): a quiet spinner, it keeps trying by itself.
+                                        var slow by remember { mutableStateOf(false) }
+                                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_500); slow = true }
+                                        if (slow) CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp).size(22.dp),
+                                            color = Color(0xff00a884), strokeWidth = 2.dp)
                                     }
-                                    if (screen.page == Page.Calls) CallsScreen(screen, model)
-                                    if (screen.page == Page.Updates) UpdatesScreen(screen, model)
-                                }
-                                Page.Offline -> OfflineScreen(screen, model)
-                                Page.Stars -> StarsScreen(screen, model)
-                                Page.Settings -> SettingsScreen(screen, model, lock)
-                                Page.Profile -> ProfileScreen(screen, model)
-                                Page.Backup -> BackupScreen(screen, model)
-                                Page.History -> key(screen.selected?.id) {
-                                    val enter = remember { MutableTransitionState(false).apply { targetState = true } }
-                                    // Keep the list underneath while the chat slides in, so no blank frame shows.
-                                    Box(Modifier.fillMaxSize()) {
-                                        if (!enter.isIdle) holder.SaveableStateProvider("list-" + screen.account?.id.orEmpty()) {
-                                            ChatList(screen.copy(page = Page.Chats), model)
-                                        }
-                                        androidx.compose.animation.AnimatedVisibility(enter, enter = slideInHorizontally(tween(210)) { it }) {
-                                            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { History(screen, model) }
-                                        }
+                                    else when (s.page) {
+                                        Page.Chats, Page.Calls, Page.Updates ->
+                                            holder.SaveableStateProvider("list-" + s.account?.id.orEmpty()) { ChatList(s, model) }
+                                        Page.Offline -> OfflineScreen(s, model)
+                                        Page.Stars -> StarsScreen(s, model)
+                                        Page.Settings -> SettingsScreen(s, model, lock)
+                                        Page.Profile -> ProfileScreen(s, model)
+                                        Page.Backup -> BackupScreen(s, model)
+                                        Page.History -> History(s, model)
+                                        else -> Access(s, model)
                                     }
                                 }
-                                else -> Access(screen, model)
                             }
+                        }
+                        NoticeSnackbar(screen, model, Modifier.align(Alignment.BottomCenter))
                         }
                     }
                 }
@@ -224,7 +216,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Access(s: Screen, model: BlissModel) {
-    var address by remember { mutableStateOf(s.server) }
+    var address by remember { mutableStateOf(s.server.ifBlank { BuildConfig.DEFAULT_SERVER }) }
     var email by remember(s.server) { mutableStateOf(model.challengeEmail) }
     var name by remember(s.server) { mutableStateOf(model.challengeName) }
     // Do not put passwords or verification codes into saved instance state.
@@ -253,8 +245,12 @@ private fun Access(s: Screen, model: BlissModel) {
         Page.Reset -> "Enter your email or recovery code and a new password."
         else -> "Sign in to pick up your conversations"
     }
+    // N58: other accounts stay signed in; Back from this sign-in page returns to one of them.
+    val saved by model.accounts.collectAsStateWithLifecycle()
+    val others = saved.filter { it.slot != model.activeSlot }
     BackHandler(!server) {
-        if (s.page == Page.Login) model.leave(true) else model.navigate(Page.Login)
+        if (s.page == Page.Login && others.isNotEmpty()) model.cancelAddAccount()
+        else if (s.page == Page.Login) model.leave(true) else model.navigate(Page.Login)
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -292,8 +288,26 @@ private fun Access(s: Screen, model: BlissModel) {
                 Page.Forgot -> "Send email code"
                 Page.Reset -> "Reset password"
                 else -> "Sign In"
-            }, !s.busy && valid) {
+            }, !s.busy && valid, busy = s.busy && valid) {
                 model.submit(Form(email, password, name, code, surname))
+            }
+            if (login && !server) {
+                val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+                androidx.compose.material3.OutlinedButton({ activity?.let(model::passkeySignIn) },
+                    Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), enabled = !s.busy && activity != null,
+                    shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+                    Glyph(R.drawable.ic_keyround, size = 18, color = MaterialTheme.colorScheme.onBackground)
+                    Text("Sign in with a passkey", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onBackground, style = webType.labelLarge)
+                }
+            }
+            if (s.page == Page.Login && others.isNotEmpty()) Column(Modifier.fillMaxWidth()) {
+                if (model.canCancelAdd) TextButton(model::cancelAddAccount, Modifier.align(Alignment.CenterHorizontally), enabled = !s.busy) {
+                    Text("Cancel adding an account")
+                } else others.forEach { other ->
+                    TextButton({ model.switchAccount(other.slot) }, Modifier.align(Alignment.CenterHorizontally), enabled = !s.busy) {
+                        Text("Continue as ${other.name.ifBlank { other.email }}")
+                    }
+                }
             }
             if (login || s.page == Page.Register) {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
@@ -308,7 +322,7 @@ private fun Access(s: Screen, model: BlissModel) {
                         Glyph(R.drawable.ic_server, size = 16)
                         Text("Server: " + if (server) "not set" else s.server.removePrefix("https://").trimEnd('/'),
                             Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall)
-                        if (!server) Text("Change", Modifier.clickable(enabled = !s.busy) { model.leave(true) }.padding(8.dp),
+                        if (!server && others.isEmpty()) Text("Change", Modifier.clickable(enabled = !s.busy) { model.leave(true) }.padding(8.dp),
                             style = webType.labelMedium)
                     }
                     if (server) {
@@ -318,7 +332,7 @@ private fun Access(s: Screen, model: BlissModel) {
                                 KeyboardType.Uri, 40, radius = 6, font = 12) { address = it }
                             Button({ model.connect(address) }, enabled = !s.busy && address.isNotBlank(), shape = RoundedCornerShape(6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
-                                    contentColor = MaterialTheme.colorScheme.surface)) { Text("Save") }
+                                    contentColor = MaterialTheme.colorScheme.surface)) { if (s.busy) ButtonSpinner(); Text("Save") }
                         }
                         Text("Save your HTTPS server before signing in.", Modifier.padding(top = 6.dp), style = webType.bodySmall, color = subtle)
                     }
@@ -373,17 +387,42 @@ internal fun TransferBar(screen: Screen, model: BlissModel) {
                 if (ticket != null) TextButton(ticket::cancel) { Text("Cancel") }
             }
         }
-        if (label.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+        // A plain wait shows its bar only if it lasts: quick requests finish without a flash of loader.
+        if (label.isEmpty()) SlowLoader(Modifier.fillMaxWidth(), reserve = false)
         else LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
-    } else screen.notice?.let { notice ->
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(notice, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (request != null && screen.page == Page.History && screen.selected?.id == request.chat)
-                TextButton({ model.retryTransfer(request) }) {
-                    Text(if (request.draft == null) "Retry download" else "Retry send")
-                }
+    }
+}
+
+/** Notices float like WhatsApp's snackbar instead of pushing the page down, and hide after a few seconds. */
+@Composable
+internal fun NoticeSnackbar(screen: Screen, model: BlissModel, modifier: Modifier = Modifier) {
+    val retry by model.retry.collectAsStateWithLifecycle()
+    val request = retry?.takeIf { screen.page == Page.History && screen.selected?.id == it.chat }
+    val notice = screen.notice?.takeIf { !screen.busy }
+    var shown by remember { mutableStateOf(notice) }
+    LaunchedEffect(notice, request != null) {
+        shown = notice
+        if (notice != null) {
+            kotlinx.coroutines.delay(if (request != null) 8_000L else 4_000L)
+            shown = null
+        }
+    }
+    val lift = when (screen.page) { Page.History -> 76.dp; Page.Chats, Page.Calls, Page.Updates -> 88.dp; else -> 16.dp }
+    // On the Chats tab, leave the new-chat button uncovered.
+    val end = if (screen.page == Page.Chats) 88.dp else 12.dp
+    androidx.compose.animation.AnimatedVisibility(shown != null, modifier.padding(start = 12.dp, end = end, bottom = lift),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut()) {
+        var last by remember { mutableStateOf("") }
+        shown?.let { last = it }
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(8.dp))
+            .background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xffe9edef) else Color(0xff323739), RoundedCornerShape(8.dp))
+            .clickable { shown = null }.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(last, Modifier.weight(1f).padding(vertical = 14.dp), style = webType.bodyMedium,
+                color = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff111b21) else Color.White)
+            if (request != null) TextButton({ shown = null; model.retryTransfer(request) }) {
+                Text(if (request.draft == null) "Retry" else "Retry send", color = Color(0xff00a884))
+            }
         }
     }
 }

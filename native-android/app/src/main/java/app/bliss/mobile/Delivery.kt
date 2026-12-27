@@ -69,7 +69,17 @@ internal class DeliveryQueue(private val app: Application) {
     private val rows = MutableStateFlow<List<PendingText>>(emptyList())
     val items = rows.asStateFlow()
     private var tag: String? = null
-    private fun store() = SealedFile(app, "pending", "bliss.pending.v1", tag.orEmpty())
+    // N58: each account slot keeps its own outbox file.
+    private var space = ""
+    private fun store() = SealedFile(app, "pending$space", "bliss.pending.v1$space", tag.orEmpty())
+
+    /** Switch to another account's outbox. Its rows load on the next [restore]. */
+    fun use(next: String) {
+        if (next == space) return
+        space = next
+        tag = null
+        rows.value = emptyList()
+    }
 
     fun restore(scope: String) {
         if (tag == scope) return
@@ -99,7 +109,7 @@ internal class DeliveryQueue(private val app: Application) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         item.confirmOutcome(api, owner)?.let { return it }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val chat = api.chats().singleOrNull { it.id == item.chat && it.encrypted && !it.group && !it.self && !it.blocked }
+        val chat = api.chats().singleOrNull { it.id == item.chat && it.encrypted && !it.group && !it.blocked }
             ?: throw MessagingError("Chat unavailable")
         val security = api.directory(owner, chat).security(keys.linked(), keys.approved(chat.id))
         if (!security.linked || !security.approved || security.warning != null || security.fingerprint != item.fingerprint)

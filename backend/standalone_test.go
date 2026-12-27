@@ -23,6 +23,7 @@ func TestStandaloneRoutes(t *testing.T) {
 		{"/api/chats", 401, "UNAUTHORIZED"},
 		{"/.well-known/assetlinks.json", 200, "delegate_permission/common.get_login_creds"},
 		{"/assets/missing.js", 404, ""},
+		{"/download/bliss.apk", 404, ""},
 		{"/api/missing", 404, ""},
 	} {
 		r := httptest.NewRequest(http.MethodGet, "http://"+localAddress+tc.path, nil)

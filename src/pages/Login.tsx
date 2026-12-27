@@ -1,3 +1,6 @@
+import { pendingSignup } from "@/lib/pending-signup";
+import { AddAccountNotice } from "@/components/accounts/AddAccountNotice";
+import { accountGate, maintenanceFrom, rememberGate } from "@/lib/platform-gate";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -98,8 +101,14 @@ const Login = () => {
       withCredentials: true,
     });
     if (status === 429) { setLoading(false); return setError("Too many attempts. Try again in 15 minutes."); }
+    const gate = accountGate(status, data);
+    if (gate) { rememberGate(gate); setLoading(false); return navigate("/banned"); }
+    if (maintenanceFrom(status, data)) { setLoading(false); return navigate("/maintenance"); }
     if ([401, 404].includes(status)) {
       setLoading(false);
+      const unfinished = pendingSignup();
+      if (unfinished && unfinished.email.toLowerCase() === email.trim().toLowerCase())
+        return setError("This account isn't created yet: finish signing up with the code we emailed you.");
       return setError("Invalid email or password");
     }
     if (status === 0 || status >= 500 || (status === 403 && ["CROSS_SITE_REQUEST", "ORIGIN_NOT_ALLOWED"].includes(data?.code))) {
@@ -320,6 +329,7 @@ const Login = () => {
 
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to pick up your conversations">
+      <AddAccountNotice />
       <form onSubmit={handleCredentialsSubmit} className="space-y-6">
         <div className="space-y-2">
           <Label

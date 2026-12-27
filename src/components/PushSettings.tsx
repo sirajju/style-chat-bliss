@@ -4,6 +4,7 @@ import { Switch } from "./ui/switch";
 import { SoundPicker } from "./notifications/SoundPicker";
 import { detectPlatform } from "@/lib/platform";
 import { NativePushSettings } from "./android/NativePushSettings";
+import { enableWebPush, pushSetupMessage } from "@/lib/web-push";
 
 export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
   if (detectPlatform() === "android") return <div className="space-y-3"><NativePushSettings onEnabled={onEnabled} /><SoundPicker /></div>;
@@ -41,26 +42,7 @@ function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
     setError("");
     try {
       if (on) {
-        if ((await Notification.requestPermission()) !== "granted") {
-          setError("Allow notifications in your browser settings.");
-          return;
-        }
-        await navigator.serviceWorker.register("/bliss-push.js");
-        const registration = await navigator.serviceWorker.ready;
-        const bytes = Uint8Array.from(
-          atob(key.replace(/-/g, "+").replace(/_/g, "/")),
-          (c) => c.charCodeAt(0),
-        );
-        const sub = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: bytes,
-        });
-        const { endpoint, keys } = sub.toJSON();
-        const r = await fetch("/push", {
-          method: "PUT",
-          data: { endpoint, keys },
-        });
-        if (r.status !== 200) throw Error();
+        await enableWebPush(fetch, key);
         onEnabled();
       } else {
         if ((await fetch("/push", { method: "DELETE" })).status !== 200)
@@ -69,10 +51,8 @@ function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
         await (await reg?.pushManager.getSubscription())?.unsubscribe();
       }
       setEnabled(on);
-    } catch {
-      setError(
-        "Push setup failed. Check browser support, network access and your HTTPS certificate.",
-      );
+    } catch (e) {
+      setError(pushSetupMessage(e));
     } finally {
       setPending(false);
     }

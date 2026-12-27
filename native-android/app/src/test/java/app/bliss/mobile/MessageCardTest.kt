@@ -41,9 +41,11 @@ class MessageCardTest {
             """{"type":"location","lat":0,"lng":1,"acc":-1}""",
             """{"type":"unknown"}"""
         )) {
+            // N58: an unreadable card never hides the message; its text shows instead.
             val row = history(card)
-            assertFalse(row.readable)
+            assertTrue(row.readable)
             assertNull(row.card)
+            assertEquals("caption", row.text)
         }
         assertThrows(IllegalArgumentException::class.java) { MessageCard.Place(Double.NaN, 0.0) }
     }

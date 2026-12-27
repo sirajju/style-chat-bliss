@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { API_BASE } from "@/lib/api-base";
+import { withAccount } from "@/lib/accounts";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Mic, MicOff, Video, VideoOff, Phone, PhoneOff, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { AccountIdContext } from "@/auth/Protected";
 import { createCallSession, initialCallView } from "@/lib/call-session";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { useToast } from "@/hooks/use-toast";
+import { withPermissionHint } from "@/lib/permission-hint";
 
 export default function VideoCall() {
   const [params] = useSearchParams();
@@ -37,10 +39,11 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
     const base = API_BASE;
     const controller = createCallSession({
       id, uid, request: fetch,
-      events: () => new EventSource(base + "/events", { withCredentials: true }),
+      events: () => new EventSource(withAccount(base + "/events"), { withCredentials: true }),
       getMedia: constraints => {
         if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(Error("Camera and microphone require HTTPS or localhost."));
-        return navigator.mediaDevices.getUserMedia(constraints);
+        const kind = constraints.video ? (constraints.audio ? "media" : "camera") : "microphone";
+        return withPermissionHint(kind, () => navigator.mediaDevices.getUserMedia(constraints));
       },
       createPeer: iceServers => new RTCPeerConnection({ iceServers }),
       stun: import.meta.env.VITE_STUN_URL,

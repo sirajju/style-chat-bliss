@@ -88,29 +88,58 @@ internal fun List<CachedChat>.withoutCopies(ids: Set<String>) = filterNot { it.i
 internal fun mediaCacheKey(tag: String, chat: String, id: String, media: MediaInfo) =
     "$tag|$chat|$id|${media.metadata()}".digest()
 
-internal class OfflineCache(private val context: Context) {
-    private val prefs = context.getSharedPreferences("offline", 0)
-    private val files = context.noBackupFilesDir.resolve("chat-media")
-    private fun store(tag: String) = SealedFile(context, "offline", "bliss.offline.v1", tag)
+// N58: one library per account slot ([space] is "" for the first account, so upgrades keep their copies).
+internal class OfflineCache(private val context: Context, space: String = "") {
+    private var space = space
+    private var prefs = context.getSharedPreferences("offline$space", 0)
+    private var files = context.noBackupFilesDir.resolve("chat-media$space")
+    private fun store(tag: String) = SealedFile(context, "offline$space", "bliss.offline.v1$space", tag)
+    /** Point at another account's library; nothing of the previous one stays open. */
+    @Synchronized fun use(next: String) {
+        if (next == space) return
+        close()
+        space = next
+        prefs = context.getSharedPreferences("offline$next", 0)
+        files = context.noBackupFilesDir.resolve("chat-media$next")
+    }
     fun enabled(tag: String) = prefs.getString("tag", null) == tag
     private val revisions = mutableMapOf<String, Long>()
     @Synchronized fun revision(chat: String) = revisions[chat] ?: 0L
     private var library: LocalHistory? = null
     private fun db(tag: String): LocalHistory {
         require(enabled(tag))
-        return library ?: LocalHistory(context, tag).also { library = it }
+        return library ?: LocalHistory(context, tag, space).also { library = it }
     }
     @Synchronized fun close() {
         library?.close()
         library = null
         revisions.clear()
     }
+    private val outbox get() = context.noBackupFilesDir.resolve("outbox$space")
+    /** A queued attachment's bytes, encrypted; returns the key to keep in the sealed outbox list. */
+    @Synchronized fun putBlob(tag: String, id: String, plain: ByteArray): String? {
+        if (!enabled(tag)) return null
+        val (key, sealed) = OutboxCipher.seal(plain)
+        outbox.mkdirs()
+        val temp = java.io.File.createTempFile("blob", ".tmp", outbox)
+        temp.writeBytes(sealed)
+        if (!temp.renameTo(outbox.resolve(id))) { temp.delete(); return null }
+        return key
+    }
+    @Synchronized fun blob(tag: String, id: String, key: String): ByteArray? {
+        if (!enabled(tag)) return null
+        val file = outbox.resolve(id).takeIf { it.isFile } ?: return null
+        return runCatching { OutboxCipher.open(key, file.readBytes()) }.getOrNull()
+    }
+    @Synchronized fun dropBlob(id: String) { outbox.resolve(id).delete() }
+
     @Synchronized fun clear() {
         close()
         prefs.edit().remove("tag").apply()
         files.deleteRecursively()
-        android.database.sqlite.SQLiteDatabase.deleteDatabase(context.noBackupFilesDir.resolve("library.db"))
-        SealedFile(context, "library-key", "bliss.library.v1", "").clear()
+        outbox.deleteRecursively()
+        android.database.sqlite.SQLiteDatabase.deleteDatabase(context.noBackupFilesDir.resolve("library$space.db"))
+        SealedFile(context, "library-key$space", "bliss.library.v1$space", "").clear()
         store("").clear()
     }
     @Synchronized fun disable() {
@@ -122,7 +151,8 @@ internal class OfflineCache(private val context: Context) {
         prefs.edit().putString("tag", tag).remove("disabled").apply()
     }
     @Synchronized fun prepare(tag: String) {
-        if (!enabled(tag) && !prefs.getBoolean("disabled", false)) enable(tag)
+        // Always on, like WhatsApp: chats, media and settings stay on this phone (encrypted) so Bliss works offline.
+        if (!enabled(tag)) enable(tag)
     }
     @Synchronized fun home(tag: String, value: LocalHome) {
         if (!enabled(tag)) return
@@ -145,6 +175,9 @@ internal class OfflineCache(private val context: Context) {
     @Synchronized fun put(tag: String, name: String, value: Any) {
         if (enabled(tag)) db(tag).put(name, value)
     }
+    @Synchronized fun remove(tag: String, name: String) {
+        if (enabled(tag)) db(tag).drop(name)
+    }
     @Synchronized fun <T> get(tag: String, name: String, type: Class<T>): T? =
         if (enabled(tag)) db(tag).get(name, type) else null
 
@@ -156,7 +189,7 @@ internal class OfflineCache(private val context: Context) {
     @Synchronized fun messages(tag: String, chat: String, before: String? = null): List<Entry> =
         if (enabled(tag)) db(tag).messages(chat, before) else emptyList()
 
-    fun bytes() = context.noBackupFilesDir.resolve("library.db").length() +
+    fun bytes() = context.noBackupFilesDir.resolve("library$space.db").length() +
         files.listFiles().orEmpty().sumOf { it.length() }
 
     @Synchronized fun removeRows(tag: String, chat: String, ids: List<String>) {
@@ -189,6 +222,10 @@ internal class OfflineCache(private val context: Context) {
         val key = mediaCacheKey(tag, chat, row.id, media)
         return files.resolve(key).takeIf { key == db(tag).media(chat, row.id) }
     }
+
+    /** Whether this message's file is already saved on the phone (no need to download it again). */
+    @Synchronized fun saved(tag: String, chat: String, row: Entry): Boolean =
+        location(tag, chat, row)?.let { it.length() == row.media?.cipherSize?.toLong() } == true
 
     @Synchronized fun encrypted(tag: String, chat: String, row: Entry): ByteArray? {
         val file = location(tag, chat, row) ?: return null
@@ -278,7 +315,7 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     HorizontalDivider(color = edge)
     if (s.account == null) TextButton({ model.leave(false) }, enabled = !s.busy) { Text("Sign out and erase copies") }
     if (chat == null) {
-        if (s.cached.isEmpty()) Text("Enable offline history in Settings → Privacy, then open a chat to save recent messages and downloads.", Modifier.padding(16.dp))
+        if (s.cached.isEmpty()) Text("Nothing saved on this phone yet. Chats are saved as soon as Bliss connects.", Modifier.padding(16.dp))
         if (s.cached.isNotEmpty() && results.isEmpty()) Text("No saved matches.", Modifier.padding(16.dp))
         LazyColumn(Modifier.fillMaxSize().background(sidebar), contentPadding = PaddingValues(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {

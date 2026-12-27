@@ -51,10 +51,10 @@ internal val sendEffects = linkedMapOf(
     "stars" to "🌟 Stars",
     "snow" to "❄️ Snow",
     "petals" to "🌸 Petals",
-    "bubbles" to "🫧 Bubbles",
+    "bubbles" to "🧼 Bubbles",
     "money" to "💸 Money rain",
     "rain" to "🌧️ Rain",
-    "lasers" to "🪩 Lasers",
+    "lasers" to "🔦 Lasers",
     "emoji" to "😂 Emoji rain",
 )
 
@@ -124,9 +124,11 @@ internal fun FxMenu(value: MessageFx?, close: () -> Unit, preview: (String) -> U
                 }
                 androidx.compose.material3.Switch(gift, { change(MessageFx(value?.style, value?.effect, it).takeUnless { f -> f.empty }) })
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // A fixed-height row, so the menu doesn't jump when Clear appears.
+            Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("TEXT STYLE", Modifier.weight(1f), style = webType.labelMedium, color = subtle)
-                if (value != null) TextButton({ change(null) }) { Text("Clear") }
+                androidx.compose.animation.AnimatedVisibility(value != null, enter = androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.fadeOut()) { TextButton({ change(null) }) { Text("Clear") } }
             }
             listOf(textStyles, sendEffects).forEachIndexed { section, choices ->
                 val styles = section == 0
@@ -320,6 +322,8 @@ internal object EffectHistory {
         val list = prefs(context).getString("gifts", "").orEmpty().split('\n').filter { it.isNotEmpty() && it != id }
         prefs(context).edit().putString("gifts", (list + id).takeLast(800).joinToString("\n")).apply()
     }
+    /** Forget which messages played or were unwrapped (chat and message IDs); the auto-play setting stays. */
+    @Synchronized fun clear(context: android.content.Context) = prefs(context).edit().remove(KEY).remove("gifts").apply()
     @Synchronized fun first(context: android.content.Context, id: String): Boolean {
         val prefs = context.getSharedPreferences("bliss-effects", android.content.Context.MODE_PRIVATE)
         val seen = prefs.getString(KEY, "").orEmpty().split('\n').filter { it.isNotEmpty() }

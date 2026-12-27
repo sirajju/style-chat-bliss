@@ -38,19 +38,52 @@ data class RecentCall(val id: String, val chat: String, val name: String, val vi
                       val started: Long, val outcome: String, val outgoing: Boolean)
 data class GifChoice(val id: String, val title: String, val preview: String)
 
+/** A call event as the server stores it ("video call · missed"), parsed for display. */
+internal data class CallEvent(val video: Boolean, val outcome: String)
+
+internal fun callEvent(text: String): CallEvent? =
+    Regex("^(audio|video) call · (\\w+)$").find(text.trim())?.let { CallEvent(it.groupValues[1] == "video", it.groupValues[2]) }
+
+/**
+ * WhatsApp's wording for a call event. [own] is whether you placed the call; null when unknown (chat list
+ * previews), which keeps the wording neutral rather than guessing who missed it.
+ */
+internal fun callSummary(text: String, own: Boolean?): String? {
+    val call = callEvent(text) ?: return null
+    val kind = if (call.video) "video call" else "voice call"
+    val Kind = kind.replaceFirstChar { it.uppercase() }
+    return when (call.outcome) {
+        "missed" -> when (own) { true -> "$Kind · No answer"; false -> "Missed $kind"; null -> "$Kind · Missed" }
+        "declined" -> when (own) { true -> "$Kind · Declined"; false -> "Declined $kind"; null -> "$Kind · Declined" }
+        "answered" -> when (own) { true -> "Outgoing $kind"; false -> "Incoming $kind"; null -> Kind }
+        "ringing" -> if (own == true) "$Kind · Calling…" else "Incoming $kind"
+        else -> Kind
+    }
+}
+
 internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") "unanswered" else outcome
 
 @Composable
-internal fun CallsScreen(s: Screen, model: BlissModel) {
+internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) {
     var missed by remember { mutableStateOf(false) }
     fun close() { if (!s.busy) model.navigate(Page.Chats) }
-    PanelDialog(12, 16, ::close) {
-        LazyColumn(contentPadding = PaddingValues(horizontal = 17.dp, vertical = 16.dp)) {
+    if (inline) androidx.activity.compose.BackHandler { close() }
+    PanelOrPage(inline, 12, 16, ::close) {
+        LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (missed) "Missed calls" else "Call history", Modifier.weight(1f),
-                        style = webText(18,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
-                    Box {
+                if (inline) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "All", true to "Missed").forEach { (id, label) ->
+                        val on = missed == id
+                        Text(label, Modifier.clip(RoundedCornerShape(18.dp))
+                            .background(if (on) Color(0xff00a884).copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { missed = id }.padding(horizontal = 14.dp, vertical = 7.dp),
+                            style = webType.labelLarge, color = if (on) Color(0xff00a884) else subtle)
+                    }
+                }
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (missed) "Missed calls" else if (inline) "Recent" else "Call history", Modifier.weight(1f),
+                        style = webText(16,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
+                    if (!inline) Box {
                         var showMenu by remember { mutableStateOf(false) }
                         Tool(R.drawable.ic_ellipsisvertical, "Call history options", !s.busy, 16, 32) { showMenu = true }
                         DropdownMenu(showMenu, { showMenu = false }) {
@@ -59,39 +92,37 @@ internal fun CallsScreen(s: Screen, model: BlissModel) {
                             DropdownMenuItem({ Text("Refresh") }, { showMenu = false; model.calls() }, enabled = !s.busy)
                         }
                     }
-                    Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
+                    if (!inline) Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
                 }
-                Spacer(Modifier.height(8.dp))
             }
             val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
             if (rows.isEmpty()) item {
-                Text(if (missed) "No missed calls" else "No recent calls", style = webType.bodyMedium, color = subtle)
+                Text(if (missed) "No missed calls" else "No recent calls", Modifier.padding(16.dp),
+                    style = webType.bodyMedium, color = subtle)
             }
             items(rows, key = { it.id }) { call ->
+                // WhatsApp's call log row: photo, name (red for a call you missed), an arrow for the direction, then the time.
                 val chat = s.chats.find { it.id == call.chat }
-                if (call != rows.first()) HorizontalDivider(color = edge)
+                val missedIn = !call.outgoing && call.outcome in setOf("missed", "declined")
+                val failed = call.outcome in setOf("missed", "declined")
                 Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
-                    .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Avatar(model, call.name, chat?.avatar.orEmpty(), 48)
                     Column(Modifier.weight(1f)) {
-                        Text(call.name, style = webType.bodyLarge.webLine(), maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        val direction = if (call.outgoing) "Outgoing" else "Incoming"
-                        val mode = if (call.video) "video" else "audio"
-                        val outcomeColor = if (call.outcome == "missed") MaterialTheme.colorScheme.error else subtle
-                        Text(androidx.compose.ui.text.buildAnnotatedString {
-                            append("$direction $mode · ")
-                            val start = length
-                            append(call.displayOutcome())
-                            addStyle(androidx.compose.ui.text.SpanStyle(color = outcomeColor), start, length)
-                        }, style = webType.bodyMedium.webLine(), color = subtle)
-                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(call.started * 1000)),
-                            Modifier.padding(top = 4.dp), style = webType.bodySmall.webLine(), color = subtle)
+                        Text(call.name.replace(Regex("\\s+"), " "), style = webType.bodyLarge.webLine(), maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            color = if (missedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(if (call.outgoing) R.drawable.ic_arrowupright else R.drawable.ic_arrowdownleft, size = 16,
+                                color = if (failed) MaterialTheme.colorScheme.error else Color(0xff00a884))
+                            Text(callTime(call.started), Modifier.padding(start = 6.dp), style = webType.bodyMedium.webLine(), color = subtle)
+                        }
                     }
                     if (chat != null && !chat.blocked && !chat.group && !chat.self && call.outcome != "ringing")
                         Tool(if (call.video) R.drawable.ic_video else R.drawable.ic_phone,
-                            "Call " + call.name + " again", !s.busy, 17, color = LocalContentColor.current,
-                            modifier = Modifier.border(1.dp, edge, RoundedCornerShape(6.dp))) {
+                            (if (call.video) "Video call " else "Voice call ") + call.name, !s.busy, 22, 48,
+                            color = MaterialTheme.colorScheme.onSurface) {
                             model.requestCall(chat, call.video)
                         }
                 }
@@ -139,13 +170,14 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     }
     if (style == 4) {
         val tile = androidx.compose.ui.res.painterResource(R.drawable.chat_doodle)
-        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xff99f6e4 else 0xff134e4a))
+        // Same tile and colours as the web: neutral ink on warm beige (light) or deep blue-grey (dark).
+        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xffffffff else 0xff54402c))
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
-            drawRect(Color(if (dark) 0xff0e1516 else 0xfff5fdfb))
-            val step = 240.dp.toPx()
+            drawRect(Color(if (dark) 0xff0b141a else 0xffefeae2))
+            val step = 360.dp.toPx()
             for (x in 0..(size.width / step).toInt()) for (y in 0..(size.height / step).toInt()) {
                 translate(x * step, y * step) {
-                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .045f else .055f, shade) }
+                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .075f else .09f, shade) }
                 }
             }
             if (dark) drawRect(Color.Black.copy(alpha = dim / 100f))
@@ -254,6 +286,33 @@ internal fun emojiSticker(symbol: String): ByteArray {
     return ByteArrayOutputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)); it.toByteArray() }
 }
 
+/** Pixels across a photo bubble (220 dp) on this screen. */
+internal val bubblePixels: Int get() = (220 * android.content.res.Resources.getSystem().displayMetrics.density).toInt().coerceIn(320, 900)
+
+/**
+ * A chat photo as its bubble shows it: the centre at 1.2:1, decoded just large enough to fill 220 dp on this
+ * screen. Decoding the whole photo at a fixed small size left tall screenshots blocky once stretched to the bubble.
+ */
+internal fun bubblePhoto(bytes: ByteArray, ratio: Float = 1.2f): Bitmap {
+    val width = bubblePixels
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val w = bounds.outWidth
+    val h = bounds.outHeight
+    require(w > 0 && h > 0)
+    val (cw, ch) = if (w.toFloat() / h > ratio) (h * ratio).toInt() to h else w to (w / ratio).toInt()
+    val region = android.graphics.Rect((w - cw) / 2, (h - ch) / 2, (w - cw) / 2 + cw, (h - ch) / 2 + ch)
+    val opts = BitmapFactory.Options().apply { inSampleSize = 1 }
+    while (cw / (opts.inSampleSize * 2) >= width) opts.inSampleSize *= 2
+    val cropped = runCatching {
+        @Suppress("DEPRECATION")
+        val decoder = android.graphics.BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+        try { decoder?.decodeRegion(region, opts) } finally { decoder?.recycle() }
+    }.getOrNull() ?: return scaledPhoto(bytes, maxOf(width, (width * maxOf(w, h).toFloat() / minOf(w, h)).toInt()))
+    if (cropped.width <= width) return cropped
+    return Bitmap.createScaledBitmap(cropped, width, (width / ratio).toInt(), true).also { if (it !== cropped) cropped.recycle() }
+}
+
 internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
@@ -264,14 +323,27 @@ internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
 }
 
 @Composable
-internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, choose: (() -> Unit)?) {
+@OptIn(ExperimentalFoundationApi::class)
+internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hold: (() -> Unit)? = null, choose: (() -> Unit)?) {
     var bitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
+    var moving by remember(key) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
     LaunchedEffect(key) {
-        bitmap = withContext(Dispatchers.IO) { runCatching { scaledPhoto(fetch(), 180) }.getOrNull() }
+        withContext(Dispatchers.IO) {
+            val bytes = runCatching { fetch() }.getOrNull() ?: return@withContext
+            // Animated WebP stickers play (Android 9+); everything else is a small still.
+            moving = animatedStickerDrawable(bytes, 180)
+            if (moving == null) bitmap = runCatching { scaledPhoto(bytes, 180) }.getOrNull()
+        }
     }
-    Box(Modifier.aspectRatio(1f).then(if (choose == null) Modifier else Modifier.clickable(onClickLabel = label, onClick = choose)), contentAlignment = Alignment.Center) {
+    Box(Modifier.aspectRatio(1f).then(when {
+        choose == null -> Modifier
+        hold == null -> Modifier.clickable(onClickLabel = label, onClick = choose)
+        else -> Modifier.combinedClickable(onClickLabel = label, onLongClickLabel = "Remove", onLongClick = hold, onClick = choose)
+    }), contentAlignment = Alignment.Center) {
         val value = bitmap
-        if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
+        val animation = moving
+        if (animation != null) AnimatedStickerView(animation, label, Modifier.fillMaxSize().padding(3.dp))
+        else if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
         else Text(label, maxLines = 2, style = MaterialTheme.typography.labelSmall)
     }
 }
@@ -338,11 +410,18 @@ internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(6 * 1024 *
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
-private val previewSlots = Semaphore(2)
+internal val previewSlots = Semaphore(2)
+
+/** Remembers whether a sticker message is animated: its bytes go to the small GIF cache, still ones to a set. */
+private fun noteSticker(model: BlissModel, id: String, plain: ByteArray) {
+    if (android.os.Build.VERSION.SDK_INT < 28) return
+    if (animatedWebpSize(plain) != null) model.gifCache.put("sticker:$id", plain.copyOf()) else model.stillStickers += id
+}
 
 internal fun Entry.autoPreview(enabled: Boolean): Boolean {
     val file = media ?: return false
-    return category in listOf("Photos", "Videos") && (file.kind == "sticker" || enabled)
+    // Stickers, GIFs and your own photos always show, like WhatsApp; others follow the auto-download setting.
+    return category in listOf("Photos", "Videos") && (file.kind == "sticker" || file.kind == "gif" || own || enabled)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -373,7 +452,8 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                 runCatching {
                     val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
-                        if (file.image) scaledPhoto(plain, 384)
+                        if (sticker) noteSticker(model, entry.id, plain)
+                        if (file.image) (if (file.kind != null) scaledPhoto(plain, 384) else bubblePhoto(plain))
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
                         else {
                             val retriever = android.media.MediaMetadataRetriever()
@@ -390,25 +470,65 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         failed = image == null
     }
     val bitmap = image
+    // GIFs play on their own while visible, like WhatsApp: decrypt once the still frame is in.
+    val gif = file.kind == "gif" && file.video
+    var loop by remember(chat.id, entry.id) { mutableStateOf(if (gif) model.gifCache.get(entry.id) else null) }
+    var loopFailed by remember(chat.id, entry.id) { mutableStateOf(false) }
+    if (gif && bitmap != null) LaunchedEffect(chat.id, entry.id) {
+        if (loop != null) return@LaunchedEffect
+        loop = previewSlots.withPermit {
+            withContext(Dispatchers.IO) {
+                runCatching { model.mediaBytes(model.callApi(), chat, entry) }.getOrNull()
+            }
+        }?.also { model.gifCache.put(entry.id, it) }
+        loopFailed = loop == null
+    }
+    // Animated WebP stickers play on Android 9+ (the still frame stays on older phones).
+    var moving by remember(chat.id, entry.id) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
+    if (sticker && bitmap != null && android.os.Build.VERSION.SDK_INT >= 28) LaunchedEffect(chat.id, entry.id) {
+        if (moving != null || entry.id in model.stillStickers) return@LaunchedEffect
+        val key = "sticker:${entry.id}"
+        moving = withContext(Dispatchers.IO) {
+            if (model.gifCache.get(key) == null) {
+                previewSlots.withPermit { runCatching { model.mediaBytes(model.callApi(), chat, entry) }.getOrNull() }
+                    ?.let { plain -> try { noteSticker(model, entry.id, plain) } finally { plain.fill(0) } }
+            }
+            model.gifCache.get(key)?.let { animatedStickerDrawable(it, 384) }
+        }
+    }
     val width = if (sticker) 132.dp else 220.dp
-    val frame = Modifier.width(width).aspectRatio(if (sticker) 1f else 1.2f)
+    val ratio = when {
+        sticker -> 1f
+        gif && bitmap != null && bitmap.height > 0 -> (bitmap.width.toFloat() / bitmap.height).coerceIn(.6f, 1.8f)
+        else -> 1.2f
+    }
+    val frame = Modifier.width(width).aspectRatio(ratio)
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
-        else Row(frame.background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
+        else Row(frame.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
-            CircularProgressIndicator(Modifier.size(24.dp))
+            CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp)
             ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
         }
         return !failed
     }
     val gesture = if (interactive) Modifier.combinedClickable(
-        onClickLabel = if (file.video) "Play video" else "View photo", onClick = open,
+        onClickLabel = if (gif) "Open GIF" else if (file.video) "Play video" else "View photo", onClick = open,
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
     Box(frame.then(gesture)) {
-        Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
+        val animation = moving
+        if (animation != null) AnimatedStickerView(animation, "Sticker", Modifier.fillMaxSize())
+        else Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
-        if (file.video) Text("▶", Modifier.align(Alignment.Center)
+        loop?.let { GifLoop(it, Modifier.fillMaxSize()) }
+        // Loading the animation: a spinner over the still frame; "GIF" only if it couldn't be loaded.
+        if (gif && loop == null) Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = .5f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            if (loopFailed) Text("GIF", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            else CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
+        }
+        if (file.video && !gif) Text("▶", Modifier.align(Alignment.Center)
             .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
         if (timestamp.isNotEmpty()) Text(timestamp, Modifier.align(Alignment.BottomEnd)
             .padding(4.dp).background(Color.Black.copy(alpha = .64f), CircleShape)

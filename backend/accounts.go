@@ -1,6 +1,8 @@
 package main
 
 import (
+	"log"
+	"errors"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
@@ -32,13 +34,44 @@ func mailSettings() mailConfig {
 	}
 	return c
 }
+// deliverRetry sends a code, trying a second time after a short pause, and logs why a send failed.
+func (c mailConfig) deliverRetry(to, purpose, code string) error {
+	err := c.deliver(to, purpose, code)
+	if err != nil {
+		log.Printf("mail: %s code to %s failed, retrying: %v", purpose, maskEmail(to), err)
+		time.Sleep(time.Second)
+		if err = c.deliver(to, purpose, code); err != nil {
+			log.Printf("mail: %s code to %s failed: %v", purpose, maskEmail(to), err)
+		}
+	}
+	return err
+}
+
+// maskEmail keeps logs useful without writing whole addresses: "si***@gmail.com".
+func maskEmail(email string) string {
+	user, domain, _ := strings.Cut(email, "@")
+	if len(user) > 2 {
+		user = user[:2]
+	}
+	return user + "***@" + domain
+}
+
 func (c mailConfig) deliver(to, purpose, code string) error {
+	return c.message(to, codeMail(purpose, code))
+}
+
+// message sends one email in Bliss's shared layout (HTML with a plain-text version).
+// Line breaks in the subject, recipient or sender are refused.
+func (c mailConfig) message(to string, m mailContent) error {
+	if strings.ContainsAny(to+m.Subject+c.From, "\r\n") {
+		return errors.New("invalid header")
+	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(c.Host, c.Port), 4*time.Second)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(8 * time.Second))
+	conn.SetDeadline(time.Now().Add(20 * time.Second)) // Gmail can take several seconds to accept a login
 	cfg := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
 	if c.Port == "465" {
 		conn = tls.Client(conn, cfg)
@@ -68,7 +101,7 @@ func (c mailConfig) deliver(to, purpose, code string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(body, "From: %s\r\nTo: %s\r\nSubject: Bliss %s code\r\n\r\nYour %s code is %s. It expires in 10 minutes. Do not share it.\r\n", c.From, to, purpose, purpose, code)
+	_, err = body.Write(mailMessage(c.From, to, m, time.Now()))
 	if err != nil {
 		return err
 	}
@@ -101,7 +134,17 @@ func (s *server) issue(w http.ResponseWriter, r *http.Request, email, purpose st
 		fail(w, 503, "MAIL_DISABLED")
 		return
 	}
-	if s.limited(w, r, "send"+purpose+email, 1, 60) {
+	// A code went out less than a minute ago (the page was reloaded, or the button pressed twice):
+	// continue with that one instead of refusing. The code itself is only in the email.
+	if exists {
+		var pending string
+		if s.db.QueryRow("SELECT challenge FROM challenges WHERE email=? AND purpose=? AND expires>? AND attempts<5",
+			email, purpose, time.Now().Unix()+540).Scan(&pending) == nil {
+			send(w, 202, map[string]any{"challenge": pending, "resumed": true})
+			return
+		}
+	}
+	if s.limited(w, r, "send"+purpose+email, 1, 60) || s.limited(w, r, "send-day"+email, 12, 86400) || s.limited(w, r, "send-all", 120, 3600) {
 		return
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
@@ -123,7 +166,9 @@ func (s *server) issue(w http.ResponseWriter, r *http.Request, email, purpose st
 					_, _ = s.db.Exec("DELETE FROM challenges WHERE challenge=?", challenge)
 				}
 			}()
-		} else if c.deliver(email, purpose, code) != nil {
+		} else if err := c.deliverRetry(email, purpose, code); err != nil {
+			_, _ = s.db.Exec("DELETE FROM challenges WHERE challenge=?", challenge)
+			_, _ = s.db.Exec("DELETE FROM auth_limits WHERE bucket=?", digest("send"+purpose+email)) // let them try again at once
 			fail(w, 503, "MAIL_FAILED")
 			return
 		}
@@ -167,7 +212,11 @@ func (s *server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_PASSWORD")
 		return
 	}
-	if s.limited(w, r, "reset"+email, 10, 900) {
+	if weakPassword(x.Password, email) {
+		fail(w, 400, "WEAK_PASSWORD")
+		return
+	}
+	if s.limited(w, r, "reset"+email+"|"+clientIP(r), 10, 900) || s.limited(w, r, "reset"+email, 100, 900) {
 		return
 	}
 	offline := x.Challenge == ""
@@ -223,12 +272,14 @@ func (s *server) recoverAccount(w http.ResponseWriter, r *http.Request) {
 }
 func (s *server) security(w http.ResponseWriter, r *http.Request, u user) {
 	if r.Method == "GET" {
-		var ok bool
-		if s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM verified WHERE user_id=?)", u.ID).Scan(&ok) != nil {
+		var ok, code, key bool
+		if s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM verified WHERE user_id=?),EXISTS(SELECT 1 FROM recovery WHERE user_id=?),
+EXISTS(SELECT 1 FROM key_backups k JOIN user_devices d ON d.id=k.device_id AND d.revoked=0 WHERE k.user_id=?)`, u.ID, u.ID, u.ID).Scan(&ok, &code, &key) != nil {
 			fail(w, 500, "ACCOUNT_FAILED")
 			return
 		}
-		send(w, 200, map[string]bool{"verified": ok, "mail": mailSettings().Host != ""})
+		// recoveryCode / recoveryKey let both apps remind people who have not saved a way back in.
+		send(w, 200, map[string]bool{"verified": ok, "mail": mailSettings().Host != "", "recoveryCode": code, "recoveryKey": key})
 		return
 	}
 	var x struct{ Password, Code, Challenge string }

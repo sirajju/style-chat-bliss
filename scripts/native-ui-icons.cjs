@@ -9,6 +9,7 @@ function path([type, p]) {
   switch (type) {
     case "path": return p.d;
     case "polyline": return "M" + p.points;
+    case "polygon": return "M" + p.points + "Z";
     case "line": return `M${p.x1} ${p.y1}L${p.x2} ${p.y2}`;
     case "circle": return `M${cx-r} ${cy}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 -${2*r} 0Z`;
     case "rect": {
@@ -18,7 +19,7 @@ function path([type, p]) {
     default: throw Error(type);
   }
 }
-for (const name of "Star StarOff Settings Bell Search X ArrowLeftRight Archive EllipsisVertical Plus ShieldCheck Phone Video Smile Paperclip Mic Send Eye EyeOff Lock Server ArrowLeft Mail NotebookPen Users MessageSquarePlus SearchX Pin BellOff RefreshCw Pencil User Info MapPin CheckCheck Check FileArchive Palette LogOut Shield AlignLeft ChevronDown ChevronRight Camera ArrowRight CircleDashed Sparkles PhoneOff MicOff SwitchCamera Volume2 PinOff ArchiveRestore MailOpen MailCheck Image FileText ArrowDown Forward Trash2 Flag UserRound Sticker Copy Timer Ban Link2 VolumeX SmilePlus ImagePlus Download Upload HardDrive WifiOff Clock SquareCheck CalendarClock Reply Share2".split(" ")) {
+for (const name of "KeyRound Star StarOff Settings Bell Search X ArrowLeftRight Archive EllipsisVertical Plus ShieldCheck Phone Video Smile Paperclip Mic Send Eye EyeOff Lock Server ArrowLeft Mail NotebookPen Users MessageSquarePlus SearchX Pin BellOff RefreshCw Pencil User Info MapPin CheckCheck Check FileArchive Palette LogOut Shield AlignLeft ChevronDown ChevronRight Camera ArrowRight CircleDashed Sparkles PhoneOff MicOff SwitchCamera Volume2 PinOff ArchiveRestore MailOpen MailCheck Image FileText ArrowDown Forward Trash2 Flag UserRound Sticker Copy Timer Ban Link2 VolumeX SmilePlus ImagePlus Download Upload HardDrive WifiOff Clock SquareCheck CalendarClock Reply Share2 ArrowUpRight ArrowDownLeft ChevronUp Headphones Pause Calendar CalendarPlus UserPlus Type RotateCcw".split(" ")) {
   const nodes = icons[name].render({}).props.iconNode;
   // Each SVG child has its own origin, including paths that start with a relative move.
   const paths = nodes.map(path).map(d => {
@@ -42,17 +43,17 @@ for (const [, key, markup] of wallpaper.matchAll(/^  (\w+): (.*),$/gm)) {
     [type, Object.fromEntries([...attrs.matchAll(/(\w+)="([^"]+)"/g)].map(([, k, v]) => [k, v]))]);
   if (nodes.length) shapes.set(key, nodes.map(path));
 }
-const groups = [...wallpaper.matchAll(/\["(\w+)", (\d+), (\d+), (-?\d+)\]/g)].map(([, key, x, y, r]) => {
+const groups = [...wallpaper.matchAll(/\["(\w+)", (-?\d+), (-?\d+), (-?\d+), ([\d.]+)\]/g)].map(([, key, x, y, r, size]) => {
   const strokes = shapes.get(key).map(d =>
-    `        <path android:strokeColor="#FF000000" android:strokeWidth="1.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="${d}"/>`);
-  return `    <group android:translateX="${x}" android:translateY="${y}" android:rotation="${r}" android:pivotX="12" android:pivotY="12">
+    `        <path android:strokeColor="#FF000000" android:strokeWidth="${(1.5 / size).toFixed(2)}" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="${d}"/>`);
+  return `    <group android:translateX="${x}" android:translateY="${y}" android:rotation="${r}" android:scaleX="${size}" android:scaleY="${size}" android:pivotX="12" android:pivotY="12">
 ${strokes.join("\n")}
     </group>`;
 });
-if (groups.length !== 16 || /NaN|undefined/.test(groups.join(""))) throw Error("Unexpected wallpaper geometry");
+if (groups.length < 40 || /NaN|undefined/.test(groups.join(""))) throw Error("Unexpected wallpaper geometry");
 fs.writeFileSync(root + "res/drawable/chat_doodle.xml", `<!-- Generated from ChatWallpaper.tsx by scripts/native-ui-icons.cjs -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="240dp" android:height="240dp" android:viewportWidth="240" android:viewportHeight="240">
+    android:width="360dp" android:height="360dp" android:viewportWidth="360" android:viewportHeight="360">
 ${groups.join("\n")}
 </vector>
 `);

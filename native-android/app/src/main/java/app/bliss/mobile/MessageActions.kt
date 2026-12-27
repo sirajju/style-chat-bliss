@@ -41,6 +41,40 @@ internal fun historyMatches(rows: List<Entry>, query: String, filter: String) =
         }
     }
 
+/** A message encrypted only for devices linked before this phone; it can never be read here. */
+internal val Entry.preLink get() = !deleted && !system && !readable && media == null && text.startsWith("Encrypted message")
+
+/**
+ * Timeline rows, newest first, as the list shows them: repeated system notes appear once, and a run of two or
+ * more messages sent before this phone was linked becomes one note. [Timeline.alias] maps each folded message
+ * to the row that stands for it, so a jump to that message lands on the note.
+ */
+internal class Timeline(val rows: List<Entry>, val alias: Map<String, String>) {
+    fun position(id: String): Int = rows.indexOfFirst { it.id == (alias[id] ?: id) }
+}
+
+internal fun timelineRows(results: List<Entry>, largest: Boolean, pending: List<Entry>, browsing: Boolean): Timeline {
+    val all = displayRows(results, largest)
+    val deduped = all.filterIndexed { i, row -> !(row.system && i > 0 && all[i - 1].system && all[i - 1].text == row.text) }
+    val alias = mutableMapOf<String, String>()
+    val rows = if (largest) deduped else buildList {
+        var i = 0
+        while (i < deduped.size) {
+            val row = deduped[i]
+            var end = i
+            while (row.preLink && end + 1 < deduped.size && deduped[end + 1].preLink) end++
+            if (end > i) {
+                val count = end - i + 1
+                (i + 1..end).forEach { alias[deduped[it].id] = row.id }
+                add(row.copy(system = true, text = "\uD83D\uDD12 $count messages were sent before this phone was linked",
+                    reactions = emptyList(), reply = null, starred = false, pinned = false))
+            } else add(row)
+            i = end + 1
+        }
+    }
+    return Timeline(if (browsing || pending.isEmpty()) rows else pending + rows, alias)
+}
+
 // Keep actions in conversation order even when the display is sorted by size.
 internal fun displayRows(rows: List<Entry>, largest: Boolean) =
     if (largest) rows.asReversed().sortedByDescending { it.media?.size ?: 0 } else rows.asReversed()

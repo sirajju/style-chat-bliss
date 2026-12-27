@@ -63,6 +63,24 @@ class BlissApiTest {
         }
     }
 
+    @Test fun unreachableServerCountsAsOffline() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        api.health()
+        assertFalse(Reach.down)
+        // A tunnel in front answers 530/502 while Bliss itself is down.
+        server.enqueue(MockResponse().setResponseCode(530))
+        runCatching { api.health() }
+        assertTrue(Reach.down)
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        api.health()
+        assertFalse(Reach.down)
+        // The server itself is gone: connection refused.
+        server.shutdown()
+        assertTrue(runCatching { api.health() }.isFailure)
+        assertTrue(Reach.down)
+        Reach.answered()
+    }
+
     @Test fun groupAdminRequestsAndReportTime() = withServer { server, api, _ ->
         val group = Chat("group-abc", "Friends", "", 0, 0, false, false, false, group = true)
         server.enqueue(MockResponse().setBody("""{"id":"group-abc"}"""))
@@ -543,15 +561,26 @@ class BlissApiTest {
         server.enqueue(MockResponse().setBody("""{"connected":null}"""))
         server.enqueue(MockResponse().setBody("""{"typing":true}"""))
         server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"typing":true,"activity":"recording"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
         assertNull(api.connected(chat))
-        assertTrue(api.typing(chat))
+        // Older servers answer without "activity": that means typing.
+        assertEquals("typing", api.typing(chat))
         api.setTyping(chat, false)
+        assertEquals("recording", api.typing(chat))
+        api.setTyping(chat, true, recording = true)
         assertEquals("/api/chats/ab/presence", server.takeRequest().path)
         assertEquals("/api/chats/ab/typing", server.takeRequest().path)
         server.takeRequest().apply {
             assertEquals("PUT", method)
             assertEquals("/api/chats/ab/typing", path)
             assertEquals("""{"typing":false}""", body.readUtf8())
+        }
+        server.takeRequest()
+        server.takeRequest().apply {
+            val sent = org.json.JSONObject(body.readUtf8())
+            assertTrue(sent.getBoolean("typing"))
+            assertEquals("recording", sent.getString("activity"))
         }
         for (other in listOf(chat.copy(self = true), chat.copy(group = true), chat.copy(blocked = true))) {
             assertThrows(IllegalArgumentException::class.java) { api.setTyping(other, true) }

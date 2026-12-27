@@ -1,4 +1,5 @@
 import { saveLocalBlob, IncompleteSaveError } from "@/lib/native-file-save";
+import { preparePhoto } from "@/lib/photo-quality";
 import type { BeginOutgoing, OutgoingMessage } from "@/lib/outgoing";
 import { jumpToMessage } from "./StarredMessages";
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
@@ -43,8 +44,13 @@ import { EncryptionDialog } from "./EncryptionDialog";
 import { SelfChatBadge } from "./SelfChatBadge";
 import { ContactInfo } from "./ContactInfo";
 import { MessageInfo } from "./MessageInfo";
-import { ShareContactDialog, ShareLocationDialog } from "./ShareCards";
-import { MapPin, UserRound } from "lucide-react";
+import { ShareContactDialog, ShareEventDialog, ShareLocationDialog } from "./ShareCards";
+import { CalendarDays, MapPin, UserRound } from "lucide-react";
+import { isReadOnlyChat, READ_ONLY_CHAT_MESSAGE } from "@/lib/bliss-notes";
+import { useRecoverySetup } from "./RecoveryReminder";
+
+/** Shown instead of the message box in the Bliss system chat, like WhatsApp's official accounts. */
+export const OFFICIAL_CHAT_NOTE = READ_ONLY_CHAT_MESSAGE;
 import type { Card } from "@/lib/cards";
 
 interface ChatAreaProps {
@@ -89,7 +95,7 @@ interface ChatAreaProps {
 }
 
 export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier, onFindOlderReply, draft, appLocked, sharedAttachments, onSharedAttachmentsConsumed, onDraftChange, onBack, selectedChat, messages, outgoing = [], beginOutgoing, onDismissOutgoing, onRetryOutgoing, onCancelOutgoing, chatLoad = readyLoad, historyLoad = readyLoad, onRetryChats = () => {}, onRetryHistory = () => {}, onSendMessage, onPanelChange, onMessagesChange, onDeleteSelection, onDeleteMessage, onRestoreMessage, chats, onForward, busy=false, preview=true, onPatchMessage, onOpenChat, onSendCard, onQuickSwitch, onRemind, reminderJump, onReminderJumpHandled }: ChatAreaProps) {
-  const [share, setShare] = useState<"location" | "contact" | null>(null);
+  const [share, setShare] = useState<"location" | "contact" | "event" | null>(null);
   const [contact, setContact] = useState<{ userId?: string } | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
   const { toast } = useToast();
@@ -98,7 +104,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   const downloadController = useRef<AbortController | null>(null);
   useEffect(() => () => { downloadController.current?.abort(); downloadController.current = null; }, []);
   const cancelDownload = () => downloadController.current?.abort();
-  const { peerTyping, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group && !selectedChat?.self);
+  const { peerTyping, peerActivity, onTyping } = useChatTyping(selectedChat?.id, !preview && !selectedChat?.group && !selectedChat?.self);
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewFocus = useRef<HTMLElement | null>(null);
@@ -218,7 +224,24 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   // authorized history, bounded older-message lookup and scoped DOM root.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reminderJump, historyLoad.pending, historyLoad.failed, historyLoad.hasSnapshot]);
-  const handleReplyMessage = (id: string) => onDraftChange({ replyId: id });
+  const handleReplyMessage = (id: string) => {
+    if (selectedChat?.official) { toast({ title: READ_ONLY_CHAT_MESSAGE }); return; }
+    onDraftChange({ replyId: id });
+  };
+  const openRecoverySetup = useRecoverySetup(onPanelChange);
+  // The owner's Approve / Decline on an account request in the Bliss chat.
+  const decideRequest = async (userId: string, approve: boolean) => {
+    const r = await fetch("/platform/requests/" + encodeURIComponent(userId), { method: "POST", data: { approve } });
+    if (r.status === 200) toast({ title: approve ? "Account approved" : "Account declined" });
+    else toast({
+      title: r.status === 404 ? "This request was already decided" : "Couldn't save your decision",
+      description: r.status === 404 ? undefined : r.status === 403 ? "Only the owner of this Bliss server can approve accounts." : "Please try again.",
+      variant: r.status === 404 ? undefined : "destructive",
+    });
+    // The server rewrites the note with the verdict; show it.
+    if (r.status === 200 || r.status === 404) onRetryHistory();
+    return r.status === 200;
+  };
   const handleSwipeReply = (id: string) => {
     const target = find(id);
     if (!target || target.deleted || target.system || target.e2eeError || target.attachment?.viewOnce ||
@@ -265,7 +288,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       const r = await fetch("/chats/" + encodeURIComponent(selectedChat.id) + "/messages/" + encodeURIComponent(id) + "/reaction", { method: "PUT", data: { emoji } });
       if (r.status !== 200 && reacting.current[id] === attempt) {
         onPatchMessage?.(id, { reactions: before });
-        toast({ title: "Reaction not sent", variant: "destructive" });
+        toast({ title: isReadOnlyChat(r.status, r.data) ? READ_ONLY_CHAT_MESSAGE : "Reaction not sent", variant: "destructive" });
       } else if (r.status === 200 && reacting.current[id] === attempt && typeof r.data?.emoji === "string" && r.data.emoji !== emoji) {
         // Sticker reactions come back under their shared key.
         onPatchMessage?.(id, { reactions: applyReaction(before, r.data.emoji) });
@@ -371,10 +394,10 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       if (!validCaption(caption)) { finish?.({status:400}); toast({title: "Caption is too long to forward", variant: "destructive"}); return false; }
       const result = await sendFile(fetch, chatId, async () => {
         const file = new File([source], att.name, {type: att.mime || "application/octet-stream"});
-        return {data: file, name: att.name, mime: att.mime, kind: att.kind, caption, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
+        return {data: file, name: att.name, mime: att.mime, kind: att.kind, caption, forwarded: true, meta: att.kind ? {width: att.width, height: att.height} : await describeMedia(file)};
       }, { requireEncrypted: chats.find(c => c.id === chatId)?.encrypted }, () => fetch("/chats/" + encodeURIComponent(chatId) + "/attachments?" + new URLSearchParams({name: att.name}), {method: "POST", data: source,timeout:180000, headers: {"Content-Type": "application/octet-stream", ...plainCaptionHeaders(caption)}}));
       finish?.(result);
-      if (result.status !== 201) { toast({title: "Attachment forwarding failed", variant: "destructive"}); return false; }
+      if (result.status !== 201) { toast({title: isReadOnlyChat(result.status, result.data) ? READ_ONLY_CHAT_MESSAGE : "Attachment forwarding failed", variant: "destructive"}); return false; }
       return true;
   };
   const forwardTo = async (chatId: string) => {
@@ -422,6 +445,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
       {onSendCard && <ShareContactDialog open={share === "contact"} onOpenChange={o => { if (!o) setShare(null); }} chats={chats} onSend={onSendCard} />}
+      {onSendCard && !selectedChat.group && <ShareEventDialog open={share === "event"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
       {!preview && <MessageInfo chat={selectedChat} message={messages.find(m => m.id === infoId) ?? null} onOpenChange={open => { if (!open) setInfoId(null); }} />}
       {!preview && !selectedChat.self && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => { previewFocus.current = root.current?.querySelector<HTMLElement>('[title="Contact info"]') ?? null; setPreviewId(id); }} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
@@ -440,7 +464,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         clearThrough.current = lastConfirmed.id;
         confirmTrigger.current = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]") ?? null;
         setConfirm("clear");
-      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
+      }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} typingLabel={peerActivity === "recording" ? "Recording audio…" : "Typing…"} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
       {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
@@ -468,6 +492,9 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       {download && !previewId && <DownloadProgressRow download={download} onCancel={cancelDownload} />}
       <MessagesArea selection={selection} toggle={toggle}
         encrypted={!!selectedChat.encrypted} self={selectedChat.self}
+        official={!!selectedChat.official}
+        onDecideRequest={preview ? undefined : decideRequest}
+        onRecoverySetup={preview ? undefined : () => void openRecoverySetup()}
         onSecurityNotice={preview ? undefined : () => setSecurityOpen(true)}
         onAuthor={preview || selectedChat.self ? undefined : userId => setContact({ userId })}
         onLoadEarlier={onLoadEarlier}
@@ -481,7 +508,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         chatId={preview ? undefined : selectedChat?.id}
         onCopyMessage={handleCopyMessage}
         onReplyMessage={handleReplyMessage}
-        onSwipeReply={busy || selectedChat.blocked ? undefined : handleSwipeReply}
+        onSwipeReply={busy || selectedChat.blocked || selectedChat.official ? undefined : handleSwipeReply}
         onForwardMessage={handleForwardMessage}
         onPinMessage={handlePinMessage}
         onShareMessage={handleShareMessage}
@@ -490,9 +517,9 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         onReportMessage={handleReportMessage}
         onMessageInfo={handleMessageInfo}
         onDownloadMessage={handleDownloadMessage}
-        onReactMessage={(id, emoji) => void handleReact(id, emoji)}
+        onReactMessage={selectedChat.official ? undefined : (id, emoji) => void handleReact(id, emoji)}
         favouriteReaction={selectedChat.group ? undefined : quickReaction.emoji}
-        onQuickReact={quickReaction.enabled && !selectedChat.group && !selectedChat.blocked && !busy && !selection ? handleQuickReact : undefined}
+        onQuickReact={quickReaction.enabled && !selectedChat.group && !selectedChat.blocked && !selectedChat.official && !busy && !selection ? handleQuickReact : undefined}
         onSaveSticker={preview ? undefined : id => void handleSaveSticker(id)}
         onPreviewMessage={preview ? undefined : id => {previewFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;setPreviewId(id);}}
       />
@@ -512,7 +539,11 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           </Button>
         </div>
       )}
-      {selectedChat.blocked ? (
+      {selectedChat.official ? (
+        <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm text-muted-foreground backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="official-chat-footer">
+          {OFFICIAL_CHAT_NOTE}
+        </div>
+      ) : selectedChat.blocked ? (
         <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <p className="text-muted-foreground">You blocked {selectedChat.name}.</p>
           <Button variant="link" className="h-auto p-0 font-semibold text-emerald-700 dark:text-emerald-400" onClick={() => void unblock()}>Unblock to send messages</Button>
@@ -521,14 +552,17 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         appLocked={appLocked} sharedAttachments={sharedAttachments} onSharedAttachmentsConsumed={onSharedAttachmentsConsumed}
         message={draft?.text ?? ""} attachmentRecipient={selectedChat.name} allowViewOnce={!selectedChat.self}
         setMessage={text => onDraftChange({ text })}
-        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} beginOutgoing={beginOutgoing} />} onAttachment={preview ? undefined : async (file, signal, progress, options) => {
+        onTyping={onTyping} disabled={busy || (!!draft?.replyId && !reply)} extraAttachments={onSendCard ? [{ label: "Location", icon: MapPin, color: "bg-red-500", onSelect: () => setShare("location") }, { label: "Contact", icon: UserRound, color: "bg-sky-600", onSelect: () => setShare("contact") }, ...(!selectedChat.group && selectedChat.encrypted ? [{ label: "Event", icon: CalendarDays, color: "bg-rose-500", onSelect: () => setShare("event") }] : [])] : []} extraAction={<StickerPanel chatId={preview ? undefined : selectedChat.id} disabled={busy} beginOutgoing={beginOutgoing} />} onAttachment={preview ? undefined : async (picked, signal, progress, options) => {
+        // N58: photos from the send preview are recompressed for the chosen quality
+        // (EXIF stripped, orientation kept). Documents and direct uploads stay as they are.
+        const { file, hd } = options?.hd === undefined ? { file: picked, hd: false } : await preparePhoto(picked, options.hd ? "hd" : "standard");
         const chat = encodeURIComponent(selectedChat.id);
         const caption = options?.viewOnce ? "" : options?.caption?.trim() || "";
         if (signal.aborted || !validCaption(caption) || (selectedChat.self && options?.viewOnce)) return "failed";
         if (options?.viewOnce) { // no thumbnail or preview metadata
           if (!/^(image|video)\//.test(file.type)) { toast({title:'Upload failed',description:'View once works with photos and videos.',variant:'destructive'}); return 'failed'; }
           const finish = beginOutgoing?.(selectedChat.id, file.type.startsWith("video/") ? "View once video" : "View once photo");
-          const once = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, viewOnce: true}, {signal, progress, requireEncrypted: selectedChat.encrypted},
+          const once = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, viewOnce: true, hd}, {signal, progress, requireEncrypted: selectedChat.encrypted},
             () => fetch('/chats/'+chat+'/attachments?'+new URLSearchParams({name: file.name, viewOnce: '1'}),{method:'POST',data:file,timeout:180000,headers:{'Content-Type':'application/octet-stream'},signal,onUploadProgress:e=>progress(Math.round(e.loaded/file.size*100))}));
           finish?.(once);
           const outcome = attachmentOutcome(once.status, once.data?.code);
@@ -539,7 +573,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         const finish = beginOutgoing?.(selectedChat.id, caption ? label + " · " + caption : label);
         const meta = await describeMedia(file).catch(() => ({} as Awaited<ReturnType<typeof describeMedia>>));
         if (signal.aborted) { finish?.({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return "failed"; }
-        const result = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, meta, caption}, {signal, progress, requireEncrypted: selectedChat.encrypted}, async () => {
+        const result = await sendFile(fetch, selectedChat.id, {data: file, name: file.name, mime: file.type, meta, caption, hd}, {signal, progress, requireEncrypted: selectedChat.encrypted}, async () => {
         if (signal.aborted) return {status:0,data:{code:'ABORTED_BEFORE_SEND'}};
         let params: Record<string, string> = {name: file.name, ...metaParams(meta)};
         if (meta.thumb) {
@@ -571,7 +605,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
           onReport={id => { setPreviewId(null); handleReportMessage(id); }} onInfo={handleMessageInfo} onDownload={id => void handleDownloadMessage(id)}
           onCopy={handleCopyMessage} onShare={handleShareMessage} />} />}
       <Dialog open={!!edit} onOpenChange={open => !open && setEdit(null)}><DialogContent><DialogHeader><DialogTitle>Edit message</DialogTitle></DialogHeader><Input value={edit?.text || ""} onChange={e => setEdit(prev => prev ? {...prev, text: e.target.value} : null)}/><Button disabled={busy || !edit?.text.trim()} onClick={async () => {if(edit && await onMessagesChange(messages.map(m => m.id === edit.id ? {...m, text: edit.text.trim(), edited: true} : m))) setEdit(null);}}>Save</Button></DialogContent></Dialog>
-      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.length === 1 ? find(forward[0])?.text || find(forward[0])?.attachment?.name : forward?.length + " messages"}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => !c.blocked && c.id !== selectedChat.id && (c.name.toLowerCase().includes(forwardSearch.toLowerCase()) || (c.self && "message yourself you".includes(forwardSearch.toLowerCase())))).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium"><span className="truncate">{c.name}</span>{c.self && <SelfChatBadge />}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
+      <Dialog open={!!forward} onOpenChange={open => !open && !forwardBusy && setForward(null)}><DialogContent className="rounded-2xl max-h-[90dvh] overflow-y-auto"><DialogHeader><DialogTitle>{forwardBusy ? "Forwarding…" : "Forward message"}</DialogTitle></DialogHeader><div className="rounded-xl border-l-4 border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm line-clamp-3">{forward?.length === 1 ? find(forward[0])?.text || find(forward[0])?.attachment?.name : forward?.length + " messages"}</div><div className="relative"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground"/><Input className="pl-9 rounded-xl" placeholder="Search conversations" value={forwardSearch} onChange={e => setForwardSearch(e.target.value)}/></div><div className="max-h-64 overflow-y-auto space-y-1">{chats.filter(c => !c.blocked && !c.official && c.id !== selectedChat.id && (c.name.toLowerCase().includes(forwardSearch.toLowerCase()) || (c.self && "message yourself you".includes(forwardSearch.toLowerCase())))).map(c => <button key={c.id} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-emerald-50 dark:hover:bg-emerald-950/40" disabled={busy || forwardBusy} onClick={() => void forwardTo(c.id)}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 text-white font-semibold">{c.name.split(" ").map(n=>n[0]).slice(0,2).join("")}</span><span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium"><span className="truncate">{c.name}</span>{c.self && <SelfChatBadge />}</span><Forward className="h-4 w-4 text-emerald-600"/></button>)}</div></DialogContent></Dialog>
     </div>
   );
 }

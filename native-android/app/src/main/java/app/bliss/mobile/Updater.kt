@@ -1,0 +1,345 @@
+package app.bliss.mobile
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/** A newer app the server offers: GET /platform → "android": {path, version, code, size, sha256}. */
+internal data class AppRelease(val version: String, val code: Int, val size: Long, val sha256: String, val url: String)
+
+internal fun releaseFrom(platform: JSONObject, origin: String): AppRelease? {
+    val app = platform.optJSONObject("android") ?: return null
+    if (app.optString("path") != "/download/bliss.apk") return null
+    val code = app.optInt("code")
+    val sha = app.optString("sha256")
+    val size = app.optLong("size")
+    if (code <= 0 || size <= 0 || !sha.matches(Regex("[0-9a-f]{64}"))) return null
+    return AppRelease(app.optString("version").take(40), code, size, sha, origin.trimEnd('/') + "/download/bliss.apk")
+}
+
+internal sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState                              // only for a check the person asked for
+    data object UpToDate : UpdateState
+    data class Available(val version: String, val megabytes: Int) : UpdateState // on mobile data: download on request
+    data class Downloading(val version: String, val percent: Int) : UpdateState
+    data class Ready(val version: String) : UpdateState            // installing, or waiting for the person to confirm
+    data class NeedsPermission(val version: String) : UpdateState  // "Install unknown apps" is off for Bliss
+    data class Failed(val version: String, val reason: String = "") : UpdateState
+}
+
+/** Update files Bliss can delete: anything for this version or older, and partial downloads of other releases. */
+internal fun staleUpdateFiles(names: List<String>, installedCode: Int, keepPrefix: String?): List<String> = names.filter { name ->
+    val code = Regex("^bliss-(\\d+)").find(name)?.groupValues?.get(1)?.toIntOrNull()
+    code == null || code <= installedCode || (keepPrefix != null && !name.startsWith(keepPrefix))
+}
+
+/**
+ * Keeps the app current, like a store would: each time Bliss comes to the front it asks its server for the latest
+ * build, downloads a newer one (on Wi-Fi by itself, on mobile data when asked), checks it against the server's
+ * SHA-256 and installs it while Bliss is on screen. Android refuses an update not signed with the same key.
+ * The download runs outside any screen, so leaving the app doesn't cancel it, and an interrupted download
+ * resumes where it stopped. Update files are deleted once installed or when an install fails.
+ */
+internal object AppUpdater {
+    val state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    @Volatile var foreground = false
+    @Volatile private var lastCheck = 0L
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    @Volatile private var job: kotlinx.coroutines.Job? = null
+    private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+
+    /** Bliss came to the front: tidy old files, install a finished download, or look for a newer build. */
+    fun start(context: Context, origin: String?, force: Boolean = false, mobileData: Boolean = false) {
+        val app = context.applicationContext
+        if (!BuildConfig.AUTO_UPDATE || origin.isNullOrBlank() || !origin.startsWith("https://")) return
+        if (job?.isActive == true) return
+        job = scope.launch {
+            clean(app, keepPrefix = null, everythingButLatest = true)
+            if (state.value is UpdateState.NeedsPermission) { resumeInstall(app); return@launch }
+            check(app, origin, force, mobileData)
+        }
+    }
+
+    private suspend fun check(context: Context, origin: String, force: Boolean, mobileData: Boolean) {
+        val pending = ready(context)
+        if (!force && pending == null && System.currentTimeMillis() - lastCheck < 30 * 60_000) return
+        if (force) state.value = UpdateState.Checking
+        val release = try {
+            fetchRelease(origin)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) {
+            if (force) state.value = UpdateState.Failed("", "Couldn't reach the server")
+            return
+        }
+        lastCheck = System.currentTimeMillis()
+        if (release == null || release.code <= BuildConfig.VERSION_CODE) {
+            clean(context, keepPrefix = null)
+            if (force) state.value = UpdateState.UpToDate
+            return
+        }
+        // Updates download by themselves on any connection (resumable), then install when Bliss is open.
+        val apk = downloadWithRetries(context, release, origin) ?: return
+        if (foreground) install(context, apk, release.version)
+        else state.value = UpdateState.Idle // installs the next time Bliss is on screen
+    }
+
+    private fun fetchRelease(origin: String): AppRelease? =
+        client.newCall(Request.Builder().url(origin.trimEnd('/') + "/api/platform").build()).execute().use {
+            check(it.isSuccessful)
+            releaseFrom(JSONObject(it.body!!.string()), origin)
+        }
+
+    /** A complete, verified download waiting to be installed (for [release], or any newer than this app). */
+    private fun ready(context: Context, release: AppRelease? = null): File? {
+        val dir = File(context.cacheDir, "updates")
+        val files = dir.listFiles { f -> f.name.endsWith(".apk") }.orEmpty()
+        return if (release != null) files.firstOrNull { it.name == apkName(release) && it.length() == release.size }
+        else files.filter { (Regex("^bliss-(\\d+)").find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: 0) > BuildConfig.VERSION_CODE }
+            .maxByOrNull { it.lastModified() }
+    }
+
+    private fun apkName(r: AppRelease) = "bliss-${r.code}-${r.sha256.take(12)}.apk"
+    private fun partName(r: AppRelease) = "bliss-${r.code}-${r.sha256.take(12)}.part"
+
+    private suspend fun downloadWithRetries(context: Context, first: AppRelease, origin: String): File? {
+        var release = first
+        var reason = ""
+        for (attempt in 0 until 4) {
+            try {
+                return download(context, release)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: FingerprintMismatch) {
+                // The server may have published a newer build mid-download: start again with what it offers now.
+                reason = "The download didn't match the server's fingerprint"
+                runCatching { File(File(context.cacheDir, "updates"), partName(release)).delete() }
+                release = runCatching { fetchRelease(origin) }.getOrNull()?.takeIf { it.code > BuildConfig.VERSION_CODE } ?: break
+            } catch (_: Exception) {
+                reason = "The download was interrupted"
+                kotlinx.coroutines.delay(listOf(3_000L, 15_000L, 60_000L, 0L)[attempt])
+            }
+        }
+        state.value = UpdateState.Failed(release.version, reason)
+        clean(context, keepPrefix = partName(release).removeSuffix(".part")) // keep the partial file to resume later
+        return null
+    }
+
+    private class FingerprintMismatch : Exception()
+
+    private fun download(context: Context, release: AppRelease): File {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, apkName(release))
+        if (file.length() == release.size && sha256(file) == release.sha256) return file
+        clean(context, keepPrefix = partName(release).removeSuffix(".part"))
+        val part = File(dir, partName(release))
+        val digest = MessageDigest.getInstance("SHA-256")
+        var done = part.length().takeIf { it in 1 until release.size } ?: 0L
+        if (done == 0L) part.delete() else part.inputStream().use { input -> // carry on from where it stopped
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+        state.value = UpdateState.Downloading(release.version, (done * 100 / release.size).toInt())
+        val request = Request.Builder().url(release.url).apply { if (done > 0) header("Range", "bytes=$done-") }.build()
+        client.newCall(request).execute().use { response ->
+            check(response.isSuccessful)
+            if (done > 0 && response.code != 206) { done = 0; digest.reset(); part.delete() } // server sent it all again
+            val body = response.body!!
+            body.byteStream().use { input ->
+                java.io.FileOutputStream(part, done > 0).use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var shown = -1
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        done += n
+                        if (done > release.size) throw FingerprintMismatch()
+                        digest.update(buffer, 0, n)
+                        out.write(buffer, 0, n)
+                        val percent = (done * 100 / release.size).toInt()
+                        if (percent != shown) { shown = percent; state.value = UpdateState.Downloading(release.version, percent) }
+                    }
+                }
+            }
+            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+            if (done != release.size) throw java.io.IOException("short download")
+            if (hex != release.sha256) throw FingerprintMismatch()
+        }
+        check(part.renameTo(file))
+        return file
+    }
+
+    fun install(context: Context, apk: File, version: String) {
+        if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+            state.value = UpdateState.NeedsPermission(version)
+            return
+        }
+        state.value = UpdateState.Ready(version)
+        val installer = context.packageManager.packageInstaller
+        // One install at a time: drop any session an earlier attempt left behind.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apk.length())
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("bliss.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val status = Intent(context, UpdateReceiver::class.java).setPackage(context.packageName)
+                    .putExtra("version", version).putExtra("file", apk.name)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                session.commit(PendingIntent.getBroadcast(context, id, status, flags).intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            apk.delete()
+            state.value = UpdateState.Failed(version, "Android couldn't start the install")
+        }
+    }
+
+    /** Retry after the person allowed installs from Bliss. */
+    private fun resumeInstall(context: Context) {
+        val version = (state.value as? UpdateState.NeedsPermission)?.version ?: return
+        val apk = ready(context) ?: run { state.value = UpdateState.Idle; return }
+        if (foreground) install(context, apk, version)
+    }
+
+    /** The install finished or failed: the downloaded file is no longer needed (kept only if the person said "not now"). */
+    internal fun finished(context: Context, file: String?, keep: Boolean) {
+        if (keep || file.isNullOrBlank() || file.contains('/')) return
+        runCatching { File(File(context.cacheDir, "updates"), file).delete() }
+    }
+
+    private fun clean(context: Context, keepPrefix: String?, everythingButLatest: Boolean = false) {
+        val dir = File(context.cacheDir, "updates")
+        val names = dir.list()?.toList().orEmpty()
+        val keep = if (everythingButLatest) null else keepPrefix
+        val stale = if (everythingButLatest) staleUpdateFiles(names, BuildConfig.VERSION_CODE, null)
+            else names.filter { keep == null || !it.startsWith(keep) }
+        stale.forEach { runCatching { File(dir, it).delete() } }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** The system's answer to an install: confirm with the person when Android needs it, otherwise report and tidy up. */
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val version = intent.getStringExtra("version").orEmpty()
+        val file = intent.getStringExtra("file")
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { context.startActivity(it) } }
+                AppUpdater.state.value = UpdateState.Ready(version)
+            }
+            PackageInstaller.STATUS_SUCCESS -> { AppUpdater.finished(context, file, keep = false); AppUpdater.state.value = UpdateState.Idle }
+            // The person said "not now": keep the file so the next open installs without downloading again.
+            PackageInstaller.STATUS_FAILURE_ABORTED -> AppUpdater.state.value = UpdateState.Idle
+            else -> {
+                AppUpdater.finished(context, file, keep = false)
+                val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+                AppUpdater.state.value = UpdateState.Failed(version, when (status) {
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> "Not enough storage"
+                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE, PackageInstaller.STATUS_FAILURE_CONFLICT -> "Android refused this build"
+                    else -> "Android stopped the install" + if (detail.isNotBlank()) " (${detail.take(60)})" else ""
+                })
+            }
+        }
+    }
+}
+
+/** A slim bar at the top while an update downloads or waits, like WhatsApp's in-app update strip. */
+@Composable
+internal fun UpdateBar() {
+    val state by AppUpdater.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val s = state
+    AnimatedVisibility(s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.UpToDate && !(s is UpdateState.Failed && s.version.isEmpty())) {
+        Row(Modifier.fillMaxWidth().background(Color(0xff00a884).copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val text = when (s) {
+                is UpdateState.Downloading -> "Downloading Bliss ${s.version}… ${s.percent}%"
+                is UpdateState.Ready -> "Installing Bliss ${s.version}"
+                is UpdateState.NeedsPermission -> "Bliss ${s.version} is ready. Allow Bliss to install updates."
+                is UpdateState.Failed -> "Couldn't update to Bliss ${s.version}" + if (s.reason.isNotBlank()) ". ${s.reason}." else ""
+                is UpdateState.Available -> "Bliss ${s.version} is available (${s.megabytes} MB)"
+                else -> ""
+            }
+            Column(Modifier.weight(1f)) {
+                Text(text, style = webType.bodySmall, fontWeight = FontWeight.Medium)
+                if (s is UpdateState.Downloading) LinearProgressIndicator(progress = { s.percent / 100f },
+                    Modifier.fillMaxWidth().padding(top = 6.dp), color = Color(0xff00a884))
+            }
+            when (s) {
+                is UpdateState.NeedsPermission -> TextButton({
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }) { Text("Allow") }
+                is UpdateState.Failed -> Row {
+                    TextButton({ AppUpdater.state.value = UpdateState.Idle; AppUpdater.start(context, origin(context), force = true, mobileData = true) }) { Text("Try again") }
+                    TextButton({ AppUpdater.state.value = UpdateState.Idle }) { Text("Dismiss") }
+                }
+                is UpdateState.Available -> TextButton({ AppUpdater.start(context, origin(context), force = true, mobileData = true) }) { Text("Download") }
+                else -> {}
+            }
+        }
+    }
+}
+
+/** What Settings → App updates says under the version. */
+internal fun updateDetail(state: UpdateState): String = "Bliss ${BuildConfig.VERSION_NAME} · " + when (state) {
+    UpdateState.Idle -> "Tap to check for updates"
+    UpdateState.Checking -> "Checking…"
+    UpdateState.UpToDate -> "You're up to date"
+    is UpdateState.Downloading -> "Downloading ${state.version}… ${state.percent}%"
+    is UpdateState.Ready -> "Installing ${state.version}"
+    is UpdateState.NeedsPermission -> "${state.version} is ready: allow Bliss to install updates"
+    is UpdateState.Failed -> if (state.version.isEmpty()) "Couldn't reach the server. Tap to try again" else "Couldn't update to ${state.version}. Tap to try again"
+    is UpdateState.Available -> "${state.version} is available (${state.megabytes} MB). Tap to download"
+}
+
+/** The server this app talks to, for update checks. */
+internal fun origin(context: Context): String =
+    context.getSharedPreferences("connection", 0).getString("server", null) ?: BuildConfig.DEFAULT_SERVER

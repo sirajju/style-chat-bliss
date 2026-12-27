@@ -13,7 +13,8 @@ const SegmenterConstructor = (Intl as unknown as {Segmenter?: new (locale: strin
 const segmenter = SegmenterConstructor ? new SegmenterConstructor(undefined,{granularity:"grapheme"}) : undefined;
 
 /** Only one actual emoji grapheme can enter the history. This never accepts
- * arbitrary search text, message text, sticker identifiers or URLs. */
+ * arbitrary search text, message text, sticker identifiers or URLs. Sticker
+ * use is tracked separately in sticker-usage.ts. */
 export function validPickerEmoji(value: unknown): value is string {
   if (typeof value !== "string" || !value || value.length > 64) return false;
   if (catalogItems.has(value)) return true;
@@ -95,4 +96,38 @@ export function searchEmoji(query: string, history: EmojiHistory): EmojiGroup[] 
     .filter(e=>!catalogItems.has(e)&&validPickerEmoji(e)).map(emojiItem).filter(item=>match(item));
   if(native.length)groups.unshift({label:"System emoji",items:native});
   return groups;
+}
+
+/** The ":word" being typed right before the caret (WhatsApp's emoji search): at least 2 letters, after a space or the start. */
+export function colonQuery(text: string, caret: number): { start: number; term: string } | null {
+  const before = text.slice(0, caret);
+  const match = /(?:^|\s):([\p{L}\p{N}_+-]{2,30})$/u.exec(before);
+  if (!match) return null;
+  return { start: caret - match[1].length - 1, term: match[1] };
+}
+
+// Everyday chat words the Unicode names miss (WhatsApp's keywords cover these).
+const CHAT_WORDS: Record<string, string> = {
+  lol: "😂", haha: "😂", lmao: "🤣", ok: "👌", okay: "👌", yes: "👍", no: "👎", love: "❤️", sad: "😢", angry: "😠",
+  kiss: "😘", cool: "😎", wow: "😮", party: "🥳", clap: "👏", pray: "🙏", thanks: "🙏", think: "🤔", sleep: "😴", hi: "👋", bye: "👋",
+};
+
+/** Emoji whose name or alias matches [term]: name prefixes first, then word prefixes, then anywhere. */
+export function emojiSuggestions(term: string, limit = 8): EmojiItem[] {
+  const t = searchText(term);
+  if (t.length < 2) return [];
+  const ranked: [number, EmojiItem][] = [];
+  for (const item of catalogItems.values()) {
+    if (/[\u{1F3FB}-\u{1F3FF}]/u.test(item.emoji)) continue; // the base emoji only, no skin tones, like WhatsApp
+    const name = searchText(item.name), words = searchText(`${item.name} ${item.aliases ?? ""}`).split(" ");
+    const rank = name === t || name.split(" ").includes(t) ? 0 : name.startsWith(t) ? 1 : words.includes(t) ? 2
+      : words.some(w => w.startsWith(t)) ? 3 : words.join(" ").includes(t) ? 4 : -1;
+    if (rank >= 0) ranked.push([rank * 100 + Math.min(name.length, 99), item]);
+  }
+  for (const [word, emoji] of Object.entries(CHAT_WORDS)) {
+    const item = catalogItems.get(emoji);
+    if (item && word.startsWith(t)) ranked.push([word === t ? -2 : -1, item]);
+  }
+  const seen = new Set<string>();
+  return ranked.sort((a, b) => a[0] - b[0]).map(([, item]) => item).filter(item => !seen.has(item.emoji) && !!seen.add(item.emoji)).slice(0, limit);
 }

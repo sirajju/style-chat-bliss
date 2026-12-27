@@ -129,7 +129,8 @@ internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
 }
 
 @Composable
-internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (String) -> Unit, choose: (Array<String>) -> Unit, close: () -> Unit) {
+internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (String) -> Unit, choose: (Array<String>) -> Unit,
+                          events: Boolean = false, close: () -> Unit) {
     // WhatsApp's attachment sheet: a full-width card above the composer with a grid of round icons.
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }
     val position = remember(gap) {
@@ -147,6 +148,8 @@ internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (St
         add(Triple("Audio", R.drawable.ic_mic, Color(0xfff96533)) to { choose(arrayOf("audio/*")) })
         add(Triple("Location", R.drawable.ic_mappin, Color(0xff1fa855)) to { card("location") })
         add(Triple("Contact", R.drawable.ic_user, Color(0xff009de2)) to { card("contact") })
+        // N58: events in direct chats and your own chat (groups stay on hold).
+        if (events) add(Triple("Event", R.drawable.ic_calendar, Color(0xffe11d48)) to { card("event") })
         if (viewOnce != null) add(Triple("View once", R.drawable.ic_eye, Color(0xff0d9488)) to viewOnce)
     }
     androidx.compose.ui.window.Popup(position, onDismissRequest = close,
@@ -220,16 +223,22 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         }
     }
     if (file.recording && file.bytes != null) {
-        Column(Modifier.fillMaxWidth().padding(12.dp).border(1.dp, edge, RoundedCornerShape(12.dp)).padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Voice message ready", style = webType.bodyMedium)
-            if (playing) InlinePlayer(file.bytes, false, { playing = false })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                if (!playing) TextButton({ playing = true }, enabled = !busy) { Text("Play") }
-                Button({ playing = false; send() }, enabled = !busy && canSend && validCaption(draft.text),
-                    shape = RoundedCornerShape(6.dp)) { Text("Send recording") }
-                TextButton(model::removeFile, enabled = !busy) { Text("Discard") }
+        // Shown while the voice note uploads, and kept with Send and Discard if it could not be sent.
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(22.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Glyph(R.drawable.ic_mic, size = 18, color = teal)
+                Text(if (busy) "Sending voice message…" else "Voice message · " + voiceClock((file.duration ?: 0).toLong()),
+                    Modifier.weight(1f), style = webType.bodyMedium, maxLines = 1)
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else {
+                    if (!playing) TextButton({ playing = true }) { Text("Play") }
+                    TextButton(model::removeFile) { Text("Discard") }
+                    TextButton({ playing = false; send() }, enabled = canSend && validCaption(draft.text)) { Text("Send") }
+                }
             }
+            if (playing && !busy) InlinePlayer(file.bytes, false, { playing = false })
         }
         return
     }
@@ -269,6 +278,18 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tool(R.drawable.ic_x, "Discard", !busy, 20, 44, Color.White) { cancel() }
                     Spacer(Modifier.weight(1f))
+                    // N58: send this batch's photos in HD or Standard; starts from Settings › Storage and data.
+                    if (!file.once && items.any { it.file.photo && it.file.kind == null }) {
+                        val standard by model.photoHd.collectAsState()
+                        val hd = draft.hd ?: standard
+                        Text("HD", Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(6.dp))
+                            .border(1.5.dp, Color.White.copy(alpha = if (hd) 1f else .5f), RoundedCornerShape(6.dp))
+                            .background(if (hd) Color.White else Color.Transparent)
+                            .clickable(enabled = !busy, onClickLabel = if (hd) "Send in standard quality" else "Send in HD") {
+                                model.setDraftHd(chat.id, !hd)
+                            }.padding(horizontal = 8.dp, vertical = 3.dp),
+                            color = if (hd) Color.Black else Color.White.copy(alpha = .8f), style = webText(12, 16, FontWeight.Bold))
+                    }
                     if (!file.once && items.size > 1) {
                         Tool(R.drawable.ic_arrowleft, "Move attachment earlier", !busy && index > 0, 18, 44, Color.White) { move(index - 1) }
                         Tool(R.drawable.ic_arrowright, "Move attachment later", !busy && index < items.lastIndex, 18, 44, Color.White) { move(index + 1) }
