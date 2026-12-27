@@ -19,6 +19,10 @@ import { chatScrollPosition } from "@/lib/chat-scroll";
 import { blissNoteKind } from "@/lib/bliss-notes";
 import { BlissNote } from "./BlissNote";
 import { RSVP_LABELS, aggregateRsvps } from "@/lib/cards";
+import { REVEAL_MESSAGE } from "@/lib/message-sync";
+
+/** Long local histories render their newest rows first and grow upward from local data. */
+const RENDER_STEP = 150;
 
 interface MessagesAreaProps {
   selection: Set<string> | null;
@@ -97,6 +101,9 @@ export function MessagesArea({
   const dateTimer = useRef<number>();
   const scrollFrame = useRef<number>();
   const scrolling = useRef(false);
+  const [rendered, setRendered] = useState(RENDER_STEP);
+  const shown = useMemo(() => messages.length > rendered ? messages.slice(-rendered) : messages, [messages, rendered]);
+  const hiddenEarlier = messages.length - shown.length;
   // Re-label Today/Yesterday on local midnight even if the conversation stays open.
   useEffect(() => {
     const tick = () => setCalendarDay(localDay(new Date()));
@@ -154,11 +161,29 @@ export function MessagesArea({
     if (!position.showLatest) returnJumpFocus();
     setShowLatest(position.showLatest);
   }, [returnJumpFocus]);
+  const growUpward = useCallback(() => {
+    const view = viewport.current;
+    if (!view || !hiddenEarlier || anchor.current || view.scrollTop > view.clientHeight) return;
+    const element = view.querySelector<HTMLElement>("[data-message]");
+    if (element) anchor.current = { element, offset: element.offsetTop };
+    setRendered(count => count + RENDER_STEP);
+  }, [hiddenEarlier]);
   const updatePosition = useCallback(() => {
     cancelDoubleTap();
     syncPosition();
     scrollDate();
-  }, [syncPosition, scrollDate, cancelDoubleTap]);
+    growUpward();
+  }, [syncPosition, scrollDate, cancelDoubleTap, growUpward]);
+  // A jump to an older message (reply, reminder, starred) renders far enough back to reach it.
+  useEffect(() => {
+    const reveal = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      const index = id ? messages.findIndex(m => m.id === id) : -1;
+      if (index >= 0 && index < hiddenEarlier) setRendered(messages.length - index + 20);
+    };
+    window.addEventListener(REVEAL_MESSAGE, reveal);
+    return () => window.removeEventListener(REVEAL_MESSAGE, reveal);
+  }, [messages, hiddenEarlier]);
   const loadEarlier = async () => {
     if (!onLoadEarlier || loadingEarlier) return;
     const element = viewport.current?.querySelector<HTMLElement>("[data-message]");
@@ -175,14 +200,14 @@ export function MessagesArea({
   const selecting = selection !== null;
   const rows = useMemo(() => {
     const out: Message[][] = [];
-    for (const m of messages) {
+    for (const m of shown) {
       const row = out.at(-1), prev = row?.at(-1);
       if (!selecting && row && prev && chatId && isVisual(m) && isVisual(prev) && !attachmentCaption(m) && !attachmentCaption(prev) && !m.replyTo && !prev.replyTo && prev.isOwn === m.isOwn && prev.author === m.author && messageDay(m.sentAt) === messageDay(prev.sentAt)
         && Math.abs((m.sentAt ?? 0) - (prev.sentAt ?? 0)) <= 60) row.push(m);
       else out.push([m]);
     }
     return out;
-  }, [messages, chatId, selecting]);
+  }, [shown, chatId, selecting]);
 
   useLayoutEffect(() => {
     const view = viewport.current;
@@ -226,7 +251,7 @@ export function MessagesArea({
       viewport.current.scrollTop += element.offsetTop - offset;
       updatePosition();
     }
-  }, [loadingEarlier, messages, updatePosition]);
+  }, [loadingEarlier, messages, rendered, updatePosition]);
 
   return (
     <div className="relative flex flex-1 min-h-0 min-w-0 flex-col">
