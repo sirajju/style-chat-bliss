@@ -153,8 +153,14 @@ internal class Alerts(private val context: Context) {
             runCatching { HistorySyncJob.now(context) }
             val messages = MessageAlerts(context)
             try {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val chats = api.alertChats()
-                messages.post(api, data, chats)
+                // The messages reached this phone: the sender's second tick, like WhatsApp.
+                runCatching { api.deliver(chats) }
+                // Who wrote and what, read here with this phone's keys (nothing readable is in the push itself).
+                val server = context.getSharedPreferences("connection", 0).getString("server", null)
+                val previews = if (server == null) emptyMap() else fetchForAlert(context, api, server, chats, started + 7_000)
+                messages.post(api, data, chats, previews)
                 return
             } catch (_: ApiFailure) { return }
             catch (_: java.io.IOException) {

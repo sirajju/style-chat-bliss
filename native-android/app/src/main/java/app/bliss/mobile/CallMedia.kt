@@ -92,6 +92,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
                 init(root.eglBaseContext, null)
                 setZOrderOnTop(true)
                 setMirror(true)
+                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
             }
         }
         val f = builder.createPeerConnectionFactory().also { factory = it }
