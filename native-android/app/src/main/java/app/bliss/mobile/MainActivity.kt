@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 AppUpdater.foreground = true
+                model.savedEpoch.value++ // a push may have saved new messages while Bliss was away
                 AppUpdater.start(applicationContext, origin(applicationContext))
                 try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.foreground = false }
             }

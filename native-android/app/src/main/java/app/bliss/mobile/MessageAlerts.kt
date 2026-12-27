@@ -159,7 +159,7 @@ internal class MessageAlerts(context: Context) {
         .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
 
     // Each FCM wake may represent several conversations. Reconcile locally against server unread state.
-    fun post(api: BlissApi, data: Map<String, String>, chats: List<Chat>) = synchronized(monitor) {
+    fun post(api: BlissApi, data: Map<String, String>, chats: List<Chat>, previews: Map<String, List<Entry>> = emptyMap()) = synchronized(monitor) {
         val now = System.currentTimeMillis() / 1000
         val session = api.sessionTag()
         if (session != prefs.getString("session", null) || !validAlert(data, prefs.getString("binding", null), now)) return
@@ -185,6 +185,15 @@ internal class MessageAlerts(context: Context) {
             val content = if (chat.unread == 1) "New message" else "${chat.unread} unread messages"
             val builder = notice(channel, expires - now).setContentText(content).setNumber(chat.unread)
                 .setContentIntent(launch(OPEN + ticket.token))
+            // Like WhatsApp: who wrote and the messages themselves (hidden on the lock screen: private visibility).
+            val rows = previews[chat.id].orEmpty()
+            if (rows.isNotEmpty()) {
+                val style = Notification.MessagingStyle(android.app.Person.Builder().setName("You").build())
+                if (chat.group) style.setConversationTitle(chat.name).setGroupConversation(true)
+                for (row in rows) style.addMessage(alertText(row), row.timestamp * 1000,
+                    android.app.Person.Builder().setName(if (chat.group) row.author.ifBlank { chat.name } else chat.name).build())
+                builder.setStyle(style).setContentTitle(chat.name).setContentText(alertText(rows.last()))
+            }
             if (!chat.group) {
                 val reply = Notification.Action.Builder(null, "Reply", launch(REPLY + ticket.token))
                 if (Build.VERSION.SDK_INT >= 31) reply.setAuthenticationRequired(true)

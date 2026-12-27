@@ -57,6 +57,47 @@ internal fun syncChatHistory(client: BlissApi, offline: OfflineCache, tag: Strin
     return true
 }
 
+/**
+ * What a message push is about, read on the phone: the newest messages of each chat with unread messages, decrypted
+ * with this phone's keys and saved (so Bliss opens with them, even offline). Stops at [deadline] (elapsed realtime).
+ */
+internal fun fetchForAlert(context: Context, client: BlissApi, server: String, chats: List<Chat>, deadline: Long): Map<String, List<Entry>> {
+    val out = mutableMapOf<String, List<Entry>>()
+    val tag = client.sessionTag()
+    val offline = OfflineCache(context, slotSpace(AccountStore(context).active))
+    try {
+        val owner = runCatching { offline.get(tag, "home", LocalHome::class.java)?.account?.id }.getOrNull() ?: client.session().id
+        val me = DeviceKeys(context, server, owner).linked()
+        for (chat in chats.filter { it.unread > 0 && !it.official }.sortedByDescending { it.timestamp }.take(4)) {
+            if (android.os.SystemClock.elapsedRealtime() > deadline) break
+            try {
+                val directory = client.directory(owner, chat)
+                val batch = client.history(chat) { directory.decrypt(it, me, null) }
+                if (batch.isNotEmpty() && offline.enabled(tag)) runCatching { offline.update(tag, chat, batch, null, batch.size < 100) }
+                out[chat.id] = batch.filter { !it.own && !it.system && !it.deleted }.takeLast(chat.unread.coerceIn(1, 6))
+            } catch (e: ApiFailure) { if (e.status == 401) break }
+        }
+    } catch (_: Exception) {
+        // Keys or storage unavailable: the alert still shows, without the text.
+    } finally { offline.close() }
+    return out
+}
+
+/** One line for a message in a notification: its text, or what kind of file it is. */
+internal fun alertText(row: Entry): String {
+    val text = row.text.takeIf { row.readable && it.isNotBlank() && !it.startsWith("Encrypted message") }
+    val media = row.media
+    return text ?: when {
+        media == null -> row.card?.title ?: "New message"
+        media.kind == "sticker" -> "Sticker"
+        media.kind == "gif" -> "GIF"
+        media.image -> "📷 Photo"
+        media.video -> "🎥 Video"
+        media.playable -> "🎤 Voice message"
+        else -> "📎 " + media.name
+    }
+}
+
 /** A read-only copy of the signed-in session on screen (cookie rotation can't disturb a foreground login). */
 internal fun backgroundSession(context: Context): Pair<BlissApi, String>? {
     val server = context.getSharedPreferences("connection", 0).getString("server", null) ?: return null
@@ -112,6 +153,7 @@ class HistorySyncJob : JobService() {
                 if (!offline.enabled(tag)) return
                 val user = client.session()
                 val chats = client.chats()
+                runCatching { client.deliver(chats) }
                 offline.home(tag, LocalHome(user, chats))
                 val me = DeviceKeys(context, server, user.id).linked()
                 val identity = me?.reader?.id.orEmpty()

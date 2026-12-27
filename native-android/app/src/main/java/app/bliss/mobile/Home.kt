@@ -56,6 +56,7 @@ internal fun chatCountText(count: Int, searching: Boolean) = when {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatList(s: Screen, model: BlissModel) {
+    val savedEpoch by model.savedEpoch.collectAsStateWithLifecycle()
     val chatScroll = rememberLazyListState()
     var query by remember { mutableStateOf("") }
     var view by remember { mutableStateOf("") }
@@ -224,7 +225,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                 if (local != null && draft == null) Glyph(if (local.failure == null) R.drawable.ic_clock else R.drawable.ic_x,
                                     if (local.failure == null) "Sending" else "Not sent", 14, subtle)
                                 // The server can't read encrypted previews; show the newest readable copy saved on this phone.
-                                val readable by produceState(model.cachedPreview(chat), chat.id, chat.timestamp, chat.preview) {
+                                val readable by produceState(model.cachedPreview(chat), chat.id, chat.timestamp, chat.preview, savedEpoch) {
                                     value = if (chat.preview != "Encrypted message") null
                                         else withContext(Dispatchers.IO) { model.readablePreview(chat) }
                                 }
