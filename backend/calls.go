@@ -24,6 +24,8 @@ type callState struct {
  CalleeName string `json:"calleeName"`
  Mode string `json:"mode"`
  Status string `json:"status"`
+ // Rang: the callee's device has the call, so the caller shows "Ringing…" instead of "Calling…".
+ Rang bool `json:"rang"`
  Expires time.Time `json:"expires"`
  Signals []callSignal `json:"-"`
  CallerSeen time.Time `json:"-"`
@@ -54,15 +56,21 @@ func(s *server) startCall(w http.ResponseWriter,r *http.Request,u user){
  h.calls[c.ID]=c;h.active[u.ID]=c.ID;h.active[peer]=c.ID;out:=*c;h.mu.Unlock()
  s.events.notify(u.ID,peer);s.queueAndroidPush(chat,u.ID,"call",out.ID,out.Expires.Unix());send(w,201,out)
 }
+// rang records that the callee's device fetched a ringing call: it is ringing there now.
+func(c *callState) rang(id string) bool {
+ if c.Status!="ringing"||id!=c.Callee||c.Rang{return false};c.Rang=true;return true
+}
 func(s *server) listCalls(w http.ResponseWriter,r *http.Request,u user){
- h:=&s.calls;h.mu.Lock();h.prune(time.Now());out:=[]callState{}
- if c:=h.calls[h.active[u.ID]];c!=nil{out=append(out,*c)};h.mu.Unlock();send(w,200,out)
+ h:=&s.calls;h.mu.Lock();h.prune(time.Now());out:=[]callState{};tell:=""
+ if c:=h.calls[h.active[u.ID]];c!=nil{if c.rang(u.ID){tell=c.Caller};out=append(out,*c)};h.mu.Unlock()
+ if tell!=""{s.events.notify(tell)};send(w,200,out)
 }
 func(s *server) getCall(w http.ResponseWriter,r *http.Request,u user){
  h:=&s.calls;h.mu.Lock();h.prune(time.Now());c:=h.calls[r.PathValue("call")]
  if c==nil||(c.Caller!=u.ID&&c.Callee!=u.ID){h.mu.Unlock();fail(w,404,"CALL_NOT_FOUND");return}
+ tell:=c.rang(u.ID)
  c.touch(u.ID,time.Now());out:=*c;signals:=[]callSignal{};for _,v:=range c.Signals{if v.From!=u.ID{signals=append(signals,v)}};h.mu.Unlock()
- send(w,200,map[string]any{"call":out,"signals":signals})
+ if tell{s.events.notify(out.Caller)};send(w,200,map[string]any{"call":out,"signals":signals})
 }
 func(s *server) signalCall(w http.ResponseWriter,r *http.Request,u user){
  var x struct{Kind string;Data json.RawMessage};if !decode(w,r,&x){return}
