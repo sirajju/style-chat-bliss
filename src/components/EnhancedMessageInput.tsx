@@ -8,6 +8,8 @@ import { effectInfo, styleLabel, type MessageFx } from '@/lib/message-fx';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { EmojiPicker } from './EmojiPicker';
+import { EmojiGlyph } from './emoji/PackedEmoji';
+import { colonQuery, emojiSuggestions } from '@/lib/emoji-history';
 import { AttachmentPreviewDialog, type AttachmentSender } from './AttachmentPreviewDialog';
 import { isVisualFile, MAX_ATTACHMENT_BATCH, validAttachment } from '@/lib/attachment-drafts';
 import { nativeFileSaveAvailable } from '@/lib/native-file-save';
@@ -37,6 +39,20 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
   const [showAttachments, setShowAttachments] = useState(false);
   const [fx, setFx] = useState<MessageFx | undefined>();
   const [selected, setSelected] = useState(false);
+  // WhatsApp's ":" emoji search: type ":smi" and pick from the strip above the box.
+  const [colonCaret, setColonCaret] = useState(0);
+  const [colonPick, setColonPick] = useState(0);
+  const [colonDismissed, setColonDismissed] = useState<string | null>(null);
+  const colon = colonQuery(message, colonCaret);
+  const colonKey = colon ? `${colon.start}:${colon.term}` : null;
+  const colonItems = colon && colonDismissed !== colonKey ? emojiSuggestions(colon.term) : [];
+  const insertColon = (emoji: string) => {
+    if (!colon) return;
+    const next = message.slice(0, colon.start) + emoji + message.slice(colon.start + colon.term.length + 1);
+    const at = colon.start + emoji.length;
+    setMessage(next); setColonPick(0); setColonCaret(at);
+    requestAnimationFrame(() => { const t = inputRef.current; if (t) { t.focus(); t.setSelectionRange(at, at); } });
+  };
   const attachBox = useRef<HTMLDivElement>(null);
   const voice = useVoiceRecording();
   const voiceBusy = voice.phase !== 'idle';
@@ -176,6 +192,14 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
   // On touch keyboards Enter adds a line, like WhatsApp; elsewhere Shift+Enter does.
   const touchKeyboard = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches && !window.matchMedia?.('(any-pointer: fine)').matches;
   const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (colonItems.length && !e.nativeEvent.isComposing) {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setColonPick(p => (p + (e.key === 'ArrowDown' ? 1 : -1) + colonItems.length) % colonItems.length); return;
+      }
+      if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); insertColon(colonItems[Math.min(colonPick, colonItems.length - 1)].emoji); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setColonDismissed(colonKey); return; }
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const k = e.key.toLowerCase();
       const f = k === 'b' || k === 'i' ? formats.find(x => x.key === k && !e.shiftKey) : e.shiftKey ? formats.find(x => x.key === k && (k === 'x' || k === 'm')) : undefined;
@@ -309,13 +333,24 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
 
         {/* Message Input Container */}
         <div className="bliss-composer-field relative min-w-0 flex-1 rounded-xl bg-background">
+          {colonItems.length > 0 && (
+            <div role="listbox" aria-label="Emoji suggestions" className="absolute bottom-full left-0 right-0 z-30 mb-2 flex gap-0.5 overflow-x-auto rounded-xl border border-border bg-popover p-1 shadow-lg">
+              {colonItems.map((item, i) => (
+                <button key={item.emoji} type="button" role="option" aria-selected={i === colonPick} title={`:${item.name.replace(/ /g, '_')}:`}
+                  aria-label={item.name} onMouseDown={e => e.preventDefault()} onClick={() => insertColon(item.emoji)}
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg text-2xl leading-none hover:bg-muted ${i === colonPick ? 'bg-muted' : ''}`}>
+                  <EmojiGlyph emoji={item.emoji} />
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             ref={inputRef}
             rows={1}
             value={message}
             aria-label="Message"
-            onChange={(e) => { setMessage(e.target.value); onTyping?.(!!e.target.value.trim()); }}
-            onSelect={e => { const t = e.currentTarget; setSelected(t.selectionStart !== t.selectionEnd); }}
+            onChange={(e) => { setMessage(e.target.value); setColonCaret(e.target.selectionStart ?? e.target.value.length); setColonPick(0); onTyping?.(!!e.target.value.trim()); }}
+            onSelect={e => { const t = e.currentTarget; setSelected(t.selectionStart !== t.selectionEnd); setColonCaret(t.selectionEnd ?? 0); }}
             onBlur={() => { onTyping?.(false); setSelected(false); }}
             onKeyDown={handleKeyPress}
             onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && !nativePicker.current && progress === null && !disabled) { e.preventDefault(); prepareAttachments(pasted, 'paste'); } }}

@@ -1024,6 +1024,24 @@ internal fun History(s: Screen, model: BlissModel) {
                             androidx.compose.ui.text.TextRange(draft.text.length))
                         // WhatsApp keeps the reply quote and the edit header inside the input pill.
                         Column(Modifier.weight(1f).background(colors.surfaceContainerHigh, RoundedCornerShape(22.dp))) {
+                        // WhatsApp's ":" emoji search: type ":smi" and tap one of the matches.
+                        val colon = if (editing == null && field.selection.collapsed) colonQuery(field.text, field.selection.end) else null
+                        val emojiNames by produceState(emptyList<EmojiName>(), colon != null) {
+                            if (colon != null && value.isEmpty()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadEmojiNames(context) }
+                        }
+                        val matches = remember(colon, emojiNames) { if (colon == null) emptyList() else emojiSuggestions(emojiNames, colon.term) }
+                        if (colon != null && matches.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
+                            matches.forEach { emoji ->
+                                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Insert $emoji") {
+                                    val text = field.text
+                                    val next = text.substring(0, colon.start) + emoji + text.substring(colon.start + colon.term.length + 1)
+                                    field = androidx.compose.ui.text.input.TextFieldValue(next, androidx.compose.ui.text.TextRange(colon.start + emoji.length))
+                                    model.editDraft(next, draft.reply)
+                                    activity.edited(next.isNotBlank())
+                                }, contentAlignment = Alignment.Center) { Text(emoji, fontSize = 26.sp) }
+                            }
+                        }
                         val quoting = draft.reply != null && editing == null
                         if (quoting || editing != null) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp)
                             .clip(RoundedCornerShape(14.dp)).background(colors.background.copy(alpha = .6f))

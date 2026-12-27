@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { EmojiGlyph } from './emoji/PackedEmoji';
 import { Gift, Sparkles } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SEND_EFFECTS, TEXT_STYLES, type MessageFx } from "@/lib/message-fx";
@@ -59,7 +60,7 @@ export function MessageFxPicker({ value, onChange, onClosed, disabled }: { value
           {SEND_EFFECTS.map(e => (
             <button key={e.id} type="button" aria-pressed={value?.e === e.id} className={tile(value?.e === e.id)}
               onClick={() => { const on = value?.e !== e.id; set({ ...value, e: on ? e.id : undefined }); preview(on ? e.id : undefined); }}>
-              <span className="text-2xl leading-7" aria-hidden="true">{e.icon}</span>
+              <span className="text-2xl leading-7" aria-hidden="true"><EmojiGlyph emoji={e.icon} /></span>
               <span className="max-w-full truncate text-muted-foreground">{e.label}</span>
             </button>
           ))}

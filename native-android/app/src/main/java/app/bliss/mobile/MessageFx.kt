@@ -51,10 +51,10 @@ internal val sendEffects = linkedMapOf(
     "stars" to "🌟 Stars",
     "snow" to "❄️ Snow",
     "petals" to "🌸 Petals",
-    "bubbles" to "🫧 Bubbles",
+    "bubbles" to "🧼 Bubbles",
     "money" to "💸 Money rain",
     "rain" to "🌧️ Rain",
-    "lasers" to "🪩 Lasers",
+    "lasers" to "🔦 Lasers",
     "emoji" to "😂 Emoji rain",
 )
 

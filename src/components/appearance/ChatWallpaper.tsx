@@ -59,7 +59,7 @@ export function ChatWallpaper({ chatId, spec }: { chatId?: string; spec?: Wallpa
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
       {w.kind === "doodle" ? (
-        <div className="absolute inset-0 bg-teal-50/60 text-teal-900/[0.055] dark:bg-[hsl(194_24%_7%)] dark:text-teal-200/[0.045]">
+        <div className="absolute inset-0 bg-teal-50/60 text-teal-900/[0.07] dark:bg-[hsl(194_24%_7%)] dark:text-teal-200/[0.095]">
           <DoodlePattern />
         </div>
       ) : w.kind === "none" ? (

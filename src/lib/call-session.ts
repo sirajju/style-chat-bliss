@@ -209,6 +209,9 @@ export function createCallSession(d: Dependencies) {
     const relay = await d.request("/ice-servers", { timeout: 5000, signal: mediaAbort.signal });
     assertWorking();
     if (relay.status === 200 && Array.isArray(relay.data)) iceServers.push(...relay.data);
+    // Always some STUN: without it a call only connects when both people share a network.
+    const hasStun = iceServers.some(server => [server.urls].flat().some(url => String(url).startsWith("stun:")));
+    if (!hasStun) iceServers.push({ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] });
     const p = d.createPeer(iceServers); peer = p;
     localStream.getTracks().forEach(t => p.addTrack(t, localStream));
     p.ontrack = e => {

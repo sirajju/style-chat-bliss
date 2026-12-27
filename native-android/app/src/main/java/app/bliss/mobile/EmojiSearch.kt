@@ -1,0 +1,62 @@
+package app.bliss.mobile
+
+import java.text.Normalizer
+
+/** One emoji with its Unicode name and aliases (assets/emoji-names.tsv, made from the web catalogue). */
+internal data class EmojiName(val emoji: String, val name: String, val aliases: String)
+
+internal fun parseEmojiNames(tsv: String): List<EmojiName> = tsv.lineSequence().mapNotNull { line ->
+    val parts = line.split('\t')
+    if (parts.size < 2 || parts[0].isBlank()) null else EmojiName(parts[0], parts[1], parts.getOrElse(2) { "" })
+}.toList()
+
+/** The ":word" being typed right before the caret (WhatsApp's emoji search): at least 2 letters, after a space or the start. */
+internal data class ColonQuery(val start: Int, val term: String)
+
+private val colonPattern = Regex("""(?:^|\s):([\p{L}\p{N}_+-]{2,30})$""")
+
+internal fun colonQuery(text: String, caret: Int): ColonQuery? {
+    if (caret < 0 || caret > text.length) return null
+    val match = colonPattern.find(text.substring(0, caret)) ?: return null
+    val term = match.groupValues[1]
+    return ColonQuery(caret - term.length - 1, term)
+}
+
+private fun searchText(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKD).lowercase()
+    .replace(Regex("\\p{M}"), "").replace(Regex("[_:-]+"), " ").trim()
+
+// Everyday chat words the Unicode names miss (WhatsApp's keywords cover these). Same list as the web.
+private val chatWords = linkedMapOf(
+    "lol" to "😂", "haha" to "😂", "lmao" to "🤣", "ok" to "👌", "okay" to "👌", "yes" to "👍", "no" to "👎", "love" to "❤️",
+    "sad" to "😢", "angry" to "😠", "kiss" to "😘", "cool" to "😎", "wow" to "😮", "party" to "🥳", "clap" to "👏",
+    "pray" to "🙏", "thanks" to "🙏", "think" to "🤔", "sleep" to "😴", "hi" to "👋", "bye" to "👋",
+)
+
+/** Emoji matching [term]: chat words, then exact name words, name prefixes, word prefixes, anywhere; shorter names first. */
+internal fun emojiSuggestions(names: List<EmojiName>, term: String, limit: Int = 8): List<String> {
+    val t = searchText(term)
+    if (t.length < 2) return emptyList()
+    val ranked = ArrayList<Pair<Int, String>>()
+    for ((word, emoji) in chatWords) if (word.startsWith(t)) ranked += (if (word == t) -2 else -1) to emoji
+    for (item in names) {
+        val name = searchText(item.name)
+        val words = searchText(item.name + " " + item.aliases).split(' ')
+        val rank = when {
+            name == t || t in name.split(' ') -> 0
+            name.startsWith(t) -> 1
+            t in words -> 2
+            words.any { it.startsWith(t) } -> 3
+            words.joinToString(" ").contains(t) -> 4
+            else -> continue
+        }
+        ranked += (rank * 100 + minOf(name.length, 99)) to item.emoji
+    }
+    return ranked.sortedBy { it.first }.map { it.second }.distinct().take(limit)
+}
+
+@Volatile private var emojiNamesCache: List<EmojiName>? = null
+
+/** Loaded once from the app's assets, off the main thread by the caller. */
+internal fun loadEmojiNames(context: android.content.Context): List<EmojiName> = emojiNamesCache ?: runCatching {
+    parseEmojiNames(context.assets.open("emoji-names.tsv").bufferedReader().use { it.readText() })
+}.getOrDefault(emptyList()).also { if (it.isNotEmpty()) emojiNamesCache = it }

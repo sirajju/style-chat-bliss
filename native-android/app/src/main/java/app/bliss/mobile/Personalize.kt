@@ -176,7 +176,7 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
             val step = 240.dp.toPx()
             for (x in 0..(size.width / step).toInt()) for (y in 0..(size.height / step).toInt()) {
                 translate(x * step, y * step) {
-                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .045f else .055f, shade) }
+                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .095f else .07f, shade) }
                 }
             }
             if (dark) drawRect(Color.Black.copy(alpha = dim / 100f))
