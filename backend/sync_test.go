@@ -64,10 +64,11 @@ func TestSyncMessagesAcrossChats(t *testing.T) {
 		t.Fatalf("caught up %+v", p)
 	}
 	// Deleted for me stays out; deleted for everyone comes back as a tombstone.
+	fresh := sendText(t, s, "a", "just now") // inside the delete-for-everyone window
 	request(t, s, "DELETE", "/chats/ab/messages/1?scope=me", "a", "", 200)
-	request(t, s, "DELETE", "/chats/ab/messages/5", "a", "", 200)
+	request(t, s, "DELETE", "/chats/ab/messages/"+fresh, "a", "", 200)
 	p := syncFor(t, s, "a", "")
-	if got := ids(p); len(got) != 4 || got[0] != "ab:2" || p.Messages[2]["deleted"] != true {
+	if got := ids(p); len(got) != 5 || got[0] != "ab:2" || got[3] != "ab:"+fresh || p.Messages[3]["deleted"] != true {
 		t.Fatalf("after deletes %v", got)
 	}
 	request(t, s, "GET", "/sync/messages?after=x", "a", "", 400)
