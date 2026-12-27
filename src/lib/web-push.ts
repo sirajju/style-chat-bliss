@@ -56,3 +56,18 @@ export async function enableWebPush(fetch: Fetch, publicKey?: string): Promise<v
   const r = await fetch("/push", { method: "PUT", data: { endpoint, keys } });
   if (r.status !== 200) throw new PushSetupError("server", `HTTP ${r.status}${endpoint ? " \u00b7 " + new URL(endpoint).hostname : ""}`);
 }
+
+/**
+ * Notifications are already allowed: make sure this browser is subscribed, without any prompt.
+ * Resolves "on" when it already was, "new" when it was just turned on, false when push isn't available.
+ */
+export async function ensureWebPush(fetch: Fetch): Promise<"on" | "new" | false> {
+  if (!webPushSupported() || Notification.permission !== "granted") return false;
+  const r = await fetch("/push");
+  const data = r.data as { publicKey?: string; enabled?: boolean } | undefined;
+  if (r.status !== 200 || !data?.publicKey) return false;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  if (data.enabled && await registration?.pushManager.getSubscription()) return "on";
+  await enableWebPush(fetch, data.publicKey);
+  return "new";
+}
