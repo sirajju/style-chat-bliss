@@ -11,6 +11,7 @@ import { AccountSecurity } from "./AccountSecurity";
 import type { useMessageAlerts } from "@/hooks/use-message-alerts";
 import { clearAccountDrafts } from "@/lib/chat-drafts";
 import { clearAllStickerUsage } from "@/lib/sticker-usage";
+import { clearMessageStore } from "@/lib/message-store";
 import { StickerSendSettings } from "./stickers/StickerSendSettings";
 import { detectPlatform } from "@/lib/platform";
 import { clearNativePush } from "@/lib/android-push";
@@ -197,7 +198,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
     }
   ];
 
-  const signOut = async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares()]); clearAccountDrafts(); clearAllStickerUsage(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});};
+  const signOut = async () => {const {status} = await logout("/auth/logout", {method:"POST"}); if(status===200) { await Promise.all([clearNativePush(), clearNativeShares(), accountId ? clearMessageStore(String(accountId)) : undefined]); clearAccountDrafts(); clearAllStickerUsage(); navigate("/login", {replace:true}); } else toast({title:"Sign out failed",variant:"destructive"});};
   if (resetPage && !preview) return <ResetAccountPage onBack={() => setResetPage(false)} />;
 
   return (
