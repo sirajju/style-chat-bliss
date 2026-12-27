@@ -149,6 +149,8 @@ internal class Alerts(private val context: Context) {
                 return
             }
         } else {
+            // Like WhatsApp: the new messages come onto the phone now, not when Bliss is next opened.
+            runCatching { HistorySyncJob.now(context) }
             val messages = MessageAlerts(context)
             try {
                 val chats = api.alertChats()

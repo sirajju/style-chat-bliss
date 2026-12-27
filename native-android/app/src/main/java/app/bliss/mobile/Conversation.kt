@@ -764,7 +764,10 @@ internal fun History(s: Screen, model: BlissModel) {
             Paper(design / 6, Color(palette.wave), dim)
             if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             // Opening with nothing saved on the phone yet: a spinner instead of an empty wallpaper.
-            if (s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
+            // Saved chats open from the phone at once; a spinner only if this chat truly has nothing yet after a moment.
+            var slowOpen by remember(chat.id) { mutableStateOf(false) }
+            LaunchedEffect(chat.id, s.opening) { slowOpen = false; if (s.opening) { delay(700); slowOpen = true } }
+            if (s.opening && slowOpen && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
                 Surface(Modifier.align(Alignment.Center).size(44.dp), shape = CircleShape, color = webCard, shadowElevation = 2.dp) {
                     Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp) }
                 }

@@ -100,7 +100,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val canCancelAdd get() = returnSlot != null
     private val offline = OfflineCache(app, slotSpace(slot))
     private val openSequence = java.util.concurrent.atomic.AtomicLong()
-    private val recentRows = android.util.LruCache<String, List<Entry>>(6)
+    // Saved messages of the chats most likely to be opened, already read from the phone's store: opening is instant.
+    private val recentRows = android.util.LruCache<String, List<Entry>>(48)
     private val recentThumbnails = android.util.LruCache<String, ChatThumbnails>(3)
     internal fun thumbnails(id: String): ChatThumbnails =
         recentThumbnails.get(id) ?: ChatThumbnails().also { recentThumbnails.put(id, it) }
@@ -1317,6 +1318,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
      * Once the chat list is up and nothing heavy is running, reads what the other pages need
      * (settings, profile, status updates) so they open without a loader.
      */
+    /** Reads the saved messages of the most recent chats into memory, so any of them opens without waiting. */
+    private fun warmChats(service: BlissApi, tag: String) {
+        for (chat in state.value.chats.sortedByDescending { it.timestamp }.take(40)) {
+            if (api !== service) return
+            if (recentRows.get(chat.id) != null) continue
+            val rows = runCatching { offline.messages(tag, chat.id) }.getOrNull() ?: return
+            if (rows.isNotEmpty()) recentRows.put(chat.id, rows)
+        }
+    }
+
     internal fun preload() {
         val service = api ?: return
         val tag = runCatching { service.sessionTag() }.getOrNull() ?: return
@@ -1324,6 +1335,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         preloaded = tag
         viewModelScope.launch(Dispatchers.IO) {
             if (statusRows == null) savedStatuses(tag)?.let { rows -> if (api === service && statusRows == null) statusRows = rows }
+            warmChats(service, tag)
             delay(1200)
             repeat(20) { if (state.value.busy || sendingMedia.value) delay(500) }
             if (api !== service || state.value.account == null || deliveryOffline.value) { preloaded = null; return@launch }
@@ -1745,17 +1757,28 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val requestId = openSequence.incrementAndGet()
+        val warm = recentRows.get(chat.id)
         val initial = previous.copy(page = Page.History, selected = chat.namedFor(previous.account), openingId = requestId,
-            entries = recentRows.get(chat.id).orEmpty(), bubbleKeys = emptyMap(), preview = null, security = null, members = emptyList(), older = false,
+            entries = warm.orEmpty(), bubbleKeys = emptyMap(), preview = null, security = null, members = emptyList(), older = false,
             focusMessage = null, notice = null, reports = null, scheduled = null)
         state.value = initial
+        // Not warm yet: read it from the phone right away, without waiting behind network work holding the lock.
+        if (warm == null) api?.let { service ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val saved = runCatching { offline.messages(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
+                if (saved.isEmpty()) return@launch
+                recentRows.put(chat.id, saved)
+                state.update { if (it.openingId == requestId && it.entries.isEmpty()) it.copy(entries = saved, older = saved.size == 100) else it }
+            }
+        }
         runRequest {
             val service = checkNotNull(api)
             if (state.value.openingId != requestId) return@runRequest initial
             val tag = service.sessionTag()
             val rows = runCatching {
                 val saved = offline.messages(tag, chat.id)
-                if (saved.isEmpty()) initial.entries else reconcileRows(initial.entries, saved)
+                val onScreen = state.value.takeIf { it.openingId == requestId }?.entries ?: initial.entries
+                if (saved.isEmpty()) onScreen else reconcileRows(onScreen, saved)
             }.getOrDefault(initial.entries)
             val members = runCatching { offline.get(tag, "members:${chat.id}", LocalMembers::class.java) }.getOrNull()
             val shown = initial.copy(entries = rows, older = rows.size == 100, members = members?.members.orEmpty())
@@ -2610,41 +2633,24 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     if (chat.avatar.isNotEmpty()) optional { avatarBytes(client, chat.avatar) }
                     if (!chat.group && !chat.self) optional { contactDetails(client, chat, null) }
                     try {
-                        val directory = client.directory(user.id, chat)
-                        if (chat.encrypted && !chat.group)
-                            offline.put(tag, "directory:${chat.id}", directory.snapshot)
-                        if (chat.group) {
-                            val members = client.members(chat).also(directory::checkMembers)
-                            offline.put(tag, "members:${chat.id}", LocalMembers(members))
-                        }
-                        val saved = offline.get(tag, "cursor:${chat.id}", SyncCursor::class.java)
-                        var before = saved?.takeIf { it.identity == identity && it.timestamp == chat.timestamp }?.before
-                        val previousHead = if (saved?.complete == true && saved.identity == identity)
-                            offline.messages(tag, chat.id).lastOrNull()?.id?.toLong() else null
-                        while (current()) {
-                            val revision = offline.revision(chat.id)
-                            val batch = client.history(chat, before) { directory.decrypt(it, me, null) }
-                            val reached = previousHead != null && batch.firstOrNull()?.id?.toLong()?.let { it <= previousHead } == true
-                            val next = syncCursor(batch, before)
-                            val checkpoint = next.copy(identity = identity, timestamp = chat.timestamp, complete = next.complete || reached)
-                            if (!current()) return@withContext
-                            val committed = access.withLock {
-                                if (!current() || state.value.chats.none { it.id == chat.id && it.timestamp == chat.timestamp })
-                                    return@withLock false
-                                if (offline.revision(chat.id) != revision) return@withLock false
-                                offline.update(tag, chat, batch, before, next.complete, checkpoint)
-                                recentRows.remove(chat.id)
-                                true
-                            }
-                            if (!committed) {
-                                retry = true
-                                break
-                            }
-                            count += batch.count { it.cacheable }
-                            syncProgress.value = SyncProgress(index, pending.size, count)
-                            if (checkpoint.complete) break
-                            before = next.before
-                        }
+                        val done = syncChatHistory(client, offline, tag, user.id, me, identity, chat, ::current,
+                            commit = { batch, before, complete, checkpoint, revision ->
+                                kotlinx.coroutines.runBlocking {
+                                    access.withLock {
+                                        if (!current() || state.value.chats.none { it.id == chat.id && it.timestamp == chat.timestamp })
+                                            return@withLock false
+                                        if (offline.revision(chat.id) != revision) return@withLock false
+                                        offline.update(tag, chat, batch, before, complete, checkpoint)
+                                        // Keep the warm copy current (not dropped), so opening this chat stays instant.
+                                        recentRows.put(chat.id, offline.messages(tag, chat.id))
+                                        true
+                                    }
+                                }
+                            },
+                            saved = { rows -> syncProgress.value = SyncProgress(index, pending.size, count + rows) })
+                        if (!current()) return@withContext
+                        if (!done) retry = true
+                        count = syncProgress.value?.messages ?: count
                     } catch (e: ApiFailure) {
                         if (e.status == 401) throw e
                         if (e.status in listOf(403, 404)) offline.forget(tag, setOf(chat.id)) else retry = true
