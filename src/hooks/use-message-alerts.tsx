@@ -6,6 +6,7 @@ import { ToastAction } from "@/components/ui/toast";
 import { playNotificationSound } from "@/lib/notification-sounds";
 import { detectPlatform } from "@/lib/platform";
 import { formatInAppAlert } from "@/lib/message-alert-preview";
+import { withPermissionHint } from "@/lib/permission-hint";
 
 type Mode = "off" | "app" | "desktop";
 const supported = () => detectPlatform() !== "android" && window.isSecureContext && "Notification" in window;
@@ -39,7 +40,7 @@ export function useMessageAlerts(account: string | null, chats: Chat[], active: 
     if (!supported() || pending) return;
     setPending(true);
     try {
-      if (await Notification.requestPermission() !== "granted") {
+      if (await withPermissionHint("notifications", () => Notification.requestPermission()) !== "granted") {
         toast({ title: "Browser alerts blocked", description: "Allow notifications in site settings to enable them." });
         return;
       }

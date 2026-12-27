@@ -283,6 +283,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     val call = session.call
     val incoming = call?.takeIf { !session.owned }
     var pending by remember { mutableStateOf<Triple<Chat?, CallInfo?, Boolean>?>(null) }
+    var priming by remember { mutableStateOf<Array<String>?>(null) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val request = pending
         pending = null
@@ -298,8 +299,17 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             session.join(destination, incoming, video)
         else {
             pending = Triple(destination, incoming, video)
-            permissions.launch(needs.toTypedArray())
+            priming = needs.toTypedArray()
         }
+    }
+    // Explain first, like WhatsApp, then Android's prompt.
+    priming?.let { asked ->
+        val camera = Manifest.permission.CAMERA in asked
+        PermissionPrimer(if (camera) R.drawable.ic_video else R.drawable.ic_mic,
+            if (camera) "Allow camera and microphone" else "Allow microphone",
+            if (camera) "So you can see and hear each other on video calls." else "So the other person can hear you on calls.",
+            onContinue = { priming = null; permissions.launch(asked) },
+            onLater = { priming = null; pending = null; session.error = "Microphone access is needed for calls. Video also needs camera access." })
     }
     LaunchedEffect(session) { session.watch() }
     SideEffect { session.visibility(!locked && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }

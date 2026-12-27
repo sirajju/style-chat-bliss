@@ -170,13 +170,14 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     }
     if (style == 4) {
         val tile = androidx.compose.ui.res.painterResource(R.drawable.chat_doodle)
-        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xff99f6e4 else 0xff134e4a))
+        // Same tile and colours as the web: neutral ink on warm beige (light) or deep blue-grey (dark).
+        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xffffffff else 0xff54402c))
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
-            drawRect(Color(if (dark) 0xff0e1516 else 0xfff5fdfb))
-            val step = 240.dp.toPx()
+            drawRect(Color(if (dark) 0xff0b141a else 0xffefeae2))
+            val step = 360.dp.toPx()
             for (x in 0..(size.width / step).toInt()) for (y in 0..(size.height / step).toInt()) {
                 translate(x * step, y * step) {
-                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .095f else .07f, shade) }
+                    with(tile) { draw(androidx.compose.ui.geometry.Size(step, step), if (dark) .075f else .09f, shade) }
                 }
             }
             if (dark) drawRect(Color.Black.copy(alpha = dim / 100f))
