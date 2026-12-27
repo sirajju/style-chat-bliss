@@ -5,6 +5,7 @@ import { SoundPicker } from "./notifications/SoundPicker";
 import { detectPlatform } from "@/lib/platform";
 import { NativePushSettings } from "./android/NativePushSettings";
 import { enableWebPush, pushSetupMessage } from "@/lib/web-push";
+import { setPushTurnedOff } from "@/lib/notify-ask";
 
 export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
   if (detectPlatform() === "android") return <div className="space-y-3"><NativePushSettings onEnabled={onEnabled} /><SoundPicker /></div>;
@@ -42,6 +43,7 @@ function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
     setError("");
     try {
       if (on) {
+        setPushTurnedOff(false);
         await enableWebPush(fetch, key);
         onEnabled();
       } else {
@@ -49,6 +51,7 @@ function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
           throw Error();
         const reg = await navigator.serviceWorker.getRegistration("/");
         await (await reg?.pushManager.getSubscription())?.unsubscribe();
+        setPushTurnedOff(true); // stays off: Bliss won't ask or turn it back on when it opens
       }
       setEnabled(on);
     } catch (e) {

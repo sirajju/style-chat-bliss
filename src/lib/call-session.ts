@@ -2,7 +2,7 @@
 // Polling never waits for getUserMedia or SDP; a remote end can interrupt them.
 import type { AxiosRequestConfig } from "axios";
 
-export type Call = { id: string; chatId?: string; caller: string; callee: string; callerName: string; calleeName: string; mode: "audio" | "video"; status: "ringing" | "accepted" | "ended" };
+export type Call = { id: string; chatId?: string; caller: string; callee: string; callerName: string; calleeName: string; mode: "audio" | "video"; status: "ringing" | "accepted" | "ended"; rang?: boolean };
 type Signal = { seq: number; kind: string; data: RTCSessionDescriptionInit | RTCIceCandidateInit };
 type Snapshot = { call: Call; signals: Signal[] };
 type Action = "accept" | "decline" | "end";
@@ -309,7 +309,7 @@ export function createCallSession(d: Dependencies) {
         knownActive = true;
         if (!working() || view.pending === "accept") continue; // Wait for the accept acknowledgement; do not restart closed media.
         if (c.status === "ringing") {
-          if (!view.pending && view.status !== "Could not accept call") publish({ status: c.callee === d.uid ? "Incoming call…" : "Calling…", error: "" });
+          if (!view.pending && view.status !== "Could not accept call") publish({ status: c.callee === d.uid ? "Incoming call…" : c.rang ? "Ringing…" : "Calling…", error: "" });
           continue;
         }
         latest = snapshot; void process();

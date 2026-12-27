@@ -39,7 +39,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bliss.prototype.design.BlissTokens
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Process-wide, so turning the phone neither asks again nor drops the dialog. */
+private object NotifyAsk {
+    val showing = androidx.compose.runtime.mutableStateOf(false)
+    val fullScreen = androidx.compose.runtime.mutableStateOf(false)
+    @Volatile var stoppedAt = -1L // -1: not on screen yet in this process (a fresh open)
+    @Volatile var promptAt = 0L
+}
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BlissModel>()
@@ -48,46 +57,97 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         lock.background()
+        if (!isChangingConfigurations) NotifyAsk.stoppedAt = System.currentTimeMillis()
         super.onStop()
     }
 
     override fun onStart() {
         super.onStart()
         lock.foreground()
+        // Notifications are on by default: ask each time Bliss opens until Android shows them (not on rotation,
+        // nor when coming back from a photo picker a moment later).
+        val opened = openedAgain(NotifyAsk.stoppedAt, System.currentTimeMillis())
+        NotifyAsk.stoppedAt = 0
+        if (Alerts.allowed(this)) {
+            NotifyAsk.showing.value = false
+            model.alertsAllowed() // e.g. just allowed in Android settings
+            // Calls ring full screen on a locked phone only with this Android 14+ permission.
+            NotifyAsk.fullScreen.value = opened && !fullScreenCallsAllowed(this) && notificationsAskDue(this).not() &&
+                !getSharedPreferences("alerts-choice", 0).getBoolean("off", false)
+        } else if (opened && notificationsAskDue(this)) NotifyAsk.showing.value = true
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        receiveCall(intent)
         model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
     }
 
+    private var callOverLock: kotlinx.coroutines.Job? = null
+
+    /** Opened from an incoming call: show over the lock screen and wake it, like a phone call; Answer answers at once. */
+    private fun receiveCall(intent: android.content.Intent?) {
+        val action = intent?.action
+        if (action != IncomingCallService.ACTION_SHOW && action != IncomingCallService.ACTION_ANSWER) return
+        val call = Ringing.from(intent)
+        intent.action = null // a later rotation or recreation must not answer again
+        // Bliss was closed or in the background: opened just for this call, so it steps away again when the call ends.
+        val openedForCall = NotifyAsk.stoppedAt != 0L
+        overLockScreen(true)
+        if (action == IncomingCallService.ACTION_ANSWER && call != null) {
+            IncomingCallService.stop(this)
+            model.answerCall.value = call.id
+        }
+        // The lock-screen exception lasts as long as the call: until it has been on screen and is gone again
+        // (or never shows up, if the caller already hung up).
+        callOverLock?.cancel()
+        callOverLock = lifecycleScope.launch {
+            val shown = kotlinx.coroutines.withTimeoutOrNull(20_000) { model.callOnScreen.first { it } }
+            if (shown != null) model.callOnScreen.first { !it }
+            overLockScreen(false)
+            // Like WhatsApp: back to wherever the person was (lock screen, home, another app), not Bliss's chats.
+            if (shown != null && openedForCall) moveTaskToBack(true)
+        }
+    }
+
+    private fun overLockScreen(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(on); setTurnScreenOn(on) }
+        else @Suppress("DEPRECATION") {
+            val flags = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(flags) else window.clearFlags(flags)
+        }
+    }
+
     private val askAlerts by lazy {
         activityResultRegistry.register("bliss.alerts-permission", this,
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.alertsAllowed() }
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) model.alertsAllowed()
+            // Android answered at once without showing anything: it won't ask any more, so only its settings can help.
+            else if (System.currentTimeMillis() - NotifyAsk.promptAt < 600) openNotificationSettings(this)
+        }
     }
-    // Bliss's own "Turn on notifications" dialog, shown before Android's prompt.
-    private val askNotify = androidx.compose.runtime.mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        receiveCall(intent)
         if (savedInstanceState == null) {
             model.receiveAlert(intent.action)
             model.receiveShare(intent, this)
         }
         lock.protect()
+        HistorySyncJob.schedule(applicationContext)
         // Like a store: look for a newer Bliss each time the app comes to the front (at most every 30 minutes).
         // The download itself runs outside this screen, so leaving Bliss doesn't cancel it.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 AppUpdater.foreground = true
+                model.savedEpoch.value++ // a push may have saved new messages while Bliss was away
                 AppUpdater.start(applicationContext, origin(applicationContext))
                 try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.foreground = false }
             }
         }
         askAlerts
-        // Ask for notification permission at launch when it isn't granted (Android 13+).
-        if (savedInstanceState == null && notificationsAskDue(this)) askNotify.value = true
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -167,10 +227,25 @@ class MainActivity : ComponentActivity() {
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
-                        if (askNotify.value && screen.account != null && !screen.starting) PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
-                            "Get alerts for new messages and calls, even when Bliss is closed.",
-                            onContinue = { askNotify.value = false; askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
-                            onLater = { askNotify.value = false; snoozeNotificationsAsk(this@MainActivity) })
+                        if (NotifyAsk.fullScreen.value && !NotifyAsk.showing.value && screen.account != null && !screen.starting)
+                            PermissionPrimer(R.drawable.ic_phone, "Show calls on the lock screen",
+                                "So incoming calls ring full screen like a phone call, even when your phone is locked. Turn on \u201cAllow full screen notifications\u201d for Bliss.",
+                                onContinue = { NotifyAsk.fullScreen.value = false; openFullScreenCallSettings(this@MainActivity) },
+                                onLater = { NotifyAsk.fullScreen.value = false }, action = "Open settings", hint = null)
+                        if (NotifyAsk.showing.value && screen.account != null && !screen.starting) {
+                            val prompt = notificationPromptPossible(this@MainActivity)
+                            PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
+                                if (prompt) "Get alerts for new messages and calls, even when Bliss is closed."
+                                else "Notifications are off for Bliss, so you'll miss messages and calls while it's closed. Turn them on in Android settings.",
+                                onContinue = {
+                                    NotifyAsk.showing.value = false
+                                    if (prompt) { NotifyAsk.promptAt = System.currentTimeMillis(); askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                                    else openNotificationSettings(this@MainActivity)
+                                },
+                                onLater = { NotifyAsk.showing.value = false },
+                                action = if (prompt) "Continue" else "Open settings",
+                                hint = if (prompt) "Tap \u201cAllow\u201d on the next screen." else null)
+                        }
                         Box(Modifier.safeDrawingPadding().imePadding()) {
                         Column {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()
