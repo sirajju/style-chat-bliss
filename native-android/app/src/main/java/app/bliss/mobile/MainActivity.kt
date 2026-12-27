@@ -92,6 +92,8 @@ class MainActivity : ComponentActivity() {
         if (action != IncomingCallService.ACTION_SHOW && action != IncomingCallService.ACTION_ANSWER) return
         val call = Ringing.from(intent)
         intent.action = null // a later rotation or recreation must not answer again
+        // Bliss was closed or in the background: opened just for this call, so it steps away again when the call ends.
+        val openedForCall = NotifyAsk.stoppedAt != 0L
         overLockScreen(true)
         if (action == IncomingCallService.ACTION_ANSWER && call != null) {
             IncomingCallService.stop(this)
@@ -104,6 +106,8 @@ class MainActivity : ComponentActivity() {
             val shown = kotlinx.coroutines.withTimeoutOrNull(20_000) { model.callOnScreen.first { it } }
             if (shown != null) model.callOnScreen.first { !it }
             overLockScreen(false)
+            // Like WhatsApp: back to wherever the person was (lock screen, home, another app), not Bliss's chats.
+            if (shown != null && openedForCall) moveTaskToBack(true)
         }
     }
 
