@@ -20,6 +20,7 @@ internal fun validAlert(data: Map<String, String>, expected: String?, now: Long)
 
 internal class Alerts(private val context: Context) {
     private val prefs = context.getSharedPreferences("alerts", 0)
+    private val choice = context.getSharedPreferences("alerts-choice", 0)
     private val manager = context.getSystemService(NotificationManager::class.java)!!
     companion object {
         @Volatile var ringing = false
@@ -44,6 +45,15 @@ internal class Alerts(private val context: Context) {
         manager.cancel(5)
         if (configured(context)) FirebaseMessaging.getInstance().isAutoInitEnabled = false
     }
+
+    /** Alerts are on by default, like WhatsApp: once Firebase works and Android allows notifications, unless switched off. */
+    fun autoEnable(api: BlissApi) {
+        if (choice.getBoolean("off", false) || boundTo(api) || !configured(context) || !allowed(context)) return
+        runCatching { toggle(api, true) }
+    }
+
+    /** The person's own choice from Settings, kept apart from the binding that sign-out clears. */
+    fun choose(enabled: Boolean) { choice.edit().putBoolean("off", !enabled).apply() }
 
     fun toggle(api: BlissApi, enabled: Boolean) {
         if (!enabled) {
