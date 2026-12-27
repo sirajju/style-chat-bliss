@@ -1341,6 +1341,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         settings()
     }
 
+    /** Android just allowed notifications: switch push on now, unless the person turned alerts off. */
+    fun alertsAllowed() {
+        val service = api ?: return
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Alerts(getApplication<Application>()).autoEnable(service.snapshot()) } }
+    }
+
     fun alerts(enabled: Boolean) = runRequest {
         Alerts(getApplication<Application>()).apply { choose(enabled) }.toggle(checkNotNull(api), enabled)
         settings()

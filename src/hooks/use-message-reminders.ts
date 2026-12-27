@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAxios } from "@/hooks/use-axios";
 import { toast } from "@/hooks/use-toast";
 import { dueReminders, parseReminderList, reminderAlertKey, reminderError, reminderPath, type MessageReminder, type ReminderRef } from "@/lib/reminders";
+import { withPermissionHint } from "@/lib/permission-hint";
 
 const supported = () => typeof window !== "undefined" && window.isSecureContext && "Notification" in window;
 
@@ -121,7 +122,7 @@ export function useMessageReminders(account: string | null) {
     if (!supported()) { toast({title:"Browser notifications unavailable",description:"Reminders still appear in Bliss."}); return; }
     setPermissionPending(true);
     try {
-      if (await Notification.requestPermission() !== "granted") {
+      if (await withPermissionHint("notifications", () => Notification.requestPermission()) !== "granted") {
         if (alive.current) toast({title:"Notifications not allowed",description:"You can still see reminders in Bliss."});
         return;
       }

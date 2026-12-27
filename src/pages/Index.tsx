@@ -46,6 +46,8 @@ import { mockChats } from "@/components/AppSidebar";
 import { useAxios } from "@/hooks/use-axios";
 import { useToast } from "@/hooks/use-toast";
 import { useNavigate, useLocation } from "react-router-dom";
+import { NotificationAsk } from "@/components/NotificationAsk";
+import { detectPlatform } from "@/lib/platform";
 
 export interface Chat {
   group?: boolean;
@@ -1014,6 +1016,7 @@ const Index = () => {
       style={keyboardViewport ? { position: "fixed", top: keyboardViewport.top, left: 0, right: 0, height: keyboardViewport.height } : undefined}
       className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background">
       <EffectLayer />
+      {!preview && detectPlatform() !== "android" && <NotificationAsk account={accountId} onEnabled={mode => alerts.change(mode)} />}
       {!preview && <NativeShareTray chats={chats} locked={appLocked} canReview={activePanel === "chat"} onAccept={acceptNativeShare} />}
       {resetNotice && <div role="status" className="flex shrink-0 items-center justify-center gap-3 border-b border-border bg-[var(--bliss-selected)] px-4 py-2 text-sm text-[var(--bliss-selected-text)]">
         <span>{RESET_NOTICE}. Your chats, status and saved items were cleared; you're still signed in.</span>

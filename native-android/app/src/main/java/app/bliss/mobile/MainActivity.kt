@@ -64,8 +64,10 @@ class MainActivity : ComponentActivity() {
 
     private val askAlerts by lazy {
         activityResultRegistry.register("bliss.alerts-permission", this,
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.alertsAllowed() }
     }
+    // Bliss's own "Turn on notifications" dialog, shown before Android's prompt.
+    private val askNotify = androidx.compose.runtime.mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,9 +87,7 @@ class MainActivity : ComponentActivity() {
         }
         askAlerts
         // Ask for notification permission at launch when it isn't granted (Android 13+).
-        if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        if (savedInstanceState == null && notificationsAskDue(this)) askNotify.value = true
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -167,6 +167,10 @@ class MainActivity : ComponentActivity() {
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
+                        if (askNotify.value && screen.account != null && !screen.starting) PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
+                            "Get alerts for new messages and calls, even when Bliss is closed.",
+                            onContinue = { askNotify.value = false; askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
+                            onLater = { askNotify.value = false; snoozeNotificationsAsk(this@MainActivity) })
                         Box(Modifier.safeDrawingPadding().imePadding()) {
                         Column {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()

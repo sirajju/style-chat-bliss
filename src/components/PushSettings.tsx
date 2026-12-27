@@ -4,6 +4,7 @@ import { Switch } from "./ui/switch";
 import { SoundPicker } from "./notifications/SoundPicker";
 import { detectPlatform } from "@/lib/platform";
 import { NativePushSettings } from "./android/NativePushSettings";
+import { enableWebPush, pushSetupMessage } from "@/lib/web-push";
 
 export function PushSettings({ onEnabled }: { onEnabled: () => void }) {
   if (detectPlatform() === "android") return <div className="space-y-3"><NativePushSettings onEnabled={onEnabled} /><SoundPicker /></div>;
@@ -37,39 +38,11 @@ function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
   }, [fetch, supported]);
 
   async function change(on: boolean) {
-    let step = "";
     setPending(true);
     setError("");
     try {
       if (on) {
-        if ((await Notification.requestPermission()) !== "granted") {
-          setError("Allow notifications in your browser settings.");
-          return;
-        }
-        step = "service";
-        await navigator.serviceWorker.register("/bliss-push.js", { updateViaCache: "none" });
-        const registration = await navigator.serviceWorker.ready;
-        const bytes = Uint8Array.from(
-          atob(key.replace(/-/g, "+").replace(/_/g, "/")),
-          (c) => c.charCodeAt(0),
-        );
-        step = "subscribe";
-        const options = { userVisibleOnly: true, applicationServerKey: bytes };
-        let sub: PushSubscription;
-        try {
-          sub = await registration.pushManager.subscribe(options);
-        } catch {
-          // A subscription made earlier with another server key blocks a new one: drop it and try once more.
-          await (await registration.pushManager.getSubscription())?.unsubscribe();
-          sub = await registration.pushManager.subscribe(options);
-        }
-        step = "server";
-        const { endpoint, keys } = sub.toJSON();
-        const r = await fetch("/push", {
-          method: "PUT",
-          data: { endpoint, keys },
-        });
-        if (r.status !== 200) throw Error(`HTTP ${r.status}${endpoint ? " · " + new URL(endpoint).hostname : ""}`);
+        await enableWebPush(fetch, key);
         onEnabled();
       } else {
         if ((await fetch("/push", { method: "DELETE" })).status !== 200)
@@ -79,12 +52,7 @@ function WebPushSettings({ onEnabled }: { onEnabled: () => void }) {
       }
       setEnabled(on);
     } catch (e) {
-      const detail = e instanceof Error ? [e.name !== "Error" ? e.name : "", e.message].filter(Boolean).join(": ") : "";
-      setError((({
-        service: "Push setup failed: the browser could not start Bliss's background worker. Reload the page and try again.",
-        subscribe: "Push setup failed: this browser's push service refused. In Brave, turn on \u201cUse Google services for push messaging\u201d in Settings \u203a Privacy; in other browsers, check that notifications aren't blocked for this site.",
-        server: "Push setup failed: the server didn't accept this browser's push address.",
-      } as Record<string, string>)[step] ?? "Push setup failed. Check browser support and network access.") + (detail ? ` (${detail})` : ""));
+      setError(pushSetupMessage(e));
     } finally {
       setPending(false);
     }
