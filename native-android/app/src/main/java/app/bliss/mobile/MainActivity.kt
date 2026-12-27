@@ -41,6 +41,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bliss.prototype.design.BlissTokens
 import kotlinx.coroutines.launch
 
+/** Process-wide, so turning the phone neither asks again nor drops the dialog. */
+private object NotifyAsk {
+    val showing = androidx.compose.runtime.mutableStateOf(false)
+    @Volatile var stoppedAt = -1L // -1: not on screen yet in this process (a fresh open)
+    @Volatile var promptAt = 0L
+}
+
 class MainActivity : ComponentActivity() {
     private val model by viewModels<BlissModel>()
 
@@ -48,12 +55,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         lock.background()
+        if (!isChangingConfigurations) NotifyAsk.stoppedAt = System.currentTimeMillis()
         super.onStop()
     }
 
     override fun onStart() {
         super.onStart()
         lock.foreground()
+        // Notifications are on by default: ask each time Bliss opens until Android shows them (not on rotation,
+        // nor when coming back from a photo picker a moment later).
+        val opened = openedAgain(NotifyAsk.stoppedAt, System.currentTimeMillis())
+        NotifyAsk.stoppedAt = 0
+        if (Alerts.allowed(this)) { NotifyAsk.showing.value = false; model.alertsAllowed() } // e.g. just allowed in Android settings
+        else if (opened && notificationsAskDue(this)) NotifyAsk.showing.value = true
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -64,10 +78,12 @@ class MainActivity : ComponentActivity() {
 
     private val askAlerts by lazy {
         activityResultRegistry.register("bliss.alerts-permission", this,
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.alertsAllowed() }
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) model.alertsAllowed()
+            // Android answered at once without showing anything: it won't ask any more, so only its settings can help.
+            else if (System.currentTimeMillis() - NotifyAsk.promptAt < 600) openNotificationSettings(this)
+        }
     }
-    // Bliss's own "Turn on notifications" dialog, shown before Android's prompt.
-    private val askNotify = androidx.compose.runtime.mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,8 +102,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         askAlerts
-        // Ask for notification permission at launch when it isn't granted (Android 13+).
-        if (savedInstanceState == null && notificationsAskDue(this)) askNotify.value = true
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -167,10 +181,20 @@ class MainActivity : ComponentActivity() {
                         }
                     } else holder.SaveableStateProvider("content") {
                         SharePicker(screen, model)
-                        if (askNotify.value && screen.account != null && !screen.starting) PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
-                            "Get alerts for new messages and calls, even when Bliss is closed.",
-                            onContinue = { askNotify.value = false; askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
-                            onLater = { askNotify.value = false; snoozeNotificationsAsk(this@MainActivity) })
+                        if (NotifyAsk.showing.value && screen.account != null && !screen.starting) {
+                            val prompt = notificationPromptPossible(this@MainActivity)
+                            PermissionPrimer(R.drawable.ic_bell, "Turn on notifications",
+                                if (prompt) "Get alerts for new messages and calls, even when Bliss is closed."
+                                else "Notifications are off for Bliss, so you'll miss messages and calls while it's closed. Turn them on in Android settings.",
+                                onContinue = {
+                                    NotifyAsk.showing.value = false
+                                    if (prompt) { NotifyAsk.promptAt = System.currentTimeMillis(); askAlerts.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                                    else openNotificationSettings(this@MainActivity)
+                                },
+                                onLater = { NotifyAsk.showing.value = false },
+                                action = if (prompt) "Continue" else "Open settings",
+                                hint = if (prompt) "Tap \u201cAllow\u201d on the next screen." else null)
+                        }
                         Box(Modifier.safeDrawingPadding().imePadding()) {
                         Column {
                             val forwarding by model.forwardStatus.collectAsStateWithLifecycle()

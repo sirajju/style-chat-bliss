@@ -530,7 +530,12 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         }
         if (file.video && !gif) Text("▶", Modifier.align(Alignment.Center)
             .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
-        if (timestamp.isNotEmpty()) Text(timestamp, Modifier.align(Alignment.BottomEnd)
+        // Read ticks turn blue on the photo too; sent and delivered stay white.
+        val stamp = if (entry.status == "read" && timestamp.endsWith("✓✓")) androidx.compose.ui.text.buildAnnotatedString {
+            append(timestamp.dropLast(2))
+            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF53BDEB))); append("✓✓"); pop()
+        } else androidx.compose.ui.text.AnnotatedString(timestamp)
+        if (timestamp.isNotEmpty()) Text(stamp, Modifier.align(Alignment.BottomEnd)
             .padding(4.dp).background(Color.Black.copy(alpha = .64f), CircleShape)
             .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }

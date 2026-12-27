@@ -1428,10 +1428,12 @@ internal fun TimedMessage(body: androidx.compose.ui.text.AnnotatedString, time: 
             marks.forEach { Glyph(it, size = 12, color = muted) }
             Text(time, color = muted, style = webType.bodySmall.webLine(), maxLines = 1)
             receiptIcon(status)?.let { icon ->
-                Glyph(icon, status, 14, when (status) {
-                    "read" -> read
+                // Like WhatsApp: grey ticks for sent and delivered, bright blue once read, whatever the bubble colour.
+                Glyph(icon, status, 16, when (status) {
+                    "read" -> if (night) Color(0xFF53BDEB) else Color(0xFF0B93E0)
                     "failed" -> MaterialTheme.colorScheme.error
-                    else -> muted
+                    "sending" -> muted
+                    else -> if (night) Color(0x99FFFFFF) else Color(0xFF667781)
                 })
             }
         }
