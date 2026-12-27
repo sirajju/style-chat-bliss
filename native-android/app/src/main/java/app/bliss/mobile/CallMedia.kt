@@ -78,10 +78,15 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             val root = EglBase.create().also { egl = it }
             builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(root.eglBaseContext, true, true))
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
-            remoteView = SurfaceViewRenderer(context).apply { init(root.eglBaseContext, null) }
-            localView = SurfaceViewRenderer(context).apply {
+            // The call screen is its own (opaque) dialog window and a SurfaceView draws behind its window, so the
+            // other person's video must sit above that window, and the self preview above both.
+            remoteView = SurfaceViewRenderer(context).apply {
                 init(root.eglBaseContext, null)
                 setZOrderMediaOverlay(true)
+            }
+            localView = SurfaceViewRenderer(context).apply {
+                init(root.eglBaseContext, null)
+                setZOrderOnTop(true)
                 setMirror(true)
             }
         }
@@ -103,7 +108,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         if (video) {
             val cameras = Camera2Enumerator(context)
             val name = cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) } ?: cameras.deviceNames.first()
-            val capture = checkNotNull(cameras.createCapturer(name, null)).also { camera = it }
+            val capture = checkNotNull(cameras.createCapturer(name, cameraEvents)).also { camera = it }
             val texture = checkNotNull(SurfaceTextureHelper.create("BlissCamera", egl!!.eglBaseContext)).also { helper = it }
             val frames = f.createVideoSource(false).also { source = it }
             capture.initialize(texture, context, frames.capturerObserver)
@@ -112,7 +117,31 @@ internal class CallMedia(private val context: Context, private val video: Boolea
                 peer.addTrack(it, listOf("bliss"))
             }
             capture.startCapture(640, 480, 24)
+            cameraOn = true
         }
+    }
+
+    // The camera may be blocked (Android's camera privacy switch) or taken by another app when the call starts.
+    // WebRTC gives up after a few tries; keep trying every 2 s so video starts as soon as it is unblocked.
+    private var cameraOn = false
+    private var cameraRetry: Runnable? = null
+    private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
+        override fun onCameraError(error: String?) = post { retryCamera() }
+        override fun onCameraDisconnected() = post { retryCamera() }
+        override fun onCameraFreezed(error: String?) = Unit
+        override fun onCameraOpening(name: String?) = Unit
+        override fun onFirstFrameAvailable() = Unit
+        override fun onCameraClosed() = Unit
+    }
+
+    private fun retryCamera() {
+        if (!cameraOn || cameraRetry != null) return
+        val retry = Runnable {
+            cameraRetry = null
+            if (!closed && cameraOn) runCatching { camera?.stopCapture(); camera?.startCapture(640, 480, 24) }
+        }
+        cameraRetry = retry
+        handler.postDelayed(retry, 2000)
     }
 
     fun stable() = pc?.signalingState() == PeerConnection.SignalingState.STABLE
@@ -198,8 +227,12 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         val capture = camera ?: return
         if (visible) {
             capture.startCapture(640, 480, 24)
+            cameraOn = true
             picture?.setEnabled(true)
         } else {
+            cameraOn = false
+            cameraRetry?.let(handler::removeCallbacks)
+            cameraRetry = null
             picture?.setEnabled(false)
             capture.stopCapture()
         }
@@ -210,6 +243,8 @@ internal class CallMedia(private val context: Context, private val video: Boolea
     fun close() {
         if (closed) return
         closed = true
+        cameraOn = false
+        cameraRetry?.let(handler::removeCallbacks)
         runCatching { camera?.stopCapture() }
         runCatching { remoteView?.let { remote?.removeSink(it) } }
         runCatching { localView?.let { picture?.removeSink(it) } }

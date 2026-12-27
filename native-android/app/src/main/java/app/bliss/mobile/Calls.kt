@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +37,9 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 internal data class CallInfo(val id: String, val caller: String, val callee: String,
-                             val callerName: String, val calleeName: String, val video: Boolean, val status: String) {
+                             val callerName: String, val calleeName: String, val video: Boolean, val status: String,
+                             /** The callee's device has the call: the caller shows "Ringing…", before that "Calling…". */
+                             val rang: Boolean = false) {
     companion object {
         fun parse(row: JSONObject): CallInfo {
             val id = row.getString("id")
@@ -44,7 +47,7 @@ internal data class CallInfo(val id: String, val caller: String, val callee: Str
             require(row.getString("mode") in setOf("audio", "video"))
             return CallInfo(id, row.getString("caller"), row.getString("callee"),
                 row.getString("callerName"), row.getString("calleeName"), row.getString("mode") == "video",
-                row.getString("status"))
+                row.getString("status"), row.optBoolean("rang"))
         }
     }
 }
@@ -58,6 +61,10 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     var error by mutableStateOf<String?>(null)
     private var health: CallHealth? = null
     private var watchdog: Job? = null
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Look for the call now instead of at the next poll (opened from its notification). */
+    fun poke() { wake.trySend(Unit) }
     private fun refreshHealth() {
         val link = health ?: return
         status = link.label
@@ -103,8 +110,9 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         scope.launch(NonCancellable + Dispatchers.IO) { runCatching { api.signal(info, kind) } }
     }
 
-    fun finish(reason: String? = null, signal: Boolean = true) {
+    fun finish(reason: String? = null, signal: Boolean = true, why: String = if (signal) "local" else "remote") {
         val previous = call
+        if (previous != null) android.util.Log.i("BlissCall", "call screen closes: $why, owned=$owned, signal=$signal, reason=$reason")
         val wasOwned = owned
         watchdog?.cancel()
         watchdog = null
@@ -138,7 +146,7 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                 require(info.video == video && (if (incoming != null) info.callee == uid && incoming.id == info.id else info.caller == uid))
                 call = info
                 owned = true
-                status = if (incoming == null) "Ringing…" else "Connecting…"
+                status = if (incoming == null) "Calling…" else "Connecting…"
             } catch (e: Exception) {
                 if (epoch == generation) finish(if (e is ApiFailure && e.status == 409)
                     "Contact busy or call already answered." else "Could not start this call.", false)
@@ -161,10 +169,13 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         if (epoch != generation || busy) return
         val current = CallInfo.parse(response.getJSONObject("call"))
         if (current.status == "ended" || current.status == "accepted" && !owned) {
-            finish(signal = false)
+            finish(signal = false, why = "server status ${current.status}")
             return
         }
-        if (current.status == "ringing" && media == null) return
+        if (current.status == "ringing" && media == null) {
+            if (owned && current.caller == uid) status = if (current.rang) "Ringing…" else "Calling…"
+            return
+        }
         require(current.status == "accepted")
         health?.poll(true, SystemClock.elapsedRealtime())
         refreshHealth()
@@ -262,9 +273,10 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     if (epoch == generation && call != null)
-                        finish(if (e is ApiFailure && e.status == 404) null else "Call interrupted. Check the connection and device permissions.")
+                        finish(if (e is ApiFailure && e.status == 404) null else "Call interrupted. Check the connection and device permissions.",
+                            why = "poll failed: $e")
                 }
-                delay(if (call == null) 4000 else 950)
+                kotlinx.coroutines.withTimeoutOrNull(if (call == null) 4000L else 950L) { wake.receive() }
             }
         } finally { stop() }
     }
@@ -312,6 +324,21 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             onLater = { priming = null; pending = null; session.error = "Microphone access is needed for calls. Video also needs camera access." })
     }
     LaunchedEffect(session) { session.watch() }
+    // Answered from the call notification: answer as soon as the call shows up here.
+    val answer by model.answerCall.collectAsStateWithLifecycle()
+    LaunchedEffect(answer) {
+        if (answer == null) return@LaunchedEffect
+        session.poke()
+        delay(20_000)
+        model.answerCall.compareAndSet(answer, null) // the caller had already hung up
+    }
+    LaunchedEffect(answer, incoming?.id, session.busy) {
+        if (answer != null && incoming != null && incoming.id == answer && !session.busy) {
+            model.answerCall.value = null
+            join(incoming.video)
+        }
+    }
+    SideEffect { model.callOnScreen.value = incoming != null || session.busy || session.owned }
     SideEffect { session.visibility(!locked && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(session, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -322,6 +349,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         onDispose {
             lifecycle.removeObserver(observer)
             model.callTarget.value = null
+            model.callOnScreen.value = false
             session.stop()
         }
     }
@@ -345,6 +373,8 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     if (incoming != null && !session.busy) {
         DisposableEffect(incoming.id) {
             Alerts.ringing = true
+            // This screen rings now: silence the notification's ringtone.
+            IncomingCallService.stop(context)
             context.getSystemService(NotificationManager::class.java)?.cancel(2)
             val audio = context.getSystemService(android.media.AudioManager::class.java)
             val ringtone = runCatching {
@@ -357,7 +387,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             onDispose { Alerts.ringing = false; runCatching { ringtone?.stop() } }
         }
         CallLayout(incoming.callerName, if (incoming.video) "Incoming video call" else "Incoming voice call",
-            { session.finish() }, {}) {
+            { session.finish() }, false, {}) {
             CallButton(R.drawable.ic_phoneoff, "Decline", Color(0xffb91c1c)) { session.finish() }
             CallButton(R.drawable.ic_phone, "Answer", Color(0xff0f766e)) { join(incoming.video) }
         }
@@ -365,10 +395,13 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     if (session.busy || session.owned) {
         val name = if (call?.caller == account.id) call.calleeName else call?.callerName.orEmpty()
         val media = session.media
-        CallLayout(name, if (session.busy) "Starting…" else session.status, { session.finish() }, {
+        val fill = call?.video == true && media != null
+        val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        CallLayout(name, if (session.busy) "Starting…" else session.status, { session.finish() }, fill, {
             media?.remoteView?.let { AndroidView(factory = { _ -> it }, modifier = Modifier.fillMaxSize()) }
+            // Like WhatsApp: the other person fills the screen, your own camera is a small tile in the corner.
             media?.localView?.let { AndroidView(factory = { _ -> it },
-                modifier = Modifier.align(Alignment.BottomEnd).size(100.dp, 140.dp)) }
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = top + 12.dp, end = 12.dp).size(96.dp, 128.dp)) }
         }) {
             if (media != null) {
                 val muted = session.muted
@@ -403,7 +436,7 @@ private fun CallButton(icon: Int, label: String, bg: Color = webCard, click: () 
 }
 
 @Composable
-private fun CallLayout(name: String, status: String, close: () -> Unit,
+private fun CallLayout(name: String, status: String, close: () -> Unit, fill: Boolean = false,
                        video: @Composable BoxScope.() -> Unit, controls: @Composable RowScope.() -> Unit) {
     // A dialog window may not receive system bar insets, which pushed the controls under the
     // navigation bar. Measure them in the activity window and apply them inside the dialog.
@@ -411,21 +444,31 @@ private fun CallLayout(name: String, status: String, close: () -> Unit,
     Dialog(onDismissRequest = close, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val gradient = Brush.verticalGradient(listOf(Color(0xff102d35), Color(0xff0f172a), Color(0xff030712)))
-        BoxWithConstraints(Modifier.fillMaxSize().background(gradient).padding(bars)
+        Box(Modifier.fillMaxSize().background(if (fill) SolidColor(Color.Black) else gradient)) {
+        if (fill) {
+            // Edge to edge, under the status and navigation bars; name and buttons float over it.
+            Box(Modifier.fillMaxSize(), content = video)
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(170.dp)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .65f)))))
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(bars)
             .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 28.dp)) {
             val compact = maxHeight < 430.dp
             val side = callButtonSize(maxWidth.value.toInt() - 16)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 // Measure controls first. Video and caller identity share only the remaining space.
-                Column(Modifier.weight(1f).fillMaxWidth().clipToBounds(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (!compact) Box(Modifier.padding(top = 16.dp).size(76.dp).background(Color(0xff134e4a), CircleShape)
+                Column(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(end = if (fill) 112.dp else 0.dp),
+                    horizontalAlignment = if (fill) Alignment.Start else Alignment.CenterHorizontally) {
+                    if (!compact && !fill) Box(Modifier.padding(top = 16.dp).size(76.dp).background(Color(0xff134e4a), CircleShape)
                         .border(3.dp, Color.White.copy(alpha = .2f), CircleShape), contentAlignment = Alignment.Center) {
                         Text(initials(name), color = Color(0xffccfbf1), style = webType.headlineSmall)
                     }
                     Text(name, color = Color.White, style = if (compact) webType.titleMedium else webType.headlineSmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(status, color = Color(0xff99f6e4), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp).clipToBounds(), content = video)
+                    if (!fill) Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp).clipToBounds(), content = video)
                 }
                 CompositionLocalProvider(LocalCallButtonSize provides side) {
                     Row(Modifier.background(Color.White.copy(alpha = .1f), RoundedCornerShape(40.dp))
@@ -434,6 +477,7 @@ private fun CallLayout(name: String, status: String, close: () -> Unit,
                         content = controls)
                 }
             }
+        }
         }
     }
 }

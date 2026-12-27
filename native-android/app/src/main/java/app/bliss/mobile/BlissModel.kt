@@ -83,6 +83,10 @@ data class Screen(
 class BlissModel(app: Application) : AndroidViewModel(app) {
     internal data class CallRequest(val chat: Chat, val video: Boolean? = null)
     internal val callTarget = MutableStateFlow<CallRequest?>(null)
+    /** A call answered from its notification: the call screen answers it as soon as the call shows up. */
+    internal val answerCall = MutableStateFlow<String?>(null)
+    /** A call is on screen (ringing or connected), so showing over the lock screen ends with it. */
+    internal val callOnScreen = MutableStateFlow(false)
     internal fun requestCall(chat: Chat, video: Boolean? = null) {
         callTarget.value = CallRequest(chat, video)
     }
