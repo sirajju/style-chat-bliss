@@ -10,6 +10,7 @@ import { AccountIdContext } from "@/auth/Protected";
 import { createCallSession, initialCallView } from "@/lib/call-session";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { useToast } from "@/hooks/use-toast";
+import { withPermissionHint } from "@/lib/permission-hint";
 
 export default function VideoCall() {
   const [params] = useSearchParams();
@@ -41,7 +42,8 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
       events: () => new EventSource(withAccount(base + "/events"), { withCredentials: true }),
       getMedia: constraints => {
         if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(Error("Camera and microphone require HTTPS or localhost."));
-        return navigator.mediaDevices.getUserMedia(constraints);
+        const kind = constraints.video ? (constraints.audio ? "media" : "camera") : "microphone";
+        return withPermissionHint(kind, () => navigator.mediaDevices.getUserMedia(constraints));
       },
       createPeer: iceServers => new RTCPeerConnection({ iceServers }),
       stun: import.meta.env.VITE_STUN_URL,
