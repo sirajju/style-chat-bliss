@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
+import { PermissionHint } from "@/components/PermissionHint";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
@@ -122,6 +123,7 @@ const App = () => (
     <LoaderProvider>
       <TooltipProvider>
         <Toaster />
+        <PermissionHint />
         <Sonner />
         <BrowserRouter>
           <AppContent />

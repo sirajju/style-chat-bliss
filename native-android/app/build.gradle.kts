@@ -51,8 +51,8 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 61
-        versionName = "1.0.17"
+        versionCode = 62
+        versionName = "1.0.18"
         manifestPlaceholders["appLabel"] = if (production) "Bliss" else "Bliss Dev"
         // Only the public app updates itself; dev copies are installed by hand.
         buildConfigField("boolean", "AUTO_UPDATE", production.toString())
@@ -66,6 +66,16 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             check(!production || signing != null) { "A production build needs native-android/keystore.properties" }
             signingConfig = signingConfigs.getByName(if (production && signing != null) "release" else "debug")
+        }
+    }
+    // -PblissAbiSplits: also one smaller APK per processor (for GitHub releases). The universal APK,
+    // which the app's own updater downloads, runs on all of them.
+    splits {
+        abi {
+            isEnable = project.hasProperty("blissAbiSplits")
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
         }
     }
     compileOptions {
