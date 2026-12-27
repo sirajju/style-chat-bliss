@@ -730,6 +730,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** The server answers again: refresh an open chat that was shown from the phone, so its composer unlocks. */
     private fun backOnline() {
         viewModelScope.launch {
+            api?.let { service -> withContext(Dispatchers.IO) { flushPendingReads(service) } }
             val s = state.value
             val chat = s.selected
             opsJob?.join() // let queued messages and actions reach the server before reloading the chat
@@ -1480,8 +1481,34 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val s = state.value
             if (s.busy || service !== api || s.selected?.id != chat.id || s.preview != null) return@withLock
             if (s.entries.none { it.id == id && !it.own && !it.deleted }) return@withLock
-            try { service.receipt(chat, id) }
-            catch (_: java.io.IOException) { /* Retry on the next foreground visit. */ }
+            try {
+                service.receipt(chat, id)
+                pendingReads.remove(chat.id)
+            } catch (_: java.io.IOException) {
+                // Offline: the badge still goes now, like WhatsApp, and the receipt is sent once back online.
+                pendingReads[chat.id] = chat to id
+            }
+            markReadLocally(service, chat.id)
+        }
+    }
+
+    /** Read receipts that couldn't be sent (no network), by chat: the newest read message. */
+    private val pendingReads = java.util.concurrent.ConcurrentHashMap<String, Pair<Chat, String>>()
+
+    /** The unread badge goes as soon as the chat is read, not when the chat list next reloads (which a quick Back could skip). */
+    private fun markReadLocally(service: BlissApi, chatId: String) {
+        val read: (Chat) -> Chat = { if (it.id == chatId) it.copy(unread = 0, marked = false) else it }
+        state.update { s -> s.copy(chats = s.chats.map(read), selected = s.selected?.let(read)) }
+        val now = state.value
+        val account = now.account ?: return
+        if (now.cacheEnabled) runCatching { offline.home(service.sessionTag(), LocalHome(account, now.chats)) }
+    }
+
+    private suspend fun flushPendingReads(service: BlissApi) {
+        for ((chatId, read) in pendingReads.entries.toList()) {
+            try { service.receipt(read.first, read.second); pendingReads.remove(chatId, read) }
+            catch (_: java.io.IOException) { return }
+            catch (_: Exception) { pendingReads.remove(chatId, read) } // gone or no longer valid: nothing to retry
         }
     }
 
