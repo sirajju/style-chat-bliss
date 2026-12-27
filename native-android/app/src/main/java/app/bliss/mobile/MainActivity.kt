@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
             model.receiveShare(intent, this)
         }
         lock.protect()
+        HistorySyncJob.schedule(applicationContext)
         // Like a store: look for a newer Bliss each time the app comes to the front (at most every 30 minutes).
         // The download itself runs outside this screen, so leaving Bliss doesn't cancel it.
         lifecycleScope.launch {
