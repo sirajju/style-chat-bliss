@@ -58,6 +58,10 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     var error by mutableStateOf<String?>(null)
     private var health: CallHealth? = null
     private var watchdog: Job? = null
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Look for the call now instead of at the next poll (opened from its notification). */
+    fun poke() { wake.trySend(Unit) }
     private fun refreshHealth() {
         val link = health ?: return
         status = link.label
@@ -103,8 +107,9 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         scope.launch(NonCancellable + Dispatchers.IO) { runCatching { api.signal(info, kind) } }
     }
 
-    fun finish(reason: String? = null, signal: Boolean = true) {
+    fun finish(reason: String? = null, signal: Boolean = true, why: String = if (signal) "local" else "remote") {
         val previous = call
+        if (previous != null) android.util.Log.i("BlissCall", "call screen closes: $why, owned=$owned, signal=$signal, reason=$reason")
         val wasOwned = owned
         watchdog?.cancel()
         watchdog = null
@@ -161,7 +166,7 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         if (epoch != generation || busy) return
         val current = CallInfo.parse(response.getJSONObject("call"))
         if (current.status == "ended" || current.status == "accepted" && !owned) {
-            finish(signal = false)
+            finish(signal = false, why = "server status ${current.status}")
             return
         }
         if (current.status == "ringing" && media == null) return
@@ -262,9 +267,10 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                 } catch (e: Exception) {
                     currentCoroutineContext().ensureActive()
                     if (epoch == generation && call != null)
-                        finish(if (e is ApiFailure && e.status == 404) null else "Call interrupted. Check the connection and device permissions.")
+                        finish(if (e is ApiFailure && e.status == 404) null else "Call interrupted. Check the connection and device permissions.",
+                            why = "poll failed: $e")
                 }
-                delay(if (call == null) 4000 else 950)
+                kotlinx.coroutines.withTimeoutOrNull(if (call == null) 4000L else 950L) { wake.receive() }
             }
         } finally { stop() }
     }
@@ -312,6 +318,21 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             onLater = { priming = null; pending = null; session.error = "Microphone access is needed for calls. Video also needs camera access." })
     }
     LaunchedEffect(session) { session.watch() }
+    // Answered from the call notification: answer as soon as the call shows up here.
+    val answer by model.answerCall.collectAsStateWithLifecycle()
+    LaunchedEffect(answer) {
+        if (answer == null) return@LaunchedEffect
+        session.poke()
+        delay(20_000)
+        model.answerCall.compareAndSet(answer, null) // the caller had already hung up
+    }
+    LaunchedEffect(answer, incoming?.id, session.busy) {
+        if (answer != null && incoming != null && incoming.id == answer && !session.busy) {
+            model.answerCall.value = null
+            join(incoming.video)
+        }
+    }
+    SideEffect { model.callOnScreen.value = incoming != null || session.busy || session.owned }
     SideEffect { session.visibility(!locked && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(session, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -322,6 +343,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         onDispose {
             lifecycle.removeObserver(observer)
             model.callTarget.value = null
+            model.callOnScreen.value = false
             session.stop()
         }
     }
@@ -345,6 +367,8 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     if (incoming != null && !session.busy) {
         DisposableEffect(incoming.id) {
             Alerts.ringing = true
+            // This screen rings now: silence the notification's ringtone.
+            IncomingCallService.stop(context)
             context.getSystemService(NotificationManager::class.java)?.cancel(2)
             val audio = context.getSystemService(android.media.AudioManager::class.java)
             val ringtone = runCatching {
