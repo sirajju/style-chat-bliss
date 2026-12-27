@@ -684,12 +684,17 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     val incoming = remember(entries) { entries.lastOrNull { !it.own && !it.deleted } }
-    val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         viewer == null && (chat.unread > 0 || chat.marked) && incoming != null
-    LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
+    // The list key the newest incoming message shows under: photos sent together fold into one album under
+    // the album's first id, so a burst of photos at the end must be looked up through its album.
+    val incomingKey = remember(incoming, albums, s.bubbleKeys) {
+        incoming?.let { m -> (albums.entries.firstOrNull { (_, items) -> items.any { it.id == m.id } }?.key ?: m.id).let { s.bubbleKeys[it] ?: it } }
+    }
+    LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible, incomingKey) {
         if (!eligible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == incoming.id } }
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == incomingKey } }
                 .distinctUntilChanged().collectLatest { visible ->
                     if (visible) {
                         delay(450)
