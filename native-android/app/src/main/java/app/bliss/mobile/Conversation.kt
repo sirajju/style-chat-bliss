@@ -684,12 +684,17 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     val incoming = remember(entries) { entries.lastOrNull { !it.own && !it.deleted } }
-    val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.group && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         viewer == null && (chat.unread > 0 || chat.marked) && incoming != null
-    LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible) {
+    // The list key the newest incoming message shows under: photos sent together fold into one album under
+    // the album's first id, so a burst of photos at the end must be looked up through its album.
+    val incomingKey = remember(incoming, albums, s.bubbleKeys) {
+        incoming?.let { m -> (albums.entries.firstOrNull { (_, items) -> items.any { it.id == m.id } }?.key ?: m.id).let { s.bubbleKeys[it] ?: it } }
+    }
+    LaunchedEffect(lifecycle, chat.id, incoming?.id, eligible, incomingKey) {
         if (!eligible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == incoming.id } }
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == incomingKey } }
                 .distinctUntilChanged().collectLatest { visible ->
                     if (visible) {
                         delay(450)
@@ -759,7 +764,10 @@ internal fun History(s: Screen, model: BlissModel) {
             Paper(design / 6, Color(palette.wave), dim)
             if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             // Opening with nothing saved on the phone yet: a spinner instead of an empty wallpaper.
-            if (s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
+            // Saved chats open from the phone at once; a spinner only if this chat truly has nothing yet after a moment.
+            var slowOpen by remember(chat.id) { mutableStateOf(false) }
+            LaunchedEffect(chat.id, s.opening) { slowOpen = false; if (s.opening) { delay(700); slowOpen = true } }
+            if (s.opening && slowOpen && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
                 Surface(Modifier.align(Alignment.Center).size(44.dp), shape = CircleShape, color = webCard, shadowElevation = 2.dp) {
                     Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp) }
                 }

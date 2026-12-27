@@ -398,7 +398,12 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         val fill = call?.video == true && media != null
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
         CallLayout(name, if (session.busy) "Starting…" else session.status, { session.finish() }, fill, {
-            media?.remoteView?.let { AndroidView(factory = { _ -> it }, modifier = Modifier.fillMaxSize()) }
+            media?.remoteView?.let { remote ->
+                // Wrap content (not fill): WebRTC then sizes the view to the video's own shape, so nothing is cut off.
+                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                    AndroidView(factory = { _ -> remote }, modifier = Modifier.wrapContentSize())
+                }
+            }
             // Like WhatsApp: the other person fills the screen, your own camera is a small tile in the corner.
             media?.localView?.let { AndroidView(factory = { _ -> it },
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = top + 12.dp, end = 12.dp).size(96.dp, 128.dp)) }

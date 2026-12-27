@@ -119,6 +119,17 @@ class E2EEClient {
     return p;
   }
 
+  /** A forced device-list refetch for decryption, shared by the messages of one page
+   * (many old messages from a removed device must not each refetch it). */
+  private forced = new Map<string, { at: number; keys: Promise<ChatKeys | null> }>();
+  private freshKeys(chatId: string): Promise<ChatKeys | null> {
+    const recent = this.forced.get(chatId);
+    if (recent && Date.now() - recent.at < 5000 && this.keys.get(chatId) === recent.keys) return recent.keys;
+    const keys = this.chatKeys(chatId, true);
+    this.forced.set(chatId, { at: Date.now(), keys });
+    return keys;
+  }
+
   invalidate(chatId?: string) {
     if (chatId) this.keys.delete(chatId); else this.keys.clear();
     window.dispatchEvent(new Event("bliss:e2ee-keys"));
@@ -276,7 +287,7 @@ class E2EEClient {
     if (!me) return { ok: false, text: REASONS.unavailable };
     let keys = await this.chatKeys(chatId);
     let map = new Map((keys?.devices || []).map(d => [d.id, d]));
-    if (!map.has(env.s)) { keys = await this.chatKeys(chatId, true); map = new Map((keys?.devices || []).map(d => [d.id, d])); }
+    if (!map.has(env.s)) { keys = await this.freshKeys(chatId); map = new Map((keys?.devices || []).map(d => [d.id, d])); }
     let out = await decryptEnvelope(chatId, me, env, map);
     if (out.ok !== true && (out as { reason: string }).reason === "not-for-device") {
       const rec = await this.recovery;
