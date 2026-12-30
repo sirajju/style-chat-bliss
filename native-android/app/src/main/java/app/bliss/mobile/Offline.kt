@@ -282,11 +282,11 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     }
     if (chat != null) s.preview?.let { preview ->
         val row = chat.entries.find { it.id == preview.id }
-        if (row?.media != null && (preview.bitmap != null || row.media.video)) {
+        if (row?.media != null && (row.media.image || row.media.video)) {
             MediaViewer(row, preview, galleryItems(chat.entries, System.currentTimeMillis() / 1000), s.busy,
                 { TransferBar(s, model) }, sender = if (row.own) "You" else row.author.ifBlank { chat.name },
-                actions = {}, download = { download(row) }, open = { model.fetchMedia(chat.id, it.id) },
-                close = model::closePreview)
+                actions = {}, download = { download(row) }, open = { model.openMedia(chat.id, it.id) },
+                retry = { model.openMedia(chat.id, preview.id) }, close = model::closePreview)
         }
     }
     fun back() {
@@ -364,7 +364,7 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
                                         if (audio != null) InlinePlayer(audio, false, model::closePreview)
                                         Row {
                                             if ((file.image || file.playable) && audio == null) TextButton(
-                                                { model.fetchMedia(chat.id, entry.id) }, enabled = !s.busy
+                                                { model.openMedia(chat.id, entry.id) }
                                             ) { Text(if (file.image) "View photo" else "Play") }
                                             TextButton({ download(entry) }, enabled = !s.busy) { Text("Save copy") }
                                         }

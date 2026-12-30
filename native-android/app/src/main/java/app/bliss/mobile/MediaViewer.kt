@@ -100,7 +100,7 @@ private fun ZoomPhoto(bitmap: Bitmap, name: String, move: (Int) -> Unit) = key(b
 @Composable
 internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, busy: Boolean,
                          feedback: @Composable () -> Unit, sender: String, actions: @Composable () -> Unit,
-                         download: () -> Unit, open: (Entry) -> Unit, close: () -> Unit) {
+                         download: () -> Unit, open: (Entry) -> Unit, retry: () -> Unit, close: () -> Unit) {
     val index = gallery.indexOfFirst { it.id == entry.id }
     val currentMove by rememberUpdatedState<(Int) -> Unit> { delta ->
         if (!busy && index >= 0) gallery.getOrNull(index + delta)?.let(open)
@@ -127,10 +127,19 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                     }
                     feedback()
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (preview.bitmap != null) ZoomPhoto(preview.bitmap, file.name, move)
-                        else if (preview.playback != null && file.video)
-                            InlinePlayer(preview.playback, true, close, fullScreen = true,
-                                modifier = Modifier.gallerySwipe(!busy, move))
+                        when {
+                            preview.bitmap != null -> ZoomPhoto(preview.bitmap, file.name, move)
+                            preview.playback != null && file.video ->
+                                InlinePlayer(preview.playback, true, close, fullScreen = true,
+                                    modifier = Modifier.gallerySwipe(!busy, move))
+                            preview.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(preview.error, Modifier.padding(horizontal = 24.dp), color = Color.White)
+                                TextButton(retry) { Text("Retry") }
+                            }
+                            // Still downloading: show progress instead of leaving the viewer blank.
+                            else -> CircularProgressIndicator(color = Color.White)
+                        }
                     }
                     if (entry.text.isNotBlank()) Text(entry.text, Modifier.padding(horizontal = 12.dp),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)

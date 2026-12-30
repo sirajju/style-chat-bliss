@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import javax.net.ssl.SSLException
 
 enum class Page { Server, Login, Register, Verify, Forgot, Reset, Chats, History, Updates, Backup, Profile, Settings, Stars, Calls, Offline }
@@ -43,7 +44,8 @@ data class Draft(val text: String = "", val reply: String? = null, val file: Doc
                  val sentCount: Int = 0,
                  /** The send preview's HD toggle; null follows Settings › Storage and data › Photo upload quality. */
                  val hd: Boolean? = null)
-class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null)
+/** A full-screen media preview. With no bitmap, playback or error it is still loading (see [BlissModel.openMedia]). */
+class Preview(val id: String, val bitmap: Bitmap? = null, val playback: ByteArray? = null, val error: String? = null)
 
 data class Screen(
     val page: Page = Page.Server,
@@ -583,7 +585,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val current = state.value
         if (current.busy || current.selected?.id != request.chat || current.page != Page.History ||
             !retry.compareAndSet(request, null)) return
-        if (request.message != null) fetchMedia(request.chat, request.message, request.destination)
+        if (request.message != null) {
+            if (request.destination != null) fetchMedia(request.chat, request.message, request.destination)
+            else openMedia(request.chat, request.message)
+        }
         else if (request.draft != null && drafts.value[request.chat] === request.draft) send()
         else state.update { it.copy(notice = "Draft changed. Review the attachment before sending.") }
     }
@@ -1639,7 +1644,75 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun closePreview() = state.update { it.copy(preview = null) }
+    /** One in-flight full-screen view load at a time, keyed by media id, so it can be cancelled on close/navigation. */
+    private val mediaOpenControls = java.util.concurrent.ConcurrentHashMap<String, TransferControl>()
+
+    fun closePreview() {
+        mediaOpenControls.values.forEach { it.active.value?.cancel() }
+        mediaOpenControls.clear()
+        state.update { it.copy(preview = null) }
+    }
+
+    /**
+     * Open a photo or video in the full-screen viewer (or an audio clip inline).
+     *
+     * Unlike [fetchMedia] — which saves to a file and runs through the modal [Screen.busy] flag, so a
+     * tap is dropped while the app is busy refreshing — this opens the viewer instantly in a loading
+     * state and downloads off the main lock with its own transfer slot. The tap is therefore never
+     * lost to latency, and a spinner (then a Retry on failure) is shown while the bytes arrive.
+     */
+    fun openMedia(chatId: String, id: String) {
+        val s = state.value
+        val saved = if (s.page == Page.Offline) s.cached.firstOrNull { it.id == chatId } else null
+        val chat = if (saved != null) Chat(saved.id, saved.name, "", 0, 0, false, false, false) else s.selected ?: return
+        if (chat.id != chatId) return
+        val row = (saved?.entries ?: s.entries).firstOrNull { it.id == id } ?: return
+        val file = row.media ?: return
+        if (!file.image && !file.playable) return
+        if (!row.readable || row.deleted || row.viewOnce || row.once != null || file.once ||
+            row.expires in 1..(System.currentTimeMillis() / 1000)) { state.update { it.copy(notice = "Attachment unavailable.") }; return }
+        // Open at once in a loading state and cancel any earlier in-flight view load.
+        mediaOpenControls.values.forEach { it.active.value?.cancel() }
+        mediaOpenControls.clear()
+        val control = TransferControl()
+        mediaOpenControls[id] = control
+        state.update { it.copy(preview = Preview(id)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val next = try {
+                val plain = previewSlots.withPermit { mediaBytes(callApi().also { it.control = control }, chat, row, saved != null) }
+                try {
+                    if (row.expires != 0L && row.expires <= System.currentTimeMillis() / 1000) throw MessagingError("This message expired.")
+                    if (file.playable) Preview(id, playback = plain)
+                    else {
+                        require(file.image)
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+                        BitmapFactory.decodeByteArray(plain, 0, plain.size, opts)
+                        require(opts.outWidth > 0 && opts.outHeight > 0)
+                        while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1600) opts.inSampleSize *= 2
+                        opts.inJustDecodeBounds = false
+                        val bitmap = BitmapFactory.decodeByteArray(plain, 0, plain.size, opts) ?: throw MessagingError("Unable to preview this image.")
+                        Preview(id, bitmap)
+                    }
+                } finally { if (!file.playable) plain.fill(0) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e is ApiFailure && e.status == 401) { state.update { if (it.preview?.id == id) expired(it) else it }; mediaOpenControls.remove(id, control); return@launch }
+                Preview(id, error = openFailure(e))
+            }
+            mediaOpenControls.remove(id, control)
+            // Only apply if the viewer still shows this item and hasn't already loaded it.
+            state.update { if (it.preview?.id == id && it.preview?.bitmap == null && it.preview?.playback == null) it.copy(preview = next) else it }
+        }
+    }
+
+    private fun openFailure(e: Throwable): String = when (e) {
+        is TransferStopped -> "Loading cancelled."
+        is MessagingError -> e.detail
+        is SSLException -> "Cannot verify this server’s TLS certificate."
+        is ApiFailure -> if (e.status == 404) "This media is no longer available." else "Couldn’t load this media."
+        else -> "Couldn’t load this media. Check your connection."
+    }
 
     internal fun mediaBytes(client: BlissApi, chat: Chat, row: Entry, localOnly: Boolean = false): ByteArray {
         val media = checkNotNull(row.media)
@@ -2231,7 +2304,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (security.canApprove) keys.approve(chat.id, security.fingerprint)
     }
 
-    private var lastSentId: String? = null
+    @Volatile private var lastSentId: String? = null
 
     private fun runOp(service: BlissApi, op: OfflineOp) {
         val chat = state.value.chats.find { it.id == op.chat } ?: service.chats().find { it.id == op.chat }
@@ -2418,32 +2491,83 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun sendAttachment(chat: Chat) = runRequest {
-        if (chat.blocked) throw MessagingError("Unblock this contact first.")
+    /** Serializes media batches against each other so two uploads never interleave; see [sendAttachment]. */
+    private val mediaOrder = Mutex()
+
+    /**
+     * Upload and send the chat's attachment draft in the background.
+     *
+     * Unlike [runRequest] this never raises the modal [Screen.busy] flag and never holds [access]
+     * across the upload, so a slow file no longer freezes the composer: text (and further media) can
+     * be sent while it is still uploading. Progress is surfaced through [sendingMedia] alone. Media
+     * batches serialize against one another through [mediaOrder]; ordering against text is relaxed on
+     * purpose, so a quick text isn't stuck behind a large video. Dropping [access] is safe because
+     * every shared write [sendOne] makes is already atomic (state/drafts flows) or synchronized
+     * (the offline cache and the Lru/Concurrent caches).
+     */
+    private fun sendAttachment(chat: Chat) {
+        val service = api ?: return
+        val account = state.value.account ?: return
+        if (chat.blocked) { state.update { it.copy(notice = "Unblock this contact first.") }; return }
+        val ready = drafts.value[chat.id] ?: return
+        if (!ready.readyToUpload) { state.update { it.copy(notice = "Review the remaining attachments before sending.") }; return }
         stopBatch = false
-        var draft = checkNotNull(drafts.value[chat.id])
-        if (!draft.readyToUpload) throw MessagingError("Review the remaining attachments before sending.")
-        val service = checkNotNull(api)
-        sendingMedia.value = draft.file != null || draft.card != null
-        try {
-            while (true) {
-                if (stopBatch) return@runRequest state.value.copy(notice = "Sending stopped. Unsent files are still here.")
-                sendOne(chat, draft)?.let { return@runRequest it }
-                // Commit each acknowledgement before reading or uploading the next file.
-                val next = draft.afterAcknowledgement()
-                drafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
-                draft = next ?: break
+        viewModelScope.launch(Dispatchers.IO) {
+            mediaOrder.withLock {
+                if (service !== api || account.id != state.value.account?.id) return@withLock
+                sendingMedia.value = true
+                state.update { it.copy(notice = null) }
+                try {
+                    var draft = drafts.value[chat.id] ?: return@withLock
+                    while (true) {
+                        if (stopBatch) { state.update { it.copy(notice = "Sending stopped. Unsent files are still here.") }; return@withLock }
+                        sendOne(chat, draft)?.let { stop -> state.update { it.copy(security = stop.security, notice = stop.notice) }; return@withLock }
+                        // Commit each acknowledgement before reading or uploading the next file.
+                        val next = draft.afterAcknowledgement()
+                        drafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
+                        draft = next ?: break
+                    }
+                    // Refresh ordering and reload the open conversation so freshly sent cards and
+                    // view-once media (which aren't mirrored into the open history locally) appear.
+                    // load() reads server truth, so texts sent concurrently during the upload are kept.
+                    runCatching {
+                        val refreshed = service.chats()
+                        val reloaded = if (state.value.selected?.id == chat.id)
+                            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed)) else null
+                        state.update { if (it.selected?.id == chat.id && reloaded != null) reloaded else it.copy(chats = refreshed) }
+                    }.onFailure { e ->
+                        if (e is ApiFailure && e.status == 401) state.update { expired(it) }
+                        else state.update { it.copy(notice = "Sent. Refresh to see the latest messages.") }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    state.update { sendFailure(it, e) }
+                } finally {
+                    sendingMedia.value = false
+                }
             }
-            try {
-                val refreshed = service.chats()
-                load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed))
-            } catch (e: Exception) {
-                if (e is ApiFailure && e.status == 401) throw e
-                state.value.copy(notice = "Sent. Refresh to see the latest messages.")
-            }
-        } finally {
-            sendingMedia.value = false
         }
+    }
+
+    /** Maps a send/upload failure to a user-facing notice, mirroring [tryRequest]'s handling for the send paths. */
+    private fun sendFailure(start: Screen, e: Throwable): Screen = when (e) {
+        is TransferStopped -> start.copy(notice = "Sending stopped. Unsent files are still here.")
+        is MessagingError -> start.copy(notice = e.detail)
+        is SSLException -> start.copy(notice = "Cannot verify this server’s TLS certificate. Check its HTTPS address.")
+        is ApiFailure -> when {
+            e.status == 401 -> expired(start)
+            e.reason == "READ_ONLY_CHAT" -> start.copy(notice = "Only Bliss can send messages.")
+            e.status == 413 -> start.copy(notice = "File exceeds the server size limit.")
+            e.status == 429 -> start.copy(notice = "Too many attempts. Please wait before retrying.")
+            e.reason == "DEVICE_REVOKED" -> start.copy(notice = "This phone was unlinked. Check Linked Devices.")
+            e.reason == "INVALID_ENVELOPE" -> start.copy(notice = "The device list may have changed. Refresh before retrying.")
+            e.reason == "CHECK_MEMBERS" -> start.copy(notice = "Check the email addresses. Use registered accounts outside the group and stay within 100 members.")
+            e.status == 404 -> start.copy(notice = "Conversation or contact unavailable.")
+            e.status == 409 -> start.copy(notice = "Conflict. Refresh and try again.")
+            else -> start.copy(notice = "Request failed (${e.status}). Check your details and server.")
+        }
+        else -> start.copy(notice = "Could not complete the request. Check your connection and try again.")
     }
 
     private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null): Screen? {
