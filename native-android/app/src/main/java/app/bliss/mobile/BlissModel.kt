@@ -1997,6 +1997,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal val sendingMedia = MutableStateFlow(false)
+    /** The attachment batch currently uploading, per chat — kept apart from the editable composer draft so a
+     *  new message can be written while media sends. The SendingBubble reads this; the composer reads [drafts]. */
+    internal val sendingDrafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
     @Volatile private var stopBatch = false
 
     internal fun stopSending() {
@@ -2509,22 +2512,27 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val service = api ?: return
         val account = state.value.account ?: return
         if (chat.blocked) { state.update { it.copy(notice = "Unblock this contact first.") }; return }
-        val ready = drafts.value[chat.id] ?: return
-        if (!ready.readyToUpload) { state.update { it.copy(notice = "Review the remaining attachments before sending.") }; return }
+        val staged = drafts.value[chat.id] ?: return
+        if (!staged.readyToUpload) { state.update { it.copy(notice = "Review the remaining attachments before sending.") }; return }
         stopBatch = false
         viewModelScope.launch(Dispatchers.IO) {
             mediaOrder.withLock {
                 if (service !== api || account.id != state.value.account?.id) return@withLock
+                var draft = drafts.value[chat.id] ?: return@withLock
+                if (draft.file == null && draft.card == null) return@withLock
+                // Commit the batch: move it out of the editable composer into the in-flight slot and clear the
+                // composer, so a new message can be typed and sent while this uploads. The composer draft and the
+                // uploading batch no longer share `text`, so typing no longer edits the caption being sent.
+                sendingDrafts.update { it + (chat.id to draft) }
+                drafts.update { it - chat.id }
                 sendingMedia.value = true
-                state.update { it.copy(notice = null) }
                 try {
-                    var draft = drafts.value[chat.id] ?: return@withLock
                     while (true) {
-                        if (stopBatch) { state.update { it.copy(notice = "Sending stopped. Unsent files are still here.") }; return@withLock }
-                        sendOne(chat, draft)?.let { stop -> state.update { it.copy(security = stop.security, notice = stop.notice) }; return@withLock }
-                        // Commit each acknowledgement before reading or uploading the next file.
+                        if (stopBatch) { restoreUnsent(chat.id, draft); state.update { it.copy(notice = "Sending stopped. Unsent files are still here.") }; return@withLock }
+                        sendOne(chat, draft)?.let { stop -> restoreUnsent(chat.id, draft); state.update { it.copy(security = stop.security, notice = stop.notice) }; return@withLock }
+                        // Advance the in-flight bubble to the next file once this one is acknowledged.
                         val next = draft.afterAcknowledgement()
-                        drafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
+                        sendingDrafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
                         draft = next ?: break
                     }
                     // Refresh ordering and reload the open conversation so freshly sent cards and
@@ -2542,12 +2550,21 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    restoreUnsent(chat.id, draft)
                     state.update { sendFailure(it, e) }
                 } finally {
+                    sendingDrafts.update { it - chat.id }
                     sendingMedia.value = false
                 }
             }
         }
+    }
+
+    /** Put the still-unsent attachments back in the composer so they can be retried — unless the user has
+     *  started a new message there meanwhile (don't clobber what they are writing). */
+    private fun restoreUnsent(chat: String, draft: Draft) {
+        if (draft.file == null && draft.card == null && draft.remaining.isEmpty()) return
+        drafts.update { if ((it[chat] ?: Draft()) == Draft()) it + (chat to draft) else it }
     }
 
     /** Maps a send/upload failure to a user-facing notice, mirroring [tryRequest]'s handling for the send paths. */

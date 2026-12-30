@@ -102,6 +102,9 @@ internal fun History(s: Screen, model: BlissModel) {
     val drafts by model.draftState.collectAsStateWithLifecycle()
     val draft = drafts[chat.id] ?: Draft()
     val sendingMedia by model.sendingMedia.collectAsStateWithLifecycle()
+    // The attachment batch uploading now (if any), separate from the editable composer draft above.
+    val uploading by model.sendingDrafts.collectAsStateWithLifecycle()
+    val sendingDraft = uploading[chat.id]
     val pending by model.localTexts.collectAsStateWithLifecycle()
     val local = remember(pending, chat.id, s.bubbleKeys) {
         pending.filter { it.chat == chat.id && it.id !in s.bubbleKeys.values }.asReversed()
@@ -247,7 +250,7 @@ internal fun History(s: Screen, model: BlissModel) {
     // Where a message sits in the full (unfiltered) timeline, counting the upload row when it shows.
     fun timelinePosition(id: String): Int {
         val at = timelineRows(entries, false, local.map { it.bubble() }, false).position(id)
-        return if (at < 0) -1 else at + if (sendingMedia && (draft.file != null || draft.card != null)) 1 else 0
+        return if (at < 0) -1 else at + if (sendingDraft != null && (sendingDraft.file != null || sendingDraft.card != null)) 1 else 0
     }
     // Photos and videos sent together show as one album (not while selecting or searching, like the web).
     val albums = remember(displayed, browsing, selected.isEmpty(), local) {
@@ -798,9 +801,10 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                     }
                 }
-                if (sendingMedia && (draft.file != null || draft.card != null) && !browsing) item(key = "upload") {
+                val upload = sendingDraft
+                if (upload != null && (upload.file != null || upload.card != null) && !browsing) item(key = "upload") {
                     // What you're sending shows at once, from the phone, like WhatsApp: the picture with a ring.
-                    SendingBubble(draft, palette, model)
+                    SendingBubble(upload, palette, model)
                 }
                 itemsIndexed(shownRows, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
                     val sending = local.firstOrNull { it.id == entry.id }
@@ -938,14 +942,14 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }
         }
-        if (ready && !sendingMedia && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model, s.notice,
+        if (ready && draft.file != null) AttachmentDraft(draft.file, chat, draft, s.busy, model, s.notice,
             draft.card == null && (draft.reply == null || reply != null)) {
             activity.edited(false)
             picking = false
             selected = emptySet()
             if (needsApproval && !model.deliveryOffline.value) confirmDevices = true else model.send()
         }
-        if (ready && !sendingMedia) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
+        if (ready) draft.card?.let { CardDraft(it, s.busy) { model.stageCard(chat.id, null) } }
         val byteLimit = if (draft.file == null && draft.card == null) 16000 else 2048
         val byteCount = draft.text.trim().toByteArray().size
         val invalid = byteCount > byteLimit || '\u0000' in draft.text
