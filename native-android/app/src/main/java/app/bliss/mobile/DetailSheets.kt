@@ -287,7 +287,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                     shared.visuals.take(12).forEach { entry ->
                         Box(Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                             mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
-                                { close(); model.fetchMedia(chat.id, entry.id) }, { close(); model.jumpTo(entry.id) })
+                                { close(); model.openMedia(chat.id, entry.id) }, { close(); model.jumpTo(entry.id) })
                         }
                     }
                 }

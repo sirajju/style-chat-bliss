@@ -640,7 +640,7 @@ internal fun History(s: Screen, model: BlissModel) {
     if (!dismissingMedia) s.preview?.let { shown ->
         val row = byId[shown.id]?.takeIf { !it.deleted && it.media != null }
         if (row == null) LaunchedEffect(shown.id) { model.closePreview() }
-        else if (shown.bitmap != null || row.media?.video == true)
+        else if (row.media?.let { it.image || it.video } == true)
             MediaViewer(row, shown, galleryItems(if (largest) displayed else results, now), s.busy, { TransferBar(s, model) },
                 sender = if (row.own) "You" else row.author.ifBlank { chat.name },
                 actions = {
@@ -649,7 +649,8 @@ internal fun History(s: Screen, model: BlissModel) {
                         inViewer = true) { chooseMessage(row, it) }
                 },
                 download = { chooseMessage(row, "save") },
-                open = { model.fetchMedia(chat.id, it.id) },
+                open = { model.openMedia(chat.id, it.id) },
+                retry = { model.openMedia(chat.id, shown.id) },
                 close = {
                     if (s.busy) {
                         model.transfers.active.value?.cancel()
@@ -823,7 +824,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         val quotedEntry = entry.reply?.let { byId[it] }
                         val quotedAuthor = quotedEntry?.let { if (it.own) "You" else it.author.ifBlank { chat.name } }
                         if (album != null) AlbumBubble(album, model, chat, thumbnails, autoPhotos && !chat.blocked, palette, !s.busy,
-                            open = { model.fetchMedia(chat.id, it.id) }, select = { if (!it.deleted) selected = setOf(it.id) })
+                            open = { model.openMedia(chat.id, it.id) }, select = { if (!it.deleted) selected = setOf(it.id) })
                         else if (sending != null && (sending.draft.file != null || sending.draft.card != null))
                             SendingBubble(sending.draft, palette, model, queuedId = sending.id.takeIf { sending.queued })
                         else ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
@@ -880,7 +881,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                 once = { model.closePreview(); viewing = entry },
                                 playback = s.preview?.takeIf { it.id == entry.id && entry.media?.video != true }?.playback,
                                 close = model::closePreview,
-                                preview = { model.fetchMedia(chat.id, entry.id) },
+                                preview = { model.openMedia(chat.id, entry.id) },
                                 save = {
                                     saving = entry.id
                                     save.launch(checkNotNull(entry.media).name)
@@ -1116,11 +1117,14 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                         }
                         val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                        if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null)
-                            microphone()
-                        else if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(40.dp).background(Color(0xff0f766e), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null) {
+                            // Mid-upload with an empty composer: show progress in the send slot. As soon as the
+                            // user types or stages another item, the Send button below takes over, so a text can
+                            // be sent while a file is still uploading.
+                            if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(40.dp).background(Color(0xff0f766e), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else microphone()
                         }
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || (s.busy && sec == null)) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
