@@ -31,6 +31,8 @@ internal class TransferTicket {
         call?.cancel()
     }
 
+    val cancelled @Synchronized get() = stopped
+
     @Synchronized fun finish(): Boolean {
         current = null
         finished = true
