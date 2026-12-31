@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
  * shared design tokens (`BlissTokens`, which still drive the web PWA and are generated, do-not-edit).
  *
  * One calm accent: a lime→olive gradient, used sparingly (send, record, unread, active tab). Primary
- * "ink" is near-black (bubbles, the camera FAB, controls); teal is retired. Dark gets its own pass later.
+ * "ink" is near-black (text, the camera FAB, controls); teal is retired. Dark gets its own pass later.
  */
 internal object Look {
     val canvas = Color(0xFFF4F6F4)     // app background
@@ -31,17 +31,14 @@ internal object Look {
     val read = Color(0xFF3B9BE8)       // blue read ticks
     val danger = Color(0xFFD1434B)
 
-    val bubbleOut = Color(0xFF191C1D)  // outgoing bubble (charcoal, softer than pure black)
-    val onBubbleOut = Color(0xFFF3F5F2)
-
     /** The single accent gradient. Top-start → bottom-end so round controls read as lit from above. */
     val limeBrush = Brush.linearGradient(listOf(lime1, lime2))
 
-    /** The redesign's outgoing (own) chat bubble: charcoal, light text, a lime voice wave, blue read ticks.
+    /** The redesign's outgoing (own) chat bubble: pale lime, ink text, blue read ticks.
      *  Incoming bubbles stay white-on-ink via the Material surface, so only "own" needs an explicit palette. */
     val redesignBubble = app.bliss.prototype.design.BlissTokens.BubblePalette(
-        bg = 0xFF191C1DL, fg = 0xFFF3F5F2L, muted = 0xFFA9B0ACL,
-        border = 0xFF191C1DL, wave = 0xFFCFE14FL, receipt = 0xFFA9B0ACL, read = 0xFF3B9BE8L,
+        bg = 0xFFE4EFB4L, fg = 0xFF15181AL, muted = 0xFF5B6445L,
+        border = 0xFFD3E198L, wave = 0xFFCFE14FL, receipt = 0xFF5B6445L, read = 0xFF1769B5L,
     )
 
     /** Muted, on-theme avatar tints keyed by a name's hash, so a list has quiet variety. */

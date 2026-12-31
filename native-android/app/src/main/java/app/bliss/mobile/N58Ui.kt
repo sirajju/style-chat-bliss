@@ -315,10 +315,10 @@ internal fun RsvpLine(name: String, card: MessageCard.Rsvp, event: String?, time
 @Composable
 internal fun StatusQuote(card: MessageCard.Status, mine: Boolean, outgoing: Boolean, enabled: Boolean, open: () -> Unit) {
     val thumb = remember(card.thumb) { runCatching { card.thumbBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull() }
-    val accent = if (mine) Color(0xff34d399) else Color(0xff60a5fa)
+    val accent = if (night) (if (mine) Color(0xff34d399) else Color(0xff60a5fa)) else if (mine) Look.limeText else Color(0xff4b6f9c)
     Column {
         Row(Modifier.padding(bottom = 4.dp).widthIn(min = 180.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp))
-            .background(Color.Black.copy(alpha = if (outgoing) .16f else .22f))
+            .background(if (night) Color.Black.copy(alpha = if (outgoing) .16f else .22f) else Look.ink.copy(alpha = .06f))
             .clickable(enabled = enabled, onClickLabel = "Open status", onClick = open)) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
             Column(Modifier.weight(1f, false).padding(horizontal = 8.dp, vertical = 5.dp)) {

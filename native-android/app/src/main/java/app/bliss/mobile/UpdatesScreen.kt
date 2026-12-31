@@ -120,24 +120,39 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
         }
     }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !busy) {
-            stage = "Reading media…"
-            notice = ""
-            operation = scope.launch {
-                try {
-                    draft = withContext(Dispatchers.IO) {
-                        val doc = model.document(uri)
+    // A photo or video from the camera button (or its gallery) opens as a new status.
+    val shot by model.statusShot.collectAsState()
+    LaunchedEffect(shot) {
+        val taken = shot ?: return@LaunchedEffect
+        if (busy) return@LaunchedEffect
+        stage = "Reading media…"
+        notice = ""
+        operation = scope.launch {
+            try {
+                draft = withContext(Dispatchers.IO) {
+                    val mime: String
+                    val bytes: ByteArray
+                    if (taken.file != null) {
+                        mime = if (taken.video) "video/mp4" else "image/jpeg"
+                        bytes = taken.file.inputStream().use { readDocument(it, taken.file.length()) }
+                    } else {
+                        val doc = model.document(checkNotNull(taken.uri))
                         if (doc.mime !in statusTypes) throw MessagingError("Choose a supported photo or video.")
-                        val bytes = checkNotNull(resolver.openInputStream(uri)).use { readDocument(it, doc.size) }
-                        if (doc.mime.startsWith("image/")) scaledPhoto(bytes, 256)
-                        StatusDraft(doc.mime, bytes)
+                        mime = doc.mime
+                        bytes = checkNotNull(resolver.openInputStream(taken.uri)).use { readDocument(it, doc.size) }
                     }
-                    composing = true
-                } catch (e: CancellationException) { throw e }
-                catch (e: MessagingError) { notice = e.detail }
-                catch (_: Exception) { notice = "Could not read this file. Choose another photo or video." }
-                finally { operation = null }
+                    // Turned upright and without the photo's hidden details, like photos sent in chats.
+                    val photo = if (mime.startsWith("image/")) { scaledPhoto(bytes, 256); recompressPhoto(bytes, mime, PhotoQuality.Standard) } else null
+                    if (photo != null) StatusDraft("image/jpeg", photo) else StatusDraft(mime, bytes)
+                }
+                composing = true
+            } catch (e: CancellationException) { throw e }
+            catch (e: MessagingError) { notice = e.detail }
+            catch (_: Exception) { notice = "Could not read this file. Choose another photo or video." }
+            finally {
+                operation = null
+                model.statusShot.compareAndSet(taken, null)
+                taken.discard()
             }
         }
     }
@@ -231,7 +246,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
                 }
                 items(others, key = { it.key }) { row ->
                     val chat = s.chats.find { it.id == row.chat }
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { opened = row.key }
+                    Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = !busy) { opened = row.key }
                         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         StatusRing(true) { Avatar(model, row.name, chat?.avatar.orEmpty(), 48) }
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -245,16 +260,12 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
                 }
             }
             if (busy && !composing) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
-            // WhatsApp's two buttons: a small pencil for a text update above the camera for a photo or video.
+            // A pencil for a text update. Photos and videos come from the camera button in the bar below.
             Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                SmallFloatingActionButton(::write, shape = CircleShape,
+                FloatingActionButton(::write, Modifier.size(52.dp), shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.surface) {
                     Glyph(R.drawable.ic_pencil, "Text status", 20, MaterialTheme.colorScheme.onSurface)
-                }
-                FloatingActionButton({ if (!busy) { notice = ""; pick.launch(statusTypes.toTypedArray()) } }, Modifier.size(56.dp),
-                    shape = CircleShape, containerColor = Look.lime1) {
-                    Glyph(R.drawable.ic_camera, "Photo or video status", 24, Look.limeInk)
                 }
             }
         }

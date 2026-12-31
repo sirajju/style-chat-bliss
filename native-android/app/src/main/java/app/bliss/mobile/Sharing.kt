@@ -92,43 +92,6 @@ internal fun SharePicker(s: Screen, model: BlissModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
-    val context = LocalContext.current
-    val directory = File(context.cacheDir, "capture")
-    var name by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf("") }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val file = name?.let { File(directory, it) }
-        name = null
-        if (file != null) {
-            if (ok && file.isFile && file.length() > 0) model.capture(chat.id, file)
-            else file.delete()
-        }
-    }
-    fun take() {
-        try {
-            directory.mkdirs()
-            val photo = File.createTempFile("bliss-", ".jpg", directory)
-            name = photo.name
-            camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", photo))
-        } catch (_: Exception) {
-            name?.let { File(directory, it).delete() }
-            name = null
-            error = "Could not open a camera on this phone."
-        }
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) take() else error = "Camera permission is required to take a photo."
-    }
-    if (error.isNotEmpty()) AlertDialog(onDismissRequest = { error = "" }, text = { Text(error) },
-        confirmButton = { TextButton({ error = "" }) { Text("OK") } })
-    return {
-        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) take()
-        else permission.launch(Manifest.permission.CAMERA)
-    }
-}
-
-@Composable
 internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (String) -> Unit, choose: (Array<String>) -> Unit,
                           events: Boolean = false, close: () -> Unit) {
     // WhatsApp's attachment sheet: a full-width card above the composer with a grid of round icons.
