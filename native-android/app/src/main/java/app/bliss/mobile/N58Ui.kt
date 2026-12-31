@@ -56,7 +56,7 @@ internal fun AccountsPage(s: Screen, model: BlissModel, back: () -> Unit) {
                         style = webType.labelMedium, color = selectedInk)
                     else unread?.takeIf { it > 0 }?.let {
                         Text(if (it > 99) "99+" else it.toString(), Modifier.background(emerald, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
-                            color = Color.White, style = webText(12, 16, FontWeight.Bold))
+                            color = onAccent, style = webText(12, 16, FontWeight.Bold))
                     }
                     if (out) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Tool(R.drawable.ic_logout, "Sign out of ${account.name}", !s.busy, 18, 40) { confirm = account }
@@ -204,14 +204,15 @@ internal fun EventPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
         java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(localMidnight(year, month, day) * 1000))
     }
     fun timeLabel(minute: Int) = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at(minute) * 1000))
-    fun pickTime(initial: Int, done: (Int) -> Unit) = android.app.TimePickerDialog(context, { _, h, m -> done(h * 60 + m) },
+    val picker = pickerTheme
+    fun pickTime(initial: Int, done: (Int) -> Unit) = android.app.TimePickerDialog(context, picker, { _, h, m -> done(h * 60 + m) },
         initial / 60, initial % 60, android.text.format.DateFormat.is24HourFormat(context)).show()
     AlertDialog(onDismissRequest = close, title = { Text("New event") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(title, { title = it.take(120) }, singleLine = true, label = { Text("Title") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
             OutlinedButton({
-                android.app.DatePickerDialog(context, { _, y, m, d -> year = y; month = m + 1; day = d }, year, month - 1, day).show()
+                android.app.DatePickerDialog(context, picker, { _, y, m, d -> year = y; month = m + 1; day = d }, year, month - 1, day).show()
             }, Modifier.fillMaxWidth()) { Glyph(R.drawable.ic_calendar, size = 16); Text(dateLabel, Modifier.padding(start = 8.dp)) }
             Row(Modifier.fillMaxWidth().clickable { allDay = !allDay }, verticalAlignment = Alignment.CenterVertically) {
                 Text("All day", Modifier.weight(1f))

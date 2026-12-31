@@ -152,6 +152,76 @@ open class PageSnapshots {
     @Test fun chatTheme() = paparazzi.screen { inline { ChatThemePage("Ansiya", 0, 30, {}) { _, _ -> } } }
     @Test fun chatThemePicked() = paparazzi.screen { inline { ChatThemePage("Ansiya", 17 * 6 + 1, 30, {}) { _, _ -> } } }
 
+    @Test fun chatThemeEvening() = paparazzi.screen { inline { ChatThemePage("Ansiya", 5 * 6 + 2, 30, {}) { _, _ -> } } }
+
+    private val home get() = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, profile = sample, originalProfile = sample)
+
+    private object NoSession : SessionStore {
+        override fun read(): String? = null
+        override fun write(value: String) = Unit
+        override fun clear() = Unit
+    }
+
+    /** Hands a page the answer it would get from a server. */
+    private fun served(sample: Any, content: @androidx.compose.runtime.Composable () -> Unit) =
+        paparazzi.screen { androidx.compose.runtime.CompositionLocalProvider(LocalSample provides sample) { inline(content) } }
+
+    @Test fun updates() {
+        val model = paparazzi.model(home)
+        fun row(name: String, chat: String, ago: Long, own: Boolean = false) =
+            StatusRow(chat, name, chat, now - ago, own, org.json.JSONObject().put("sig", chat), null)
+        model.statusRows = listOf(row("You", "c3", 600, true), row("Ansiya", "c1", 1800), row("Rahul", "c5", 9000))
+        val url = serverOrigin("https://example.test/")
+        val client = StatusClient(BlissApi(url, SessionJar(url, NoSession), okhttp3.OkHttpClient()), "u1", { null }, { null }, null)
+        served(client) { UpdatesScreen(home, model, inline = true, me = sample) }
+    }
+
+    @Test fun contactInfo() {
+        val chat = chats[0]
+        val s = home.copy(page = Page.History, selected = chat)
+        val model = paparazzi.model(s)
+        served(ContactDetails("u2", "Ansiya", "", "At work", "person@example.com", "+91 98765 43210", "Kerala", false, false, "c1",
+            listOf(SharedGroup("c2", "Family")))) { ContactInfo(chat, null, s, model, ChatThumbnails(), true, {}, {}, {}, {}, {}) {} }
+    }
+
+    @Test fun messageInfo() {
+        val model = paparazzi.model(home)
+        served(MessageDetails(now - 900, listOf(Receipt("Ansiya", "", true, true, now - 800, now - 600)))) {
+            MessageInfo(chats[0], Entry("1", "See you at the station at six", true, now - 900, false, status = "read"), model, 4 * 6) {}
+        }
+    }
+
+    @Test fun attachMenu() = paparazzi.screen { inline { AttachPicker({}, {}, {}, {}, true) {} } }
+
+    @Test fun menuAndDialog() = paparazzi.screen { inline {
+        ActionMenu({}, 236, 20) {
+            MenuHeading("Conversation")
+            MenuAction(R.drawable.ic_lock, "Encryption", "On") {}
+            MenuAction(R.drawable.ic_filearchive, "Export chat", enabled = false) {}
+            androidx.compose.material3.HorizontalDivider()
+            MenuAction(R.drawable.ic_trash2, "Clear chat", danger = true) {}
+            MenuAction(R.drawable.ic_ellipsisvertical, "More tools", next = true) {}
+        }
+        PermissionPrimer(R.drawable.ic_bell, "Never miss a message", "Bliss can tell you when somebody writes.", {}, {})
+    } }
+
+    @Test fun newEvent() = paparazzi.screen { inline { EventPicker({}, {}) } }
+
+    @Test fun emojiPanel() {
+        val model = paparazzi.model(home)
+        paparazzi.screen { ExpressionPanel(chats[0], model, 0, 420.dp, {}, {}, {}, {}) }
+    }
+
+    @Test fun newGroup() { val model = paparazzi.model(home); paparazzi.screen { inline { NewGroup(home, model) {} } } }
+    @Test fun starred() { val model = paparazzi.model(home); paparazzi.screen { StarsScreen(home, model) } }
+    @Test fun search() { val model = paparazzi.model(home); paparazzi.screen { inline { MessageSearch(home, model, "station") {} } } }
+    @Test fun accounts() { val model = paparazzi.model(home); paparazzi.screen { AccountsPage(home, model) {} } }
+    @Test fun offline() {
+        val s = home.copy(cached = listOf(CachedChat("c1", "Ansiya", now - 600, listOf(Entry("1", "See you tomorrow", false, now - 900, false)))))
+        val model = paparazzi.model(s); paparazzi.screen { OfflineScreen(s, model) }
+    }
+    @Test fun maintenance() = paparazzi.screen { GatePage(Gate("maintenance", "Back in a few minutes.", now + 600), true, {}, {}) }
+
     @Test fun notice() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, notice = "Message forwarded to 2 chats.")
         val model = paparazzi.model(s)

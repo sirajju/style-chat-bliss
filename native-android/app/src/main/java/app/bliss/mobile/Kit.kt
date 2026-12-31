@@ -178,6 +178,9 @@ internal fun PersonRow(model: BlissModel, name: String, avatar: String, detail: 
     }
 }
 
+/** The theme for the system's own date and time pickers. */
+internal val pickerTheme: Int @Composable get() = if (night) R.style.BlissPickerDark else R.style.BlissPickerLight
+
 /**
  * Bliss's dialog. It has Material's name on purpose: a declaration in this package wins over the star import, so every
  * dialog in the app gets the same white, softly rounded card without repeating its colours at each call.
@@ -187,7 +190,14 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
                          dismissButton: @Composable (() -> Unit)? = null, icon: @Composable (() -> Unit)? = null,
                          title: @Composable (() -> Unit)? = null, text: @Composable (() -> Unit)? = null,
                          containerColor: Color = MaterialTheme.colorScheme.surface) =
-    androidx.compose.material3.AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon,
+    if (LocalPagesInline.current) Surface(Modifier.padding(24.dp), RoundedCornerShape(26.dp), containerColor, MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            icon?.invoke()
+            title?.let { ProvideTextStyle(webType.titleLarge, it) }
+            text?.let { CompositionLocalProvider(LocalContentColor provides if (night) MaterialTheme.colorScheme.onSurfaceVariant else Look.inkSoft, content = it) }
+            Column(Modifier.align(Alignment.End), horizontalAlignment = Alignment.End) { dismissButton?.invoke(); confirmButton() }
+        }
+    } else androidx.compose.material3.AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon,
         title?.let { { ProvideTextStyle(webType.titleLarge, it) } }, text, RoundedCornerShape(26.dp), containerColor,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = soft, tonalElevation = 0.dp)

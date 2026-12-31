@@ -157,6 +157,17 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark
                 }
+                // Behind the page, for the moments it isn't drawn: the theme picked in Bliss, not the phone's.
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (dark) 0xFF0F1211.toInt() else android.graphics.Color.WHITE))
+            }
+            // Android draws the launch window itself. From Android 12 it can be told which theme Bliss uses (Auto follows the phone).
+            LaunchedEffect(theme) {
+                if (android.os.Build.VERSION.SDK_INT >= 31) getSystemService(android.app.UiModeManager::class.java)?.setApplicationNightMode(
+                    when (theme) {
+                        ThemeMode.Dark -> android.app.UiModeManager.MODE_NIGHT_YES
+                        ThemeMode.Light -> android.app.UiModeManager.MODE_NIGHT_NO
+                        ThemeMode.System -> android.app.UiModeManager.MODE_NIGHT_AUTO
+                    })
             }
             val palette = blissColors(dark)
             val screen by model.screen.collectAsStateWithLifecycle()

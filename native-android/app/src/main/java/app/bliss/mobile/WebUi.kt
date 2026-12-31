@@ -116,7 +116,7 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
     Row(modifier.heightIn(min = height.dp).background(MaterialTheme.colorScheme.surface, shape)
         .border(1.dp, edge, shape).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Glyph(icon, size = 16, color = Color(0xff9ca3af))
+            Glyph(icon, size = 16, color = faint)
             Spacer(Modifier.width(12.dp))
         }
         val style = webText(font, if (font >= 15) 22 else 20)
@@ -189,6 +189,10 @@ internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, ce
 internal fun ActionMenu(close: () -> Unit, width: Int, radius: Int, above: Boolean = false,
                         scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
                         content: @Composable ColumnScope.() -> Unit) {
+    if (LocalPagesInline.current) {
+        Surface(Modifier.width(width.dp), RoundedCornerShape(radius.dp), webPopover, border = BorderStroke(1.dp, edge)) { Column(content = content) }
+        return
+    }
     DropdownMenu(true, close, Modifier.width(width.dp),
         offset = DpOffset(0.dp, if (above) 8.dp else 4.dp), scrollState = scroll,
         shape = RoundedCornerShape(radius.dp), containerColor = webPopover,
