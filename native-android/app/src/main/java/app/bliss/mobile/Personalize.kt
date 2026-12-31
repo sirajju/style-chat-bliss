@@ -231,9 +231,7 @@ internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: (
     FullPage("Chat theme", close, actions = {
         if (style != 0 || tone != 0) TextButton({ style = 0; tone = 0; dim = 30 }) { Text("Reset", color = accentInk) }
     }) {
-        // The preview stays put while the choices scroll under it.
-        ThemePreview(chat, style, tone, dim, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(212.dp))
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+        @Composable fun Choices(modifier: Modifier) = Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             CardTitle("Bubble colour")
             Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 tones.forEachIndexed { i, name ->
@@ -257,6 +255,16 @@ internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: (
                         inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest))
             }
         }
+        // The preview stays put while the choices scroll: above them, or beside them on a phone held sideways.
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current
+        if (screen.screenWidthDp > screen.screenHeightDp) Row(Modifier.weight(1f).fillMaxWidth()) {
+            ThemePreview(chat, style, tone, dim, screen.screenHeightDp < 480, Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 6.dp))
+            Choices(Modifier.weight(1f).fillMaxHeight())
+        } else {
+            ThemePreview(chat, style, tone, dim, screen.screenHeightDp < 700, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                .heightIn(min = if (screen.screenHeightDp < 700) 150.dp else 212.dp))
+            Choices(Modifier.weight(1f).fillMaxWidth())
+        }
         HorizontalDivider(color = edge)
         Button({ save(style * 6 + tone, dim) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp), enabled = changed) {
             Text("Save for this chat")
@@ -265,17 +273,17 @@ internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: (
 }
 
 @Composable
-private fun ThemePreview(chat: String, style: Int, tone: Int, dim: Int, modifier: Modifier) {
+private fun ThemePreview(chat: String, style: Int, tone: Int, dim: Int, short: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(22.dp)
     val palette = bubble(tone)
     val fade = androidx.compose.animation.core.tween<Color>(if (stillMotion) 0 else 220)
     val fill by androidx.compose.animation.animateColorAsState(Color(palette.bg), fade, label = "bubble")
     val line by androidx.compose.animation.animateColorAsState(Color(palette.border), fade, label = "bubble edge")
-    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.background).border(1.dp, edge, shape)) {
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.background).border(1.dp, edge, shape), contentAlignment = Alignment.Center) {
         androidx.compose.animation.Crossfade(style, Modifier.matchParentSize(), androidx.compose.animation.core.tween(if (stillMotion) 0 else 220), label = "paper") {
             Paper(it, Color(palette.wave), dim)
         }
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable fun Sample(text: String, own: Boolean, time: String) = Surface(Modifier.align(if (own) Alignment.End else Alignment.Start).widthIn(max = 260.dp),
                 shape = bubbleShape(own, false), color = if (own) fill else webCard, contentColor = if (own) Color(palette.fg) else MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, if (own) line else edge)) {
@@ -285,7 +293,7 @@ private fun ThemePreview(chat: String, style: Int, tone: Int, dim: Int, modifier
             }
             Sample("How does this look?", false, "9:40")
             Sample("Love it, keep this one", true, "9:41")
-            Sample("Only you see it, ${chat.trim().substringBefore(' ')} keeps their own", true, "9:41")
+            if (!short) Sample("Only you see it, ${chat.trim().substringBefore(' ')} keeps their own", true, "9:41")
         }
     }
 }

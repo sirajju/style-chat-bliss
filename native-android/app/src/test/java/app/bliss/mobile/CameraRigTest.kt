@@ -19,6 +19,49 @@ class CameraRigTest {
             assertFalse(keepClip(error, 3_000, 900_000))
     }
 
+    private fun drag(vararg points: Pair<Int, Int>) = HoldDrag().apply { points.forEach { (x, y) -> move(x.toFloat(), y.toFloat()) } }
+
+    @Test fun draggingLeftCancelsForGood() {
+        assertFalse(drag(-90 to 0).cancelled)
+        assertTrue(drag(-100 to 0).cancelled)
+        val gone = drag(-100 to 0, 140 to -200)
+        assertTrue(gone.cancelled)
+        assertEquals(0f, gone.light)
+        assertFalse(gone.back)
+    }
+
+    @Test fun reachingUpAtAnAngleIsNotACancel() {
+        val up = drag(-60 to -120, -110 to -200)
+        assertFalse(up.cancelled)
+        assertTrue(up.back)
+    }
+
+    @Test fun theLightFollowsTheFinger() {
+        assertEquals(0f, drag(30 to 0).light)
+        val hand = drag(88 to 0)
+        assertEquals(.5f, hand.light, .01f)
+        hand.move(400f, 0f); assertEquals(1f, hand.light)
+        hand.move(60f, 0f); assertTrue(hand.light in .1f..(.4f))
+        hand.move(0f, 0f); assertEquals(0f, hand.light)
+    }
+
+    @Test fun upAndDownSwitchTheCameraEveryTime() {
+        val hand = drag(0 to -60)
+        assertFalse(hand.back)
+        hand.move(0f, -95f); assertTrue(hand.back)
+        // Resting or trembling there changes nothing.
+        hand.move(0f, -60f); assertTrue(hand.back)
+        // Down again counts from the highest point, so it works from far up too.
+        hand.move(0f, -300f); hand.move(0f, -235f); assertFalse(hand.back)
+        hand.move(0f, -330f); assertTrue(hand.back)
+    }
+
+    @Test fun lightAndBackCameraWorkTogether() {
+        val hand = drag(0 to -120, 140 to -120)
+        assertTrue(hand.back)
+        assertEquals(1f, hand.light)
+    }
+
     /** A full-length clip must fit what Bliss can send. */
     @Test fun aFullMinuteFits() = assertTrue((2_400_000L + 200_000) / 8 * MAX_CLIP_MS / 1000 < MEDIA_LIMIT)
 

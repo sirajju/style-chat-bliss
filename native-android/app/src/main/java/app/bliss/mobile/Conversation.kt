@@ -1114,7 +1114,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                         plain -> "Type a message..."
                                         draft.file?.once == true -> "View once"
                                         else -> "Caption"
-                                    }, maxLines = 3, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
+                                    }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
                                     field()
                                 })
                             if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
