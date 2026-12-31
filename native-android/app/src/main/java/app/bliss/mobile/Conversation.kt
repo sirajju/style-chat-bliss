@@ -1285,7 +1285,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             style = webText(10, 14, FontWeight.Bold), letterSpacing = .6.sp, color = LocalContentColor.current.copy(alpha = .7f))
                         // WhatsApp's quote: a coloured bar, the author in colour, then the quoted text.
                         if (quoted != null) Row(Modifier.padding(bottom = 4.dp).widthIn(min = 160.dp).height(IntrinsicSize.Min)
-                            .clip(RoundedCornerShape(8.dp)).background(if (outgoing && night) Color.White.copy(alpha = .1f) else Look.ink.copy(alpha = .06f))
+                            .clip(RoundedCornerShape(8.dp)).background(panel(outgoing))
                             .clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)) {
                             val accent = if (outgoing && night) (if (quotedOwn) Look.lime1 else Color(0xffb9d7ff)) else if (quotedOwn) Look.limeText else Color(0xff4b6f9c)
                             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
@@ -1310,10 +1310,10 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         }
                         when (val card = entry.card) {
                             null -> Unit
-                            is MessageCard.Event -> EventBubble(card, tally, !busy && !selected && !selecting, answer)
+                            is MessageCard.Event -> EventBubble(card, tally, !busy && !selected && !selecting, answer, outgoing)
                             is MessageCard.Status -> StatusQuote(card, card.owner == myId, outgoing, !busy && !selecting) { openStatus(card) }
                             is MessageCard.Rsvp -> Unit
-                            else -> CardBubble(card, !busy && !selected, message, query, matchStyle)
+                            else -> CardBubble(card, !busy && !selected, message, query, matchStyle, outgoing)
                         }
                         var overlay = false
                         val voice = entry.media?.let { it.playable && !it.video && !it.image } == true
@@ -1606,7 +1606,7 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
     }
     val context = LocalContext.current
     Row(Modifier.widthIn(min = 220.dp).clip(RoundedCornerShape(8.dp))
-        .background(if (outgoing && night) Color.White.copy(alpha = .1f) else Look.ink.copy(alpha = .06f))
+        .background(panel(outgoing))
         .combinedClickable(enabled = enabled, onClickLabel = "Save $name", onLongClick = hold, onClick = save).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(36.dp, 42.dp).background(badge, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
@@ -1676,7 +1676,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                 val image = preview
                 when {
                     draft.card != null -> Box {
-                        Box(Modifier.padding(8.dp)) { CardBubble(draft.card, false, {}, "", androidx.compose.ui.text.SpanStyle()) }
+                        Box(Modifier.padding(8.dp)) { CardBubble(draft.card, false, {}, "", androidx.compose.ui.text.SpanStyle(), true) }
                         Box(Modifier.align(Alignment.Center)) { Ring(if (night) Color.White else Look.limeText) }
                     }
                     file != null && file.visual && !file.once -> Box(Modifier.width(220.dp).aspectRatio(
