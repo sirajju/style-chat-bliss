@@ -138,7 +138,7 @@ func(s *server) mutateMessage(w http.ResponseWriter,r *http.Request,u user){
 }
 func(s *server) routes() http.Handler{
  m:=http.NewServeMux();m.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if s.db.PingContext(r.Context())!=nil{fail(w,503,"DATABASE_UNAVAILABLE");return};send(w,200,map[string]bool{"ok":true})})
- for _,method:=range []string{"GET","POST","DELETE"}{m.HandleFunc(method+" /updates",s.authenticated(s.updates))};m.HandleFunc("POST /updates/blob",s.authenticated(s.uploadStatusBlob));m.HandleFunc("GET /updates/media/{media}",s.authenticated(s.statusMedia))
+ for _,method:=range []string{"GET","POST","DELETE"}{m.HandleFunc(method+" /updates",s.authenticated(s.updates))};m.HandleFunc("POST /updates/blob",s.authenticated(s.uploadStatusBlob));m.HandleFunc("GET /updates/media/{media}",s.authenticated(s.statusMedia));m.HandleFunc("GET /updates/views",s.authenticated(s.statusViews));m.HandleFunc("POST /updates/views",s.authenticated(s.statusViews))
  m.HandleFunc("GET /call-history",s.authenticated(s.callHistory))
  m.HandleFunc("GET /ice-servers",s.authenticated(s.iceServers))
  for _,method:=range []string{"GET","PUT","DELETE"}{m.HandleFunc(method+" /push",s.authenticated(s.pushSettings));m.HandleFunc(method+" /android/push",s.authenticated(s.androidPushSettings))}

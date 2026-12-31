@@ -24,6 +24,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -209,6 +215,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
     }
 
     val mineRow = active.firstOrNull { it.own }
+    val watched by model.watchedStatuses.collectAsState()
     val others = active.filter { !it.own }.sortedByDescending { it.created }
     fun write() { if (!busy) { draft = null; notice = ""; composing = true } }
     PanelOrPage(inline, 8, 12, ::back) {
@@ -249,7 +256,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
                     val chat = s.chats.find { it.id == row.chat }
                     Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = !busy) { opened = row.key }
                         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StatusRing(true) { Avatar(model, row.name, chat?.avatar.orEmpty(), 48) }
+                        StatusRing(row.watchKey !in watched) { Avatar(model, row.name, chat?.avatar.orEmpty(), 48) }
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text(row.name.replace(Regex("\\s+"), " "), style = webType.bodyLarge.webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(callTime(row.created), style = webType.bodyMedium.webLine(), color = subtle)
@@ -494,7 +501,19 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
     var sending by remember { mutableStateOf<String?>(null) }
     var sentNote by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("") }
-    val paused = typing || sending != null || sentNote.isNotEmpty()
+    // Your own update: who opened it. Null until the server has answered.
+    var views by remember { mutableStateOf<StatusViews?>(null) }
+    var listing by remember { mutableStateOf(false) }
+    if (row.own) LaunchedEffect(Unit) {
+        while (true) {
+            withContext(Dispatchers.IO) { runCatching { model.statusClient().api.statusViews() }.getOrNull() }?.let { views = it }
+            delay(8000)
+        }
+    }
+    // A finger held on the update stops it, and clears everything off the picture.
+    var held by remember { mutableStateOf(false) }
+    val chrome by androidx.compose.animation.core.animateFloatAsState(if (held) 0f else 1f, tween(160), label = "chrome")
+    val paused = typing || sending != null || sentNote.isNotEmpty() || held || listing
     LaunchedEffect(ready, paused) {
         if (!ready || paused) return@LaunchedEffect
         shown.animateTo(1f, tween(((1f - shown.value) * 5000).toInt().coerceAtLeast(1), easing = LinearEasing))
@@ -531,6 +550,7 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
             look = content.paper to content.font
             file = media
             progress = ""
+            model.watched(row)
             // Text and photos show for five seconds, then close; videos play until you close them.
             if (file?.mime?.startsWith("video/") != true) ready = true
         } catch (e: CancellationException) { throw e }
@@ -543,7 +563,7 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
         val replying = !row.own && chat != null && progress.isEmpty() && !failed
         Box(Modifier.fillMaxSize().background(if (textOnly) statusPaper(look.first) else viewerInk)) {
             // A photo or video keeps clear of the reply bar.
-            Box(Modifier.fillMaxSize().padding(top = top + 76.dp, bottom = bottom + if (replying) 132.dp else 0.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().holdStill { held = it }.padding(top = top + 76.dp, bottom = bottom + if (replying) 132.dp else if (row.own) 72.dp else 0.dp), contentAlignment = Alignment.Center) {
                 when {
                     failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Couldn’t open this update. Check your connection.", color = Color.White, textAlign = TextAlign.Center,
@@ -554,11 +574,11 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
                         CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
                         Text(progress, Modifier.padding(top = 12.dp), color = Color.White.copy(alpha = .8f))
                     }
-                    file != null -> StatusPreview(checkNotNull(file), close)
+                    file != null -> StatusPreview(checkNotNull(file), held, close)
                     else -> Text(caption, Modifier.padding(28.dp).verticalScroll(rememberScrollState()), style = statusStyle(look.second))
                 }
             }
-            if (replying) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (textOnly) Color(0x33000000) else viewerInk.copy(alpha = .85f)).imePadding()
+            if (replying) Column(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = chrome }.fillMaxWidth().background(if (textOnly) Color(0x33000000) else viewerInk.copy(alpha = .85f)).imePadding()
                 .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = bottom + 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (file != null && caption.isNotBlank()) Text(caption, Modifier.fillMaxWidth(), color = Color.White,
                     style = webType.bodyLarge, textAlign = TextAlign.Center)
@@ -585,10 +605,21 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
                     LimeSend("Send reply", reply.isNotBlank() && sending == null, sending == "reply", 48) { send("") }
                 }
             }
-            if (!replying && file != null && caption.isNotBlank()) Text(caption, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Color(0x99000000)).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = bottom + 18.dp),
+            if (!replying && file != null && caption.isNotBlank()) Text(caption, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = chrome }.fillMaxWidth()
+                .background(Color(0x99000000)).padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = bottom + if (row.own) 84.dp else 18.dp),
                 color = Color.White, style = webType.bodyLarge, textAlign = TextAlign.Center)
-            Column(Modifier.fillMaxWidth().padding(top = top + 8.dp)) {
+            if (row.own && views != null) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 20.dp).graphicsLayer { alpha = chrome }
+                .clip(CircleShape).background(Color(0x66000000)).clickable(role = Role.Button) { listing = true }.heightIn(min = 48.dp).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glyph(R.drawable.ic_eye, size = 20, color = Color.White)
+                Text(viewsLabel(views), color = Color.White, style = webType.bodyLarge.webLine())
+            }
+            androidx.compose.animation.AnimatedVisibility(held, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 28.dp),
+                enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                Text("Paused", Modifier.clip(CircleShape).background(Color(0xB3000000)).padding(horizontal = 18.dp, vertical = 9.dp),
+                    color = Color.White, style = webType.labelLarge.webLine())
+            }
+            Column(Modifier.graphicsLayer { alpha = chrome }.fillMaxWidth().padding(top = top + 8.dp)) {
                 LinearProgressIndicator({ shown.value }, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
                     color = Color.White, trackColor = Color.White.copy(alpha = .35f), drawStopIndicator = {})
                 Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -603,7 +634,63 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
                     if (delete != null) RoundTool(R.drawable.ic_trash2, "Delete status", click = delete)
                 }
             }
+            BackHandler(listing) { listing = false }
+            androidx.compose.animation.AnimatedVisibility(listing, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                Box(Modifier.fillMaxSize().background(Color(0x80000000))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Close") { listing = false })
+            }
+            androidx.compose.animation.AnimatedVisibility(listing, Modifier.align(Alignment.BottomCenter),
+                enter = androidx.compose.animation.slideInVertically { it }, exit = androidx.compose.animation.slideOutVertically { it }) {
+                val people by model.screen.collectAsState()
+                ViewsSheet(views, model, { id -> people.chats.find { it.id == id }?.avatar.orEmpty() }, bottom)
+            }
         }
+    }
+}
+
+/** Reports a finger resting here, from a moment after it lands until it lifts. Buttons and sliders on top keep their own touches. */
+private fun Modifier.holdStill(held: (Boolean) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        var resting = false
+        try { withTimeout(200) { waitForUpOrCancellation() } }
+        catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) { resting = true }
+        if (!resting) return@awaitEachGesture
+        held(true)
+        try {
+            while (true) {
+                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                change.consume()
+                if (!change.pressed) break
+            }
+        } finally { held(false) }
+    }
+}
+
+/** Who opened your update, newest first. */
+@Composable
+internal fun ViewsSheet(views: StatusViews?, model: BlissModel, photo: (String) -> String, bottom: androidx.compose.ui.unit.Dp) {
+    val list = views?.views.orEmpty()
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(webCard)
+        .pointerInput(Unit) { detectTapGestures { } }.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = bottom + 20.dp)) {
+        Box(Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp).background(edge, CircleShape))
+        Text(viewsLabel(views), Modifier.padding(top = 14.dp, bottom = 6.dp), style = webText(19, 26, FontWeight.SemiBold).webLine(),
+            color = MaterialTheme.colorScheme.onSurface)
+        if (views?.enabled == false) Text("Read receipts are off in Privacy, so you don't see who opened your updates, and they don't see that you opened theirs.",
+            Modifier.padding(vertical = 6.dp), style = webType.bodyMedium, color = subtle)
+        else if (list.isEmpty()) Text("Names show here as people open it.", Modifier.padding(vertical = 6.dp), style = webType.bodyMedium, color = subtle)
+        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            items(list, key = { it.user }) { view ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(model, view.name, photo(view.chat), 42)
+                    Text(view.name.replace(Regex("\\s+"), " "), Modifier.weight(1f).padding(horizontal = 14.dp), style = webType.bodyLarge.webLine(),
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(callTime(view.viewed), style = webType.bodyMedium.webLine(), color = subtle)
+                }
+            }
+        }
+        if (views?.enabled != false) Text("People who turned read receipts off, or use an older Bliss, aren't listed.", Modifier.padding(top = 8.dp),
+            style = webType.bodySmall, color = subtle)
     }
 }
 
@@ -620,8 +707,8 @@ private fun statusFrame(file: StatusDraft?): android.graphics.Bitmap? {
 }
 
 @Composable
-private fun StatusPreview(file: StatusDraft, close: () -> Unit) = key(file) {
-    if (file.mime.startsWith("video/")) CompositionLocalProvider(LocalContentColor provides Color.White) { InlinePlayer(file.bytes, true, close, fullScreen = true) }
+private fun StatusPreview(file: StatusDraft, held: Boolean = false, close: () -> Unit) = key(file) {
+    if (file.mime.startsWith("video/")) CompositionLocalProvider(LocalContentColor provides Color.White) { InlinePlayer(file.bytes, true, close, fullScreen = true, held = held) }
     else {
         var photo by remember(file) { mutableStateOf<Result<android.graphics.Bitmap>?>(null) }
         LaunchedEffect(file) {

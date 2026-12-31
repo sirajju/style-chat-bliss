@@ -11,6 +11,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.zIndex
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -427,11 +443,17 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             val from = since ?: return@produceState
             while (true) { value = callClock((SystemClock.elapsedRealtime() - from) / 1000); delay(500) }
         }
-        CallLayout(name, if (session.busy) "Starting…" else if (linked) time else session.status, video, { session.finish() },
-            ringing = since == null, live = video && media != null && since != null && session.peer.camera,
-            photo = { face(if (outgoing) call?.callee.orEmpty() else call?.caller.orEmpty(), name, it) },
-            remote = media?.remoteView, local = media?.localView, muted = session.muted, cameraOff = session.cameraOff,
-            peer = if (since == null) CallPeer() else session.peer, flip = { media?.flip() }) {
+        val now = if (session.busy) "Starting…" else if (linked) time else session.status
+        val live = video && media != null && since != null && session.peer.camera
+        val photo: @Composable (Int) -> Unit = { face(if (outgoing) call?.callee.orEmpty() else call?.caller.orEmpty(), name, it) }
+        // Shrunk into a corner, so the chats behind can be used meanwhile.
+        var corner by remember(call?.id) { mutableStateOf(false) }
+        if (corner && video && media != null) CallCorner(name, live, photo, { CallPicture(media, false, false) }) { corner = false }
+        else CallLayout(name, now, video, { session.finish() }, ringing = since == null, live = live, photo = photo,
+            remote = media?.takeIf { video }?.let { engine -> { whole -> CallPicture(engine, false, whole) } },
+            local = media?.takeIf { video }?.let { engine -> { whole -> CallPicture(engine, true, whole) } },
+            muted = session.muted, cameraOff = session.cameraOff, peer = if (since == null) CallPeer() else session.peer, flip = { media?.flip() },
+            shrink = if (video && media != null && since != null) ({ corner = true }) else null) {
             if (media != null) {
                 val muted = session.muted
                 val speaker = session.speaker
@@ -490,50 +512,42 @@ internal fun CallButton(icon: Int, label: String, tone: CallTone = CallTone.Plai
 
 /**
  * Every call: the other person large on the app's light canvas, controls in a white card at the bottom.
- * Once a video call connects ([live]) their picture fills the screen and the name moves into a small white card.
+ * Once a video call connects ([live]) their picture fills the whole screen. A tap there hides or shows the controls and a
+ * double tap shows all of a picture that doesn't fit; your own sits in a corner: drag it to another, tap it to swap the two.
+ * [remote] and [local] draw a picture, whole or filling its space.
  */
 @Composable
 internal fun CallLayout(name: String, status: String, video: Boolean, close: () -> Unit, ringing: Boolean = false, live: Boolean = false,
-                        photo: @Composable (Int) -> Unit, remote: android.view.View? = null, local: android.view.View? = null,
+                        photo: @Composable (Int) -> Unit, remote: (@Composable (Boolean) -> Unit)? = null, local: (@Composable (Boolean) -> Unit)? = null,
                         muted: Boolean = false, cameraOff: Boolean = false, peer: CallPeer = CallPeer(), flip: () -> Unit = {},
-                        controls: @Composable RowScope.() -> Unit) {
+                        shrink: (() -> Unit)? = null, controls: @Composable RowScope.() -> Unit) {
     val (top, bottom) = systemBarSpace()
+    var swapped by remember { mutableStateOf(false) }
+    var whole by remember { mutableStateOf(false) }
+    var plain by remember { mutableStateOf(false) }
+    LaunchedEffect(live) { if (!live) { swapped = false; whole = false; plain = false } }
+    val swap = swapped && live && local != null
+    val shown by androidx.compose.animation.core.animateFloatAsState(if (plain && live) 0f else 1f, androidx.compose.animation.core.tween(180), label = "controls")
     val body = @Composable {
         Box(Modifier.fillMaxSize().background(if (live) Color.Black else MaterialTheme.colorScheme.background)) {
-            // Wrap content (not fill): WebRTC then sizes the view to the video's own shape, so nothing is cut off.
-            if (remote != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                AndroidView(factory = { _ -> remote }, modifier = Modifier.wrapContentSize())
+            if (live) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { whole = !whole }, onTap = { plain = !plain })
+            }.semantics { contentDescription = "$name's video"; onClick("Show or hide the controls") { plain = !plain; true } }) {
+                if (swap) { if (cameraOff) CameraOff() else local?.invoke(whole) } else remote?.invoke(whole)
             }
-            // Until both sides are connected the canvas covers the still-empty video.
-            if (!live) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            if (live) Box(Modifier.fillMaxWidth().height(top + 130.dp).graphicsLayer { alpha = shown }
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .5f), Color.Transparent))))
             BoxWithConstraints(Modifier.fillMaxSize().padding(top = top, bottom = bottom).padding(12.dp)) {
                 val compact = maxHeight < 430.dp
                 val side = callButtonSize(maxWidth.value.toInt() - 72)
-                if (local != null) Box(Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(6.dp)) {
-                    AndroidView(factory = { _ -> local }, modifier = Modifier.sizeIn(maxWidth = 112.dp, maxHeight = 170.dp).wrapContentSize())
-                    // The video itself can't be clipped: white corners over it round it off inside its frame.
-                    androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-                        val hole = androidx.compose.ui.graphics.Path().apply {
-                            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                            addRect(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size))
-                            addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height,
-                                androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())))
-                        }
-                        drawPath(hole, Color.White)
-                    }
-                    if (cameraOff) Column(Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        Arrangement.Center, Alignment.CenterHorizontally) {
-                        Glyph(R.drawable.ic_videooff, size = 24, color = MaterialTheme.colorScheme.onSurface)
-                        Text("Camera off", Modifier.padding(top = 6.dp), style = webType.labelMedium, color = subtle)
-                    } else Tool(R.drawable.ic_switchcamera, "Flip camera", size = 18, box = 40, color = Look.ink,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(CircleShape).background(Color.White), click = flip)
-                }
-                if (live) Row(Modifier.align(Alignment.TopStart).padding(end = 136.dp).clip(CircleShape).background(webCard)
-                    .padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    photo(40)
-                    Column(Modifier.padding(start = 10.dp)) {
-                        Text(name, style = webType.titleSmall.webLine(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(status, style = webType.bodySmall.webLine(), color = subtle, maxLines = 1)
+                var bar by remember { mutableIntStateOf(0) }
+                Row(Modifier.align(Alignment.TopStart).padding(end = 132.dp).graphicsLayer { alpha = shown }, verticalAlignment = Alignment.CenterVertically) {
+                    if (shrink != null && shown > 0f) Tool(R.drawable.ic_chevrondown, "Keep the call in a corner", size = 22, box = 44,
+                        color = if (live) Color.White else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.clip(CircleShape).background(if (live) Color.Black.copy(alpha = .38f) else webCard), click = shrink)
+                    if (live) Column(Modifier.padding(start = 12.dp)) {
+                        Text(name, style = webType.titleMedium.webLine(), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(status, style = webType.bodyMedium.webLine(), color = Color.White.copy(alpha = .85f), maxLines = 1)
                     }
                 }
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -556,19 +570,93 @@ internal fun CallLayout(name: String, status: String, video: Boolean, close: () 
                         CallNote(muted, R.drawable.ic_micoff, "You're muted", mine = true)
                     }
                     CompositionLocalProvider(LocalCallButtonSize provides side) {
-                        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(webCard)
-                            .padding(horizontal = 8.dp, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top, content = controls)
+                        Box(Modifier.onSizeChanged { bar = it.height }.pointerInput(Unit) { detectTapGestures { } }) {
+                            Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer { alpha = shown }.clip(RoundedCornerShape(32.dp)).background(webCard)
+                                .padding(horizontal = 8.dp, vertical = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top, content = controls)
+                            // Hidden buttons don't press: the first tap only brings them back.
+                            if (plain && live) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { plain = false } })
+                        }
+                    }
+                }
+                // Your own picture, or theirs once swapped. On the left it keeps clear of the name and the arrow.
+                if (local != null) CornerTile(112.dp, if (compact) 128.dp else 166.dp, startInset = 58.dp,
+                    bottomInset = with(androidx.compose.ui.platform.LocalDensity.current) { bar.toDp() } + 12.dp,
+                    label = if (swap) "$name's video, small. Swap" else "Your video. Swap", tap = { if (live) swapped = !swapped }) {
+                    if (swap) remote?.invoke(false)
+                    else if (cameraOff) CameraOff()
+                    else {
+                        local(false)
+                        Tool(R.drawable.ic_switchcamera, "Flip camera", size = 18, box = 40, color = Look.ink,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(CircleShape).background(Color.White), click = flip)
                     }
                 }
             }
         }
     }
     if (LocalPagesInline.current) body()
-    else Dialog(onDismissRequest = close, properties = DialogProperties(
+    // Back keeps a connected video call going in the corner instead of ending it.
+    else Dialog(onDismissRequest = shrink ?: close, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FullScreenWindow(darkIcons = !live)
+        FullScreenWindow(darkIcons = !live && !night)
         body()
+    }
+}
+
+@Composable
+private fun CameraOff() = Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), Arrangement.Center, Alignment.CenterHorizontally) {
+    Glyph(R.drawable.ic_videooff, size = 24, color = MaterialTheme.colorScheme.onSurface)
+    Text("Camera off", Modifier.padding(top = 6.dp), style = webType.labelMedium, color = subtle)
+}
+
+/** Where a tile dragged to [at] settles: the nearest corner of [room], clear of the insets. */
+internal fun cornerFor(right: Boolean, low: Boolean, room: IntSize, tile: IntSize, startInset: Int, bottomInset: Int) = Offset(
+    if (right) (room.width - tile.width).toFloat().coerceAtLeast(0f) else 0f,
+    if (low) (room.height - tile.height - bottomInset).toFloat().coerceAtLeast(0f) else if (right) 0f else startInset.toFloat())
+
+/** A small rounded picture that follows the finger and settles in the nearest corner. */
+@Composable
+private fun BoxWithConstraintsScope.CornerTile(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, startInset: androidx.compose.ui.unit.Dp,
+                                               bottomInset: androidx.compose.ui.unit.Dp, label: String, tap: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val room = IntSize(constraints.maxWidth, constraints.maxHeight)
+    val tile = with(density) { IntSize(width.roundToPx(), height.roundToPx()) }
+    var right by rememberSaveable { mutableStateOf(true) }
+    var low by rememberSaveable { mutableStateOf(false) }
+    val target = with(density) { cornerFor(right, low, room, tile, startInset.roundToPx(), bottomInset.roundToPx()) }
+    val settled by rememberUpdatedState(target)
+    val space by rememberUpdatedState(room)
+    val onTap by rememberUpdatedState(tap)
+    val spot = remember { androidx.compose.animation.core.Animatable(target, Offset.VectorConverter) }
+    var dragging by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(target, dragging) { if (!dragging) spot.animateTo(settled, androidx.compose.animation.core.spring(dampingRatio = .8f, stiffness = 420f)) }
+    Box(Modifier.offset { IntOffset(spot.value.x.roundToInt(), spot.value.y.roundToInt()) }.size(width, height)
+        .shadow(10.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Look.ink)
+        .pointerInput(Unit) { detectTapGestures { onTap() } }
+        .pointerInput(Unit) {
+            fun drop() {
+                right = spot.value.x + size.width / 2 > space.width / 2
+                low = spot.value.y + size.height / 2 > space.height / 2
+                dragging = false
+            }
+            detectDragGestures(onDragStart = { dragging = true }, onDragEnd = ::drop, onDragCancel = ::drop) { change, by ->
+                change.consume()
+                scope.launch { spot.snapTo(spot.value + by) }
+            }
+        }.semantics { contentDescription = label; onClick { onTap(); true } }
+        .border(2.dp, Color.White, RoundedCornerShape(20.dp))) { content() }
+}
+
+/** A video call kept in a corner over the rest of Bliss. Drag it out of the way; a tap brings the call back. */
+@Composable
+internal fun CallCorner(name: String, live: Boolean, photo: @Composable (Int) -> Unit, picture: @Composable () -> Unit, open: () -> Unit) {
+    val (top, bottom) = systemBarSpace()
+    BoxWithConstraints(Modifier.zIndex(1f).fillMaxSize().padding(top = top + 64.dp, bottom = bottom + 84.dp, start = 12.dp, end = 12.dp).imePadding()) {
+        CornerTile(116.dp, 172.dp, 0.dp, 0.dp, "Call with $name. Open", open) {
+            if (live) picture()
+            else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { photo(56) }
+        }
     }
 }
 
