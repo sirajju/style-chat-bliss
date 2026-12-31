@@ -627,13 +627,14 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return controller.run(work)
     }
 
-    private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int, ticket: TransferTicket? = null): ByteArray {
+    private fun transfer(chat: Chat, path: String, bytes: ByteArray?, limit: Int, ticket: TransferTicket? = null,
+                         report: ((String, Int) -> Unit)? = progress): ByteArray {
         require(chat.id.matches(Regex("[a-zA-Z0-9_-]+")))
         val url = origin.newBuilder().addPathSegments("api/chats").addPathSegment(chat.id).addPathSegments(path).build()
         try {
-            return binary(url, bytes, limit, progress, ticket = ticket)
+            return binary(url, bytes, limit, report, ticket = ticket)
         } finally {
-            progress?.invoke("", 0)
+            report?.invoke("", 0)
         }
     }
 
@@ -704,9 +705,11 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return binary(url, null, file.cipherSize, report, expected = 200)
     }
 
-    internal fun upload(chat: Chat, bytes: ByteArray): String {
+    /** With its own [ticket] an upload runs beside the main transfer, without touching its slot or progress. */
+    internal fun upload(chat: Chat, bytes: ByteArray, ticket: TransferTicket? = null): String {
         require(bytes.size in 17..(MEDIA_LIMIT + 16))
-        val response = controlled { transfer(chat, "blobs", bytes, 4096, it) }
+        val response = if (ticket != null) transfer(chat, "blobs", bytes, 4096, ticket, report = null)
+            else controlled { transfer(chat, "blobs", bytes, 4096, it) }
         val id = JSONObject(String(response)).getString("id")
         require(id.matches(Regex("[a-f0-9]{32}")))
         return id
