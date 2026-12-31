@@ -109,10 +109,11 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     BackHandler(query.isNotEmpty() || view.isNotEmpty()) { if (query.isNotEmpty()) query = "" else view = "" }
     if (quick) QuickSwitch(s, model) { quick = false }
     var camera by rememberSaveable(s.account?.id) { mutableStateOf(false) }
-    if (camera) CameraPage(model) { camera = false }
+    // Opened from Updates, the camera makes a status; from the other tabs, a message.
+    var cameraStatus by rememberSaveable(s.account?.id) { mutableStateOf(false) }
+    if (camera) CameraPage(model, if (cameraStatus) "My status" else "",
+        if (cameraStatus) ({ taken -> model.statusShot.value = taken }) else null) { camera = false }
     val shot by model.captured.collectAsStateWithLifecycle()
-    // Over the camera: Back from here returns to it to take another.
-    shot?.let { SendTo(it, s, model, picked = { camera = false }) { model.captured.value = null; it.discard() } }
     val tab = when (s.page) { Page.Updates -> "updates"; Page.Calls -> "calls"; else -> "chats" }
     // The tabs live in a pager, so they slide: swipe or tap. The pager decides which tab shows and tells the
     // model once it settles; it is never driven back by its own navigation.
@@ -120,6 +121,13 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     val pages = listOf("chats", "updates", "calls", "you")
     val pager = rememberPagerState(initialPage = pages.indexOf(tab).coerceAtLeast(0)) { pages.size }
     val shownTab = pages[pager.currentPage]
+    // Over the camera: Back from here returns to it to take another.
+    shot?.let { SendTo(it, s, model, picked = { camera = false }, status = {
+        camera = false
+        model.statusShot.value = it
+        model.captured.value = null
+        scope.launch { pager.animateScrollToPage(1) }
+    }) { model.captured.value = null; it.discard() } }
     // Back from any tab other than Chats returns to Chats (so Back works on the You/Settings tab too).
     BackHandler(stack.isEmpty() && pager.currentPage != 0) { scope.launch { pager.animateScrollToPage(0) } }
     // Fire after the slide fully settles: the pages show cached data as they slide in (Updates from
@@ -282,8 +290,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                 if (chat.muted(now)) Glyph(R.drawable.ic_belloff, "Muted", 14)
                                 if (chat.pinned) Box(Modifier.rotate(45f)) { Glyph(R.drawable.ic_pin, "Pinned", 14) }
                                 val muted = chat.muted(now)
+                                val unreadBefore = remember(chat.id) { chat.unread > 0 }
                                 if (chat.unread > 0) Text(if (chat.unread > 99) "99+" else chat.unread.toString(),
-                                    Modifier.background(if (muted) subtle else Look.lime2, CircleShape).padding(8.dp, 2.dp),
+                                    Modifier.popIn(!unreadBefore).bumpOn(chat.unread).background(if (muted) subtle else Look.lime2, CircleShape).padding(8.dp, 2.dp),
                                     color = Color.White, style = webText(12, 16, FontWeight.Bold))
                                 else if (chat.marked) Box(Modifier.size(12.dp).background(if (muted) subtle else Look.lime2, CircleShape))
                                 // Long-press opens the options, like WhatsApp; the menu anchors here.
@@ -306,7 +315,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
         // Tabs stay tappable even while something loads — switching is never blocked.
         HomeTabs(slotPos, s.account != null, s.chats.count { !it.archived && it.unread > 0 },
-            camera = { place -> CameraButton(model, s.account != null, place) { camera = true } }) { next ->
+            camera = { place -> CameraButton(model, s.account != null, place, status = shownTab == "updates") { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
             when (next) {
                 // Tapping a tab slides the pager; the pager then tells the model (see targetPage above).
                 "chats" -> scope.launch { pager.animateScrollToPage(0) }
@@ -376,7 +385,7 @@ private fun NavSlot(modifier: Modifier, label: String, icon: Int, on: Boolean, b
         Box(contentAlignment = Alignment.Center) {
             Glyph(icon, label, 22, tint)
             if (badge > 0) Text(if (badge > 99) "99+" else badge.toString(),
-                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-7).dp)
+                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-7).dp).popIn().bumpOn(badge)
                     .background(Look.limeBrush, CircleShape).padding(horizontal = 5.dp, vertical = 1.dp),
                 color = Look.limeInk, style = webText(10, 13, FontWeight.Bold))
         }

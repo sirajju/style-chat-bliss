@@ -34,6 +34,7 @@ private val registry = object : androidx.activity.result.ActivityResultRegistryO
 }
 
 internal fun Paparazzi.screen(dark: Boolean = false, content: @Composable () -> Unit) = snapshot {
+    stillMotion = true
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {
         BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize()) { androidx.compose.foundation.layout.Column { content() } } }
