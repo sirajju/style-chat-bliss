@@ -713,9 +713,10 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     /** With its own [ticket] an upload runs beside the main transfer, without touching its slot or progress. */
-    internal fun upload(chat: Chat, bytes: ByteArray, ticket: TransferTicket? = null): String {
+    internal fun upload(chat: Chat, bytes: ByteArray, ticket: TransferTicket? = null,
+                        report: ((String, Int) -> Unit)? = null): String {
         require(bytes.size in 17..(MEDIA_LIMIT + 16))
-        val response = if (ticket != null) transfer(chat, "blobs", bytes, 4096, ticket, report = null)
+        val response = if (ticket != null) transfer(chat, "blobs", bytes, 4096, ticket, report)
             else controlled { transfer(chat, "blobs", bytes, 4096, it) }
         val id = JSONObject(String(response)).getString("id")
         require(id.matches(Regex("[a-f0-9]{32}")))
