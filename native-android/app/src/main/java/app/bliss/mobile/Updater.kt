@@ -21,7 +21,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -77,11 +82,15 @@ internal fun staleUpdateFiles(names: List<String>, installedCode: Int, keepPrefi
  * SHA-256 and installs it. On Android 12 and newer that happens silently, some minutes after the person has left Bliss
  * ([QuietUpdateJob]); otherwise Android's dialog asks while Bliss is on screen. Android refuses an update not signed with the same key.
  * The download runs outside any screen, so leaving the app doesn't cancel it, and an interrupted download
- * resumes where it stopped. Update files are deleted once installed or when an install fails.
+ * resumes where it stopped. While Bliss isn't used, [UpdateCheckJob] does the same every few hours without showing anything;
+ * while it is, a quiet notification shows the download ([UpdateNotice]). Update files are deleted once installed or when an install fails.
  */
 internal object AppUpdater {
     val state = MutableStateFlow<UpdateState>(UpdateState.Idle)
-    @Volatile var foreground = false
+    internal val inFront = MutableStateFlow(false)
+    var foreground: Boolean
+        get() = inFront.value
+        set(value) { inFront.value = value }
     /** True while closing Bliss would lose something. Set by the open app; nothing to lose when it isn't running. */
     @Volatile var busy: (() -> Boolean)? = null
     @Volatile private var lastCheck = 0L
@@ -101,6 +110,29 @@ internal object AppUpdater {
             clean(app, keepPrefix = null, everythingButLatest = true)
             if (state.value is UpdateState.NeedsPermission) { resumeInstall(app); return@launch }
             check(app, origin, force, mobileData)
+        }
+    }
+
+    /**
+     * Looks for a newer build while Bliss isn't in use and downloads it, showing nothing. Only where it can also be installed
+     * without asking: otherwise the next opening does it. Returns when there is nothing left to do.
+     */
+    internal suspend fun checkQuietly(context: Context) {
+        val app = context.applicationContext
+        val origin = origin(app)
+        if (!BuildConfig.AUTO_UPDATE || foreground || !origin.startsWith("https://") || !silent(app) || job?.isActive == true) return
+        val mine = scope.launch {
+            clean(app, keepPrefix = null, everythingButLatest = true)
+            check(app, origin, force = false, mobileData = false)
+            // Nobody asked, so nobody hears that it didn't work: the next check carries on where this one stopped.
+            if (!foreground && state.value is UpdateState.Failed) state.value = UpdateState.Idle
+        }
+        job = mine
+        try { mine.join() }
+        catch (e: kotlinx.coroutines.CancellationException) {
+            // Android ended the job. If Bliss was opened meanwhile the download is its own now and goes on.
+            if (!foreground) { mine.cancel(); state.value = UpdateState.Idle }
+            throw e
         }
     }
 
@@ -157,6 +189,8 @@ internal object AppUpdater {
 
     fun opened(context: Context) {
         foreground = true
+        UpdateNotice.follow(context.applicationContext, scope)
+        UpdateCheckJob.schedule(context)
         QuietUpdateJob.cancel(context)
     }
 
@@ -220,7 +254,7 @@ internal object AppUpdater {
 
     private class FingerprintMismatch : Exception()
 
-    private fun download(context: Context, release: AppRelease): File {
+    private suspend fun download(context: Context, release: AppRelease): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val file = File(dir, apkName(release))
         if (file.length() == release.size && sha256(file) == release.sha256) return file
@@ -245,6 +279,7 @@ internal object AppUpdater {
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        currentCoroutineContext().ensureActive()
                         done += n
                         if (done > release.size) throw FingerprintMismatch()
                         digest.update(buffer, 0, n)
@@ -360,6 +395,83 @@ class QuietUpdateJob : android.app.job.JobService() {
     override fun onStopJob(params: android.app.job.JobParameters) = false
 }
 
+/** Every few hours, while nobody is using Bliss: is there a newer one? Downloads it in silence; [QuietUpdateJob] installs it. */
+class UpdateCheckJob : android.app.job.JobService() {
+    companion object {
+        private const val ID = 1322
+        private const val HOUR = 60 * 60_000L
+
+        /** Kept across restarts and updates. Any connection but roaming, like the check when Bliss opens; it waits for a charged-enough battery. */
+        fun schedule(context: Context) {
+            if (!BuildConfig.AUTO_UPDATE) return
+            val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+            if (scheduler.getPendingJob(ID) != null) return
+            val job = android.app.job.JobInfo.Builder(ID, android.content.ComponentName(context, UpdateCheckJob::class.java))
+                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_NOT_ROAMING).setRequiresBatteryNotLow(true)
+                .setPeriodic(6 * HOUR, 2 * HOUR).setPersisted(true).build()
+            runCatching { scheduler.schedule(job) }
+        }
+    }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private var work: kotlinx.coroutines.Job? = null
+
+    override fun onStartJob(params: android.app.job.JobParameters): Boolean {
+        if (AppUpdater.foreground) return false
+        work = scope.launch {
+            try { AppUpdater.checkQuietly(applicationContext) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { android.util.Log.w("BlissUpdate", "background check stopped: ${e.javaClass.simpleName}") }
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    /** What was downloaded so far stays; the next round carries on from there. */
+    override fun onStopJob(params: android.app.job.JobParameters): Boolean { work?.cancel(); return false }
+}
+
+/** The percentage to show in a notification, or null for none: only a download, and only while Bliss is being used. */
+internal fun noticeFor(state: UpdateState, inFront: Boolean): UpdateState.Downloading? = (state as? UpdateState.Downloading)?.takeIf { inFront }
+
+/** "Downloading update" with its progress, while Bliss is in use. Silent, and gone when the download ends or Bliss is left. */
+internal object UpdateNotice {
+    private const val CHANNEL = "updates"
+    private const val ID = 6
+    private var following = false
+
+    @Synchronized fun follow(context: Context, scope: kotlinx.coroutines.CoroutineScope) {
+        if (following) return
+        following = true
+        scope.launch {
+            // Conflated: Android drops notifications that come faster than a few per second, so only the latest is shown.
+            combine(AppUpdater.state, AppUpdater.inFront, ::noticeFor).distinctUntilChanged().conflate().collect {
+                runCatching { show(context, it) }
+                kotlinx.coroutines.delay(400)
+            }
+        }
+    }
+
+    fun visible(context: Context) = Alerts.allowed(context) && context.getSystemService(android.app.NotificationManager::class.java)
+        ?.getNotificationChannel(CHANNEL)?.importance != android.app.NotificationManager.IMPORTANCE_NONE
+
+    private fun show(context: Context, download: UpdateState.Downloading?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (download == null) { manager.cancel(ID); return }
+        manager.createNotificationChannel(android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_LOW)
+            .apply { setShowBadge(false) })
+        if (!visible(context)) return
+        val open = PendingIntent.getActivity(context, ID, Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        manager.notify(ID, android.app.Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.alert)
+            .setContentTitle("Downloading update").setContentText("Bliss ${download.version} · ${download.percent}%")
+            .setProgress(100, download.percent, download.percent == 0).setOngoing(true).setOnlyAlertOnce(true)
+            .setCategory(android.app.Notification.CATEGORY_PROGRESS).setContentIntent(open)
+            // Should Android end Bliss mid-download, nothing is left behind.
+            .setTimeoutAfter(2 * 60_000L).build())
+    }
+}
+
 /** The system's answer to an install: confirm with the person when Android needs it, otherwise report and tidy up. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -399,8 +511,8 @@ internal fun UpdateBar() {
     val state by AppUpdater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val s = state
-    // Silent updates stay silent: Settings › App updates still shows how far along one is.
-    val hidden = s is UpdateState.Waiting || s is UpdateState.Downloading && remember(s.version) { AppUpdater.silent(context) }
+    // The download has its own notification; with notifications off, this strip shows it. The install that follows stays silent.
+    val hidden = s is UpdateState.Waiting || s is UpdateState.Downloading && remember(s.version) { AppUpdater.silent(context) && UpdateNotice.visible(context) }
     AnimatedVisibility(!hidden && s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.UpToDate && !(s is UpdateState.Failed && s.version.isEmpty())) {
         Row(Modifier.fillMaxWidth().background(emerald.copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

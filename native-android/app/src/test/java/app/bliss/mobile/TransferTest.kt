@@ -75,4 +75,37 @@ class TransferTest {
         assertEquals(listOf(file, rows.last()), historyMatches(rows, "", "Files"))
         assertTrue(historyMatches(rows, "", "Videos").isEmpty())
     }
+
+    @Test fun stoppingOneUploadLeavesTheOthersAlone() {
+        val video = Outgoing("a", "chat")
+        val photo = Outgoing("b", "chat")
+        val first = video.next()
+        val second = photo.next()
+        video.percent.value = 40
+        video.cancel()
+        assertTrue(first.cancelled)
+        assertFalse(second.cancelled)
+        assertEquals(0, photo.percent.value)
+        assertTrue(second.finish())
+        assertFalse(photo.stopped)
+    }
+
+    @Test fun aStoppedUploadNeverStartsItsNextFile() {
+        val job = Outgoing("a", "chat")
+        assertTrue(job.next().finish())
+        job.cancel() // between two files, or before its first turn
+        assertThrows(TransferStopped::class.java) { job.next() }
+    }
+
+    @Test fun reloadingKeepsWhatWasSentMeanwhileAndWhereThePersonIs() {
+        fun row(id: String) = Entry(id, id, true, 100, false)
+        val chat = Chat("c", "Chat", "", 0, 0, false, false, false)
+        val fresh = Screen(page = Page.History, selected = chat, entries = listOf(row("1"), row("2")), notice = "old")
+        val now = Screen(page = Page.Calls, selected = chat, entries = listOf(row("1"), row("3")), busy = true, notice = "new")
+        val merged = now.reloaded(fresh)
+        assertEquals(listOf("1", "2", "3"), merged.entries.map { it.id })
+        assertEquals(Page.Calls, merged.page)
+        assertTrue(merged.busy)
+        assertEquals("new", merged.notice)
+    }
 }

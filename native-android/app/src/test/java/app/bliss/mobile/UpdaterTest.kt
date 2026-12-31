@@ -38,4 +38,15 @@ class UpdaterTest {
         assertNull(releaseFrom(platform(JSONObject(good.toString()).put("size", 0)), "https://x"))
         assertNotNull(releaseFrom(platform(good), "https://x"))
     }
+
+    @Test fun aDownloadIsOnlyAnnouncedWhileBlissIsUsed() {
+        val download = UpdateState.Downloading("1.0.31", 40)
+        assertEquals(download, noticeFor(download, inFront = true))
+        assertNull(noticeFor(download, inFront = false))
+        for (other in listOf(UpdateState.Idle, UpdateState.Checking, UpdateState.Waiting("1.0.31"), UpdateState.Ready("1.0.31"), UpdateState.Failed("1.0.31")))
+            assertNull(noticeFor(other, inFront = true))
+    }
+
+    @Test fun declaresTheBackgroundCheck() =
+        assertTrue(java.io.File("src/main/AndroidManifest.xml").readText().contains(".UpdateCheckJob"))
 }

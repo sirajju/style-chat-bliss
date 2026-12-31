@@ -12,7 +12,8 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.spec.ECGenParameterSpec
 
-internal class MessagingError(val detail: String) : Exception()
+/** [unconfirmed]: the message may have arrived, so it must not be sent again without a look at the chat. */
+internal class MessagingError(val detail: String, val unconfirmed: Boolean = false) : Exception()
 
 // No WebView key export. This install has its own identity per server and account.
 internal class DeviceKeys(context: Context, origin: String, owner: String) {
