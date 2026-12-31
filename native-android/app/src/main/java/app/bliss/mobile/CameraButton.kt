@@ -180,7 +180,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
         onContinue = { val names = asking.toTypedArray(); asking = emptyList(); permission.launch(names) }, onLater = { asking = emptyList() })
 
     val scale by animateFloatAsState(if (shown) 1.12f else if (pressed) .9f else 1f, spring(dampingRatio = .45f, stiffness = 650f), label = "camfab")
-    val fill by animateColorAsState(if (shown) Look.danger else Look.ink, label = "camfill")
+    val fill by animateColorAsState(if (shown) Look.danger else if (night) Look.lime1 else Look.ink, label = "camfill")
     Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
         if (shown) {
             // Everything else steps back while you film.
@@ -225,7 +225,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
                 }
             })) {
             if (shown) Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(6.dp)))
-            else Glyph(R.drawable.ic_camera, null, 24, Color.White)
+            else Glyph(R.drawable.ic_camera, null, 24, if (night) Look.ink else Color.White)
         }
     }
 }
@@ -234,7 +234,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
 @Composable
 internal fun CameraDisc(fill: Color, ring: androidx.compose.ui.graphics.Brush, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
     Box(modifier.requiredSize(66.dp).shadow(16.dp, CircleShape, clip = false, spotColor = Look.ink.copy(alpha = .45f))
-        .background(ring, CircleShape).padding(2.5.dp).background(Color.White, CircleShape).padding(2.5.dp).background(fill, CircleShape),
+        .background(ring, CircleShape).padding(2.5.dp).background(if (night) Night.canvas else Color.White, CircleShape).padding(2.5.dp).background(fill, CircleShape),
         contentAlignment = Alignment.Center, content = content)
 
 /** The live selfie: a circle that grows out of the button and stays behind it, with a lime ring counting the minute. */

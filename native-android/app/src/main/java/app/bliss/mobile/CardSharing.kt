@@ -177,8 +177,8 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
         // WhatsApp's contact card: avatar and name, then full-width actions under a divider.
         Column(Modifier.widthIn(min = 230.dp)) {
             Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val (avatarBg, avatarInk) = Look.avatarTint(card.name)
-                Box(Modifier.size(44.dp).background(if (own && !night) panel(true) else avatarBg, CircleShape), contentAlignment = Alignment.Center) {
+                val (avatarBg, avatarInk) = Look.avatarTint(card.name, night)
+                Box(Modifier.size(44.dp).background(if (own) panel(true) else avatarBg, CircleShape), contentAlignment = Alignment.Center) {
                     Text(card.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" },
                         color = avatarInk, style = MaterialTheme.typography.titleMedium)
                 }

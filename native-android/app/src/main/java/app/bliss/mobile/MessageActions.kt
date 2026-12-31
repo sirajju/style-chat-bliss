@@ -132,7 +132,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
                 }
                 Spacer(Modifier.weight(1f))
                 Surface(Modifier.align(androidx.compose.ui.Alignment.End).padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 300.dp),
-                    shape = RoundedCornerShape(12.dp, 2.dp, 12.dp, 12.dp), color = androidx.compose.ui.graphics.Color(0xff005c4b)) {
+                    shape = RoundedCornerShape(12.dp, 2.dp, 12.dp, 12.dp), color = if (night) androidx.compose.ui.graphics.Color(Look.nightBubble.bg) else androidx.compose.ui.graphics.Color(0xff005c4b)) {
                     Text(original.text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = androidx.compose.ui.graphics.Color.White,
                         style = webType.bodyMedium)
                 }

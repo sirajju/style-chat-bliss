@@ -23,17 +23,23 @@ import app.bliss.prototype.design.BlissTokens
 
 internal val night: Boolean @Composable get() = MaterialTheme.colorScheme.surface.luminance() < .5f
 // Light values repointed to the redesign (Look.kt): teal retired to near-black ink, the accent is lime.
-// Dark values are untouched; the dark interpretation is a later pass.
-internal val sidebar: Color @Composable get() = if (night) Color(BlissTokens.DarkColors.sidebarBackground) else Look.canvas
-internal val webPopover: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.popover else BlissTokens.LightColors.popover)
-internal val webCard: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.card else BlissTokens.LightColors.card)
-internal val teal: Color @Composable get() = if (night) Color(0xff5eead4) else Look.ink
-internal val emerald: Color @Composable get() = if (night) Color(0xff34d399) else Look.lime2
-internal val selectedBg: Color @Composable get() = if (night) Color(0xff203f3d) else Look.limeTint
-internal val selectedInk: Color @Composable get() = if (night) Color(0xffb7eee1) else Look.limeInk
+// Dark values mirror them (Night in Look.kt).
+internal val sidebar: Color @Composable get() = if (night) Night.canvas else Look.canvas
+internal val webPopover: Color @Composable get() = if (night) Night.raised else Color(BlissTokens.LightColors.popover)
+internal val webCard: Color @Composable get() = if (night) Night.surface else Color(BlissTokens.LightColors.card)
+internal val teal: Color @Composable get() = if (night) Night.text else Look.ink
+internal val emerald: Color @Composable get() = Look.lime2
+internal val selectedBg: Color @Composable get() = if (night) Night.limeTint else Look.limeTint
+internal val selectedInk: Color @Composable get() = if (night) Night.onTint else Look.limeInk
+/** Quiet marks: chevrons, empty rings, resting tabs. */
+internal val faint: Color @Composable get() = if (night) Night.faint else Look.faint
+/** Secondary words and icons that are still meant to be read. */
+internal val soft: Color @Composable get() = if (night) Night.soft else Look.inkSoft
+/** Another person's name on a quote. */
+internal val quoteOther: Color @Composable get() = if (night) Color(0xffa9c8f0) else Color(0xff4b6f9c)
 internal val subtle: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 internal val edge: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
-internal val actionBrush: Brush @Composable get() = if (night) Brush.horizontalGradient(listOf(Color(0xff10b981), Color(0xff14b8a6))) else Look.limeBrush
+internal val actionBrush: Brush @Composable get() = Look.limeBrush
 
 internal fun webText(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontSize = size.sp, lineHeight = height.sp, fontWeight = weight, letterSpacing = 0.sp)
@@ -55,16 +61,15 @@ internal val webType = Typography(
 @Composable
 internal fun BlissMark(size: Int) {
     val start = teal
-    val dark = night
-    val end = if (night) Color(0xff2dd4bf) else Look.inkSoft
-    val ink = if (night) Color(0xff042f2e) else Color.White
+    val end = soft
+    val ink = MaterialTheme.colorScheme.onPrimary
     val bubble = remember { PathParser().parsePathString("M16 7.5c-5.1 0-9 3.4-9 7.8 0 2.3 1.1 4.3 2.9 5.7l-.8 3.4 3.8-1.9c1 .3 2 .5 3.1.5 5.1 0 9-3.4 9-7.7S21.1 7.5 16 7.5Z").toPath() }
     val spark = remember { PathParser().parsePathString("M16 11.2l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1Z").toPath() }
     Canvas(Modifier.size(size.dp).clip(RoundedCornerShape(28)).background(Brush.linearGradient(listOf(start,end)))) {
         drawContext.canvas.save()
         drawContext.canvas.scale(this.size.width / 32f, this.size.height / 32f)
         drawPath(bubble, ink)
-        drawPath(spark, if (dark) start else Look.lime2)
+        drawPath(spark, Look.lime2)
         drawContext.canvas.restore()
     }
 }

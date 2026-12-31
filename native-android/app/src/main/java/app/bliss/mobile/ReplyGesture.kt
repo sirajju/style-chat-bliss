@@ -49,7 +49,7 @@ internal fun ReplyGesture(enabled: Boolean, reply: () -> Unit, content: @Composa
         if (pull > .05f) Box(Modifier.align(Alignment.CenterStart).padding(start = 12.dp).graphicsLayer {
             alpha = pull; val size = (.5f + pull / 2) * bump; scaleX = size; scaleY = size
         }.size(36.dp).background(fill, CircleShape).border(1.dp, edge, CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_reply, "Reply", 18, Look.ink)
+            Glyph(R.drawable.ic_reply, "Reply", 18, if (armed) Look.ink else MaterialTheme.colorScheme.onSurface)
         }
         Box(Modifier.offset { IntOffset((if (distance > 0f) distance else animated).roundToInt(), 0) }) { content() }
     }

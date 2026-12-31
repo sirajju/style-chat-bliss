@@ -1287,7 +1287,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         if (quoted != null) Row(Modifier.padding(bottom = 4.dp).widthIn(min = 160.dp).height(IntrinsicSize.Min)
                             .clip(RoundedCornerShape(8.dp)).background(panel(outgoing))
                             .clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)) {
-                            val accent = if (outgoing && night) (if (quotedOwn) Look.lime1 else Color(0xffb9d7ff)) else if (quotedOwn) Look.limeText else Color(0xff4b6f9c)
+                            val accent = if (quotedOwn) accentInk else quoteOther
                             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                                 if (quotedAuthor != null) Text(quotedAuthor, style = webType.labelMedium, fontWeight = FontWeight.SemiBold,
@@ -1321,7 +1321,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         // Like WhatsApp, a voice note's time and ticks share its bottom line with the duration.
                         val voiceTime = voice && entry.text.isBlank()
                         if (voice) entry.media?.let { file ->
-                            VoiceNote(file, playback, !busy, if (!outgoing) Look.lime2 else if (night) Look.lime1 else Look.limeText,
+                            VoiceNote(file, playback, !busy, if (!outgoing) Look.lime2 else accentInk,
                                 if (outgoing) Color(palette.muted) else subtle, { if (selecting) toggle() else preview() },
                                 if (voiceTime) { {
                                     TimedMessage(androidx.compose.ui.text.AnnotatedString(""), if (entry.edited) "Edited  $time" else time,
@@ -1677,7 +1677,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                 when {
                     draft.card != null -> Box {
                         Box(Modifier.padding(8.dp)) { CardBubble(draft.card, false, {}, "", androidx.compose.ui.text.SpanStyle(), true) }
-                        Box(Modifier.align(Alignment.Center)) { Ring(if (night) Color.White else Look.limeText) }
+                        Box(Modifier.align(Alignment.Center)) { Ring(accentInk) }
                     }
                     file != null && file.visual && !file.once -> Box(Modifier.width(220.dp).aspectRatio(
                         // The same frame as the sent bubble, so nothing resizes when it goes out.
@@ -1689,13 +1689,13 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                     }
                     file != null && file.recording -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(if (night) Look.lime2 else Look.limeText, 40)
+                        Ring(accentInk, 40)
                         Glyph(R.drawable.ic_mic, "Voice message", 18, Color(palette.muted))
                         Text(voiceClock((file.duration ?: 0).toLong()), style = webType.bodyMedium)
                     }
                     file != null -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(if (night) Look.lime2 else Look.limeText, 40)
+                        Ring(accentInk, 40)
                         Text(if (file.once) "View once" else file.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }

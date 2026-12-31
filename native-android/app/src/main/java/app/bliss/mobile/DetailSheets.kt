@@ -287,7 +287,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                     person.groups.forEach { group ->
                         val other = s.chats.find { it.group && it.id == group.id }
                         PersonRow(model, group.name, other?.avatar.orEmpty(), enabled = other != null && !s.busy,
-                            trailing = { Glyph(R.drawable.ic_chevronright, size = 18, color = Look.faint) }) {
+                            trailing = { Glyph(R.drawable.ic_chevronright, size = 18, color = faint) }) {
                             close()
                             if (other != null && other.id != chat.id) model.open(other)
                         }
@@ -535,7 +535,7 @@ internal fun FullScreenWindow(darkIcons: Boolean = !night) {
 @Composable
 internal fun QuotePreview(text: String, modifier: Modifier, author: String? = null) {
     Row(modifier.clip(RoundedCornerShape(if (author == null) 12.dp else 4.dp))
-        .background(if (night) Color(0x66022c22) else Look.limeTint.copy(alpha = .55f)).height(IntrinsicSize.Min)) {
+        .background(selectedBg.copy(alpha = .55f)).height(IntrinsicSize.Min)) {
         Spacer(Modifier.width(4.dp).fillMaxHeight().background(emerald))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = if (author == null) 12.dp else 8.dp)) {
             if (author != null) Text(author, color = emerald, style = webType.labelMedium.webLine(), maxLines = 1,

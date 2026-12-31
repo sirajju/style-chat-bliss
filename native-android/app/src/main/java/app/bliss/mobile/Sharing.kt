@@ -133,9 +133,9 @@ internal fun AttachPicker(camera: () -> Unit, viewOnce: (() -> Unit)?, card: (St
                                 val (info, act) = choice
                                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { close(); act() }.padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Box(Modifier.size(56.dp).background(if (night) info.third else if (info.first == "Camera") Look.lime1 else MaterialTheme.colorScheme.surfaceVariant,
+                                    Box(Modifier.size(56.dp).background(if (info.first == "Camera") Look.lime1 else MaterialTheme.colorScheme.surfaceVariant,
                                         RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                                        Glyph(info.second, size = 24, color = if (night) Color.White else Look.ink)
+                                        Glyph(info.second, size = 24, color = if (info.first == "Camera") Look.ink else MaterialTheme.colorScheme.onSurface)
                                     }
                                     Text(info.first, style = webType.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

@@ -33,11 +33,14 @@ private val registry = object : androidx.activity.result.ActivityResultRegistryO
     }
 }
 
-internal fun Paparazzi.screen(dark: Boolean = false, content: @Composable () -> Unit) = snapshot {
+/** Set by [DarkSnapshots], which draws every page again after dark. */
+internal var snapDark = false
+
+internal fun Paparazzi.screen(dark: Boolean = snapDark, content: @Composable () -> Unit) = snapshot {
     stillMotion = true
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {
-        BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize()) { androidx.compose.foundation.layout.Column { content() } } }
+        BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize(), color = blissColors(dark).run { if (dark) background else surface }) { androidx.compose.foundation.layout.Column { content() } } }
     }
 }
 
