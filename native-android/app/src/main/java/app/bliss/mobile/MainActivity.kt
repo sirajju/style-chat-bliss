@@ -151,11 +151,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
-            // Redesign: light for everyone for now; the dark interpretation lands in a later pass.
-            // (Was: theme == ThemeMode.Dark || (theme == ThemeMode.System && isSystemInDarkTheme()).)
-            @Suppress("UNUSED_VARIABLE")
-            val ignoredThemeSetting = theme
-            val dark = false
+            val dark = theme == ThemeMode.Dark || (theme == ThemeMode.System && isSystemInDarkTheme())
             SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
@@ -430,7 +426,7 @@ internal fun Access(s: Screen, model: BlissModel) {
 private fun AuthField(label: String, value: String, hint: String, enabled: Boolean,
                       type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = webType.labelLarge, color = if (night) Color(0xffd1d5db) else Look.inkSoft)
+        Text(label, style = webType.labelLarge, color = soft)
         WebInput(value, hint, Modifier.fillMaxWidth(), enabled, type, 52, font = 16, change = change)
     }
 }
@@ -492,7 +488,7 @@ internal fun NoticeSnackbar(screen: Screen, model: BlissModel, modifier: Modifie
         var last by remember { mutableStateOf("") }
         shown?.let { last = it }
         Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(8.dp))
-            .background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xffe9edef) else Color(0xff323739), RoundedCornerShape(8.dp))
+            .background(if (MaterialTheme.colorScheme.background.luminance() < .5f) Night.text else Color(0xff323739), RoundedCornerShape(8.dp))
             .clickable { shown = null }.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(last, Modifier.weight(1f).padding(vertical = 14.dp), style = webType.bodyMedium,
                 color = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff111b21) else Color.White)

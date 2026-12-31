@@ -41,6 +41,12 @@ internal object Look {
         border = 0xFFD3E198L, wave = 0xFFCFE14FL, receipt = 0xFF5B6445L, read = 0xFF1769B5L,
     )
 
+    /** The dark theme's own bubble: deep olive, soft light text, a lime wave. */
+    val nightBubble = app.bliss.prototype.design.BlissTokens.BubblePalette(
+        bg = 0xFF39431FL, fg = 0xFFF3F6E8L, muted = 0xFFB9C2A0L,
+        border = 0xFF465226L, wave = 0xFFCFE14FL, receipt = 0xFFB9C2A0L, read = 0xFF7CC4F5L,
+    )
+
     /** Muted, on-theme avatar tints keyed by a name's hash, so a list has quiet variety. */
     private val avatarTints = listOf(
         Color(0xFFE6EDBE) to Color(0xFF5C6A1F), // lime-tint
@@ -52,11 +58,51 @@ internal object Look {
     )
 
     /** (background, foreground) for a name's initials avatar — stable per name. */
-    fun avatarTint(name: String): Pair<Color, Color> {
+    fun avatarTint(name: String, dark: Boolean = false): Pair<Color, Color> {
         val h = name.fold(0) { a, c -> a * 31 + c.code } and 0x7fffffff
-        return avatarTints[h % avatarTints.size]
+        val (fill, ink) = avatarTints[h % avatarTints.size]
+        // After dark the pair swaps places: the deep tone behind, the pale one in front.
+        return if (dark) androidx.compose.ui.graphics.lerp(ink, Night.canvas, .45f) to fill else fill to ink
     }
 }
+
+/** The same look after dark: neutral near-black layers, off-white where light uses ink, the same lime accent. */
+internal object Night {
+    val canvas = Color(0xFF0F1211)     // app background
+    val surface = Color(0xFF191D1B)    // cards, bars, incoming bubbles
+    val raised = Color(0xFF232826)     // fields, menus, plain buttons
+    val high = Color(0xFF2D3330)
+    val hair = Color(0xFF2B312E)
+    val text = Color(0xFFEFF3EE)
+    val soft = Color(0xFFC9D0CA)
+    val muted = Color(0xFF97A09A)
+    val faint = Color(0xFF69726C)
+    val lime = Color(0xFFCFE14F)
+    val limeTint = Color(0xFF2B3316)
+    val onTint = Color(0xFFDDEB8A)
+    val danger = Color(0xFFFF8A8F)
+}
+
+internal fun redesignDark(): ColorScheme = androidx.compose.material3.darkColorScheme(
+    primary = Night.text, onPrimary = Look.ink,
+    primaryContainer = Night.high, onPrimaryContainer = Night.text,
+    secondary = Look.lime2, onSecondary = Look.limeInk,
+    secondaryContainer = Night.limeTint, onSecondaryContainer = Night.onTint,
+    tertiary = Look.lime2, onTertiary = Look.limeInk,
+    tertiaryContainer = Night.limeTint, onTertiaryContainer = Night.onTint,
+    background = Night.canvas, onBackground = Night.text,
+    surface = Night.surface, onSurface = Night.text,
+    surfaceVariant = Night.raised, onSurfaceVariant = Night.muted,
+    surfaceTint = Night.text,
+    surfaceContainerLowest = Night.canvas, surfaceContainerLow = Night.surface,
+    surfaceContainer = Night.surface, surfaceContainerHigh = Night.raised,
+    surfaceContainerHighest = Night.high,
+    outline = Night.faint, outlineVariant = Night.hair,
+    error = Night.danger, onError = Color(0xFF3B0A0D),
+    errorContainer = Color(0xFF4A2023), onErrorContainer = Color(0xFFFFD9DA),
+    inverseSurface = Night.text, inverseOnSurface = Look.ink,
+    scrim = Color(0x99000000),
+)
 
 /** The app's light colour scheme for the redesign. Maps the [Look] palette onto Material 3. */
 internal fun redesignLight(): ColorScheme = lightColorScheme(

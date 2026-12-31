@@ -81,8 +81,7 @@ internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pe
     // Photoless avatars show initials on a muted, per-name tint instead of one shared glyph.
     val (fill, ink) = when {
         own -> selectedBg to selectedInk
-        night -> Color(0xff042f2e) to Color(0xff99f6e4) // dark gets its own pass later
-        else -> Look.avatarTint(name)
+        else -> Look.avatarTint(name, night)
     }
     var image by remember(path, pending) { mutableStateOf(if (pending == null) model.cachedAvatar(path) else null) }
     LaunchedEffect(path, pending) {
@@ -154,8 +153,8 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
                     Avatar(model, p.name, p.avatar, 150, p.photo)
                 }
                 Box(Modifier.align(Alignment.BottomEnd).size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(Look.ink).clickable(enabled = !s.busy, onClickLabel = "Change photo") { photoSheet = true },
-                    contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_camera, size = 20, color = Color.White) }
+                    .background(teal).clickable(enabled = !s.busy, onClickLabel = "Change photo") { photoSheet = true },
+                    contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_camera, size = 20, color = MaterialTheme.colorScheme.onPrimary) }
             }
         }
         SettingsCard {
@@ -218,7 +217,7 @@ private fun ProfileRow(icon: Int, label: String, value: String, hint: String?, e
             Text(value, style = webType.bodyLarge.webLine())
             if (hint != null) Text(hint, Modifier.padding(top = 2.dp), style = webType.bodySmall, color = subtle)
         }
-        if (enabled != null) Glyph(R.drawable.ic_pencil, size = 16, color = Look.faint)
+        if (enabled != null) Glyph(R.drawable.ic_pencil, size = 16, color = faint)
     }
 }
 

@@ -248,7 +248,7 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
     Column(Modifier.widthIn(min = 230.dp, max = 300.dp)) {
         Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(accentInk, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                Glyph(R.drawable.ic_calendar, size = 20, color = Color.White)
+                Glyph(R.drawable.ic_calendar, size = 20, color = onAccent)
             }
             Column(Modifier.padding(start = 12.dp)) {
                 Text(card.name, style = chatStyle(webType.titleMedium), maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -275,8 +275,8 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
                         .clickable(enabled = enabled && sending == null && !mine) { sending = option; answer(option) }
                         .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (sending == option) ButtonSpinner(if (mine) Color.White else LocalContentColor.current)
-                            Text(rsvpLabel(option), style = webType.labelMedium, color = if (mine) Color.White else LocalContentColor.current)
+                            if (sending == option) ButtonSpinner(if (mine) onAccent else LocalContentColor.current)
+                            Text(rsvpLabel(option), style = webType.labelMedium, color = if (mine) onAccent else LocalContentColor.current)
                         }
                     }
                 }
@@ -315,7 +315,7 @@ internal fun RsvpLine(name: String, card: MessageCard.Rsvp, event: String?, time
 @Composable
 internal fun StatusQuote(card: MessageCard.Status, mine: Boolean, outgoing: Boolean, enabled: Boolean, open: () -> Unit) {
     val thumb = remember(card.thumb) { runCatching { card.thumbBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull() }
-    val accent = if (night) (if (mine) Color(0xff34d399) else Color(0xff60a5fa)) else if (mine) Look.limeText else Color(0xff4b6f9c)
+    val accent = if (mine) accentInk else quoteOther
     Column {
         Row(Modifier.padding(bottom = 4.dp).widthIn(min = 180.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp))
             .background(if (night) Color.Black.copy(alpha = if (outgoing) .16f else .22f) else panel(outgoing))

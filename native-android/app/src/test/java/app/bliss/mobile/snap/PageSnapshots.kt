@@ -2,6 +2,7 @@ package app.bliss.mobile.snap
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,8 @@ import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
 import org.junit.Test
 
-class PageSnapshots {
+open class PageSnapshots {
+    init { snapDark = this is DarkSnapshots }
     @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, showSystemUi = false)
 
     @Test fun profile() {
@@ -113,6 +115,40 @@ class PageSnapshots {
             Entry("5", "Sounds good", true, now - 500, false, status = "delivered", reply = "2"))
     }
 
+    @Test fun callLog() {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, calls = listOf(
+            RecentCall("1", chats[0].id, "Ansiya", false, now - 1800, "ended", true),
+            RecentCall("2", chats[0].id, "Ansiya", true, now - 9000, "missed", false),
+            RecentCall("3", chats[4].id, "Rahul", false, now - 90000, "ended", false)))
+        val model = paparazzi.model(s)
+        paparazzi.screen { CallsScreen(s, model, inline = true) }
+    }
+
+    /** The shared controls, side by side: buttons, switches, pills, fields, choices. */
+    @Test fun controls() = paparazzi.screen {
+        androidx.compose.foundation.layout.Column(Modifier.background(sidebar).fillMaxSize().padding(16.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+            androidx.compose.material3.Button({}) { androidx.compose.material3.Text("Primary button") }
+            androidx.compose.material3.OutlinedButton({}) { androidx.compose.material3.Text("Outlined button") }
+            androidx.compose.material3.TextButton({}) { androidx.compose.material3.Text("Text button") }
+            androidx.compose.material3.Button({}, enabled = false) { androidx.compose.material3.Text("Disabled") }
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Pill("All", true) {}; Pill("Unread 3", false) {}; PickMark(true); PickMark(false)
+                androidx.compose.material3.Switch(true, {}, colors = switchColors()); androidx.compose.material3.Switch(false, {}, colors = switchColors())
+            }
+            WebInput("", "Email address") {}
+            WebInput("Typed text", "Email address") {}
+            QuotePreview("The quoted message", Modifier, "Ansiya")
+            Choice("Dark", true) {}
+            Choice("Light", false, detail = "Always light") {}
+            BlissMark(56)
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                CallButton(R.drawable.ic_mic, "Mute") {}; CallButton(R.drawable.ic_micoff, "Unmute", CallTone.On) {}
+                CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}; CallButton(R.drawable.ic_phone, "Answer", CallTone.Answer) {}
+            }
+        }
+    }
+
     @Test fun notice() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, notice = "Message forwarded to 2 chats.")
         val model = paparazzi.model(s)
@@ -205,11 +241,11 @@ class PageSnapshots {
             once = MediaInfo.seal("p.jpg", "image/jpeg", ByteArray(20), once = true).first), model) {} } }
     }
     @Test fun cameraButton() {
-        paparazzi.screen { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(Look.canvas)) {
+        paparazzi.screen { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(sidebar)) {
             listOf(Look.limeBrush).forEach { ring ->
                 androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(60.dp))
                 HomeTabs(0f, true, 2, camera = { place -> androidx.compose.foundation.layout.Box(place.size(58.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    CameraDisc(Look.ink, ring) { Glyph(app.bliss.mobile.R.drawable.ic_camera, null, 24, androidx.compose.ui.graphics.Color.White) } } }) {}
+                    CameraDisc(if (night) Look.lime1 else Look.ink, ring) { Glyph(app.bliss.mobile.R.drawable.ic_camera, null, 24, if (night) Look.ink else androidx.compose.ui.graphics.Color.White) } } }) {}
             }
         } }
     }

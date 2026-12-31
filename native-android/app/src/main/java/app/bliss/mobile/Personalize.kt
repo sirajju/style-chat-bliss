@@ -142,9 +142,8 @@ internal val maxDesign = papers.size * tones.size - 1
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    // Redesign: light uses one pale-lime outgoing bubble (tone personalization returns in a later pass).
-    if (!dark) return Look.redesignBubble
-    return with(BlissTokens.DarkBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
+    // Redesign: one outgoing bubble per theme, pale lime or deep olive (tone personalization returns in a later pass).
+    return if (dark) Look.nightBubble else Look.redesignBubble
 }
 
 @Composable
@@ -170,7 +169,7 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
         // Same tile and colours as the web: neutral ink on warm beige (light) or deep blue-grey (dark).
         val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xffffffff else 0xff54402c))
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
-            drawRect(Color(if (dark) 0xff0b141a else 0xffefeae2))
+            drawRect(Color(if (dark) 0xff0f1211 else 0xffefeae2))
             val step = 360.dp.toPx()
             for (x in 0..(size.width / step).toInt()) for (y in 0..(size.height / step).toInt()) {
                 translate(x * step, y * step) {
