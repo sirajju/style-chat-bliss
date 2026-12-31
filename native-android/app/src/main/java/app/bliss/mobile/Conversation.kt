@@ -462,7 +462,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     HorizontalDivider()
                     MenuHeading("Chat preferences")
                     MenuAction(R.drawable.ic_lock, "Encryption", if (chat.encrypted) "On" else "Pending") { menu = false; review = true }
-                    MenuAction(R.drawable.ic_image, "Wallpaper") { menu = false; customizing = true }
+                    MenuAction(R.drawable.ic_palette, "Chat theme") { menu = false; customizing = true }
                     if (!chat.group || admin) MenuAction(R.drawable.ic_timer, "Disappearing messages", timers[chat.timer]) {
                         menu = false
                         planner = "timer"
@@ -579,7 +579,7 @@ internal fun History(s: Screen, model: BlissModel) {
         if (!search.isNullOrBlank()) Text(results.size.toString(), style = webType.labelMedium, color = subtle)
         Tool(R.drawable.ic_x, "Close search") { search = null }
     }
-    if (customizing) StyleDialog(design, dim, { customizing = false }) { next, darkness ->
+    if (customizing) ChatThemePage(chat.name, design, dim, { customizing = false }) { next, darkness ->
         design = next
         dim = darkness
         appearance.edit().putInt(appearanceKey, next).putInt("dim.$appearanceKey", darkness).apply()
