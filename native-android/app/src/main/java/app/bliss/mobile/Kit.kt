@@ -28,12 +28,14 @@ import androidx.compose.ui.unit.*
  */
 
 /** Accent-coloured words. The lime itself is too light to read as text on white. */
-internal val accentInk: Color @Composable get() = if (night) Color(0xff34d399) else Look.limeText
+internal val accentInk: Color @Composable get() = if (night) Night.lime else Look.limeText
+/** What sits on a fill of [accentInk]. */
+internal val onAccent: Color @Composable get() = if (night) Look.limeInk else Color.White
 
 /** The panel inside a message bubble (quote, file, place, link): soft white on your own lime bubble, faint grey on a white one. */
 @Composable
 internal fun panel(own: Boolean): Color = when {
-    night -> if (own) Color.White.copy(alpha = .1f) else Look.ink.copy(alpha = .06f)
+    night -> Color.White.copy(alpha = if (own) .1f else .06f)
     own -> Color.White.copy(alpha = .55f)
     else -> Look.ink.copy(alpha = .06f)
 }
@@ -74,7 +76,7 @@ internal fun Modifier.rowLine(start: Dp = 14.dp): Modifier {
 internal fun IconTile(icon: Int, danger: Boolean = false, tint: Color? = null) =
     Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (danger) MaterialTheme.colorScheme.error.copy(alpha = .1f)
         else MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-        Glyph(icon, size = 20, color = tint ?: if (danger) MaterialTheme.colorScheme.error else if (night) subtle else Look.inkSoft)
+        Glyph(icon, size = 20, color = tint ?: if (danger) MaterialTheme.colorScheme.error else soft)
     }
 
 /** One row in a card. [trailing] replaces the chevron; the whole row stays the touch target. */
@@ -86,7 +88,7 @@ internal fun SettingLink(icon: Int?, label: String, detail: String, enabled: Boo
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (icon != null) IconTile(icon, danger)
         RowText(label, detail, Modifier.weight(1f), if (danger) MaterialTheme.colorScheme.error else null)
-        if (trailing != null) trailing() else if (!danger) Glyph(R.drawable.ic_chevronright, size = 18, color = Look.faint)
+        if (trailing != null) trailing() else if (!danger) Glyph(R.drawable.ic_chevronright, size = 18, color = faint)
     }
 }
 
@@ -109,18 +111,19 @@ internal fun SettingSwitch(label: String, detail: String, checked: Boolean, enab
 }
 
 @Composable
-internal fun switchColors() = if (night) SwitchDefaults.colors() else SwitchDefaults.colors(
+internal fun switchColors() = SwitchDefaults.colors(
     checkedTrackColor = Look.lime2, checkedThumbColor = Color.White, checkedBorderColor = Look.lime2,
-    uncheckedTrackColor = Color(0xffe3e7e1), uncheckedThumbColor = Color.White, uncheckedBorderColor = Color(0xffe3e7e1),
+    uncheckedTrackColor = if (night) Night.high else Color(0xffe3e7e1), uncheckedThumbColor = if (night) Night.muted else Color.White,
+    uncheckedBorderColor = if (night) Night.high else Color(0xffe3e7e1),
     disabledCheckedTrackColor = Look.lime2.copy(alpha = .4f), disabledCheckedThumbColor = Color.White,
-    disabledUncheckedTrackColor = Color(0xffeceeea), disabledUncheckedThumbColor = Color.White, disabledUncheckedBorderColor = Color.Transparent)
+    disabledUncheckedTrackColor = if (night) Night.raised else Color(0xffeceeea), disabledUncheckedThumbColor = if (night) Night.faint else Color.White, disabledUncheckedBorderColor = Color.Transparent)
 
 /** The round mark for "picked": a dark disc with a lime tick, or an empty ring. */
 @Composable
 internal fun PickMark(on: Boolean, size: Int = 22) {
-    val fill by animateColorAsState(if (on) (if (night) emerald else Look.ink) else Color.Transparent, tween(140), label = "pick")
-    Box(Modifier.size(size.dp).clip(CircleShape).background(fill).border(if (on) 0.dp else 1.5.dp, if (on) Color.Transparent else Look.faint, CircleShape),
-        contentAlignment = Alignment.Center) { if (on) Box(Modifier.popIn()) { Glyph(R.drawable.ic_check, size = size * 6 / 10, color = Look.lime1) } }
+    val fill by animateColorAsState(if (on) teal else Color.Transparent, tween(140), label = "pick")
+    Box(Modifier.size(size.dp).clip(CircleShape).background(fill).border(if (on) 0.dp else 1.5.dp, if (on) Color.Transparent else faint, CircleShape),
+        contentAlignment = Alignment.Center) { if (on) Box(Modifier.popIn()) { Glyph(R.drawable.ic_check, size = size * 6 / 10, color = if (night) Look.ink else Look.lime1) } }
 }
 
 /** One of several choices: a label and the round mark. Used in cards and in dialogs ([side] is the inner padding). */
@@ -141,10 +144,10 @@ internal fun Choice(label: String, selected: Boolean, enabled: Boolean = true, d
 /** Filter pills: the picked one is near-black, as in the chat list. */
 @Composable
 internal fun Pill(label: String, on: Boolean, enabled: Boolean = true, click: () -> Unit) {
-    val fill by animateColorAsState(if (on) (if (night) selectedBg else Look.ink) else MaterialTheme.colorScheme.surface, tween(160), label = "pill")
+    val fill by animateColorAsState(if (on) teal else MaterialTheme.colorScheme.surface, tween(160), label = "pill")
     Text(label, Modifier.clip(CircleShape).background(fill).border(1.dp, if (on) Color.Transparent else edge, CircleShape)
         .selectable(on, enabled = enabled, role = Role.Tab, onClick = click).padding(horizontal = 14.dp, vertical = 8.dp),
-        style = webType.labelLarge.webLine(), color = if (on) (if (night) selectedInk else Color.White) else subtle)
+        style = webType.labelLarge.webLine(), color = if (on) MaterialTheme.colorScheme.onPrimary else subtle)
 }
 
 /** What a list shows when it has nothing: a soft disc, a short title and what to do next. */
@@ -175,6 +178,9 @@ internal fun PersonRow(model: BlissModel, name: String, avatar: String, detail: 
     }
 }
 
+/** The theme for the system's own date and time pickers. */
+internal val pickerTheme: Int @Composable get() = if (night) R.style.BlissPickerDark else R.style.BlissPickerLight
+
 /**
  * Bliss's dialog. It has Material's name on purpose: a declaration in this package wins over the star import, so every
  * dialog in the app gets the same white, softly rounded card without repeating its colours at each call.
@@ -184,7 +190,14 @@ internal fun AlertDialog(onDismissRequest: () -> Unit, confirmButton: @Composabl
                          dismissButton: @Composable (() -> Unit)? = null, icon: @Composable (() -> Unit)? = null,
                          title: @Composable (() -> Unit)? = null, text: @Composable (() -> Unit)? = null,
                          containerColor: Color = MaterialTheme.colorScheme.surface) =
-    androidx.compose.material3.AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon,
+    if (LocalPagesInline.current) Surface(Modifier.padding(24.dp), RoundedCornerShape(26.dp), containerColor, MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            icon?.invoke()
+            title?.let { ProvideTextStyle(webType.titleLarge, it) }
+            text?.let { CompositionLocalProvider(LocalContentColor provides if (night) MaterialTheme.colorScheme.onSurfaceVariant else Look.inkSoft, content = it) }
+            Column(Modifier.align(Alignment.End), horizontalAlignment = Alignment.End) { dismissButton?.invoke(); confirmButton() }
+        }
+    } else androidx.compose.material3.AlertDialog(onDismissRequest, confirmButton, modifier, dismissButton, icon,
         title?.let { { ProvideTextStyle(webType.titleLarge, it) } }, text, RoundedCornerShape(26.dp), containerColor,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = if (night) MaterialTheme.colorScheme.onSurfaceVariant else Look.inkSoft, tonalElevation = 0.dp)
+        textContentColor = soft, tonalElevation = 0.dp)

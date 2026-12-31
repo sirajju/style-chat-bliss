@@ -429,66 +429,73 @@ internal fun History(s: Screen, model: BlissModel) {
         Spacer(Modifier.width(4.dp))
         Box {
             Tool(R.drawable.ic_ellipsisvertical, "Chat options", !s.busy, 16, color = colors.onSurface) { menu = true }
-            if (menu) ActionMenu({ menu = false }, chatMenuWidth(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp), 12) {
-                var more by remember { mutableStateOf(false) }
-                MenuHeading("Conversation")
-                MenuAction(R.drawable.ic_arrowleftright, "Switch conversation") { menu = false; switching = true }
-                MenuAction(R.drawable.ic_squarecheck, "Select messages", enabled = entries.any { !it.deleted && !it.system }) {
-                    menu = false
-                    picking = true
-                    focus.clearFocus()
-                }
-                if (!chat.self && !chat.group) {
-                    if (canSchedule) MenuAction(R.drawable.ic_calendarclock, "Scheduled messages") {
+            // "More tools" replaces the menu instead of growing it; Back (the row, the phone's Back or a tap outside) returns.
+            var more by remember(menu) { mutableStateOf(false) }
+            val menuScroll = remember(menu, more) { androidx.compose.foundation.ScrollState(0) }
+            if (menu) ActionMenu({ if (more) more = false else menu = false },
+                chatMenuWidth(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp), 12, scroll = menuScroll) {
+                if (!more) {
+                    MenuHeading("Conversation")
+                    MenuAction(R.drawable.ic_arrowleftright, "Switch conversation") { menu = false; switching = true }
+                    MenuAction(R.drawable.ic_squarecheck, "Select messages", enabled = entries.any { !it.deleted && !it.system }) {
                         menu = false
-                        if (canSchedule) model.scheduled() else planner = "disabled"
+                        picking = true
+                        focus.clearFocus()
                     }
-                    if (draft.file == null && draft.card == null && draft.text.isNotBlank() && ready) {
-                        if (draft.reply == null) MenuAction(R.drawable.ic_clock, "Schedule this message") {
+                    if (!chat.self && !chat.group) {
+                        if (canSchedule) MenuAction(R.drawable.ic_calendarclock, "Scheduled messages") {
                             menu = false
-                            planner = if (canSchedule) "schedule" else "disabled"
+                            if (canSchedule) model.scheduled() else planner = "disabled"
                         }
-                        if (chat.encrypted) MenuAction(R.drawable.ic_send, "Queue for delivery") {
-                            menu = false
-                            planner = if (canQueue) "queue" else "noQueue"
+                        if (draft.file == null && draft.card == null && draft.text.isNotBlank() && ready) {
+                            if (draft.reply == null) MenuAction(R.drawable.ic_clock, "Schedule this message") {
+                                menu = false
+                                planner = if (canSchedule) "schedule" else "disabled"
+                            }
+                            if (chat.encrypted) MenuAction(R.drawable.ic_send, "Queue for delivery") {
+                                menu = false
+                                planner = if (canQueue) "queue" else "noQueue"
+                            }
                         }
                     }
-                }
-                MenuAction(R.drawable.ic_filearchive, "Export chat") { menu = false; model.backup(chat) }
-                HorizontalDivider()
-                MenuHeading("Chat preferences")
-                MenuAction(R.drawable.ic_lock, "Encryption", if (chat.encrypted) "On" else "Pending") { menu = false; review = true }
-                MenuAction(R.drawable.ic_image, "Wallpaper") { menu = false; customizing = true }
-                if (!chat.group || admin) MenuAction(R.drawable.ic_timer, "Disappearing messages", timers[chat.timer]) {
-                    menu = false
-                    planner = "timer"
-                }
-                if (!chat.self) {
-                    val muted = chat.muted(System.currentTimeMillis() / 1000)
-                    MenuAction(if (muted) R.drawable.ic_bell else R.drawable.ic_belloff,
-                        if (muted) "Unmute notifications" else "Mute notifications") {
+                    MenuAction(R.drawable.ic_filearchive, "Export chat") { menu = false; model.backup(chat) }
+                    HorizontalDivider()
+                    MenuHeading("Chat preferences")
+                    MenuAction(R.drawable.ic_lock, "Encryption", if (chat.encrypted) "On" else "Pending") { menu = false; review = true }
+                    MenuAction(R.drawable.ic_palette, "Chat theme") { menu = false; customizing = true }
+                    if (!chat.group || admin) MenuAction(R.drawable.ic_timer, "Disappearing messages", timers[chat.timer]) {
                         menu = false
-                        if (muted) model.chatPreference(chat, "mute", 0L) else planner = "mute"
+                        planner = "timer"
                     }
-                }
-                MenuAction(R.drawable.ic_archive, if (chat.archived) "Unarchive chat" else "Archive chat") {
-                    menu = false
-                    model.chatPreference(chat, "archived", !chat.archived)
-                }
-                HorizontalDivider()
-                MenuHeading("Chat management")
-                MenuAction(R.drawable.ic_trash2, "Clear chat", danger = true, enabled = entries.isNotEmpty()) {
-                    menu = false
-                    through = entries.last().id
-                }
-                if (!chat.self && !chat.group) MenuAction(R.drawable.ic_ban,
-                    (if (chat.blocked) "Unblock " else "Block ") + chat.name, danger = !chat.blocked) {
-                    menu = false
-                    blocking = true
-                }
-                HorizontalDivider()
-                MenuAction(R.drawable.ic_ellipsisvertical, "More tools") { more = !more }
-                if (more) {
+                    if (!chat.self) {
+                        val muted = chat.muted(System.currentTimeMillis() / 1000)
+                        MenuAction(if (muted) R.drawable.ic_bell else R.drawable.ic_belloff,
+                            if (muted) "Unmute notifications" else "Mute notifications") {
+                            menu = false
+                            if (muted) model.chatPreference(chat, "mute", 0L) else planner = "mute"
+                        }
+                    }
+                    MenuAction(R.drawable.ic_archive, if (chat.archived) "Unarchive chat" else "Archive chat") {
+                        menu = false
+                        model.chatPreference(chat, "archived", !chat.archived)
+                    }
+                    HorizontalDivider()
+                    MenuHeading("Chat management")
+                    MenuAction(R.drawable.ic_trash2, "Clear chat", danger = true, enabled = entries.isNotEmpty()) {
+                        menu = false
+                        through = entries.last().id
+                    }
+                    if (!chat.self && !chat.group) MenuAction(R.drawable.ic_ban,
+                        (if (chat.blocked) "Unblock " else "Block ") + chat.name, danger = !chat.blocked) {
+                        menu = false
+                        blocking = true
+                    }
+                    HorizontalDivider()
+                    MenuAction(R.drawable.ic_ellipsisvertical, "More tools", next = true) { more = true }
+                } else Column(Modifier.riseIn()) {
+                    MenuAction(R.drawable.ic_arrowleft, "Back") { more = false }
+                    HorizontalDivider()
+                    MenuHeading("More tools")
                     if (!canSchedule && !chat.self && !chat.group) MenuAction(R.drawable.ic_calendarclock, "Scheduled messages") {
                         menu = false
                         planner = "disabled"
@@ -572,7 +579,7 @@ internal fun History(s: Screen, model: BlissModel) {
         if (!search.isNullOrBlank()) Text(results.size.toString(), style = webType.labelMedium, color = subtle)
         Tool(R.drawable.ic_x, "Close search") { search = null }
     }
-    if (customizing) StyleDialog(design, dim, { customizing = false }) { next, darkness ->
+    if (customizing) ChatThemePage(chat.name, design, dim, { customizing = false }) { next, darkness ->
         design = next
         dim = darkness
         appearance.edit().putInt(appearanceKey, next).putInt("dim.$appearanceKey", darkness).apply()
@@ -838,7 +845,8 @@ internal fun History(s: Screen, model: BlissModel) {
                         if (album != null) AlbumBubble(album, model, chat, thumbnails, autoPhotos && !chat.blocked, palette, !s.busy,
                             open = { model.openMedia(chat.id, it.id) }, select = { if (!it.deleted) selected = setOf(it.id) })
                         else if (sending != null && (sending.draft.file != null || sending.draft.card != null))
-                            SendingBubble(sending.draft, palette, model, queuedId = sending.id.takeIf { sending.queued })
+                            SendingBubble(sending.draft, palette, model, queuedId = sending.id.takeIf { sending.queued },
+                                voiceId = sending.id.takeIf { !sending.queued })
                         else ReplyGesture(sending == null && ready && !selecting && !s.busy && !entry.deleted && !entry.system &&
                             entry.readable && draft.file?.once != true && viewer == null, { beginReply(entry) }) {
                             val fx = entry.fx?.effect
@@ -1106,7 +1114,7 @@ internal fun History(s: Screen, model: BlissModel) {
                                         plain -> "Type a message..."
                                         draft.file?.once == true -> "View once"
                                         else -> "Caption"
-                                    }, maxLines = 3, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
+                                    }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = subtle, style = webType.bodyLarge.webLine().copy(letterSpacing = 0.5.sp))
                                     field()
                                 })
                             if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp),
@@ -1135,13 +1143,8 @@ internal fun History(s: Screen, model: BlissModel) {
                         }
                         val sendHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                         if (draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null) {
-                            // Mid-upload with an empty composer: show progress in the send slot. As soon as the
-                            // user types or stages another item, the Send button below takes over, so a text can
-                            // be sent while a file is still uploading.
-                            if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(44.dp).background(Look.lime2, CircleShape),
-                                contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                            } else Box(Modifier.popIn()) { microphone() }
+                            // The bubble shows an upload's progress; the mic stays, so a voice note can go out meanwhile.
+                            Box(Modifier.popIn()) { microphone() }
                         }
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || ((s.busy || s.opening) && sec == null)) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
@@ -1287,7 +1290,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         if (quoted != null) Row(Modifier.padding(bottom = 4.dp).widthIn(min = 160.dp).height(IntrinsicSize.Min)
                             .clip(RoundedCornerShape(8.dp)).background(panel(outgoing))
                             .clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)) {
-                            val accent = if (outgoing && night) (if (quotedOwn) Look.lime1 else Color(0xffb9d7ff)) else if (quotedOwn) Look.limeText else Color(0xff4b6f9c)
+                            val accent = if (quotedOwn) accentInk else quoteOther
                             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                                 if (quotedAuthor != null) Text(quotedAuthor, style = webType.labelMedium, fontWeight = FontWeight.SemiBold,
@@ -1321,7 +1324,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         // Like WhatsApp, a voice note's time and ticks share its bottom line with the duration.
                         val voiceTime = voice && entry.text.isBlank()
                         if (voice) entry.media?.let { file ->
-                            VoiceNote(file, playback, !busy, if (!outgoing) Look.lime2 else if (night) Look.lime1 else Look.limeText,
+                            VoiceNote(file, playback, !busy, if (!outgoing) Look.lime2 else accentInk,
                                 if (outgoing) Color(palette.muted) else subtle, { if (selecting) toggle() else preview() },
                                 if (voiceTime) { {
                                     TimedMessage(androidx.compose.ui.text.AnnotatedString(""), if (entry.edited) "Edited  $time" else time,
@@ -1434,13 +1437,13 @@ private fun BubbleActions(entry: Entry, model: BlissModel, busy: Boolean, react:
 internal fun chatMenuWidth(screenWidth: Int) = (screenWidth - 152).coerceIn(168, 320)
 
 @Composable
-private fun MenuHeading(label: String) {
+internal fun MenuHeading(label: String) {
     Text(label, Modifier.padding(15.dp, 6.dp), style = webText(12,16,FontWeight.Bold).webLine(), color = subtle)
 }
 
 @Composable
-private fun MenuAction(icon: Int, label: String, detail: String? = null, danger: Boolean = false,
-                       enabled: Boolean = true, click: () -> Unit) {
+internal fun MenuAction(icon: Int, label: String, detail: String? = null, danger: Boolean = false,
+                       enabled: Boolean = true, next: Boolean = false, click: () -> Unit) {
     val ink = if (!enabled) subtle else if (danger) MaterialTheme.colorScheme.error else LocalContentColor.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp).heightIn(min = 40.dp)
         .clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = click).padding(10.dp, 8.dp),
@@ -1448,6 +1451,7 @@ private fun MenuAction(icon: Int, label: String, detail: String? = null, danger:
         Glyph(icon, size = 16, color = ink)
         Text(label, Modifier.weight(1f), color = ink, style = webType.bodyMedium.webLine())
         if (detail != null) Text(detail, color = subtle, style = webType.bodySmall.webLine())
+        if (next) Glyph(R.drawable.ic_chevronright, size = 16, color = subtle)
     }
 }
 
@@ -1626,11 +1630,12 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
 /** The bubble for a file, voice note or card on its way: its own preview with a round progress ring and an X. */
 @Composable
 private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, model: BlissModel,
-                          /** A message waiting in the offline outbox (clock; X removes it). */ queuedId: String? = null) {
+                          /** A message waiting in the offline outbox (clock; X removes it). */ queuedId: String? = null,
+                          /** A voice note sent beside other uploads: its X stops only itself. */ voiceId: String? = null) {
     val transfer by model.transfer.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val file = draft.file
-    val percent = transfer.second.takeIf { transfer.first.isNotBlank() && queuedId == null }
+    val percent = transfer.second.takeIf { transfer.first.isNotBlank() && queuedId == null && voiceId == null }
     val preview by produceState<android.graphics.Bitmap?>(null, file, queuedId) {
         if (queuedId != null) {
             val op = model.offlineOps.value.firstOrNull { it.id == queuedId } ?: return@produceState
@@ -1656,7 +1661,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
     @Composable fun Ring(tint: Color, size: Int = 44) {
         Box(Modifier.size(size.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
             .clickable(onClickLabel = if (queuedId != null) "Remove from outbox" else "Stop sending") {
-                if (queuedId != null) model.cancelOp(queuedId) else model.stopSending()
+                if (queuedId != null) model.cancelOp(queuedId) else if (voiceId != null) model.cancelVoice(voiceId) else model.stopSending()
             },
             contentAlignment = Alignment.Center) {
             if (queuedId != null) {
@@ -1677,7 +1682,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                 when {
                     draft.card != null -> Box {
                         Box(Modifier.padding(8.dp)) { CardBubble(draft.card, false, {}, "", androidx.compose.ui.text.SpanStyle(), true) }
-                        Box(Modifier.align(Alignment.Center)) { Ring(if (night) Color.White else Look.limeText) }
+                        Box(Modifier.align(Alignment.Center)) { Ring(accentInk) }
                     }
                     file != null && file.visual && !file.once -> Box(Modifier.width(220.dp).aspectRatio(
                         // The same frame as the sent bubble, so nothing resizes when it goes out.
@@ -1689,13 +1694,13 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                     }
                     file != null && file.recording -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(if (night) Look.lime2 else Look.limeText, 40)
+                        Ring(accentInk, 40)
                         Glyph(R.drawable.ic_mic, "Voice message", 18, Color(palette.muted))
                         Text(voiceClock((file.duration ?: 0).toLong()), style = webType.bodyMedium)
                     }
                     file != null -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(if (night) Look.lime2 else Look.limeText, 40)
+                        Ring(accentInk, 40)
                         Text(if (file.once) "View once" else file.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }

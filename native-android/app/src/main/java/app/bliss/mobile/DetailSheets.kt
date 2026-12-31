@@ -30,7 +30,8 @@ import kotlinx.coroutines.withContext
 internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -> Unit,
                                   request: (BlissApi) -> T, full: Boolean = false, local: (BlissApi) -> T? = { null }, content: @Composable ColumnScope.(T) -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
-    var details by remember(attempt) { mutableStateOf<T?>(null) }
+    @Suppress("UNCHECKED_CAST") val sample = LocalSample.current as T?
+    var details by remember(attempt) { mutableStateOf(sample) }
     var failed by remember(attempt) { mutableStateOf(false) }
     LaunchedEffect(attempt) {
         try {
@@ -102,6 +103,9 @@ internal fun sharedItems(entries: List<Entry>, memberId: String?): SharedItems {
 
 /** Screenshot tests can't draw a separate window: they turn this on to get the page in place. */
 internal val LocalPagesInline = staticCompositionLocalOf { false }
+
+/** Screenshot tests hand a page its server answer here, since they have no server. */
+internal val LocalSample = staticCompositionLocalOf<Any?> { null }
 
 /** Space the status and navigation bars take, measured in the activity: a dialog window may not be told about them. */
 @Composable
@@ -287,7 +291,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                     person.groups.forEach { group ->
                         val other = s.chats.find { it.group && it.id == group.id }
                         PersonRow(model, group.name, other?.avatar.orEmpty(), enabled = other != null && !s.busy,
-                            trailing = { Glyph(R.drawable.ic_chevronright, size = 18, color = Look.faint) }) {
+                            trailing = { Glyph(R.drawable.ic_chevronright, size = 18, color = faint) }) {
                             close()
                             if (other != null && other.id != chat.id) model.open(other)
                         }
@@ -535,7 +539,7 @@ internal fun FullScreenWindow(darkIcons: Boolean = !night) {
 @Composable
 internal fun QuotePreview(text: String, modifier: Modifier, author: String? = null) {
     Row(modifier.clip(RoundedCornerShape(if (author == null) 12.dp else 4.dp))
-        .background(if (night) Color(0x66022c22) else Look.limeTint.copy(alpha = .55f)).height(IntrinsicSize.Min)) {
+        .background(selectedBg.copy(alpha = .55f)).height(IntrinsicSize.Min)) {
         Spacer(Modifier.width(4.dp).fillMaxHeight().background(emerald))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = if (author == null) 12.dp else 8.dp)) {
             if (author != null) Text(author, color = emerald, style = webType.labelMedium.webLine(), maxLines = 1,

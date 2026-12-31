@@ -354,7 +354,7 @@ internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, camera: @Co
             .shadow(18.dp, RoundedCornerShape(26.dp), clip = false,
                 ambientColor = Look.ink.copy(alpha = .20f), spotColor = Look.ink.copy(alpha = .20f))
             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(26.dp))
-            .border(1.dp, Look.hair, RoundedCornerShape(26.dp))) {
+            .border(1.dp, edge, RoundedCornerShape(26.dp))) {
             val cell = maxWidth / 5
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 NavSlot(Modifier.weight(1f), "Chats", R.drawable.ic_messagecircle, active == 0, unread, enabled) { pick("chats") }
@@ -377,7 +377,7 @@ private fun NavSlot(modifier: Modifier, label: String, icon: Int, on: Boolean, b
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .86f else 1f, label = "navpress")
-    val tint by animateColorAsState(if (on) Look.ink else Look.faint, label = "navtint")
+    val tint by animateColorAsState(if (on) teal else faint, label = "navtint")
     Column(modifier.fillMaxHeight()
         .clickable(enabled = enabled, interactionSource = press, indication = null, onClick = click)
         .graphicsLayer { scaleX = scale; scaleY = scale },
@@ -559,7 +559,7 @@ private fun SettingsPage(name: String, s: Screen, model: BlissModel, up: () -> U
                 var textSize by remember { mutableStateOf(false) }
                 if (textSize) TextSizeDialog { textSize = false }
                 SettingsCard("Look") {
-                    SettingLink(R.drawable.ic_palette, "Theme", "Light. Dark comes later with the new look.", false, trailing = {}) { theme = true }
+                    SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
                     SettingLink(R.drawable.ic_type, "Text size and font", "${chatText.size.label} · ${chatText.font.label}", enabled) { textSize = true }
                 }
                 val confirmStickers by model.confirmStickers.collectAsStateWithLifecycle()
@@ -619,12 +619,12 @@ private fun SettingsPage(name: String, s: Screen, model: BlissModel, up: () -> U
 @Composable
 internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open: (String) -> Unit) {
     val enabled = !s.busy && s.account != null
-    Column(Modifier.fillMaxSize().background(Look.canvas).verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(sidebar).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(8.dp))
         // Profile card.
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, Look.hair, RoundedCornerShape(18.dp))
+            .border(1.dp, edge, RoundedCornerShape(18.dp))
             .clickable(enabled = enabled) { model.profile() }.padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             val name = profile?.name ?: s.account?.name.orEmpty()
@@ -634,7 +634,7 @@ internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open:
                 Text(profile?.about?.takeIf { it.isNotBlank() } ?: "Hey there! I am using Bliss.", Modifier.padding(top = 2.dp),
                     style = webType.bodyMedium.webLine(), color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Glyph(R.drawable.ic_chevronright, size = 18, color = Look.faint)
+            Glyph(R.drawable.ic_chevronright, size = 18, color = faint)
         }
         val signedIn by model.accounts.collectAsStateWithLifecycle()
         SettingsCard {

@@ -31,12 +31,13 @@ internal fun TimeChoice(title: String, close: () -> Unit, confirm: (Long) -> Uni
     val context = LocalContext.current
     var time by remember { mutableStateOf(ZonedDateTime.now().plusHours(1).withSecond(0).withNano(0)) }
     var picker by remember { mutableStateOf("") }
+    val look = pickerTheme
     DisposableEffect(picker) {
         val dialog = when (picker) {
-            "date" -> DatePickerDialog(context, { _, year, month, day ->
+            "date" -> DatePickerDialog(context, look, { _, year, month, day ->
                 time = time.withDayOfMonth(1).withYear(year).withMonth(month + 1).withDayOfMonth(day)
             }, time.year, time.monthValue - 1, time.dayOfMonth)
-            "time" -> TimePickerDialog(context, { _, hour, minute ->
+            "time" -> TimePickerDialog(context, look, { _, hour, minute ->
                 time = time.withHour(hour).withMinute(minute)
             }, time.hour, time.minute, DateFormat.is24HourFormat(context))
             else -> null
