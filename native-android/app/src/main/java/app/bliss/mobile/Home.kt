@@ -14,6 +14,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.animateFloatAsState
@@ -93,15 +94,32 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     val resets by model.resetEpoch.collectAsStateWithLifecycle()
     LaunchedEffect(resets) { if (resets > 0) home() }
     var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(s.chats) {
+    val feed by model.statusFeed.collectAsStateWithLifecycle()
+    LaunchedEffect(s.chats, feed) {
         while (true) {
             now = System.currentTimeMillis() / 1000
-            val end = s.chats.map { it.mutedUntil }.filter { it > now }.minOrNull() ?: break
+            // Wakes when a mute or a contact's update runs out.
+            val end = (s.chats.map { it.mutedUntil } + feed.orEmpty().map { it.created + 86400 }).filter { it > now }.minOrNull() ?: break
             delay((end - now) * 1000)
         }
     }
     val drafts by model.draftState.collectAsStateWithLifecycle()
     val pending by model.localTexts.collectAsStateWithLifecycle()
+    // A photo with a ring opens that contact's update; any other photo opens the contact or group details.
+    val live = remember(feed, s.chats, now) { liveStatuses(feed.orEmpty(), s.chats, now) }
+    var watching by remember(s.account?.id) { mutableStateOf<String?>(null) }
+    watching?.let { id ->
+        val row = live[id]
+        val chat = s.chats.find { it.id == id }
+        if (row != null && chat != null) StatusPeek(row, chat.namedFor(s.account), model) { watching = null }
+        else LaunchedEffect(id) { watching = null }
+    }
+    var info by rememberSaveable(s.account?.id) { mutableStateOf<String?>(null) }
+    var infoMember by rememberSaveable(s.account?.id) { mutableStateOf<String?>(null) }
+    var blocking by remember { mutableStateOf<String?>(null) }
+    s.chats.find { it.id == info }?.let { InfoPeek(it.namedFor(s.account), infoMember, s, model, member = { id -> info = it.id; infoMember = id },
+        block = { blocking = it.id }) { info = null; infoMember = null } }
+    s.chats.find { it.id == blocking }?.let { ContactDialog(it.namedFor(s.account), model, s.busy) { blocking = null } }
     val archived = s.chats.filter { it.archived }
     val visible = homeChats(s.chats.map { it.namedFor(s.account) }, query, view)
     val searching = query.isNotBlank()
@@ -254,7 +272,14 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                     Row(Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(enabled = enabled,
                         onClick = { model.open(chat) }, onLongClickLabel = "Manage chat", onLongClick = { options = chat.id })
                         .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PresenceAvatar(model, chat, sidebar)
+                        val status = chat.id in live
+                        // Your own notes have no details page: their photo opens the chat, like the rest of the row.
+                        Box(if (chat.self) Modifier else Modifier.combinedClickable(remember(chat.id) { MutableInteractionSource() },
+                            ripple(bounded = false, radius = 28.dp), enabled = enabled, role = Role.Button,
+                            onClickLabel = if (status) "View update" else if (chat.group) "Group info" else "Contact info",
+                            onLongClickLabel = "Manage chat", onLongClick = { options = chat.id }) {
+                            if (status) watching = chat.id else { infoMember = null; info = chat.id }
+                        }) { PresenceAvatar(model, chat, sidebar, ring = status) }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -664,7 +689,7 @@ internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open:
 }
 
 @Composable
-internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, connected: Boolean? = null) {
+internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, connected: Boolean? = null, ring: Boolean = false) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var online by remember(chat.id, chat.blocked) { mutableStateOf(false) }
     if (connected == null && !chat.self && !chat.group && !chat.blocked) {
@@ -682,8 +707,12 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
             }
         }
     }
-    Box {
-        Avatar(model, chat.name, chat.avatar, 44)
+    Box(contentAlignment = Alignment.Center) {
+        // With an update to see: the camera button's lime ring. The photo shrinks a little, so rows stay lined up.
+        if (ring) Box(Modifier.size(44.dp).drawBehind {
+            drawCircle(Look.limeBrush, 23.25.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
+        }, contentAlignment = Alignment.Center) { Avatar(model, chat.name, chat.avatar, 40) }
+        else Avatar(model, chat.name, chat.avatar, 44)
         if ((connected ?: online) && !chat.blocked && !chat.group && !chat.self)
             Box(Modifier.align(Alignment.BottomEnd).offset(if (connected == null) 2.dp else 4.dp, if (connected == null) 2.dp else 4.dp)
                 .size(if (connected == null) 14.dp else 12.dp)
@@ -691,3 +720,27 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
     }
 }
 
+
+/** Contact or group details over the chat list. The chat itself stays closed, so looking never marks messages as read;
+ *  only actions that need the chat (its media, encryption, timer, search) open it. */
+@Composable
+private fun InfoPeek(chat: Chat, user: String?, s: Screen, model: BlissModel, member: (String) -> Unit, block: () -> Unit, close: () -> Unit) {
+    if (chat.group && user == null) {
+        var members by remember(chat.id) { mutableStateOf(emptyList<Member>()) }
+        var failed by remember(chat.id) { mutableStateOf(false) }
+        LaunchedEffect(chat.id) { failed = !model.peekMembers(chat) { members = it } }
+        GroupInfo(chat, s.copy(members = members), model, {}, member, manage = { model.openAt(chat, "group") }, failed = failed, close = close)
+        return
+    }
+    val rows by produceState(emptyList<Entry>(), chat.id, chat.timestamp) { value = model.savedRows(chat) }
+    val thumbnails = remember(chat.id) { model.thumbnails(chat.id) }
+    val seen by rememberUpdatedState(rows)
+    // Pictures that may not stay on the phone (disappearing ones) leave memory with the page.
+    DisposableEffect(thumbnails) { onDispose { seen.forEach { if (!it.cacheable) thumbnails.remove(it.id) } } }
+    val looks = LocalContext.current.getSharedPreferences("appearance", 0)
+    val photos = remember(chat.id) { looks.getBoolean("photos." + "${s.server}|${s.account?.id}|${chat.id}".digest(), true) }
+    ContactInfo(chat, user, s.copy(entries = rows), model, thumbnails, photos,
+        verify = { model.openAt(chat, "verify") }, timer = { model.openAt(chat, "timer") }, block = block,
+        gallery = { close(); model.openAt(chat, "gallery", user.orEmpty()) }, search = { model.openAt(chat, "search") },
+        show = { close(); model.openAt(chat, "media", it.id) }, close = close)
+}
