@@ -532,6 +532,20 @@ internal fun History(s: Screen, model: BlissModel) {
         }
         HorizontalDivider(color = edge)
     }
+    // Asked for from this chat's contact page in the chat list.
+    val intent by model.chatIntent.collectAsStateWithLifecycle()
+    LaunchedEffect(intent) {
+        val ask = intent?.takeIf { it.chat == chat.id } ?: return@LaunchedEffect
+        model.chatIntent.value = null
+        when (ask.what) {
+            "verify" -> review = true
+            "timer" -> planner = "timer"
+            "gallery" -> sharedOf = ask.value
+            "media" -> model.openMedia(chat.id, ask.value)
+            "search" -> search = ""
+            "group" -> groupInfo = true
+        }
+    }
     if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) },
         { contact = it }) { model.closePanel(); groupInfo = false }
     contact?.let { id ->

@@ -254,6 +254,23 @@ open class PageSnapshots {
         paparazzi.screen { inline { GroupInfo(chat, s, model, {}, {}) {} } }
     }
 
+    @Test fun chatListRings() {
+        val model = paparazzi.model(home)
+        model.statusRows = listOf("c1", "c5").map { StatusRow(it, it, it, now - 600, false, org.json.JSONObject().put("sig", it), null) }
+        paparazzi.screen { ChatList(home, model) }
+    }
+
+    /** Group info over the chat list, before and after its members arrive. */
+    @Test fun groupPeek() {
+        val chat = chats.first { it.group }
+        val people = listOf(Member("u1", "Sirajudheen Mk", true, true, ""), Member("u2", "Ansiya", true, false, ""))
+        paparazzi.screen { inline { GroupInfo(chat, home.copy(members = people), paparazzi.model(home), {}, {}, manage = {}) {} } }
+    }
+
+    @Test fun groupPeekFailed() {
+        paparazzi.screen { inline { GroupInfo(chats.first { it.group }, home, paparazzi.model(home), {}, {}, manage = {}, failed = true) {} } }
+    }
+
     @Test fun scheduled() {
         val chat = Chat("c1", "Ansiya", "", now, 0, false, false, false)
         val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,

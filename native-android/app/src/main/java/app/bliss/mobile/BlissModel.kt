@@ -1330,9 +1330,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** The last settings read this session, so the page opens at once. Also saved in the offline cache. */
     @Volatile private var warmPreferences: Preferences? = null
     /** The last status list read this session, so Updates opens without a loader. */
-    @Volatile internal var statusRows: List<StatusRow>? = null
+    internal val statusFeed = MutableStateFlow<List<StatusRow>?>(null)
+    internal var statusRows: List<StatusRow>?
+        get() = statusFeed.value
         set(value) {
-            field = value
+            statusFeed.value = value
             // Keep the list on the phone too, so Updates opens without a connection.
             val service = api
             if (value != null && service != null) viewModelScope.launch(Dispatchers.IO) {
@@ -1969,6 +1971,37 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
      * Opens a chat from the phone, like WhatsApp: its messages and composer show at once and nothing waits for the
      * server. The refresh runs behind it and only touches what actually changed.
      */
+    /** Something to show once a chat opens, asked for from its contact page in the chat list. */
+    internal class ChatIntent(val chat: String, val what: String, val value: String = "")
+    internal val chatIntent = MutableStateFlow<ChatIntent?>(null)
+
+    internal fun openAt(chat: Chat, what: String, value: String = "") {
+        if (state.value.busy || api == null) return
+        chatIntent.value = ChatIntent(chat.id, what, value)
+        open(chat)
+    }
+
+    /** The messages this phone has for a chat, read without opening it (so nothing is marked as read). */
+    internal suspend fun savedRows(chat: Chat): List<Entry> = withContext(Dispatchers.IO) {
+        runCatching { localRows(checkNotNull(api).sessionTag(), chat.id) }.getOrDefault(emptyList())
+    }
+
+    private fun savedMembers(client: BlissApi, chat: String): List<Member> =
+        runCatching { offline.get(client.sessionTag(), "members:$chat", LocalMembers::class.java) }.getOrNull()?.members.orEmpty()
+
+    /** A group's members without opening it: the saved list first, then the server's. False when neither could be read. */
+    internal suspend fun peekMembers(chat: Chat, show: (List<Member>) -> Unit): Boolean {
+        val client = runCatching { callApi() }.getOrNull() ?: return false
+        val saved = withContext(Dispatchers.IO) { savedMembers(client, chat.id) }
+        if (saved.isNotEmpty()) show(saved)
+        val fresh = try { withContext(Dispatchers.IO) { client.members(chat) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { return saved.isNotEmpty() }
+        show(fresh)
+        withContext(Dispatchers.IO) { runCatching { offline.put(client.sessionTag(), "members:${chat.id}", LocalMembers(fresh)) } }
+        return true
+    }
+
     fun open(chat: Chat) {
         val previous = state.value
         val service = api ?: return
@@ -2053,10 +2086,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
               target: String = "") = runRequest {
         val s = state.value
         val service = checkNotNull(api)
-        require(s.selected?.id == chat?.id)
+        // Leaving also works from the chat list, where the group isn't open: its members are read first.
+        val peek = chat != null && s.selected == null && action == "leave"
+        require(peek || s.selected?.id == chat?.id)
         if (chat != null) {
             val allowed = when (action) {
-                "leave" -> canLeaveGroup(s.members)
+                "leave" -> canLeaveGroup(if (peek) service.members(chat) else s.members)
                 "rename", "add" -> s.members.singleOrNull { it.self }?.admin == true
                 else -> canManage(s.members, s.members.singleOrNull { it.id == target }, action)
             }
@@ -2890,7 +2925,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     } catch (e: ApiFailure) {
         // Not found (yourself, or details hidden): still show who it is instead of an error.
         if (e.status != 404) throw e
-        val member = state.value.members.find { it.id == user }
+        val member = memberOf(client, chat, user)
         ContactDetails(user.orEmpty(), member?.name ?: chat.name, if (user == null) chat.avatar else "", "", "", "", "",
             hidden = true, blocked = chat.blocked, direct = "", groups = emptyList())
     }
@@ -2899,12 +2934,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     phone = "", location = "", about = "")
             }
 
+    /** From the open chat, or from the saved list when the group isn't open. */
+    private fun memberOf(client: BlissApi, chat: Chat, user: String?): Member? = if (user == null) null
+        else state.value.members.find { it.id == user } ?: savedMembers(client, chat.id).find { it.id == user }
+
     /** What this phone already knows about a contact, shown while [contactDetails] asks the server. */
     internal fun localContact(client: BlissApi, chat: Chat, user: String?): ContactDetails? {
         val saved = if (chat.blocked) null else offline.get(client.sessionTag(),
             if (user == null) "contact:${chat.id}" else "member:${chat.id}:$user", ContactDetails::class.java)
         if (saved != null) return saved
-        val member = state.value.members.find { it.id == user }
+        val member = memberOf(client, chat, user)
         val name = (if (user == null) chat.name else member?.name) ?: return null
         return ContactDetails(user.orEmpty(), name, if (chat.blocked) "" else if (user == null) chat.avatar else member?.avatar.orEmpty(),
             "", "", "", "", hidden = false, blocked = chat.blocked, direct = "", groups = emptyList())
