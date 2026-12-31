@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -67,23 +69,17 @@ internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") 
 internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) {
     var missed by remember { mutableStateOf(false) }
     fun close() { if (!s.busy) model.navigate(Page.Chats) }
-    if (inline) androidx.activity.compose.BackHandler { close() }
+    // As a tab, Back is handled by the home screen: this page stays composed while another tab shows.
     PanelOrPage(inline, 12, 16, ::close) {
-        LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+        // Cached calls for instant display while sliding in; refreshed into s.calls on settle.
+        val cached = remember { model.cachedCalls() }
+        LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp)) {
             item {
                 if (inline) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(false to "All", true to "Missed").forEach { (id, label) ->
-                        val on = missed == id
-                        Text(label, Modifier.clip(RoundedCornerShape(18.dp))
-                            .background(if (on) Color(0xff00a884).copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { missed = id }.padding(horizontal = 14.dp, vertical = 7.dp),
-                            style = webType.labelLarge, color = if (on) Color(0xff00a884) else subtle)
-                    }
-                }
-                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (missed) "Missed calls" else if (inline) "Recent" else "Call history", Modifier.weight(1f),
-                        style = webText(16,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
-                    if (!inline) Box {
+                    listOf(false to "All", true to "Missed").forEach { (id, label) -> Pill(label, missed == id) { missed = id } }
+                } else Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (missed) "Missed calls" else "Call history", Modifier.weight(1f), style = webType.titleLarge)
+                    Box {
                         var showMenu by remember { mutableStateOf(false) }
                         Tool(R.drawable.ic_ellipsisvertical, "Call history options", !s.busy, 16, 32) { showMenu = true }
                         DropdownMenu(showMenu, { showMenu = false }) {
@@ -92,13 +88,13 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
                             DropdownMenuItem({ Text("Refresh") }, { showMenu = false; model.calls() }, enabled = !s.busy)
                         }
                     }
-                    if (!inline) Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
+                    Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
                 }
             }
-            val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
+            // Show cached calls instantly (so sliding here is never empty); s.calls replaces them on refresh.
+            val rows = (if (s.calls.isEmpty()) cached else s.calls).filter { !missed || it.outcome == "missed" && !it.outgoing }
             if (rows.isEmpty()) item {
-                Text(if (missed) "No missed calls" else "No recent calls", Modifier.padding(16.dp),
-                    style = webType.bodyMedium, color = subtle)
+                EmptyState(R.drawable.ic_phone, if (missed) "No missed calls" else "No recent calls", modifier = Modifier.padding(top = 48.dp))
             }
             items(rows, key = { it.id }) { call ->
                 // WhatsApp's call log row: photo, name (red for a call you missed), an arrow for the direction, then the time.
@@ -115,7 +111,7 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
                             color = if (missedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(if (call.outgoing) R.drawable.ic_arrowupright else R.drawable.ic_arrowdownleft, size = 16,
-                                color = if (failed) MaterialTheme.colorScheme.error else Color(0xff00a884))
+                                color = if (failed) MaterialTheme.colorScheme.error else Look.lime2)
                             Text(callTime(call.started), Modifier.padding(start = 6.dp), style = webType.bodyMedium.webLine(), color = subtle)
                         }
                     }
@@ -146,8 +142,9 @@ internal val maxDesign = papers.size * tones.size - 1
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    return if (dark) with(BlissTokens.DarkBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
-        else with(BlissTokens.LightBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
+    // Redesign: light uses one charcoal outgoing bubble (tone personalization returns in a later pass).
+    if (!dark) return Look.redesignBubble
+    return with(BlissTokens.DarkBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
 }
 
 @Composable
@@ -319,7 +316,7 @@ internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
     require(opts.outWidth > 0 && opts.outHeight > 0)
     while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > dimension) opts.inSampleSize *= 2
     opts.inJustDecodeBounds = false
-    return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts))
+    return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)).let { if (opts.outMimeType == "image/jpeg") it.upright(bytes) else it }
 }
 
 @Composable
@@ -344,7 +341,8 @@ internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hol
         val animation = moving
         if (animation != null) AnimatedStickerView(animation, label, Modifier.fillMaxSize().padding(3.dp))
         else if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
-        else Text(label, maxLines = 2, style = MaterialTheme.typography.labelSmall)
+        else Box(Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { contentDescription = label })
     }
 }
 
@@ -406,7 +404,7 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, initi
     }, confirmButton = { TextButton(close) { Text("Close") } })
 }
 
-internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
+internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
@@ -428,7 +426,9 @@ internal fun Entry.autoPreview(enabled: Boolean): Boolean {
 @Composable
 internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: ChatThumbnails,
                             automatic: Boolean, timestamp: String, interactive: Boolean,
-                            open: () -> Unit, select: () -> Unit): Boolean {
+                            open: () -> Unit, select: () -> Unit,
+                            /** Fills its box (a square in a grid) instead of taking a bubble's size. */
+                            tile: Boolean = false): Boolean {
     val file = entry.media ?: return false
     if (entry.category !in listOf("Photos", "Videos") || file.video && android.os.Build.VERSION.SDK_INT < 27)
         return false
@@ -437,6 +437,10 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
     var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id) ?: model.sentThumbs[entry.id]?.also { cache.put(entry.id, it) }) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
     var attempt by remember(chat.id, entry.id) { mutableIntStateOf(0) }
+    if (image == null && !requested && tile) {
+        TileNote(R.drawable.ic_download, if (file.video) "Load video preview" else "Load photo", interactive) { requested = true }
+        return false
+    }
     if (image == null && !requested) {
         TextButton({ requested = true }, enabled = interactive) { Text("Load thumbnail") }
         return false
@@ -502,12 +506,17 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         gif && bitmap != null && bitmap.height > 0 -> (bitmap.width.toFloat() / bitmap.height).coerceIn(.6f, 1.8f)
         else -> 1.2f
     }
-    val frame = Modifier.width(width).aspectRatio(ratio)
+    val frame = if (tile) Modifier.fillMaxSize() else Modifier.width(width).aspectRatio(ratio)
+    if (bitmap == null && tile) {
+        if (failed) TileNote(R.drawable.ic_refreshcw, "Try again", interactive) { attempt++ }
+        else TileNote(null, "Loading", false) {}
+        return !failed
+    }
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
         else Row(frame.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
-            CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp)
+            CircularProgressIndicator(Modifier.size(28.dp), color = emerald, strokeWidth = 2.5.dp)
             ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
         }
         return !failed
@@ -528,8 +537,10 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             if (loopFailed) Text("GIF", color = Color.White, style = MaterialTheme.typography.labelLarge)
             else CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
         }
-        if (file.video && !gif) Text("▶", Modifier.align(Alignment.Center)
-            .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
+        if (file.video && !gif) Box(Modifier.align(Alignment.Center).size(if (tile) 36.dp else 52.dp)
+            .background(Color.Black.copy(alpha = .55f), CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_play, size = if (tile) 16 else 22, color = Color.White)
+        }
         // Read ticks turn blue on the photo too; sent and delivered stay white.
         val stamp = if (entry.status == "read" && timestamp.endsWith("✓✓")) androidx.compose.ui.text.buildAnnotatedString {
             append(timestamp.dropLast(2))
@@ -540,6 +551,15 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
     return true
+}
+
+/** A photo tile with nothing to show yet: a soft square, with what a tap does. */
+@Composable
+private fun TileNote(icon: Int?, label: String, enabled: Boolean, click: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .clickable(enabled = enabled, onClickLabel = label, onClick = click), contentAlignment = Alignment.Center) {
+        if (icon != null) Glyph(icon, label, 20, subtle)
+    }
 }
 
 @Composable

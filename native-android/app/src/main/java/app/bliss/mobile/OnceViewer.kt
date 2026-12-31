@@ -2,12 +2,14 @@ package app.bliss.mobile
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -58,25 +60,40 @@ internal fun OnceViewer(chat: Chat, entry: Entry, model: BlissModel, close: () -
             } finally { plain?.fill(0) }
         }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        Surface(shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val photo = image
-                val movie = video
-                when {
-                    !started -> {
-                        Text("Open once?", style = MaterialTheme.typography.titleLarge)
-                        Text("Opening consumes this view, even if the download fails. Leaving the app closes it.",
-                            Modifier.padding(vertical = 16.dp))
-                        Button(::open) { Text("Open now") }
-                    }
-                    failure != null -> Text(failure.orEmpty())
-                    photo != null -> Image(photo.asImageBitmap(), "View-once photo", Modifier.weight(1f, fill = false))
-                    movie != null -> InlinePlayer(movie, true, close, once = true)
-                    else -> CircularProgressIndicator()
+    val (top, bottom) = systemBarSpace()
+    val body = @Composable {
+        if (!started) Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top, bottom = bottom)) {
+            PanelTitle(if (entry.once?.video == true) "View-once video" else "View-once photo", close)
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                EmptyState(R.drawable.ic_eye, "You can open this once",
+                    "After you close it, it's gone. Opening counts even if the download fails, and leaving the app closes it.")
+            }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { ActionButton("Open now", true, action = ::open) }
+        } else CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Column(Modifier.fillMaxSize().background(viewerInk).padding(top = top, bottom = bottom)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RoundTool(R.drawable.ic_x, "Close", click = close)
+                    Text("View once", style = webType.titleMedium.webLine())
                 }
-                if (movie == null) TextButton(close) { Text(if (started) "Close" else "Cancel") }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val photo = image
+                    val movie = video
+                    when {
+                        failure != null -> Text(failure.orEmpty(), Modifier.padding(horizontal = 32.dp), style = webType.bodyLarge,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        photo != null -> Image(photo.asImageBitmap(), "View-once photo", Modifier.fillMaxSize())
+                        movie != null -> InlinePlayer(movie, true, close, once = true, fullScreen = true)
+                        else -> CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
+                    }
+                }
             }
         }
+    }
+    if (LocalPagesInline.current) body()
+    else Dialog(onDismissRequest = close, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn,
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        FullScreenWindow(darkIcons = !started)
+        body()
     }
 }

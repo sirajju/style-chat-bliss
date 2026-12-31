@@ -50,7 +50,7 @@ internal fun gateBody(gate: Gate, now: Long = System.currentTimeMillis() / 1000)
 internal fun GatePage(gate: Gate, signedIn: Boolean, retry: () -> Unit, leave: () -> Unit) {
     // Maintenance ends on its own: look again quietly.
     if (gate.kind == "maintenance") LaunchedEffect(gate) { while (true) { delay(20000); retry() } }
-    val tint = when (gate.kind) { "banned" -> MaterialTheme.colorScheme.error; "pending" -> Color(0xfff59e0b); else -> Color(0xff00a884) }
+    val tint = when (gate.kind) { "banned" -> MaterialTheme.colorScheme.error; "pending" -> Color(0xfff59e0b); else -> emerald }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Box(Modifier.size(88.dp).clip(CircleShape).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
@@ -60,7 +60,7 @@ internal fun GatePage(gate: Gate, signedIn: Boolean, retry: () -> Unit, leave: (
         Text(gateBody(gate), Modifier.padding(top = 10.dp), style = webType.bodyMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
-        if (gate.kind != "banned") Button(retry, colors = ButtonDefaults.buttonColors(containerColor = Color(0xff00a884))) {
+        if (gate.kind != "banned") Button(retry, colors = ButtonDefaults.buttonColors()) {
             Text(if (gate.kind == "pending") "Check again" else "Try again")
         }
         if (gate.kind != "maintenance" || !signedIn) TextButton(leave) { Text(if (signedIn) "Sign out" else "Back to sign in") }
@@ -83,11 +83,11 @@ internal fun BlissNote(entry: Entry, kind: String, busy: Boolean, decide: (Strin
                 }
                 if (kind.startsWith("approval:")) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val user = kind.removePrefix("approval:")
-                    Button({ decide(user, true) }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xff00a884))) { Text("Approve") }
+                    Button({ decide(user, true) }, enabled = !busy, colors = ButtonDefaults.buttonColors()) { Text("Approve") }
                     OutlinedButton({ decide(user, false) }, enabled = !busy) { Text("Decline", color = MaterialTheme.colorScheme.error) }
                 }
                 if (kind == "recovery-tip") Button(setup, Modifier.padding(top = 6.dp), enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xff00a884))) { Text("Set up") }
+                    colors = ButtonDefaults.buttonColors()) { Text("Set up") }
             }
         }
     }
