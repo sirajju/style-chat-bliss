@@ -239,7 +239,7 @@ internal fun EventPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
 }
 
 @Composable
-internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Boolean, answer: ((String) -> Unit)?) {
+internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Boolean, answer: ((String) -> Unit)?, own: Boolean = false) {
     val context = LocalContext.current
     val ended = remember(card) { eventEnded(card, System.currentTimeMillis() / 1000) }
     var sending by remember(card) { mutableStateOf<String?>(null) }
@@ -247,7 +247,7 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
     LaunchedEffect(sending) { if (sending != null) { kotlinx.coroutines.delay(15000); sending = null } }
     Column(Modifier.widthIn(min = 230.dp, max = 300.dp)) {
         Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(emerald, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(accentInk, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                 Glyph(R.drawable.ic_calendar, size = 20, color = Color.White)
             }
             Column(Modifier.padding(start = 12.dp)) {
@@ -271,7 +271,7 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
                 rsvpAnswers.forEach { option ->
                     val mine = tally?.mine == option
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                        .background(if (mine) emerald else LocalContentColor.current.copy(alpha = .08f))
+                        .background(if (mine) accentInk else if (night) LocalContentColor.current.copy(alpha = .08f) else panel(own))
                         .clickable(enabled = enabled && sending == null && !mine) { sending = option; answer(option) }
                         .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,8 +287,8 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
                     Toast.makeText(context, "No calendar app found.", Toast.LENGTH_SHORT).show()
                 }
             }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Glyph(R.drawable.ic_calendarplus, size = 16, color = Look.read)
-                Text("Add to calendar", Modifier.padding(start = 6.dp), color = Look.read)
+                Glyph(R.drawable.ic_calendarplus, size = 16, color = accentInk)
+                Text("Add to calendar", Modifier.padding(start = 6.dp), color = accentInk)
             }
         }
     }
@@ -318,7 +318,7 @@ internal fun StatusQuote(card: MessageCard.Status, mine: Boolean, outgoing: Bool
     val accent = if (night) (if (mine) Color(0xff34d399) else Color(0xff60a5fa)) else if (mine) Look.limeText else Color(0xff4b6f9c)
     Column {
         Row(Modifier.padding(bottom = 4.dp).widthIn(min = 180.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp))
-            .background(if (night) Color.Black.copy(alpha = if (outgoing) .16f else .22f) else Look.ink.copy(alpha = .06f))
+            .background(if (night) Color.Black.copy(alpha = if (outgoing) .16f else .22f) else panel(outgoing))
             .clickable(enabled = enabled, onClickLabel = "Open status", onClick = open)) {
             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
             Column(Modifier.weight(1f, false).padding(horizontal = 8.dp, vertical = 5.dp)) {
