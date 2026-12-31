@@ -30,6 +30,14 @@ import androidx.compose.ui.unit.*
 /** Accent-coloured words. The lime itself is too light to read as text on white. */
 internal val accentInk: Color @Composable get() = if (night) Color(0xff34d399) else Look.limeText
 
+/** The panel inside a message bubble (quote, file, place, link): soft white on your own lime bubble, faint grey on a white one. */
+@Composable
+internal fun panel(own: Boolean): Color = when {
+    night -> if (own) Color.White.copy(alpha = .1f) else Look.ink.copy(alpha = .06f)
+    own -> Color.White.copy(alpha = .55f)
+    else -> Look.ink.copy(alpha = .06f)
+}
+
 private val cardShape = RoundedCornerShape(18.dp)
 
 /** A titled card of rows. Each row draws its own hairline underneath; the card crops the last one. */

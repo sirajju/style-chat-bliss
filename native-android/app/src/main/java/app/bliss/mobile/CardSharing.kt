@@ -170,7 +170,7 @@ internal fun LocationPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
 
 @Composable
 internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -> Unit,
-                        query: String, matchStyle: androidx.compose.ui.text.SpanStyle) {
+                        query: String, matchStyle: androidx.compose.ui.text.SpanStyle, own: Boolean = false) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     if (card is MessageCard.Contact) {
@@ -178,7 +178,7 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
         Column(Modifier.widthIn(min = 230.dp)) {
             Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 val (avatarBg, avatarInk) = Look.avatarTint(card.name)
-                Box(Modifier.size(44.dp).background(avatarBg, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp).background(if (own && !night) panel(true) else avatarBg, CircleShape), contentAlignment = Alignment.Center) {
                     Text(card.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" },
                         color = avatarInk, style = MaterialTheme.typography.titleMedium)
                 }
@@ -190,7 +190,7 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
             }
             HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                val ink = Look.lime2
+                val ink = accentInk
                 if (card.email.isNotEmpty()) {
                     Box(Modifier.weight(1f).clickable(enabled = enabled) { message(card.email) }.padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center) { Text("Message", color = ink, style = MaterialTheme.typography.labelLarge) }
@@ -204,7 +204,7 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
         }
         return
     }
-    Column(Modifier.background(LocalContentColor.current.copy(alpha = .08f), RoundedCornerShape(12.dp)).padding(10.dp)) {
+    Column(Modifier.background(if (night) LocalContentColor.current.copy(alpha = .08f) else panel(own), RoundedCornerShape(12.dp)).padding(10.dp)) {
         if (card is MessageCard.Place) LocationTile()
         Text(highlighted(card.title, query, matchStyle), style = MaterialTheme.typography.titleMedium)
         Text(highlighted(card.details, query, matchStyle), style = MaterialTheme.typography.bodyMedium)

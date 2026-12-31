@@ -92,7 +92,8 @@ internal fun AlbumBubble(items: List<Entry>, model: BlissModel, chat: Chat, cach
     val shown = items.take(4)
     val extra = items.size - shown.size
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
-        Surface(shape = RoundedCornerShape(12.dp), color = if (own) Color(palette.bg) else webCard) {
+        Surface(shape = RoundedCornerShape(12.dp), color = if (own) Color(palette.bg) else webCard,
+            border = androidx.compose.foundation.BorderStroke(1.dp, if (own) Color(palette.border) else edge)) {
             Column(Modifier.width(264.dp).padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (!own && chat.group && last.author.isNotBlank())
                     Text(last.author, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = accentInk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
