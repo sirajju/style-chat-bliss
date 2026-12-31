@@ -57,6 +57,44 @@ internal fun keepClip(error: Int, millis: Long, bytes: Long) = bytes > 0 && mill
     VideoRecordEvent.Finalize.ERROR_NONE, VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
     VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED, VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE)
 
+/**
+ * What the finger asks for while it holds the camera button, from how far it has moved (in dp) since it went down:
+ * left cancels, right turns the light up the further it goes, up switches to the back camera and down to the front again.
+ */
+internal class HoldDrag {
+    var cancelled = false
+        private set
+    /** 0 is off, 1 the brightest. Follows the finger both ways. */
+    var light = 0f
+        private set
+    var back = false
+        private set
+    /** The furthest point in the current direction: a turn counts from there, wherever the finger is by then. */
+    private var turn = 0f
+
+    fun move(x: Float, y: Float) {
+        if (cancelled) return
+        if (x < -CANCEL && -x > kotlin.math.abs(y)) { cancelled = true; light = 0f; return }
+        light = ((x - LIGHT_FROM) / (LIGHT_FULL - LIGHT_FROM)).coerceIn(0f, 1f)
+        if (back) {
+            turn = minOf(turn, y)
+            if (y - turn > FLIP_DOWN) { back = false; turn = y }
+        } else {
+            turn = maxOf(turn, y)
+            if (turn - y > FLIP_UP) { back = true; turn = y }
+        }
+    }
+
+    companion object {
+        const val CANCEL = 96f
+        const val LIGHT_FROM = 36f
+        /** Reachable on a narrow phone: the button sits in the middle, about 160 dp from the edge. */
+        const val LIGHT_FULL = 140f
+        const val FLIP_UP = 90f
+        const val FLIP_DOWN = 60f
+    }
+}
+
 /** The camera behind the capture screen and the hold-to-record bubble. Everything runs on the main thread. */
 internal class CameraRig(private val context: Context) {
     private var provider: ProcessCameraProvider? = null
@@ -64,6 +102,10 @@ internal class CameraRig(private val context: Context) {
     private var image: ImageCapture? = null
     private var video: VideoCapture<Recorder>? = null
     private var active: Recording? = null
+    /** Puts the hold-to-record camera back together on the other side, with the same recording running. */
+    private var rebind: ((CameraSelector) -> Camera?)? = null
+    var front by mutableStateOf(false)
+        private set
     private var cancelled = false
     /** Why the last recording gave nothing, in words; null when it was cancelled on purpose. */
     var trouble: String? = null
@@ -102,10 +144,34 @@ internal class CameraRig(private val context: Context) {
             image = still.takeIf { it in cases }
             video = clip.takeIf { it in cases }
             camera = bound
+            this.front = bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT
+            if (square) rebind = { side ->
+                runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, group) }
+                    .onFailure { android.util.Log.w("BlissShot", "camera switch failed: ${it.message}") }.getOrNull()
+            }
             return true
         }
         return false
     }
+
+    val bothSides get() = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
+        .all { side -> runCatching { provider?.hasCamera(side) }.getOrNull() == true }
+
+    /** Switches the hold-to-record camera; the clip goes on. False when this phone can't, and then the old side is back. */
+    fun turn(toFront: Boolean): Boolean {
+        val again = rebind ?: return false
+        if (front == toFront) return true
+        fun side(front: Boolean) = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        if (!runCatching { provider?.hasCamera(side(toFront)) }.getOrNull().let { it == true }) return false
+        again(side(toFront))?.let { camera = it; front = toFront; return true }
+        camera = again(side(front))
+        // Neither side opens any more: keep what was filmed so far.
+        if (camera == null) stop()
+        return false
+    }
+
+    /** The phone's own light, next to the back camera. */
+    fun torch(on: Boolean) { if (hasFlash) camera?.cameraControl?.enableTorch(on) }
 
     /** CameraX starts once for the whole app. Its own await cancels that shared start when one waiter goes away,
      *  which leaves the camera dead until Bliss restarts, so only the waiting is cancelled here. */
@@ -139,6 +205,7 @@ internal class CameraRig(private val context: Context) {
 
     /** Records until [stop], [cancel] or the limit. [done] gets null when cancelled, too short or failed. */
     @SuppressLint("MissingPermission")
+    @androidx.annotation.OptIn(androidx.camera.video.ExperimentalPersistentRecording::class)
     fun record(done: (Shot?) -> Unit): Boolean {
         val clip = video ?: return false
         if (active != null) return false
@@ -147,7 +214,8 @@ internal class CameraRig(private val context: Context) {
         cancelled = false
         millis = 0
         val sound = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        active = clip.output.prepareRecording(context, options).apply { if (sound) withAudioEnabled() }.start(context.mainExecutor) { event ->
+        active = clip.output.prepareRecording(context, options).apply { if (sound) withAudioEnabled() }
+            .let { if (rebind != null) it.asPersistentRecording() else it }.start(context.mainExecutor) { event ->
             val length = event.recordingStats.recordedDurationNanos / 1_000_000
             when (event) {
                 is VideoRecordEvent.Start -> recording = true
@@ -175,6 +243,7 @@ internal class CameraRig(private val context: Context) {
     fun release() {
         active?.stop()
         provider?.unbindAll()
+        rebind = null
         camera = null
         image = null
         video = null

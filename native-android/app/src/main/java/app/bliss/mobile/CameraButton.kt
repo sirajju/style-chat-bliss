@@ -75,15 +75,19 @@ private fun Context.has(permission: String) = checkSelfPermission(permission) ==
 private fun Context.say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 private fun clipClock(millis: Long) = "${millis / 60_000}:${(millis / 1000 % 60).toString().padStart(2, '0')}"
 
-/** One press, two meanings: a tap, or a hold that lasts until the finger lifts or slides [away] to the left. */
+/**
+ * One press, two meanings: a tap, or a hold that lasts until the finger lifts or slides [away] to the left.
+ * [drag] hears where the finger is meanwhile.
+ */
 @Composable
 private fun Modifier.tapOrHold(enabled: Boolean, press: (Boolean) -> Unit, tap: () -> Unit, hold: () -> Unit,
-                               lift: () -> Unit, away: () -> Unit): Modifier {
+                               lift: () -> Unit, away: () -> Unit, drag: (HoldDrag) -> Unit = {}): Modifier {
     val onPress by rememberUpdatedState(press)
     val onTap by rememberUpdatedState(tap)
     val onHold by rememberUpdatedState(hold)
     val onLift by rememberUpdatedState(lift)
     val onAway by rememberUpdatedState(away)
+    val onDrag by rememberUpdatedState(drag)
     return if (!enabled) this else pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown().also { it.consume() }
@@ -95,14 +99,21 @@ private fun Modifier.tapOrHold(enabled: Boolean, press: (Boolean) -> Unit, tap: 
                 if (up != null) { up.consume(); onTap() }
                 else if (held) {
                     onHold()
-                    var gone = false
+                    val hand = HoldDrag()
+                    // Counted from where the hold began, so a finger that drifted before that does not switch anything.
+                    var from = down.position
+                    var first = true
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                         change.consume()
-                        if (!gone && change.position.x - down.position.x < -96.dp.toPx()) { gone = true; onAway() }
+                        if (first) { from = change.position; first = false }
+                        if (!hand.cancelled) {
+                            hand.move((change.position.x - from.x).toDp().value, (change.position.y - from.y).toDp().value)
+                            if (hand.cancelled) onAway() else onDrag(hand)
+                        }
                         if (!change.pressed) break
                     }
-                    if (!gone) onLift()
+                    if (!hand.cancelled) onLift()
                 }
             } finally { onPress(false) }
         }
@@ -141,8 +152,12 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
     }
     fun missing(vararg names: String) = names.filterNot(context::has)
 
+    // Where the finger has been dragged: right for light, up for the back camera.
+    var light by remember { mutableFloatStateOf(0f) }
+    var back by remember { mutableStateOf(false) }
     fun close() {
         holding = false
+        light = 0f
         scope.launch {
             grow.animateTo(0f, tween(180))
             rig.release()
@@ -157,15 +172,27 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
     fun lift() {
         if (!holding) return
         holding = false
+        light = 0f
         // Let go before the camera was even running: nothing to keep.
         if (rig.recording) rig.stop() else { rig.cancel(); context.say("Keep holding to record."); close() }
     }
     val bubble = view
     LaunchedEffect(bubble) {
         val target = bubble ?: return@LaunchedEffect
-        if (!rig.bind(owner, target, front = true, square = true)) { context.say("Could not open the camera."); close(); return@LaunchedEffect }
+        if (!rig.bind(owner, target, front = !back, square = true)) { context.say("Could not open the camera."); close(); return@LaunchedEffect }
         if (holding) rig.record(::finished) else rig.release()
     }
+    LaunchedEffect(back, rig.recording) {
+        // On a phone with one camera, dragging up or down does nothing.
+        if (!rig.recording || rig.front != back || !rig.bothSides) return@LaunchedEffect
+        delay(90) // a finger that changes its mind doesn't restart the camera twice
+        if (holding && !rig.turn(toFront = !back)) context.say("Could not switch the camera.")
+    }
+    // The back camera has a real light beside it; the front one gets the screen.
+    val torch = light > 0 && shown && rig.ready && !rig.front
+    LaunchedEffect(torch) { rig.torch(torch) }
+    val glow by animateFloatAsState(if (torch) 0f else light, tween(90), label = "glow")
+    ScreenBrightness(if (shown) glow else 0f)
     LaunchedEffect(rig.recording) { if (rig.recording) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     // Leaving Bliss or an incoming call ends the recording; what was filmed is kept.
     val calling by model.callOnScreen.collectAsStateWithLifecycle()
@@ -185,9 +212,11 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
         if (shown) {
             // Everything else steps back while you film.
             Box(Modifier.matchParentSize().drawBehind {
-                drawRect(Color(0xFF0F1112).copy(alpha = .72f * grow.value), Offset(-6000f, -6000f), Size(12000f, 12000f))
+                drawRect(androidx.compose.ui.graphics.lerp(Color(0xFF0F1112).copy(alpha = .72f), Color.White, glow).let { it.copy(alpha = it.alpha * grow.value.coerceIn(0f, 1f)) }, Offset(-6000f, -6000f), Size(12000f, 12000f))
             })
-            RecordBubble(rig, grow.value) { view = it }
+            RecordBubble(rig.recording, rig.millis, grow.value, glow, light, back) {
+                AndroidView({ context -> previewView(context).also { view = it } }, Modifier.fillMaxSize())
+            }
         }
         CameraDisc(fill, if (shown) androidx.compose.ui.graphics.SolidColor(Color.White) else Look.limeBrush, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .semantics {
@@ -211,6 +240,8 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
                     else -> {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         forStatus = status
+                        light = 0f
+                        back = false
                         holding = true
                         shown = true
                         scope.launch { grow.snapTo(0f); grow.animateTo(1f, spring(dampingRatio = .72f, stiffness = 380f)) }
@@ -222,6 +253,13 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     rig.cancel()
                     close()
+                }
+            }, drag = { hand ->
+                if (holding) {
+                    if (hand.back != back || (hand.light > 0) != (light > 0) || (hand.light == 1f) != (light == 1f))
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    back = hand.back
+                    light = hand.light
                 }
             })) {
             if (shown) Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(6.dp)))
@@ -237,40 +275,71 @@ internal fun CameraDisc(fill: Color, ring: androidx.compose.ui.graphics.Brush, m
         .background(ring, CircleShape).padding(2.5.dp).background(if (night) Night.canvas else Color.White, CircleShape).padding(2.5.dp).background(fill, CircleShape),
         contentAlignment = Alignment.Center, content = content)
 
-/** The live selfie: a circle that grows out of the button and stays behind it, with a lime ring counting the minute. */
+/** Raises this window's brightness with the light, never below what the phone is set to, and gives it back after. */
 @Composable
-private fun BoxScope.RecordBubble(rig: CameraRig, grow: Float, attach: (PreviewView) -> Unit) {
-    val size = minOf(296, (LocalConfiguration.current.screenHeightDp * .55f).toInt()).dp
+private fun ScreenBrightness(glow: Float) {
+    val window = (LocalContext.current as? android.app.Activity)?.window ?: return
+    val resolver = LocalContext.current.contentResolver
+    fun set(value: Float) { if (window.attributes.screenBrightness != value) window.attributes = window.attributes.apply { screenBrightness = value } }
+    val own = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    val on = glow > .01f
+    val usual = remember(on) {
+        if (!on) 0f else runCatching { android.provider.Settings.System.getInt(resolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(1f)
+    }
+    // In steps: every change goes through the window manager.
+    val step = (glow * 10).toInt() / 10f
+    LaunchedEffect(on, step) { set(if (on) maxOf(usual, .5f + .5f * step).coerceAtMost(1f) else own) }
+    DisposableEffect(window) { onDispose { set(own) } }
+}
+
+/**
+ * The live video: a circle that grows out of the button and stays behind it, with a lime ring counting the minute.
+ * Around it, what dragging does. [glow] is how white the screen is behind; [light] is how far the finger asks for light.
+ */
+@Composable
+internal fun BoxScope.RecordBubble(recording: Boolean, millis: Long, grow: Float, glow: Float, light: Float, back: Boolean, video: @Composable () -> Unit) {
+    val screen = LocalConfiguration.current
+    val size = minOf(296, (screen.screenHeightDp * .55f).toInt()).dp
+    val ink = androidx.compose.ui.graphics.lerp(Color.White, Look.ink, (glow * 2.5f).coerceIn(0f, 1f))
     // Centred above the button, its lower edge tucked behind it.
     Box(Modifier.requiredSize(size).offset(y = -(size / 2 - 6.dp)).graphicsLayer {
         scaleX = grow; scaleY = grow; alpha = grow.coerceIn(0f, 1f); transformOrigin = TransformOrigin(.5f, .98f)
     }, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().padding(9.dp).clip(CircleShape).background(viewerField), contentAlignment = Alignment.Center) {
-            AndroidView({ context -> previewView(context).also(attach) }, Modifier.fillMaxSize())
-            if (!rig.recording) CircularProgressIndicator(Modifier.size(30.dp), color = Look.lime1, strokeWidth = 3.dp)
+            video()
+            if (!recording) CircularProgressIndicator(Modifier.size(30.dp), color = Look.lime1, strokeWidth = 3.dp)
         }
         Canvas(Modifier.fillMaxSize().padding(3.dp)) {
             val line = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
-            drawCircle(Color.White.copy(alpha = .22f), style = line)
-            drawArc(Look.lime1, -90f, 360f * (rig.millis.toFloat() / MAX_CLIP_MS).coerceIn(0f, 1f), false, style = line)
+            drawCircle(ink.copy(alpha = .22f), style = line)
+            drawArc(if (glow > .4f) Look.lime2 else Look.lime1, -90f, 360f * (millis.toFloat() / MAX_CLIP_MS).coerceIn(0f, 1f), false, style = line)
         }
     }
     if (grow > .6f) {
-        ClipPill(rig, Modifier.requiredWidth(120.dp).offset(y = -(size + 18.dp)))
-        Row(Modifier.requiredWidth(130.dp).offset(x = (-108).dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            Glyph(R.drawable.ic_arrowleft, size = 14, color = Color.White.copy(alpha = .8f))
-            Text("Slide to cancel", color = Color.White.copy(alpha = .8f), style = webType.labelLarge.webLine(), maxLines = 1)
-        }
+        ClipPill(recording, millis, Modifier.requiredWidth(120.dp).offset(y = -(size + 18.dp)))
+        // Up or down, whichever the finger can do next.
+        HoldHint(if (back) R.drawable.ic_arrowdown else R.drawable.ic_arrowup, if (back) "Front camera" else "Back camera", ink,
+            Modifier.requiredWidth(180.dp).offset(y = -(size + 56.dp)))
+        val side = ((screen.screenWidthDp / 2 - 40) / 2).coerceIn(60, 90)
+        HoldHint(R.drawable.ic_arrowleft, "Cancel", ink, Modifier.requiredWidth((side * 2 - 16).dp).offset(x = -(side + 34).dp))
+        HoldHint(R.drawable.ic_sun, if (light > 0) "${(light * 100).toInt()}%" else "Light", ink,
+            Modifier.requiredWidth((side * 2 - 16).dp).offset(x = (side + 34).dp), on = light > 0)
     }
 }
 
 @Composable
-private fun ClipPill(rig: CameraRig, modifier: Modifier = Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
+private fun HoldHint(icon: Int, text: String, ink: Color, modifier: Modifier, on: Boolean = false) =
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        Glyph(icon, size = 16, color = ink.copy(alpha = if (on) 1f else .85f))
+        Text(text, color = ink.copy(alpha = if (on) 1f else .85f), style = webType.labelLarge.webLine(), maxLines = 1)
+    }
+
+@Composable
+private fun ClipPill(recording: Boolean, millis: Long, modifier: Modifier = Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
     Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(8.dp).background(if (rig.recording) Look.danger else Color.White.copy(alpha = .4f), CircleShape))
-        Text(clipClock(rig.millis), color = Color.White, style = webType.labelLarge.webLine())
+        Box(Modifier.size(8.dp).background(if (recording) Look.danger else Color.White.copy(alpha = .4f), CircleShape))
+        Text(clipClock(millis), color = Color.White, style = webType.labelLarge.webLine())
     }
 }
 
@@ -344,7 +413,7 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
                 if (problem) Text("Could not open the camera. Another app may be using it.", Modifier.padding(32.dp), color = Color.White,
                     style = webType.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 else if (!rig.ready && shot == null) CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
-                if (filming) ClipPill(rig, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+                if (filming) ClipPill(rig.recording, rig.millis, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = blink.value }.background(Color.White))
             }
             Text(when { filming -> "Slide left to cancel"; rig.ready && !rig.canRecord -> "Tap for a photo"; else -> "Tap for a photo, hold for a video" },
