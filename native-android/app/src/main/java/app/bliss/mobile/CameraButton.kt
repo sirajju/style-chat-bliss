@@ -320,7 +320,7 @@ internal fun CameraPage(model: BlissModel, close: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundTool(R.drawable.ic_x, "Close camera", click = close)
                 Spacer(Modifier.weight(1f))
-                if (rig.hasFlash) Tool(R.drawable.ic_flash, if (flash) "Turn flash off" else "Turn flash on", !filming, 20, 44,
+                if (rig.hasFlash) Tool(R.drawable.ic_zap, if (flash) "Turn flash off" else "Turn flash on", !filming, 20, 44,
                     if (flash) Look.limeInk else Color.White, Modifier.clip(CircleShape).background(if (flash) Look.lime1 else Color.White.copy(alpha = .1f))) {
                     flash = !flash
                     rig.flash(flash)

@@ -90,7 +90,7 @@ internal fun SharedMediaPage(chat: Chat, member: String?, entries: List<Entry>, 
                         rows.forEach { (entry, url) ->
                             SharedRow(R.drawable.ic_link2, url.substringAfter("://").removePrefix("www.").trimEnd('/'),
                                 sharedBy(entry, chat), Modifier.combinedClickable(onLongClickLabel = "Show in chat", onLongClick = { show(entry) }) { openLink(context, url) }) {
-                                Tool(R.drawable.ic_chat, "Show in chat", !s.busy, 18, 44) { show(entry) }
+                                Tool(R.drawable.ic_messagecircle, "Show in chat", !s.busy, 18, 44) { show(entry) }
                             }
                         }
                     }
