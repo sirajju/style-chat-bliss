@@ -295,7 +295,7 @@ internal fun UpdateBar() {
     val context = LocalContext.current
     val s = state
     AnimatedVisibility(s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.UpToDate && !(s is UpdateState.Failed && s.version.isEmpty())) {
-        Row(Modifier.fillMaxWidth().background(Color(0xff00a884).copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 8.dp),
+        Row(Modifier.fillMaxWidth().background(emerald.copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val text = when (s) {
                 is UpdateState.Downloading -> "Downloading Bliss ${s.version}… ${s.percent}%"
@@ -308,7 +308,7 @@ internal fun UpdateBar() {
             Column(Modifier.weight(1f)) {
                 Text(text, style = webType.bodySmall, fontWeight = FontWeight.Medium)
                 if (s is UpdateState.Downloading) LinearProgressIndicator(progress = { s.percent / 100f },
-                    Modifier.fillMaxWidth().padding(top = 6.dp), color = Color(0xff00a884))
+                    Modifier.fillMaxWidth().padding(top = 6.dp), color = emerald)
             }
             when (s) {
                 is UpdateState.NeedsPermission -> TextButton({

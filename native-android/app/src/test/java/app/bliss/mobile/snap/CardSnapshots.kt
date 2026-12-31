@@ -17,7 +17,7 @@ class CardSnapshots {
     @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, showSystemUi = false)
 
     @Test fun contactCard() = paparazzi.snapshot {
-        BlissTheme(blissColors(true)) {
+        BlissTheme(blissColors(false)) {
             Box(Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) {
                 CardBubble(MessageCard.Contact("Sirajudheen Mk", "", "person@example.com"), true, {}, "", SpanStyle())
             }

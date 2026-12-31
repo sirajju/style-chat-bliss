@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -88,6 +89,18 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         }
         muted = value
         OngoingCall.updateMute(context, id, value)
+    }
+
+    var cameraOff by mutableStateOf(false)
+        private set
+    /** Whether the other person is muted or has their camera off, as far as their app tells us. */
+    var peer by mutableStateOf(CallPeer())
+        private set
+
+    fun turnCamera(off: Boolean) {
+        val engine = media ?: return
+        if (cameraOff == off) return
+        runCatching { engine.cameraOff(off) }.onSuccess { cameraOff = off }.onFailure { finish("Camera interrupted.") }
     }
 
     var speaker by mutableStateOf(false)
@@ -198,9 +211,11 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                     link.media(connected, SystemClock.elapsedRealtime())
                     refreshHealth()
                 }
-            }, { if (epoch == generation) finish("Call connection lost.") })
+            }, { if (epoch == generation) finish("Call connection lost.") }, caller, { if (epoch == generation) peer = it })
             media = engine
             muted = false
+            cameraOff = false
+            peer = CallPeer()
             speaker = current.video
             engine.start(servers)
             OngoingCall.start(context, current.id, mute = {
@@ -354,6 +369,13 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         }
     }
     if (locked) return
+    val everyone by model.screen.collectAsStateWithLifecycle()
+    // The caller's photo from the chat list. A call only carries a name, so two chats with the same name show initials.
+    val face: @Composable (String, String, Int) -> Unit = { id, name, size ->
+        val direct = everyone.chats.filter { !it.group && !it.self }
+        val chat = direct.find { it.id == id } ?: direct.filter { it.name == name }.singleOrNull()
+        Avatar(model, name, chat?.avatar.orEmpty(), size)
+    }
     val chosen = target?.video
     // Voice or video already chosen (the header buttons): call straight away, like WhatsApp.
     if (target != null && call == null && !session.busy && chosen != null) LaunchedEffect(target) { join(chosen) }
@@ -386,43 +408,45 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             runCatching { ringtone?.play() }
             onDispose { Alerts.ringing = false; runCatching { ringtone?.stop() } }
         }
-        CallLayout(incoming.callerName, if (incoming.video) "Incoming video call" else "Incoming voice call",
-            { session.finish() }, false, {}) {
-            CallButton(R.drawable.ic_phoneoff, "Decline", Color(0xffb91c1c)) { session.finish() }
-            CallButton(R.drawable.ic_phone, "Answer", Color(0xff0f766e)) { join(incoming.video) }
+        CallLayout(incoming.callerName, if (incoming.video) "Incoming video call" else "Incoming voice call", incoming.video,
+            { session.finish() }, ringing = true, photo = { face(incoming.caller, incoming.callerName, it) }) {
+            CallButton(R.drawable.ic_phoneoff, "Decline", CallTone.End) { session.finish() }
+            CallButton(if (incoming.video) R.drawable.ic_video else R.drawable.ic_phone, "Answer", CallTone.Answer) { join(incoming.video) }
         }
     }
     if (session.busy || session.owned) {
-        val name = if (call?.caller == account.id) call.calleeName else call?.callerName.orEmpty()
+        val outgoing = call?.caller == account.id
+        val name = if (outgoing) call?.calleeName.orEmpty() else call?.callerName.orEmpty()
         val media = session.media
-        val fill = call?.video == true && media != null
-        val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-        CallLayout(name, if (session.busy) "Starting…" else session.status, { session.finish() }, fill, {
-            media?.remoteView?.let { remote ->
-                // Wrap content (not fill): WebRTC then sizes the view to the video's own shape, so nothing is cut off.
-                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                    AndroidView(factory = { _ -> remote }, modifier = Modifier.wrapContentSize())
-                }
-            }
-            // Like WhatsApp: the other person fills the screen, your own camera is a small tile in the corner.
-            // Your own camera: a small tile in the video's own shape (nothing cut off), at most 120 × 180 dp.
-            media?.localView?.let { AndroidView(factory = { _ -> it },
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = top + 12.dp, end = 12.dp)
-                    .sizeIn(maxWidth = 120.dp, maxHeight = 180.dp).wrapContentSize()) }
-        }) {
+        val video = call?.video == true
+        // Counts from the first moment both sides are connected.
+        var since by remember(call?.id) { mutableStateOf<Long?>(null) }
+        val linked = session.status == "Connected"
+        LaunchedEffect(call?.id, linked) { if (linked && since == null) since = SystemClock.elapsedRealtime() }
+        val time by produceState("0:00", since) {
+            val from = since ?: return@produceState
+            while (true) { value = callClock((SystemClock.elapsedRealtime() - from) / 1000); delay(500) }
+        }
+        CallLayout(name, if (session.busy) "Starting…" else if (linked) time else session.status, video, { session.finish() },
+            ringing = since == null, live = video && media != null && since != null && session.peer.camera,
+            photo = { face(if (outgoing) call?.callee.orEmpty() else call?.caller.orEmpty(), name, it) },
+            remote = media?.remoteView, local = media?.localView, muted = session.muted, cameraOff = session.cameraOff,
+            peer = if (since == null) CallPeer() else session.peer, flip = { media?.flip() }) {
             if (media != null) {
                 val muted = session.muted
                 val speaker = session.speaker
-                CallButton(if (muted) R.drawable.ic_micoff else R.drawable.ic_mic,
-                    if (muted) "Unmute microphone" else "Mute microphone") { session.setMicrophoneMuted(!muted) }
+                CallButton(if (muted) R.drawable.ic_micoff else R.drawable.ic_mic, if (muted) "Unmute" else "Mute",
+                    if (muted) CallTone.On else CallTone.Plain) { session.setMicrophoneMuted(!muted) }
                 if (android.os.Build.VERSION.SDK_INT >= 31) AudioRoutes(media)
-                else CallButton(R.drawable.ic_volume2, if (speaker) "Earpiece" else "Speaker") {
+                else CallButton(R.drawable.ic_volume2, "Speaker", if (speaker) CallTone.On else CallTone.Plain) {
                     session.speaker = !speaker
                     media.speaker(!speaker)
                 }
-                if (call?.video == true) CallButton(R.drawable.ic_switchcamera, "Flip camera", click = media::flip)
+                val hidden = session.cameraOff
+                if (video) CallButton(if (hidden) R.drawable.ic_videooff else R.drawable.ic_video, if (hidden) "Start video" else "Stop video",
+                    if (hidden) CallTone.On else CallTone.Plain) { session.turnCamera(!hidden) }
             }
-            CallButton(R.drawable.ic_phoneoff, "End call", Color(0xffb91c1c)) { session.finish() }
+            CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) { session.finish() }
         }
     }
     session.error?.let { message ->
@@ -435,57 +459,148 @@ private val LocalCallButtonSize = compositionLocalOf { 56 }
 
 internal fun callButtonSize(width: Int) = ((width - 24) / 4).coerceIn(48, 64)
 
-@Composable
-private fun CallButton(icon: Int, label: String, bg: Color = webCard, click: () -> Unit) {
-    Tool(icon, label, size = 24, box = LocalCallButtonSize.current,
-        color = if (bg == webCard) MaterialTheme.colorScheme.onSurface else Color.White,
-        modifier = Modifier.clip(CircleShape).background(bg), click = click)
+internal enum class CallTone { Plain, On, End, Answer }
+
+internal fun callClock(seconds: Long): String {
+    val tail = (seconds % 60).toString().padStart(2, '0')
+    return if (seconds < 3600) "${seconds / 60}:$tail" else "${seconds / 3600}:${(seconds / 60 % 60).toString().padStart(2, '0')}:$tail"
 }
 
+/** A round call control with its name under it. Switched-on ones are near-black, as everywhere else. */
 @Composable
-private fun CallLayout(name: String, status: String, close: () -> Unit, fill: Boolean = false,
-                       video: @Composable BoxScope.() -> Unit, controls: @Composable RowScope.() -> Unit) {
-    // A dialog window may not receive system bar insets, which pushed the controls under the
-    // navigation bar. Measure them in the activity window and apply them inside the dialog.
-    val bars = WindowInsets.safeDrawing.asPaddingValues()
-    Dialog(onDismissRequest = close, properties = DialogProperties(
-        dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val gradient = Brush.verticalGradient(listOf(Color(0xff102d35), Color(0xff0f172a), Color(0xff030712)))
-        Box(Modifier.fillMaxSize().background(if (fill) SolidColor(Color.Black) else gradient)) {
-        if (fill) {
-            // Edge to edge, under the status and navigation bars; name and buttons float over it.
-            Box(Modifier.fillMaxSize(), content = video)
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(170.dp)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .65f), Color.Transparent))))
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(200.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .65f)))))
-        }
-        BoxWithConstraints(Modifier.fillMaxSize().padding(bars)
-            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 28.dp)) {
-            val compact = maxHeight < 430.dp
-            val side = callButtonSize(maxWidth.value.toInt() - 16)
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                // Measure controls first. Video and caller identity share only the remaining space.
-                Column(Modifier.weight(1f).fillMaxWidth().clipToBounds().padding(end = if (fill) 112.dp else 0.dp),
-                    horizontalAlignment = if (fill) Alignment.Start else Alignment.CenterHorizontally) {
-                    if (!compact && !fill) Box(Modifier.padding(top = 16.dp).size(76.dp).background(Color(0xff134e4a), CircleShape)
-                        .border(3.dp, Color.White.copy(alpha = .2f), CircleShape), contentAlignment = Alignment.Center) {
-                        Text(initials(name), color = Color(0xffccfbf1), style = webType.headlineSmall)
+internal fun CallButton(icon: Int, label: String, tone: CallTone = CallTone.Plain, click: () -> Unit) {
+    val size = LocalCallButtonSize.current
+    val fill = when (tone) {
+        CallTone.Plain -> SolidColor(MaterialTheme.colorScheme.surfaceContainerHigh)
+        CallTone.On -> SolidColor(Look.ink)
+        CallTone.End -> SolidColor(Look.danger)
+        CallTone.Answer -> Look.limeBrush
+    }
+    val ink = when (tone) {
+        CallTone.Plain -> MaterialTheme.colorScheme.onSurface
+        CallTone.Answer -> Look.limeInk
+        else -> Color.White
+    }
+    Column(Modifier.width((size + 14).dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Tool(icon, label, size = 24, box = size, color = ink, modifier = Modifier.clip(CircleShape).background(fill), click = click)
+        Text(label, Modifier.padding(top = 6.dp), style = webType.labelMedium, color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Every call: the other person large on the app's light canvas, controls in a white card at the bottom.
+ * Once a video call connects ([live]) their picture fills the screen and the name moves into a small white card.
+ */
+@Composable
+internal fun CallLayout(name: String, status: String, video: Boolean, close: () -> Unit, ringing: Boolean = false, live: Boolean = false,
+                        photo: @Composable (Int) -> Unit, remote: android.view.View? = null, local: android.view.View? = null,
+                        muted: Boolean = false, cameraOff: Boolean = false, peer: CallPeer = CallPeer(), flip: () -> Unit = {},
+                        controls: @Composable RowScope.() -> Unit) {
+    val (top, bottom) = systemBarSpace()
+    val body = @Composable {
+        Box(Modifier.fillMaxSize().background(if (live) Color.Black else MaterialTheme.colorScheme.background)) {
+            // Wrap content (not fill): WebRTC then sizes the view to the video's own shape, so nothing is cut off.
+            if (remote != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AndroidView(factory = { _ -> remote }, modifier = Modifier.wrapContentSize())
+            }
+            // Until both sides are connected the canvas covers the still-empty video.
+            if (!live) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            BoxWithConstraints(Modifier.fillMaxSize().padding(top = top, bottom = bottom).padding(12.dp)) {
+                val compact = maxHeight < 430.dp
+                val side = callButtonSize(maxWidth.value.toInt() - 72)
+                if (local != null) Box(Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(20.dp)).background(Color.White).padding(6.dp)) {
+                    AndroidView(factory = { _ -> local }, modifier = Modifier.sizeIn(maxWidth = 112.dp, maxHeight = 170.dp).wrapContentSize())
+                    // The video itself can't be clipped: white corners over it round it off inside its frame.
+                    androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                        val hole = androidx.compose.ui.graphics.Path().apply {
+                            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                            addRect(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size))
+                            addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height,
+                                androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())))
+                        }
+                        drawPath(hole, Color.White)
                     }
-                    Text(name, color = Color.White, style = if (compact) webType.titleMedium else webType.headlineSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(status, color = Color(0xff99f6e4), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!fill) Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 8.dp).clipToBounds(), content = video)
+                    if (cameraOff) Column(Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        Arrangement.Center, Alignment.CenterHorizontally) {
+                        Glyph(R.drawable.ic_videooff, size = 24, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Camera off", Modifier.padding(top = 6.dp), style = webType.labelMedium, color = subtle)
+                    } else Tool(R.drawable.ic_switchcamera, "Flip camera", size = 18, box = 40, color = Look.ink,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(CircleShape).background(Color.White), click = flip)
                 }
-                CompositionLocalProvider(LocalCallButtonSize provides side) {
-                    Row(Modifier.background(Color.White.copy(alpha = .1f), RoundedCornerShape(40.dp))
-                        .horizontalScroll(rememberScrollState()).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                        content = controls)
+                if (live) Row(Modifier.align(Alignment.TopStart).padding(end = 136.dp).clip(CircleShape).background(webCard)
+                    .padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    photo(40)
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text(name, style = webType.titleSmall.webLine(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(status, style = webType.bodySmall.webLine(), color = subtle, maxLines = 1)
+                    }
+                }
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).fillMaxWidth().clipToBounds(), Arrangement.Center, Alignment.CenterHorizontally) {
+                        if (!live) {
+                            if (!compact) CallFace(ringing, photo)
+                            Text(name, Modifier.padding(top = if (compact) 0.dp else 12.dp, start = 24.dp, end = 24.dp),
+                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = if (compact) webType.titleMedium else webText(28, 36, androidx.compose.ui.text.font.FontWeight.SemiBold))
+                            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Glyph(if (video) R.drawable.ic_video else R.drawable.ic_phone, size = 16)
+                                Text(status, color = subtle, style = webType.bodyLarge.webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    Column(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                        CallNote(video && !peer.camera, R.drawable.ic_videooff, "$name turned the camera off")
+                        CallNote(peer.muted, R.drawable.ic_micoff, "$name is muted")
+                        CallNote(muted, R.drawable.ic_micoff, "You're muted", mine = true)
+                    }
+                    CompositionLocalProvider(LocalCallButtonSize provides side) {
+                        Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(webCard)
+                            .padding(horizontal = 8.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top, content = controls)
+                    }
                 }
             }
         }
+    }
+    if (LocalPagesInline.current) body()
+    else Dialog(onDismissRequest = close, properties = DialogProperties(
+        dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        FullScreenWindow(darkIcons = !live)
+        body()
+    }
+}
+
+/** A pill above the controls: white about the other person, near-black about you. */
+@Composable
+private fun ColumnScope.CallNote(show: Boolean, icon: Int, text: String, mine: Boolean = false) {
+    androidx.compose.animation.AnimatedVisibility(show) {
+        val ink = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
+        Row(Modifier.clip(CircleShape).background(if (mine) Look.ink else webCard).padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Glyph(icon, size = 16, color = ink)
+            Text(text, style = webType.labelLarge.webLine(), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** The other person's photo; while it rings, soft lime rings breathe around it. */
+@Composable
+private fun CallFace(ringing: Boolean, photo: @Composable (Int) -> Unit) {
+    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
+        if (ringing) {
+            val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "ring")
+            val step by pulse.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(2200, easing = androidx.compose.animation.core.LinearEasing)), label = "ring")
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val from = 70.dp.toPx()
+                for (i in 0..1) {
+                    val at = (step + i * .5f) % 1f
+                    drawCircle(Look.lime1, from + (size.minDimension / 2 - from) * at, alpha = .38f * (1 - at))
+                }
+            }
+        }
+        Box(Modifier.border(5.dp, webCard, CircleShape).padding(5.dp)) { photo(140) }
     }
 }
 
@@ -504,7 +619,8 @@ private fun AudioRoutes(media: CallMedia) {
             }
             onDispose { unsubscribe() }
         }
-        CallButton(R.drawable.ic_volume2, routes.find { it.first == selected }?.second ?: "Audio") { menu = true }
+        val route = routes.find { it.first == selected }?.second ?: "Audio"
+        CallButton(R.drawable.ic_volume2, route, if (route.contains("speaker", true)) CallTone.On else CallTone.Plain) { menu = true }
         DropdownMenu(menu, { menu = false }) {
             routes.forEach { (id, label) ->
                 DropdownMenuItem({ Text(if (id == selected) "✓ $label" else label) }, {

@@ -70,6 +70,14 @@ internal fun chatStyle(base: TextStyle): TextStyle {
 internal fun Document.asPhoto() = if (!mime.startsWith("image/")) this
     else Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo = true)
 
+/** The photo turned the way its EXIF orientation says, as it will be sent; decoding alone ignores it. */
+internal fun Bitmap.upright(jpeg: ByteArray): Bitmap {
+    val orientation = runCatching { ExifInterface(jpeg.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        .getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    return if (orientation == ExifInterface.ORIENTATION_NORMAL || orientation == ExifInterface.ORIENTATION_UNDEFINED) this
+        else Bitmap.createBitmap(this, 0, 0, width, height, orientationMatrix(orientation), true)
+}
+
 private fun orientationMatrix(orientation: Int) = Matrix().apply {
     when (orientation) {
         ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)

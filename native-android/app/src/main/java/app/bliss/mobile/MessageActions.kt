@@ -80,22 +80,13 @@ internal fun displayRows(rows: List<Entry>, largest: Boolean) =
     if (largest) rows.asReversed().sortedByDescending { it.media?.size ?: 0 } else rows.asReversed()
 
 @Composable
-internal fun HistoryFilter(filter: String, results: List<Entry>, largest: Boolean, sort: () -> Unit,
-                          search: () -> Unit, change: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton({ change("") }) { Text("Close") }
-        listOf("All media", "Photos", "Videos", "Audio", "Files", "Pinned").forEach {
-            FilterChip(filter == it, { change(it) }, label = { Text(it) })
-        }
-    }
-    val size = Formatter.formatFileSize(LocalContext.current, results.sumOf { it.media?.size?.toLong() ?: 0L })
-    Row(Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()),
+internal fun PinnedBar(count: Int, search: () -> Unit, close: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(webCard).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text("${results.size} loaded" + if (filter == "Pinned") "" else " · $size shared",
-            style = MaterialTheme.typography.bodySmall)
-        TextButton(search) { Text("Search") }
-        if (filter != "Pinned") FilterChip(largest, sort, label = { Text("Largest first") })
+        Glyph(R.drawable.ic_pin, size = 18)
+        Text(if (count == 1) "1 pinned message" else "$count pinned messages", Modifier.weight(1f).padding(start = 12.dp), style = webType.titleSmall)
+        Tool(R.drawable.ic_search, "Search pinned messages", click = search)
+        Tool(R.drawable.ic_x, "Back to conversation", click = close)
     }
 }
 
@@ -157,7 +148,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
                     }
                     Spacer(Modifier.width(8.dp))
                     val ok = !busy && !changed && validEdit(field.text) && field.text.trim() != original.text
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xff00a884).copy(alpha = if (ok) 1f else .45f))
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(emerald.copy(alpha = if (ok) 1f else .45f))
                         .clickable(enabled = ok, onClickLabel = "Save edit") { submit(original, field.text) },
                         contentAlignment = androidx.compose.ui.Alignment.Center) {
                         Glyph(R.drawable.ic_check, size = 22, color = androidx.compose.ui.graphics.Color.White)
@@ -180,7 +171,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
                 "report" -> {
                     Text("This sends the following text in plain text to the server operator with your reason. Group admins can also see reports in their group. Attachments stay private.")
                     Text(original.text, Modifier.padding(vertical = 12.dp))
-                    reportReasons.forEach { FilterChip(value == it, { value = it }, label = { Text(it) }) }
+                    reportReasons.forEach { Choice(it, value == it, side = 0.dp) { value = it } }
                 }
                 else -> Text(if (original.pinned) "It will no longer show at the top of this chat for everyone."
                     else "Everyone in this chat will see it at the top of the chat.")

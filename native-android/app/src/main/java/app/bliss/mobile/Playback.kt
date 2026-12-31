@@ -121,18 +121,21 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, m
             player.seekTo(position)
         }, valueRange = 0f..duration.toFloat())
         else if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ready && !failed && !once) {
-                TextButton({
+                Tool(if (playing) R.drawable.ic_pause else R.drawable.ic_play, if (playing) "Pause" else "Play", size = 18, box = 44,
+                    color = LocalContentColor.current) {
                     if (playing) pause() else {
                         if (position >= duration) player.seekTo(0)
                         player.start()
                         playing = true
                     }
-                }) { Text(if (playing) "Pause" else "Play") }
+                }
                 Text("${clock(position / 1000)} / ${clock(duration / 1000)}", style = MaterialTheme.typography.labelSmall)
             }
-            if (!fullScreen) TextButton(close) { Text("Close") }
+            Spacer(Modifier.weight(1f))
+            if (!fullScreen) Tool(R.drawable.ic_x, "Close player", size = 18, box = 44, color = LocalContentColor.current, click = close)
         }
     }
 }

@@ -40,10 +40,10 @@ internal fun reactionValue(reactions: List<Reaction>, choice: String) =
 @Composable
 private fun MessageOption(icon: Int, text: String, destructive: Boolean = false, click: () -> Unit) {
     val color = if (destructive) MaterialTheme.colorScheme.error else LocalContentColor.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp).clip(RoundedCornerShape(4.dp))
-        .clickable(role = Role.Button, onClick = click).padding(8.dp, 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Glyph(icon, size = 16, color = color)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp).clip(RoundedCornerShape(14.dp))
+        .clickable(role = Role.Button, onClick = click).padding(12.dp, 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Glyph(icon, size = 18, color = color)
         Text(text, color = color, style = webType.bodyMedium.webLine())
     }
 }
@@ -62,7 +62,7 @@ internal fun MessageOptions(entry: Entry, chat: Chat, enabled: Boolean, reply: B
     Box {
         Tool(R.drawable.ic_ellipsisvertical, "Message actions", enabled, 16, if (inViewer) 44 else 24,
             color = if (inViewer) androidx.compose.ui.graphics.Color.White else subtle) { expanded = true }
-        if (expanded && enabled) ActionMenu({ expanded = false }, 224, 6) {
+        if (expanded && enabled) ActionMenu({ expanded = false }, 236, 20) {
             MessageOption(R.drawable.ic_squarecheck, "Select message") { pick("select") }
             if (reply) MessageOption(R.drawable.ic_reply, "Reply") { pick("reply") }
             if (forward) MessageOption(R.drawable.ic_forward, "Forward") { pick("forward") }

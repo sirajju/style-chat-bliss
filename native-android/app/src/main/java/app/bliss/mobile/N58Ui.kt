@@ -36,49 +36,41 @@ internal fun AccountsPage(s: Screen, model: BlissModel, back: () -> Unit) {
     val leaving by model.signingOut.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<SavedAccount?>(null) }
     PanelTitle("Accounts", back, !s.busy)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Text("Signed in on this phone", Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp),
-            style = webType.titleSmall, color = subtle)
-        accounts.forEach { account ->
-            val active = account.slot == model.activeSlot && s.account?.id == account.id
-            val unread by produceState<Int?>(null, account.slot, s.chats) { value = model.accountUnread(account) }
-            val out = account.slot in leaving
-            Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy && !active && !out) { model.switchAccount(account.slot) }
-                .padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Another account's photo would be fetched with this account's session: show its initials instead.
-                Avatar(model, account.name.ifBlank { "?" }, if (active) account.avatar else "", 48, own = active)
-                Column(Modifier.weight(1f)) {
-                    Text(account.name.ifBlank { "Bliss account" }, style = webType.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(account.email.ifBlank { if (active) "On screen" else "Tap to switch" }, style = webType.bodyMedium,
-                        color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        SettingsCard("Signed in on this phone") {
+            accounts.forEach { account ->
+                val active = account.slot == model.activeSlot && s.account?.id == account.id
+                val unread by produceState<Int?>(null, account.slot, s.chats) { value = model.accountUnread(account) }
+                val out = account.slot in leaving
+                Row(Modifier.fillMaxWidth().rowLine(76.dp).clickable(enabled = !s.busy && !active && !out) { model.switchAccount(account.slot) }
+                    .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Another account's photo would be fetched with this account's session: show its initials instead.
+                    Avatar(model, account.name.ifBlank { "?" }, if (active) account.avatar else "", 48, own = active)
+                    Column(Modifier.weight(1f)) {
+                        Text(account.name.ifBlank { "Bliss account" }, style = webType.bodyLarge.webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(account.email.ifBlank { if (active) "On screen" else "Tap to switch" }, style = webText(13, 18),
+                            color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (active) Text("Active", Modifier.background(selectedBg, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+                        style = webType.labelMedium, color = selectedInk)
+                    else unread?.takeIf { it > 0 }?.let {
+                        Text(if (it > 99) "99+" else it.toString(), Modifier.background(emerald, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                            color = Color.White, style = webText(12, 16, FontWeight.Bold))
+                    }
+                    if (out) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Tool(R.drawable.ic_logout, "Sign out of ${account.name}", !s.busy, 18, 40) { confirm = account }
                 }
-                if (active) Text("Active", Modifier.background(selectedBg, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = webType.labelMedium, color = selectedInk)
-                else unread?.takeIf { it > 0 }?.let {
-                    Text(if (it > 99) "99+" else it.toString(), Modifier.background(Color(0xff00a884), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
-                        color = Color.White, style = webText(12, 16, FontWeight.Bold))
-                }
-                if (out) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Tool(R.drawable.ic_logout, "Sign out of ${account.name}", !s.busy, 18, 40) { confirm = account }
             }
+            if (accounts.isEmpty()) Text("No accounts yet.", Modifier.padding(16.dp), style = webType.bodyMedium, color = subtle)
         }
-        if (accounts.isEmpty()) Text("No accounts yet.", Modifier.padding(24.dp), style = webType.bodyMedium, color = subtle)
-        HorizontalDivider(color = edge)
-        Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy && accounts.size < MAX_ACCOUNTS) { model.addAccount() }
-            .padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_userplus, size = 22, color = if (accounts.size < MAX_ACCOUNTS) teal else subtle)
-            Column(Modifier.weight(1f).padding(start = 24.dp)) {
-                Text("Add account", style = webType.bodyLarge)
-                Text(if (accounts.size < MAX_ACCOUNTS) "Sign in to another Bliss account on this server"
-                    else "You can add up to $MAX_ACCOUNTS accounts", style = webType.bodyMedium, color = subtle)
-            }
-            if (s.busy) ButtonSpinner()
+        SettingsCard {
+            SettingLink(R.drawable.ic_userplus, "Add account", if (accounts.size < MAX_ACCOUNTS) "Sign in to another Bliss account on this server"
+                else "You can add up to $MAX_ACCOUNTS accounts", !s.busy && accounts.size < MAX_ACCOUNTS,
+                trailing = if (s.busy) ({ ButtonSpinner() }) else null) { model.addAccount() }
         }
-        HorizontalDivider(color = edge)
-        Text("Each account keeps its own chats, encryption keys, offline history and stickers on this phone. " +
-            "Notifications come only for the account on screen: when you switch, alerts move to it if they were on.",
-            Modifier.padding(24.dp), style = webType.bodySmall, color = subtle)
+        CardNote("Each account keeps its own chats, encryption keys, offline history and stickers on this phone. " +
+            "Notifications come only for the account on screen: when you switch, alerts move to it if they were on.")
     }
     confirm?.let { account ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text("Sign out of ${account.name}?") },
@@ -97,32 +89,40 @@ internal fun ResetAccountPage(s: Screen, model: BlissModel, back: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var typed by remember { mutableStateOf("") }
     var started by remember { mutableStateOf(false) }
-    val danger = Color(0xffdc2626)
+    val danger = MaterialTheme.colorScheme.error
     PanelTitle("Reset account", back, !s.busy)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Start fresh without making a new account. You stay signed in.", style = webType.bodyLarge)
-        Text("What will be deleted", style = webType.titleSmall, color = danger)
-        listOf("Your chats and messages (the other person keeps their copy)", "Status updates",
-            "Saved stickers and your sticker packs", "Starred messages, pins, reminders and scheduled messages",
-            "Chat settings, wallpapers, blocked contacts and call history", "Your profile photo and about",
-            "Encryption key backups and the recovery key", "Everything Bliss saved on this phone for this account"
-        ).forEach { Text("•  $it", style = webType.bodyMedium) }
-        Text("What stays", style = webType.titleSmall, color = emerald)
-        listOf("Your sign-in: name, email and password", "Passkeys", "Your recovery code", "This phone's encryption keys and linked devices")
-            .forEach { Text("•  $it", style = webType.bodyMedium) }
-        HorizontalDivider(color = edge)
-        Text("Password", style = webType.labelLarge)
-        WebInput(password, "Enter your password", Modifier.fillMaxWidth(), !s.busy, KeyboardType.Password) { password = it }
-        Text("Type RESET to confirm", style = webType.labelLarge)
-        WebInput(typed, "RESET", Modifier.fillMaxWidth(), !s.busy) { typed = it.take(10) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 32.dp)) {
+        CardNote("Start fresh without making a new account. You stay signed in.")
+        @Composable fun Lines(rows: List<String>, icon: Int, color: Color) = rows.forEach {
+            Row(Modifier.fillMaxWidth().rowLine(44.dp).padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.padding(top = 2.dp)) { Glyph(icon, size = 16, color = color) }
+                Text(it, Modifier.weight(1f), style = webType.bodyMedium)
+            }
+        }
+        SettingsCard("What will be deleted") {
+            Lines(listOf("Your chats and messages (the other person keeps their copy)", "Status updates",
+                "Saved stickers and your sticker packs", "Starred messages, pins, reminders and scheduled messages",
+                "Chat settings, wallpapers, blocked contacts and call history", "Your profile photo and about",
+                "Encryption key backups and the recovery key", "Everything Bliss saved on this phone for this account"), R.drawable.ic_x, danger)
+        }
+        SettingsCard("What stays") {
+            Lines(listOf("Your sign-in: name, email and password", "Passkeys", "Your recovery code",
+                "This phone's encryption keys and linked devices"), R.drawable.ic_check, accentInk)
+        }
+        Column(Modifier.padding(horizontal = 12.dp).padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Password", Modifier.padding(horizontal = 14.dp), style = webType.labelLarge)
+        WebInput(password, "Enter your password", Modifier.fillMaxWidth(), !s.busy, KeyboardType.Password, 52) { password = it }
+        Text("Type RESET to confirm", Modifier.padding(horizontal = 14.dp), style = webType.labelLarge)
+        WebInput(typed, "RESET", Modifier.fillMaxWidth(), !s.busy, height = 52) { typed = it.take(10) }
         val notice = s.notice?.takeIf { started && !s.busy }
         if (notice != null) Text(notice, style = webType.bodyMedium, color = MaterialTheme.colorScheme.error)
         val ready = password.isNotEmpty() && typed == "RESET"
         Button({ started = true; model.resetAccount(password) }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            enabled = ready && !s.busy, shape = RoundedCornerShape(12.dp),
+            enabled = ready && !s.busy,
             colors = ButtonDefaults.buttonColors(containerColor = danger, contentColor = Color.White)) {
             if (s.busy && started) ButtonSpinner(Color.White)
             Text("Reset account")
+        }
         }
     }
 }
@@ -145,21 +145,11 @@ internal fun TextSizeDialog(close: () -> Unit) {
             }
             Text("Text size", style = webType.titleSmall, color = subtle)
             ChatTextSize.entries.forEach { option ->
-                Row(Modifier.fillMaxWidth().clickable { ChatText.save(context, setting.copy(size = option)) },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(option == setting.size, { ChatText.save(context, setting.copy(size = option)) },
-                        colors = RadioButtonDefaults.colors(selectedColor = Color(0xff00a884)))
-                    Text(option.label)
-                }
+                Choice(option.label, option == setting.size, side = 0.dp) { ChatText.save(context, setting.copy(size = option)) }
             }
             Text("Chat font", Modifier.padding(top = 8.dp), style = webType.titleSmall, color = subtle)
             ChatFont.entries.forEach { option ->
-                Row(Modifier.fillMaxWidth().clickable { ChatText.save(context, setting.copy(font = option)) },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(option == setting.font, { ChatText.save(context, setting.copy(font = option)) },
-                        colors = RadioButtonDefaults.colors(selectedColor = Color(0xff00a884)))
-                    Text(option.label, fontFamily = chatFontFamily(option))
-                }
+                Choice(option.label, option == setting.font, side = 0.dp, font = chatFontFamily(option)) { ChatText.save(context, setting.copy(font = option)) }
             }
             Text("Changes message text, quotes, captions and the message box on this phone.", Modifier.padding(top = 8.dp),
                 style = webType.bodySmall, color = subtle)
@@ -174,12 +164,8 @@ internal fun PhotoQualityDialog(model: BlissModel, close: () -> Unit) {
     val hd by model.photoHd.collectAsStateWithLifecycle()
     AlertDialog(onDismissRequest = close, title = { Text("Photo upload quality") }, text = {
         Column {
-            listOf(false to "Standard · faster to send, smaller files", true to "HD · sharper photos, larger files").forEach { (on, label) ->
-                Row(Modifier.fillMaxWidth().clickable { model.setPhotoHd(on) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(hd == on, { model.setPhotoHd(on) }, colors = RadioButtonDefaults.colors(selectedColor = Color(0xff00a884)))
-                    Text(label)
-                }
-            }
+            Choice("Standard", !hd, detail = "Faster to send, smaller files", side = 0.dp) { model.setPhotoHd(false) }
+            Choice("HD", hd, detail = "Sharper photos, larger files", side = 0.dp) { model.setPhotoHd(true) }
             Text("The photo preview has an HD switch that starts from this setting. Location and camera details are always removed.",
                 Modifier.padding(top = 8.dp), style = webType.bodySmall, color = subtle)
         }
@@ -261,7 +247,7 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
     LaunchedEffect(sending) { if (sending != null) { kotlinx.coroutines.delay(15000); sending = null } }
     Column(Modifier.widthIn(min = 230.dp, max = 300.dp)) {
         Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(Color(0xff0f766e), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(emerald, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                 Glyph(R.drawable.ic_calendar, size = 20, color = Color.White)
             }
             Column(Modifier.padding(start = 12.dp)) {
@@ -285,7 +271,7 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
                 rsvpAnswers.forEach { option ->
                     val mine = tally?.mine == option
                     Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                        .background(if (mine) Color(0xff00a884) else LocalContentColor.current.copy(alpha = .08f))
+                        .background(if (mine) emerald else LocalContentColor.current.copy(alpha = .08f))
                         .clickable(enabled = enabled && sending == null && !mine) { sending = option; answer(option) }
                         .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -301,8 +287,8 @@ internal fun EventBubble(card: MessageCard.Event, tally: RsvpTally?, enabled: Bo
                     Toast.makeText(context, "No calendar app found.", Toast.LENGTH_SHORT).show()
                 }
             }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Glyph(R.drawable.ic_calendarplus, size = 16, color = Color(0xff53bdeb))
-                Text("Add to calendar", Modifier.padding(start = 6.dp), color = Color(0xff53bdeb))
+                Glyph(R.drawable.ic_calendarplus, size = 16, color = Look.read)
+                Text("Add to calendar", Modifier.padding(start = 6.dp), color = Look.read)
             }
         }
     }

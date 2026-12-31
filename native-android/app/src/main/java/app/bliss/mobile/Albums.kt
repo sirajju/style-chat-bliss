@@ -95,7 +95,7 @@ internal fun AlbumBubble(items: List<Entry>, model: BlissModel, chat: Chat, cach
         Surface(shape = RoundedCornerShape(12.dp), color = if (own) Color(palette.bg) else webCard) {
             Column(Modifier.width(264.dp).padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (!own && chat.group && last.author.isNotBlank())
-                    Text(last.author, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = Color(0xff00a884), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(last.author, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = accentInk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 val rows = if (shown.size == 3) listOf(shown.take(1), shown.drop(1)) else shown.chunked(2)
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -146,7 +146,7 @@ private fun AlbumTile(entry: Entry, model: BlissModel, chat: Chat, cache: ChatTh
             onLongClickLabel = "Select message", onLongClick = select), contentAlignment = Alignment.Center) {
         val bitmap = image
         if (bitmap != null) Image(bitmap.asImageBitmap(), if (file.video) "Video" else "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else if (wanted) CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp)
+        else if (wanted) CircularProgressIndicator(Modifier.size(24.dp), color = emerald, strokeWidth = 2.5.dp)
         else Glyph(R.drawable.ic_download, "Load photo", 22, Color.White)
         if (file.video && bitmap != null) Box(Modifier.size(38.dp).background(Color.Black.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
             Text("▶", color = Color.White, fontSize = 16.sp)
@@ -163,7 +163,7 @@ private fun AlbumTile(entry: Entry, model: BlissModel, chat: Chat, cache: ChatTh
                 else -> ""
             }
             Text(time + ticks, Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0x99000000), RoundedCornerShape(9.dp))
-                .padding(horizontal = 6.dp, vertical = 1.dp), color = if (stamp.status == "read") Color(0xff53bdeb) else Color.White, fontSize = 11.sp)
+                .padding(horizontal = 6.dp, vertical = 1.dp), color = if (stamp.status == "read") Look.read else Color.White, fontSize = 11.sp)
         }
     }
 }

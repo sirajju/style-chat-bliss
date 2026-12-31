@@ -50,7 +50,7 @@ internal object RecoveryReminder {
     }
 }
 
-private val green = Color(0xff00a884)
+private val green: Color @Composable get() = accentInk
 
 /** Copies a secret without showing it in Android 13's clipboard preview. */
 internal fun copySecret(context: Context, label: String, value: String) {
@@ -91,7 +91,7 @@ private fun SecretShown(title: String, intro: String, secret: String, saved: Str
                 }
             }
         }, confirmButton = {
-            Button(done, enabled = kept, colors = ButtonDefaults.buttonColors(containerColor = green)) { Text("Done") }
+            Button(done, enabled = kept) { Text("Done") }
         })
 }
 
@@ -127,7 +127,7 @@ internal fun RecoveryCodeDialog(model: BlissModel, close: (saved: Boolean) -> Un
                     error = if (e is ApiFailure && e.status == 403) "Check your current password." else failure(e, "Couldn't make a code. Try again.")
                 } finally { busy = false }
             }
-        }, enabled = !busy && password.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = green)) {
+        }, enabled = !busy && password.isNotEmpty()) {
             if (busy) ButtonSpinner()
             Text(if (busy) "Making…" else "Get code")
         }
@@ -175,8 +175,8 @@ internal fun VerifyEmailDialog(model: BlissModel, close: () -> Unit) {
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = webType.bodySmall)
         }
     }, confirmButton = {
-        if (done) Button(close, colors = ButtonDefaults.buttonColors(containerColor = green)) { Text("Done") }
-        else Button(::step, enabled = !busy && (challenge.isEmpty() || code.length == 6), colors = ButtonDefaults.buttonColors(containerColor = green)) {
+        if (done) Button(close) { Text("Done") }
+        else Button(::step, enabled = !busy && (challenge.isEmpty() || code.length == 6)) {
             if (busy) ButtonSpinner()
             Text(if (challenge.isEmpty()) "Send code" else "Verify email")
         }
@@ -276,8 +276,10 @@ internal fun RecoveryKeySetting(model: BlissModel, enabled: Boolean, changed: ()
         if (didChange) { load(); changed() }
     }
     val on = (created ?: 0L) > 0L
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Recovery key", style = webType.bodyLarge)
+    Row(Modifier.fillMaxWidth().rowLine(66.dp).padding(horizontal = 14.dp, vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        IconTile(R.drawable.ic_keyround)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Recovery key", style = webType.bodyLarge.webLine())
         Text(when {
             failed -> "Couldn't load the recovery key status."
             created == null -> "Loading…"
@@ -288,10 +290,11 @@ internal fun RecoveryKeySetting(model: BlissModel, enabled: Boolean, changed: ()
             if (on) {
                 OutlinedButton({ action = "replace" }, enabled = enabled) { Text("Replace") }
                 TextButton({ action = "off" }, enabled = enabled) { Text("Turn off", color = MaterialTheme.colorScheme.error) }
-            } else Button({ action = "create" }, enabled = enabled, colors = ButtonDefaults.buttonColors(containerColor = green)) {
+            } else Button({ action = "create" }, enabled = enabled) {
                 Text("Create recovery key")
             }
         } else if (failed) TextButton(::load) { Text("Try again", color = green) }
+        }
     }
 }
 
@@ -315,34 +318,25 @@ internal fun PasskeysPage(model: BlissModel, enabled: Boolean) {
     LaunchedEffect(Unit) { load() }
     // A passkey saved from here shows up in the list.
     LaunchedEffect(note) { if (note?.startsWith("Passkey saved") == true) load() }
-    Text("Sign in with your fingerprint or screen lock instead of a password.",
-        Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = webType.bodyMedium, color = subtle)
+    CardNote("Sign in with your fingerprint or screen lock instead of a password.")
     val list = rows
-    when {
-        list == null && error.isEmpty() -> Text("Loading…", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = subtle)
-        list != null && list.isEmpty() -> Text("No passkeys yet.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = subtle)
-    }
-    list?.forEach { key ->
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(R.drawable.ic_keyround, size = 22, color = subtle)
-            Column(Modifier.weight(1f).padding(start = 24.dp)) {
-                Text(key.label.ifBlank { "Passkey" }, style = webType.bodyLarge)
-                Text("Added ${DateFormat.getDateInstance().format(Date(key.created * 1000))}" +
-                    if (key.lastUsed > 0) " · last used ${DateFormat.getDateInstance().format(Date(key.lastUsed * 1000))}" else "",
-                    style = webType.bodySmall, color = subtle)
+    SettingsCard {
+        when {
+            list == null && error.isEmpty() -> SettingLink(R.drawable.ic_keyround, "Loading…", "", false, trailing = {}) {}
+            list != null && list.isEmpty() -> SettingLink(R.drawable.ic_keyround, "No passkeys yet", "", false, trailing = {}) {}
+        }
+        list?.forEach { key ->
+            Row(Modifier.fillMaxWidth().rowLine(66.dp).padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconTile(R.drawable.ic_keyround)
+                RowText(key.label.ifBlank { "Passkey" }, "Added ${DateFormat.getDateInstance().format(Date(key.created * 1000))}" +
+                    if (key.lastUsed > 0) " · last used ${DateFormat.getDateInstance().format(Date(key.lastUsed * 1000))}" else "", Modifier.weight(1f))
+                TextButton({ removing = key }, enabled = enabled && !busy) { Text("Remove", color = MaterialTheme.colorScheme.error) }
             }
-            TextButton({ removing = key }, enabled = enabled && !busy) { Text("Remove", color = MaterialTheme.colorScheme.error) }
         }
+        SettingLink(R.drawable.ic_plus, "Add a passkey", note.orEmpty(), enabled && activity != null) { activity?.let(model::createPasskey) }
     }
-    if (error.isNotEmpty()) Text(error, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled && activity != null) { activity?.let(model::createPasskey) }
-        .padding(horizontal = 24.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(R.drawable.ic_plus, size = 22, color = green)
-        Column(Modifier.padding(start = 24.dp)) {
-            Text("Add a passkey", style = webType.bodyLarge, color = green)
-            note?.let { Text(it, style = webType.bodySmall, color = subtle) }
-        }
-    }
+    if (error.isNotEmpty()) CardNote(error, MaterialTheme.colorScheme.error)
     removing?.let { key ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Remove passkey?") },
             text = { Text("\"${key.label.ifBlank { "Passkey" }}\" will no longer sign you in. You can still use your password.") },
@@ -405,7 +399,7 @@ internal fun RecoveryReminderCard(s: Screen, model: BlissModel) {
                     RecoveryReminder.later(prefs, s.server, account.id, System.currentTimeMillis())
                     hiddenUntil = RecoveryReminder.hiddenUntil(prefs, s.server, account.id)
                 }) { Text("Later", color = subtle) }
-                Button(model::startRecoverySetup, enabled = !s.busy, colors = ButtonDefaults.buttonColors(containerColor = green)) { Text("Set up") }
+                Button(model::startRecoverySetup, enabled = !s.busy) { Text("Set up") }
             }
         }
     }
