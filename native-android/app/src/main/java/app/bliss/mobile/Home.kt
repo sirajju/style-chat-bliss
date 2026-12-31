@@ -348,7 +348,7 @@ internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, camera: @Co
             .border(1.dp, Look.hair, RoundedCornerShape(26.dp))) {
             val cell = maxWidth / 5
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                NavSlot(Modifier.weight(1f), "Chats", R.drawable.ic_chat, active == 0, unread, enabled) { pick("chats") }
+                NavSlot(Modifier.weight(1f), "Chats", R.drawable.ic_messagecircle, active == 0, unread, enabled) { pick("chats") }
                 NavSlot(Modifier.weight(1f), "Updates", R.drawable.ic_circledashed, active == 1, 0, enabled) { pick("updates") }
                 Spacer(Modifier.weight(1f))
                 NavSlot(Modifier.weight(1f), "Calls", R.drawable.ic_phone, active == 3, 0, enabled) { pick("calls") }
