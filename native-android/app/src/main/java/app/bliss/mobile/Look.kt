@@ -38,14 +38,32 @@ internal object Look {
      *  Incoming bubbles stay white-on-ink via the Material surface, so only "own" needs an explicit palette. */
     val redesignBubble = app.bliss.prototype.design.BlissTokens.BubblePalette(
         bg = 0xFFE4EFB4L, fg = 0xFF15181AL, muted = 0xFF5B6445L,
-        border = 0xFFD3E198L, wave = 0xFFCFE14FL, receipt = 0xFF5B6445L, read = 0xFF1769B5L,
+        border = 0xFFD3E198L, wave = 0xFF8BA033L, receipt = 0xFF5B6445L, read = 0xFF1769B5L,
     )
 
-    /** The dark theme's own bubble: deep olive, soft light text, a lime wave. */
-    val nightBubble = app.bliss.prototype.design.BlissTokens.BubblePalette(
-        bg = 0xFF39431FL, fg = 0xFFF3F6E8L, muted = 0xFFB9C2A0L,
-        border = 0xFF465226L, wave = 0xFFCFE14FL, receipt = 0xFFB9C2A0L, read = 0xFF7CC4F5L,
-    )
+    /** The bubble colours you can pick for a chat, in stored order; the first is the app's own lime. */
+    val bubbles = listOf(redesignBubble,
+        tint(0xFFDCEBFBL, 0xFFC4DAF2L, 0xFF52657AL, 0xFF3B7DC4L),  // Sky
+        tint(0xFFE9E1F8L, 0xFFD6CAEEL, 0xFF625975L, 0xFF7E5BC4L),  // Lilac
+        tint(0xFFFBE0E6L, 0xFFF0C8D2L, 0xFF735860L, 0xFFC4486AL),  // Blush
+        tint(0xFFFBEBC8L, 0xFFEBD7A4L, 0xFF6B5F40L, 0xFFB57A12L),  // Honey
+        tint(0xFFE4E9ECL, 0xFFD0D8DCL, 0xFF566268L, 0xFF55646DL))  // Mist
+
+    private fun tint(bg: Long, border: Long, muted: Long, wave: Long) = app.bliss.prototype.design.BlissTokens.BubblePalette(
+        bg = bg, fg = 0xFF15181AL, muted = muted, border = border, wave = wave, receipt = muted, read = 0xFF1769B5L)
+
+    /** The same six after dark: deep, quiet fills with soft light text. The first is the dark theme's own olive. */
+    val nightBubbles = listOf(
+        dusk(0xFF39431FL, 0xFF465226L, 0xFFB9C2A0L, 0xFFCFE14FL),  // Lime
+        dusk(0xFF1F3A52L, 0xFF2A4A67L, 0xFFA3B8CBL, 0xFF8FC1EEL),  // Sky
+        dusk(0xFF3A3054L, 0xFF4A3E69L, 0xFFB9AFD0L, 0xFFC3A9F2L),  // Lilac
+        dusk(0xFF502C38L, 0xFF643946L, 0xFFCFAEB8L, 0xFFF0A3B8L),  // Blush
+        dusk(0xFF4B3A17L, 0xFF5E4A20L, 0xFFCBBB94L, 0xFFF0C766L),  // Honey
+        dusk(0xFF2F383CL, 0xFF3C474CL, 0xFFABB6BAL, 0xFFBFD0D8L))  // Mist
+    val nightBubble = nightBubbles.first()
+
+    private fun dusk(bg: Long, border: Long, muted: Long, wave: Long) = app.bliss.prototype.design.BlissTokens.BubblePalette(
+        bg = bg, fg = 0xFFF3F5F0L, muted = muted, border = border, wave = wave, receipt = muted, read = 0xFF7CC4F5L)
 
     /** Muted, on-theme avatar tints keyed by a name's hash, so a list has quiet variety. */
     private val avatarTints = listOf(
