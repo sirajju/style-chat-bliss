@@ -599,7 +599,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val transfers = TransferControl()
     internal val retry = MutableStateFlow<TransferRetry?>(null)
 
+    /** What a restart would lose: a call, something being sent, words or photos not sent yet, a half-finished sign-up. */
+    private val holding: () -> Boolean = {
+        state.value.busy || callOnScreen.value || sendingMedia.value || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
+            pendingTexts.value.isNotEmpty() || captured.value != null || statusShot.value != null || pending != null || challenge.isNotEmpty() ||
+            drafts.value.values.any { it.text.isNotBlank() || it.file != null || it.card != null }
+    }
+
     override fun onCleared() {
+        if (AppUpdater.busy === holding) AppUpdater.busy = null
         transfers.active.value?.cancel()
         offline.close()
         super.onCleared()
@@ -645,6 +653,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val deliveredSent = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     init {
+        AppUpdater.busy = holding
         viewModelScope.launch(Dispatchers.IO) { if (captured.value == null && statusShot.value == null) clearOldShots(app.cacheDir) }
         ChatText.load(app)
         val saved = prefs.getString("server", null)

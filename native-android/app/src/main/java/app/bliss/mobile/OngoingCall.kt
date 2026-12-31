@@ -17,6 +17,7 @@ internal fun callControl(action: String?, id: String?, owner: String?, running: 
 internal class OngoingCall : Service() {
     companion object {
         private var owner: String? = null
+        internal val active get() = owner != null
         private var hangUp: (() -> Unit)? = null
         private var running: String? = null
 
