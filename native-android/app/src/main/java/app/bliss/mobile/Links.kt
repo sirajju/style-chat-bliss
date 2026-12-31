@@ -132,7 +132,7 @@ internal fun LinkPreviewCard(model: BlissModel, chat: String, entry: Entry, outg
     Row(Modifier.padding(bottom = 6.dp).widthIn(min = 180.dp, max = 300.dp).height(IntrinsicSize.Min)
         .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = if (outgoing) .12f else .08f))
         .clickable(enabled = enabled, onClickLabel = "Open link") { openLink(context, shown.url) }) {
-        Box(Modifier.width(4.dp).fillMaxHeight().background(if (outgoing) ink.copy(alpha = .5f) else Color(0xff10b981)))
+        Box(Modifier.width(4.dp).fillMaxHeight().background(if (outgoing) ink.copy(alpha = .5f) else emerald))
         Column {
             image?.let { Image(it, null, Modifier.fillMaxWidth().heightIn(max = 160.dp), contentScale = ContentScale.Crop) }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {

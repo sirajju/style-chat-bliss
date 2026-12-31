@@ -37,10 +37,22 @@ private class DescriptionResult : SdpObserver {
     suspend fun await() = withTimeout(12000) { result.await() }
 }
 
+/** What one side of a call shows and lets the other hear. */
+internal data class CallPeer(val muted: Boolean = false, val camera: Boolean = true) {
+    fun json(): String = JSONObject().put("muted", muted).put("camera", camera).toString()
+    companion object {
+        /** Null for anything that isn't a small, well-formed note: the other phone's words never break a call. */
+        fun parse(text: String): CallPeer? = if (text.length > 200) null else runCatching {
+            JSONObject(text).let { CallPeer(it.getBoolean("muted"), it.getBoolean("camera")) }
+        }.getOrNull()
+    }
+}
+
 // One foreground call. WebRTC callbacks return to the UI thread before touching the session.
 internal class CallMedia(private val context: Context, private val video: Boolean,
                          private val candidate: (JSONObject) -> Unit, private val connection: (Boolean) -> Unit,
-                         private val fail: () -> Unit) : PeerConnection.Observer {
+                         private val fail: () -> Unit, private val caller: Boolean = false,
+                         private val peer: (CallPeer) -> Unit = {}) : PeerConnection.Observer {
     private val handler = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)!!
     private val previousMode = audio.mode
@@ -63,6 +75,12 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         private set
     var remoteView: SurfaceViewRenderer? = null
         private set
+    // "Muted" and "camera off" travel inside the call itself, encrypted like the sound. The caller opens the channel;
+    // an app that doesn't know it ignores it, and the call works as before.
+    private var notes: DataChannel? = null
+    private var mine = CallPeer(camera = video)
+    private var heard = false
+    private var blackout = false
     private var closed = false
     private var remoteSet = false
     private val pending = mutableListOf<IceCandidate>()
@@ -78,11 +96,11 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             val root = EglBase.create().also { egl = it }
             builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(root.eglBaseContext, true, true))
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
-            // The call screen is its own (opaque) dialog window and a SurfaceView draws behind its window, so the
-            // other person's video must sit above that window, and the self preview above both.
+            // Both videos draw behind the call window, through holes it leaves for them, so names, buttons and the
+            // rounded frame can sit on top. The self preview is stacked above the other person's video.
             remoteView = SurfaceViewRenderer(context).apply {
                 init(root.eglBaseContext, null)
-                setZOrderMediaOverlay(true)
+                setZOrderMediaOverlay(false)
                 // Show the whole picture, never a cropped zoom: the call screen gives this view only the space the
                 // video needs (wrap content), centred on black.
                 setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
@@ -90,7 +108,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             }
             localView = SurfaceViewRenderer(context).apply {
                 init(root.eglBaseContext, null)
-                setZOrderOnTop(true)
+                setZOrderMediaOverlay(true)
                 setMirror(true)
                 setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
             }
@@ -108,6 +126,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         }
         val config = PeerConnection.RTCConfiguration(relay).apply { sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN }
         val peer = checkNotNull(f.createPeerConnection(config, this)).also { pc = it }
+        if (caller) peer.createDataChannel("bliss-state", DataChannel.Init())?.let(::listen)
         val input = f.createAudioSource(MediaConstraints()).also { mic = it }
         sound = f.createAudioTrack("mic", input).also { peer.addTrack(it, listOf("bliss")) }
         if (video) {
@@ -182,7 +201,46 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         pending.clear()
     }
 
-    fun mute(value: Boolean) = sound?.setEnabled(!value) == true
+    fun mute(value: Boolean): Boolean {
+        if (sound?.setEnabled(!value) != true) return false
+        mine = mine.copy(muted = value)
+        tell()
+        return true
+    }
+
+    private fun tell() {
+        val channel = notes ?: return
+        if (channel.state() != DataChannel.State.OPEN) return
+        runCatching { channel.send(DataChannel.Buffer(java.nio.ByteBuffer.wrap(mine.json().toByteArray()), false)) }
+    }
+
+    private fun listen(channel: DataChannel) {
+        notes = channel
+        channel.registerObserver(object : DataChannel.Observer {
+            override fun onBufferedAmountChange(previous: Long) = Unit
+            override fun onStateChange() = post { tell() }
+            override fun onMessage(buffer: DataChannel.Buffer) {
+                if (buffer.binary || buffer.data.remaining() > 200) return
+                val text = ByteArray(buffer.data.remaining()).also(buffer.data::get).decodeToString()
+                post { CallPeer.parse(text)?.let { heard = true; peer(it) } }
+            }
+        })
+        tell()
+    }
+
+    // The web app can't say its camera is off: it sends pure black pictures instead. Look at one about every second.
+    private var looked = 0L
+    private val blackSink = VideoSink { frame ->
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!heard && now - looked >= 900) {
+            looked = now
+            val black = runCatching {
+                val i420 = frame.buffer.toI420() ?: return@runCatching false
+                try { pureBlack(i420.dataY, i420.strideY, i420.width, i420.height) } finally { i420.release() }
+            }.getOrDefault(false)
+            post { if (!heard && black != blackout) { blackout = black; peer(CallPeer(camera = !black)) } }
+        }
+    }
     @Suppress("DEPRECATION")
     fun speaker(value: Boolean) {
         if (Build.VERSION.SDK_INT >= 31) {
@@ -228,19 +286,38 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         return audio.setCommunicationDevice(device)
     }
 
-    fun cameraVisible(visible: Boolean) {
+    // The camera runs only while the call is on screen and you haven't turned it off.
+    private var onScreen = true
+    private var wanted = true
+    private var stopping: Runnable? = null
+
+    fun cameraVisible(visible: Boolean) { onScreen = visible; applyCamera(now = true) }
+
+    fun cameraOff(off: Boolean) { wanted = !off; applyCamera(now = false) }
+
+    private fun applyCamera(now: Boolean) {
         val capture = camera ?: return
-        if (visible) {
-            capture.startCapture(960, 540, 24)
-            cameraOn = true
-            picture?.setEnabled(true)
-        } else {
-            cameraOn = false
-            cameraRetry?.let(handler::removeCallbacks)
-            cameraRetry = null
-            picture?.setEnabled(false)
-            capture.stopCapture()
+        val on = onScreen && wanted
+        if (on != cameraOn) {
+            if (on) {
+                val pause = stopping
+                stopping = null
+                if (pause != null) handler.removeCallbacks(pause) else capture.startCapture(960, 540, 24)
+                cameraOn = true
+                picture?.setEnabled(true)
+            } else {
+                cameraOn = false
+                cameraRetry?.let(handler::removeCallbacks)
+                cameraRetry = null
+                picture?.setEnabled(false)
+                // Let one black picture through first, so the other side isn't left with a frozen face.
+                val stop = Runnable { stopping = null; runCatching { capture.stopCapture() } }
+                stopping = stop
+                handler.postDelayed(stop, 250)
+            }
         }
+        if (now && !on) stopping?.let { handler.removeCallbacks(it); it.run() }
+        if (mine.camera != on) { mine = mine.copy(camera = on); tell() }
     }
 
     fun flip() { camera?.switchCamera(null) }
@@ -250,7 +327,11 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         closed = true
         cameraOn = false
         cameraRetry?.let(handler::removeCallbacks)
+        stopping?.let(handler::removeCallbacks)
         runCatching { camera?.stopCapture() }
+        runCatching { remote?.removeSink(blackSink) }
+        runCatching { notes?.unregisterObserver(); notes?.close(); notes?.dispose() }
+        notes = null
         runCatching { remoteView?.let { remote?.removeSink(it) } }
         runCatching { localView?.let { picture?.removeSink(it) } }
         pc?.dispose()
@@ -274,6 +355,8 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         val track = receiver.track() as? VideoTrack ?: return
         post {
             remoteView?.let { remote?.removeSink(it); track.addSink(it) }
+            remote?.removeSink(blackSink)
+            track.addSink(blackSink)
             remote = track
         }
     }
@@ -293,6 +376,16 @@ internal class CallMedia(private val context: Context, private val video: Boolea
     override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
     override fun onAddStream(stream: MediaStream) = Unit
     override fun onRemoveStream(stream: MediaStream) = Unit
-    override fun onDataChannel(channel: DataChannel) = Unit
+    override fun onDataChannel(channel: DataChannel) = post { if (notes == null && channel.label() == "bliss-state") listen(channel) }
     override fun onRenegotiationNeeded() = Unit
+}
+
+/** Every sampled point at video black: what a switched-off camera sends. A dark room still has some noise. */
+internal fun pureBlack(luma: java.nio.ByteBuffer, stride: Int, width: Int, height: Int): Boolean {
+    if (width < 16 || height < 16) return false
+    for (row in 0 until 12) for (column in 0 until 12) {
+        val at = (height * row / 12) * stride + width * column / 12
+        if ((luma.get(luma.position() + at).toInt() and 0xff) > 18) return false
+    }
+    return true
 }

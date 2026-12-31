@@ -54,9 +54,9 @@ internal fun TimeChoice(title: String, close: () -> Unit, confirm: (Long) -> Uni
                 TextButton({ picker = "date" }) { Text("Change date") }
                 TextButton({ picker = "time" }) { Text("Change time") }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(15L to "15 min", 60L to "1 hour", 1440L to "24 hours").forEach { (minutes, label) ->
-                    TextButton({ time = ZonedDateTime.now().plusMinutes(minutes).withSecond(0).withNano(0) }) { Text(label) }
+                    Pill(label, false) { time = ZonedDateTime.now().plusMinutes(minutes).withSecond(0).withNano(0) }
                 }
             }
             if (!valid) Text("Choose a time between one minute and a year from now.")
@@ -88,23 +88,33 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
         TimeChoice("Reschedule message", { schedule = null }) { model.changeSchedule(item, it); schedule = null }
         return
     }
-    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
-        LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (s.notice != null) item { Text(s.notice, style = MaterialTheme.typography.bodySmall) }
-            when (panel) {
-                "timer" -> {
-                    item { Text("Applies to new messages for everyone in this chat. Saved copies can remain.") }
-                    items(timers.keys.toList()) { seconds ->
-                        TextButton({ model.timer(seconds); close() }, enabled = !s.busy) {
-                            Text((if (s.selected?.timer == seconds) "✓  " else "") + timers[seconds])
-                        }
-                    }
+    if (panel == "timer") {
+        AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Applies to new messages for everyone in this chat. Saved copies can remain.", Modifier.padding(bottom = 8.dp), style = webType.bodyMedium)
+                timers.forEach { (seconds, label) ->
+                    Choice(label, s.selected?.timer == seconds, !s.busy, side = 0.dp) { model.timer(seconds); close() }
                 }
+            }
+        }, confirmButton = { TextButton(close) { Text("Close") } })
+        return
+    }
+    @Composable fun Item(title: String, detail: String, due: Boolean = false, body: String? = null, actions: @Composable RowScope.() -> Unit) = SettingsCard {
+        Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+            Text(title, style = webType.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = webText(13, 18), color = if (due) accentInk else subtle)
+            body?.let { Text(it, Modifier.padding(top = 6.dp), style = webType.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+            Row(Modifier.align(Alignment.End).horizontalScroll(rememberScrollState()), content = actions)
+        }
+    }
+    FullPage(title, close) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (s.notice != null) item { CardNote(s.notice) }
+            when (panel) {
                 "outbox" -> {
-                    item { Text(if (queue.isEmpty()) "Nothing queued." else
-                        "Retries run while Bliss is open and unlocked. Signing out clears this phone’s queue.") }
+                    item { if (queue.isEmpty()) EmptyState(R.drawable.ic_send, "Nothing waiting", "Messages you send without a connection wait here.", Modifier.padding(top = 48.dp))
+                        else CardNote("Retries run while Bliss is open and unlocked. Signing out clears this phone’s queue.") }
                     items(queue, key = { it.id }) { item ->
-                        Text(name(item.chat), style = MaterialTheme.typography.titleSmall)
                         val wait = waits[item.id]
                         val detail = when {
                             item.status == "Needs review" -> "Needs review"
@@ -115,49 +125,41 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
                             else -> item.status
                         }
                         val action = if (item.status == "Cancelling" && detail != item.status) "Cancelling · " else ""
-                        Text("$action$detail · ${item.id.take(8)}")
-                        Row {
+                        Item(name(item.chat), "$action$detail · ${item.id.take(8)}") {
                             if (item.status == "Needs review") TextButton({ model.updateQueue(item, false) },
                                 enabled = !s.busy) { Text("Retry") }
                             if (item.status != "Cancelling") TextButton({ model.updateQueue(item, true) },
                                 enabled = !s.busy) { Text("Cancel send") }
                         }
-                        HorizontalDivider()
                     }
                 }
                 "scheduled" -> {
                     val rows = s.scheduled.orEmpty()
-                    if (rows.isEmpty()) item { Text("No scheduled messages.") }
+                    if (rows.isEmpty()) item { EmptyState(R.drawable.ic_clock, "No scheduled messages", modifier = Modifier.padding(top = 48.dp)) }
                     items(rows, key = { it.id }) { item ->
-                        Text(localTime(item.due), style = MaterialTheme.typography.titleSmall)
-                        Text(item.state.replaceFirstChar { it.uppercase() }, color = MaterialTheme.colorScheme.primary)
-                        item.preview?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
-                        if (item.state in listOf("pending", "review")) Row {
-                            TextButton({ schedule = item }, enabled = !s.busy && item.preview != null) { Text("Reschedule") }
-                            TextButton({ model.changeSchedule(item, 0) }, enabled = !s.busy) { Text("Cancel send") }
+                        Item(localTime(item.due), item.state.replaceFirstChar { it.uppercase() }, body = item.preview) {
+                            if (item.state in listOf("pending", "review")) {
+                                TextButton({ schedule = item }, enabled = !s.busy && item.preview != null) { Text("Reschedule") }
+                                TextButton({ model.changeSchedule(item, 0) }, enabled = !s.busy) { Text("Cancel send") }
+                            }
                         }
-                        HorizontalDivider()
                     }
                 }
                 else -> {
-                    item { Text(if (reminders.isEmpty()) "Select a message and tap Remind me." else
-                        "Due reminders appear in Bliss while the app is open.") }
+                    item { if (reminders.isEmpty()) EmptyState(R.drawable.ic_bell, "No reminders", "Select a message and tap Remind me.", Modifier.padding(top = 48.dp))
+                        else CardNote("Due reminders appear in Bliss while the app is open.") }
                     items(reminders, key = { it.message }) { item ->
                         val chat = s.chats.find { it.id == item.chat }
-                        Text(name(item.chat), style = MaterialTheme.typography.titleSmall)
-                        Text(localTime(item.due), color = if (item.due <= Instant.now().epochSecond)
-                            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        Item(name(item.chat), localTime(item.due), item.due <= Instant.now().epochSecond) {
                             if (chat != null) TextButton({ model.openReminder(chat, item); close() }, enabled = !s.busy) { Text("Open") }
                             TextButton({ reminder = item }, enabled = !s.busy) { Text("Snooze") }
                             TextButton({ model.remind(item, 0) }, enabled = !s.busy) { Text("Done") }
                         }
-                        HorizontalDivider()
                     }
                 }
             }
         }
-    }, confirmButton = { TextButton(close) { Text("Close") } })
+    }
 }
 
 @Composable
@@ -177,9 +179,9 @@ internal fun DeliveryBar(s: Screen, model: BlissModel) {
     @Composable fun Notice(icon: Int, text: String, open: () -> Unit) =
         Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Glyph(icon, size = 18, color = Color(0xff00a884))
+            Glyph(icon, size = 18, color = emerald)
             Text(text, Modifier.weight(1f).padding(start = 14.dp), style = webType.bodyMedium)
-            Text("View", style = webType.labelLarge, color = Color(0xff00a884))
+            Text("View", style = webType.labelLarge, color = accentInk)
         }
     if (due > 0) Notice(R.drawable.ic_bell, if (due == 1) "1 reminder due" else "$due reminders due") { panel = "reminders" }
     if (queue.isNotEmpty()) Notice(R.drawable.ic_clock, if (queue.size == 1) "1 message waiting to send" else "${queue.size} messages waiting to send") { panel = "outbox" }

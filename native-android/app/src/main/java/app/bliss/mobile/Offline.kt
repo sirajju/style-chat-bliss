@@ -27,7 +27,10 @@ internal const val OFFLINE_CHATS = 32
 internal const val OFFLINE_ROWS = 500
 internal fun encodeEntry(row: Entry): JSONObject {
     require(row.cacheable)
-    return JSONObject().put("id", row.id).put("text", row.text).put("isOwn", row.own)
+    return rowJson(row)
+}
+
+private fun rowJson(row: Entry) = JSONObject().put("id", row.id).put("text", row.text).put("isOwn", row.own)
         .put("timestamp", row.timestamp).put("status", row.status).put("author", row.author)
         .put("authorId", row.authorId).put("media", row.media?.metadata()).put("fx", row.fx?.json())
         .put("reply", row.reply).put("starred", row.starred).put("edited", row.edited)
@@ -36,6 +39,42 @@ internal fun encodeEntry(row: Entry): JSONObject {
         .put("reactions", JSONArray(row.reactions.map {
             JSONObject().put("emoji", it.emoji).put("count", it.count).put("mine", it.mine)
         }))
+
+/**
+ * What is saved of a message that can't be kept whole, so a chat opens from the phone with every row in place instead
+ * of filling its gaps from the network: deleted and unreadable messages as the line they show, cards as they are.
+ * A view-once message keeps only its label: never the file, its key or anything that opens it. A message unlocked with
+ * the recovery key goes back to its locked line. Disappearing messages are not saved at all (null).
+ */
+internal val Entry.keepsake: Entry? get() = when {
+    cacheable || expires != 0L || (id.toLongOrNull() ?: 0L) <= 0L || text.toByteArray().size > 16000 -> null
+    recovered -> copy(text = "Encrypted message · Not addressed to this phone", readable = false, recovered = false,
+        media = null, once = null, card = null, legacy = null, fx = null)
+    deleted || !readable -> copy(media = null, once = null, card = null, legacy = null, fx = null)
+    card != null && media == null && once == null && legacy == null && !viewOnce -> this
+    else -> null
+}
+
+internal fun storeEntry(row: Entry): JSONObject? = if (row.cacheable) encodeEntry(row) else row.keepsake?.let {
+    rowJson(it).put("readable", it.readable).put("deleted", it.deleted).put("viewOnce", it.viewOnce).put("card", it.card?.json())
+}
+
+internal fun restoreEntry(json: JSONObject): Entry? = decodeEntry(json).copy(readable = json.optBoolean("readable", true),
+    deleted = json.optBoolean("deleted"), viewOnce = json.optBoolean("viewOnce"),
+    card = MessageCard.parseOrNull(json.optJSONObject("card"))).takeIf { it.cacheable || it.keepsake == it }
+
+/**
+ * The rows to show from the phone: what is saved, plus what only memory may hold (disappearing messages that haven't
+ * expired, a view-once message that can still be opened). A row missing from the saved copy was deleted, so it goes.
+ */
+internal fun mergeLocal(shown: List<Entry>, saved: List<Entry>, now: Long): List<Entry> {
+    if (saved.isEmpty()) return shown.filter { it.expires == 0L || it.expires > now }.let { if (it.size == shown.size) shown else it }
+    val before = shown.associateBy { it.id }
+    val ids = saved.mapTo(HashSet()) { it.id }
+    val rows = saved.map { row -> before[row.id]?.takeIf { !row.cacheable && !row.deleted && it.keepsake?.copy(status = row.status) == row } ?: row }
+    val from = if (saved.size < 100) 0L else saved.first().id.toLong()
+    val extra = shown.filter { it.id !in ids && (if (it.expires != 0L) it.expires > now else !it.cacheable && it.keepsake == null) && (it.id.toLongOrNull() ?: 0L) > from }
+    return reconcileRows(shown, if (extra.isEmpty()) rows else (rows + extra).sortedBy { it.id.toLong() })
 }
 
 internal fun decodeEntry(row: JSONObject) = Entry(
@@ -297,7 +336,7 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     BackHandler(chat != null || s.account != null) { back() }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (s.account != null || chat != null) Tool(R.drawable.ic_arrowleft, "Back", !s.busy, 16, 36, click = ::back)
+        if (s.account != null || chat != null) BackButton(!s.busy, ::back)
         if (chat != null) Avatar(model, chat.name, "", 44) else BlissMark(40)
         Column(Modifier.weight(1f)) {
             Text(chat?.name ?: "Offline history", style = if (chat == null) webType.titleLarge else webType.titleMedium,
@@ -309,7 +348,7 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
     }
     if (chat == null && s.cached.isNotEmpty()) WebInput(query, "Search saved chats and text",
         Modifier.fillMaxWidth().padding(horizontal = 12.dp), icon = R.drawable.ic_search, height = 40) { query = it.take(150) }
-    Row(Modifier.fillMaxWidth().padding(12.dp).background(selectedBg, RoundedCornerShape(12.dp)).padding(12.dp),
+    Row(Modifier.fillMaxWidth().padding(12.dp).background(selectedBg, RoundedCornerShape(18.dp)).padding(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Glyph(R.drawable.ic_wifioff, color = selectedInk)
         Text("Read-only copies may be outdated, including edited or deleted messages.", color = selectedInk, style = webType.bodySmall.webLine())
