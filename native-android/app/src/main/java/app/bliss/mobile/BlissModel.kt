@@ -601,7 +601,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** What a restart would lose: a call, something being sent, words or photos not sent yet, a half-finished sign-up. */
     private val holding: () -> Boolean = {
-        state.value.busy || callOnScreen.value || sendingMedia.value || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
+        state.value.busy || callOnScreen.value || sendingMedia.value || uploads.value.isNotEmpty() || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
             pendingTexts.value.isNotEmpty() || captured.value != null || statusShot.value != null || pending != null || challenge.isNotEmpty() ||
             drafts.value.values.any { it.text.isNotBlank() || it.file != null || it.card != null }
     }
@@ -609,6 +609,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         if (AppUpdater.busy === holding) AppUpdater.busy = null
         transfers.active.value?.cancel()
+        uploads.value.forEach { it.job.cancel() }
         offline.close()
         super.onCleared()
     }
@@ -1490,7 +1491,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             if (statusRows == null) savedStatuses(tag)?.let { rows -> if (api === service && statusRows == null) statusRows = rows }
             warmChats(service, tag)
             delay(1200)
-            repeat(20) { if (state.value.busy || sendingMedia.value) delay(500) }
+            repeat(20) { if (state.value.busy || sendingMedia.value || uploads.value.isNotEmpty()) delay(500) }
             if (api !== service || state.value.account == null || deliveryOffline.value) { preloaded = null; return@launch }
             runCatching { readPreferences(service) }.getOrNull()?.let {
                 warmPreferences = it
@@ -2250,10 +2251,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A sticker or GIF is going out. Attachments have their own [uploads]. */
     internal val sendingMedia = MutableStateFlow(false)
-    /** The attachment batch currently uploading, per chat — kept apart from the editable composer draft so a
-     *  new message can be written while media sends. The SendingBubble reads this; the composer reads [drafts]. */
-    internal val sendingDrafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
     @Volatile private var stopBatch = false
 
     internal fun stopSending() {
@@ -2762,18 +2761,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Serializes media batches against each other so two uploads never interleave; see [sendAttachment]. */
-    private val mediaOrder = Mutex()
+    /** Attachments being sent, oldest first, in every chat. The composer is free again the moment one joins. */
+    internal val uploads = MutableStateFlow<List<Upload>>(emptyList())
+    private val uploadSlots = kotlinx.coroutines.sync.Semaphore(UPLOADS_AT_ONCE)
+    /** Shrinking and encrypting a file needs several times its size in memory, so that part is done one file at a time. */
+    private val sealing = Any()
 
     /**
      * Upload and send the chat's attachment draft in the background.
      *
-     * Unlike [runRequest] this never raises the modal [Screen.busy] flag and never holds [access]
-     * across the upload, so a slow file no longer freezes the composer: text (and further media) can
-     * be sent while it is still uploading. Progress is surfaced through [sendingMedia] alone. Media
-     * batches serialize against one another through [mediaOrder]; ordering against text is relaxed on
-     * purpose, so a quick text isn't stuck behind a large video. Dropping [access] is safe because
-     * every shared write [sendOne] makes is already atomic (state/drafts flows) or synchronized
+     * Unlike [runRequest] this never raises the modal [Screen.busy] flag and never holds [access], so text, voice
+     * notes and further attachments go out while it uploads. Each send is its own [Outgoing] with its own progress
+     * and X; up to [UPLOADS_AT_ONCE] run side by side and the files of one album keep their order. Dropping [access]
+     * is safe because every shared write [sendOne] makes is already atomic (state/drafts flows) or synchronized
      * (the offline cache and the Lru/Concurrent caches).
      */
     private fun sendAttachment(chat: Chat) {
@@ -2781,58 +2781,83 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val account = state.value.account ?: return
         if (chat.blocked) { state.update { it.copy(notice = "Unblock this contact first.") }; return }
         val staged = drafts.value[chat.id] ?: return
+        if (staged.file == null && staged.card == null) return
         if (!staged.readyToUpload) { state.update { it.copy(notice = "Review the remaining attachments before sending.") }; return }
-        stopBatch = false
+        // The batch leaves the composer at once: the next message or attachment can be written and sent right away.
+        val job = Outgoing(newOpId(), chat.id)
+        uploads.update { it + Upload(job, staged) }
+        drafts.update { it - chat.id }
+        fun gone() = service !== api || account.id != state.value.account?.id
         viewModelScope.launch(Dispatchers.IO) {
-            mediaOrder.withLock {
-                if (service !== api || account.id != state.value.account?.id) return@withLock
-                var draft = drafts.value[chat.id] ?: return@withLock
-                if (draft.file == null && draft.card == null) return@withLock
-                // Commit the batch: move it out of the editable composer into the in-flight slot and clear the
-                // composer, so a new message can be typed and sent while this uploads. The composer draft and the
-                // uploading batch no longer share `text`, so typing no longer edits the caption being sent.
-                sendingDrafts.update { it + (chat.id to draft) }
-                drafts.update { it - chat.id }
-                sendingMedia.value = true
-                try {
+            var draft = staged
+            try {
+                uploadSlots.withPermit {
                     while (true) {
-                        if (stopBatch) { restoreUnsent(chat.id, draft); state.update { it.copy(notice = "Sending stopped. Unsent files are still here.") }; return@withLock }
-                        sendOne(chat, draft)?.let { stop -> restoreUnsent(chat.id, draft); state.update { it.copy(security = stop.security, notice = stop.notice) }; return@withLock }
-                        // Advance the in-flight bubble to the next file once this one is acknowledged.
-                        val next = draft.afterAcknowledgement()
-                        sendingDrafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
-                        draft = next ?: break
+                        if (gone()) return@launch
+                        val stop = sendOne(chat, draft, ticket = job.next()) { _, percent -> job.percent.value = percent }
+                        if (stop != null) {
+                            // The security code needs a review first. Never lose the files: back in the box, or in the outbox.
+                            if (!restoreUnsent(chat.id, draft)) queueDraft(chat, draft, composer = false)
+                            state.update { if (it.selected?.id == chat.id) it.copy(security = stop.security, notice = stop.notice) else it }
+                            return@launch
+                        }
+                        // Advance the bubble to the next file once this one is acknowledged.
+                        val next = draft.afterAcknowledgement() ?: break
+                        uploads.update { list -> list.map { if (it.job === job) it.copy(draft = next) else it } }
+                        draft = next
                     }
-                    // Refresh ordering and reload the open conversation so freshly sent cards and
-                    // view-once media (which aren't mirrored into the open history locally) appear.
-                    // load() reads server truth, so texts sent concurrently during the upload are kept.
-                    runCatching {
-                        val refreshed = service.chats()
-                        val reloaded = if (state.value.selected?.id == chat.id)
-                            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed)) else null
-                        state.update { if (it.selected?.id == chat.id && reloaded != null) reloaded else it.copy(chats = refreshed) }
-                    }.onFailure { e ->
-                        if (e is ApiFailure && e.status == 401) state.update { expired(it) }
-                        else state.update { it.copy(notice = "Sent. Refresh to see the latest messages.") }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    restoreUnsent(chat.id, draft)
-                    state.update { sendFailure(it, e) }
-                } finally {
-                    sendingDrafts.update { it - chat.id }
-                    sendingMedia.value = false
                 }
+                uploads.update { list -> list.filterNot { it.job === job } }
+                // Refresh ordering and reload the open conversation so freshly sent cards and view-once media
+                // (which aren't mirrored into the open history locally) appear. With more still uploading to this
+                // chat the last one does it.
+                runCatching {
+                    val refreshed = service.chats()
+                    val open = state.value
+                    val reloaded = if (open.selected?.id == chat.id && uploads.value.none { it.job.chat == chat.id })
+                        load(refreshed.find { it.id == chat.id } ?: chat, open.copy(chats = refreshed)) else null
+                    if (gone()) return@launch
+                    state.update { if (reloaded != null && it.selected?.id == chat.id) it.reloaded(reloaded) else it.copy(chats = refreshed) }
+                }.onFailure { e ->
+                    if (gone()) return@launch
+                    if (e is ApiFailure && e.status == 401) state.update { expired(it) }
+                    else state.update { it.copy(notice = "Sent. Refresh to see the latest messages.") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gone()) return@launch
+                unsent(chat, draft, job.stopped, e)
+            } finally {
+                uploads.update { list -> list.filterNot { it.job === job } }
             }
         }
     }
 
+    /** An attachment didn't go out: back in the box to try again, or in the outbox when something else is being written there. */
+    private fun unsent(chat: Chat, draft: Draft, stopped: Boolean, e: Exception) {
+        val restored = restoreUnsent(chat.id, draft)
+        if (!restored && !stopped) {
+            // The first file may have arrived already: only what comes after it is sent by itself.
+            val left = if (e is MessagingError && e.unconfirmed) draft.afterAcknowledgement() else draft
+            if (left != null) queueDraft(chat, left, composer = false)
+        }
+        if (e is ApiFailure && e.status == 401) { state.update { expired(it) }; return }
+        if (stopped || e is java.io.IOException && e.canRetryTransfer()) {
+            if (restored) retry.value = TransferRetry(chat.id, draft = draft)
+            state.update { it.copy(notice = if (stopped) "Upload cancelled." else "Upload interrupted.") }
+        } else state.update { sendFailure(it, e) }
+    }
+
     /** Put the still-unsent attachments back in the composer so they can be retried — unless the user has
-     *  started a new message there meanwhile (don't clobber what they are writing). */
-    private fun restoreUnsent(chat: String, draft: Draft) {
-        if (draft.file == null && draft.card == null && draft.remaining.isEmpty()) return
-        drafts.update { if ((it[chat] ?: Draft()) == Draft()) it + (chat to draft) else it }
+     *  started a new message there meanwhile (don't clobber what they are writing). False when they don't fit there. */
+    private fun restoreUnsent(chat: String, draft: Draft): Boolean {
+        if (draft.file == null && draft.card == null && draft.remaining.isEmpty()) return true
+        while (true) {
+            val map = drafts.value
+            if ((map[chat] ?: Draft()) != Draft()) return false
+            if (drafts.compareAndSet(map, map + (chat to draft))) return true
+        }
     }
 
     /** Maps a send/upload failure to a user-facing notice, mirroring [tryRequest]'s handling for the send paths. */
@@ -2855,7 +2880,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         else -> start.copy(notice = "Could not complete the request. Check your connection and try again.")
     }
 
-    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null, /** A send beside the main batch. */ ticket: TransferTicket? = null): Screen? {
+    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null, /** A send beside the main transfer. */ ticket: TransferTicket? = null,
+                        report: ((String, Int) -> Unit)? = null): Screen? {
         fun stopped() = ticket?.cancelled ?: stopBatch
         val text = draft.text.trim()
         val file = draft.file
@@ -2869,7 +2895,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         val directory = service.directory(owner(), chat)
-        if (chat.group) directory.checkMembers(state.value.members)
+        // Another chat may be open by the time this one's turn comes: its member list is not this group's.
+        if (chat.group) directory.checkMembers(state.value.let { if (it.selected?.id == chat.id) it.members else service.members(chat) })
         val latest = directory.security(me, keys.approved(chat.id))
         if (latest.warning != null || !latest.approved) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
@@ -2878,6 +2905,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         var sentGif: ByteArray? = null
         var sealed: ByteArray? = null
         val upload = file?.let {
+          val (info, bytes) = synchronized(sealing) {
+            if (stopped()) throw TransferStopped()
             var plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
                 ?: throw MessagingError("Choose the attachment again.")
             // N58: photos go at Standard or HD quality, EXIF stripped. GIFs, stickers and documents are never touched.
@@ -2901,10 +2930,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 } finally { retriever.release() }
             }.getOrNull()
             if (!it.once && it.kind == "gif") sentGif = plain.clone()
-            val (info, bytes) = try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd) } finally { plain.fill(0) }
+            try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd) } finally { plain.fill(0) }
+          }
             if (stopped()) throw TransferStopped()
             sealed = bytes
-            info to if (ticket != null) service.upload(chat, bytes, ticket) else retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
+            info to if (ticket != null) service.upload(chat, bytes, ticket, report) else retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
@@ -2914,10 +2944,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         catch (e: Exception) {
             if (e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
             if (file != null && file.visual && file.kind == null) {
-                drafts.update { it + (chat.id to draft.copy(unconfirmed = file)) }
-                throw MessagingError("Delivery unconfirmed. Check the chat before sending again.")
+                restoreUnsent(chat.id, draft.copy(unconfirmed = file))
+                throw MessagingError("Delivery unconfirmed. Check the chat before sending again.", unconfirmed = true)
             }
-            throw MessagingError("Send unconfirmed. Refresh before retrying.")
+            throw MessagingError("Send unconfirmed. Refresh before retrying.", unconfirmed = true)
         }
         if (upload != null && !upload.first.once && serverId.toLongOrNull() != null) {
             val timestamp = System.currentTimeMillis() / 1000
@@ -3211,6 +3241,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         preloaded = null
         previews.clear()
         pendingAlert.value = null
+        uploads.value.forEach { it.job.cancel() }
+        uploads.value = emptyList()
         pendingTexts.value = emptyList()
         offlineOps.value = emptyList()
         heldChats.clear()
