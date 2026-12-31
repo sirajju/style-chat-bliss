@@ -472,13 +472,14 @@ internal fun CallButton(icon: Int, label: String, tone: CallTone = CallTone.Plai
     val size = LocalCallButtonSize.current
     val fill = when (tone) {
         CallTone.Plain -> SolidColor(MaterialTheme.colorScheme.surfaceContainerHigh)
-        CallTone.On -> SolidColor(Look.ink)
+        CallTone.On -> SolidColor(MaterialTheme.colorScheme.primary)
         CallTone.End -> SolidColor(Look.danger)
         CallTone.Answer -> Look.limeBrush
     }
     val ink = when (tone) {
         CallTone.Plain -> MaterialTheme.colorScheme.onSurface
         CallTone.Answer -> Look.limeInk
+        CallTone.On -> MaterialTheme.colorScheme.onPrimary
         else -> Color.White
     }
     Column(Modifier.width((size + 14).dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -575,8 +576,8 @@ internal fun CallLayout(name: String, status: String, video: Boolean, close: () 
 @Composable
 private fun ColumnScope.CallNote(show: Boolean, icon: Int, text: String, mine: Boolean = false) {
     androidx.compose.animation.AnimatedVisibility(show) {
-        val ink = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
-        Row(Modifier.clip(CircleShape).background(if (mine) Look.ink else webCard).padding(horizontal = 16.dp, vertical = 9.dp),
+        val ink = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+        Row(Modifier.clip(CircleShape).background(if (mine) teal else webCard).padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Glyph(icon, size = 16, color = ink)
             Text(text, style = webType.labelLarge.webLine(), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -50,7 +50,8 @@ internal fun UpdatesScreen(s: Screen, model: BlissModel, inline: Boolean = false
 
 @Composable
 private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Profile?) {
-    val client = remember { runCatching { model.statusClient() }.getOrNull() }
+    val sample = LocalSample.current as? StatusClient
+    val client = remember { sample ?: runCatching { model.statusClient() }.getOrNull() }
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -224,7 +225,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
                             StatusRing(mineRow != null) { Avatar(model, me?.name ?: s.account?.name.orEmpty(), me?.avatar.orEmpty(), 48, own = true) }
                             if (mineRow == null) Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.background).padding(2.dp).clip(CircleShape).background(Look.lime2),
-                                contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_plus, size = 14, color = Color.White) }
+                                contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_plus, size = 14, color = onAccent) }
                         }
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text("My status", style = webType.bodyLarge.webLine())
