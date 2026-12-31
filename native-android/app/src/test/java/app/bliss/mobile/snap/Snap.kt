@@ -36,12 +36,17 @@ private val registry = object : androidx.activity.result.ActivityResultRegistryO
 /** Set by [DarkSnapshots], which draws every page again after dark. */
 internal var snapDark = false
 
-internal fun Paparazzi.screen(dark: Boolean = snapDark, content: @Composable () -> Unit) = snapshot {
+/** [after] draws the screen that many milliseconds in, once scrolling and entrances have settled. */
+internal fun Paparazzi.screen(dark: Boolean = snapDark, after: Long = 0, content: @Composable () -> Unit) {
     stillMotion = true
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {
-        BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize(), color = blissColors(dark).run { if (dark) background else surface }) { androidx.compose.foundation.layout.Column { content() } } }
+    val page: @Composable () -> Unit = {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {
+            BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize(), color = blissColors(dark).run { if (dark) background else surface }) { androidx.compose.foundation.layout.Column { content() } } }
+        }
     }
+    if (after == 0L) snapshot { page() }
+    else snapshot(androidx.compose.ui.platform.ComposeView(context).apply { setContent(page) }, offsetMillis = after)
 }
 
 internal val me = Account("u1", "Sirajudheen Mk")

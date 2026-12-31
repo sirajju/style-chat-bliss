@@ -92,8 +92,10 @@ internal fun FloatingDate(list: LazyListState, entries: Map<String, Entry>, toda
     // Reverse layout puts the oldest visible message at the top. Skip the paging button.
     val timestamp by remember(list, entries) {
         derivedStateOf {
+            // Below the floating header, not hidden behind it.
+            val edge = list.layoutInfo.run { viewportEndOffset - afterContentPadding }
             list.layoutInfo.visibleItemsInfo.asReversed().firstNotNullOfOrNull { item ->
-                entries[item.key as? String]?.timestamp
+                if (item.offset >= edge) null else entries[item.key as? String]?.timestamp
             }
         }
     }
