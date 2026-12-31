@@ -85,8 +85,7 @@ internal fun ExpressionPanel(chat: Chat, model: BlissModel, tab: Int, height: an
     val context = LocalContext.current
     val api = remember { runCatching { model.callApi() }.getOrNull() }
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().height(height).background(colors.surfaceContainerLow)) {
-        HorizontalDivider(color = edge)
+    Column(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(colors.surfaceContainerLow)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 0 -> EmojiGrid(context, insert)
