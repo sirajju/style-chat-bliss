@@ -1346,10 +1346,60 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             statusFeed.value = value
             // Keep the list on the phone too, so Updates opens without a connection.
             val service = api
+            if (value != null && service != null) syncWatched(service, value)
             if (value != null && service != null) viewModelScope.launch(Dispatchers.IO) {
                 runCatching { offline.put(service.sessionTag(), "statuses", value.map(SavedStatus::of).toTypedArray()) }
             }
         }
+
+    /** Updates already watched on this phone, by account: their photos lose the ring. */
+    internal val watchedStatuses = MutableStateFlow<Set<String>>(emptySet())
+    private var watchedOwner = ""
+    private val reportingViews = kotlinx.coroutines.sync.Mutex()
+
+    /** Reads what this account has watched, forgets updates that ended, and sends views that couldn't be sent yet. */
+    private fun syncWatched(service: BlissApi, rows: List<StatusRow>) {
+        val user = state.value.account?.id ?: return
+        val now = System.currentTimeMillis() / 1000
+        if (watchedOwner != user) {
+            watchedOwner = user
+            watchedStatuses.value = prefs.getStringSet("watched.$user", null)?.toSet().orEmpty()
+        }
+        val kept = keepWatched(watchedStatuses.value, rows, now)
+        if (kept != watchedStatuses.value) {
+            watchedStatuses.value = kept
+            prefs.edit().putStringSet("watched.$user", kept).apply()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            reportingViews.withLock {
+                val sent = prefs.getStringSet("watched.sent.$user", null)?.toSet().orEmpty()
+                val told = rows.filter { it.watchKey in kept && it.watchKey !in sent && it.active(now) }.filter { row ->
+                    // Gone or not shared any more counts as told; no connection, or an older server, tries again later.
+                    try { service.viewedStatus(row.author, row.created); true }
+                    catch (e: ApiFailure) { e.reason.contains("STATUS_NOT_FOUND") }
+                    catch (_: Exception) { false }
+                }.map { it.watchKey }
+                val next = (sent + told).filterTo(mutableSetOf()) { it in kept }
+                if (next != sent) prefs.edit().putStringSet("watched.sent.$user", next).apply()
+            }
+        }
+    }
+
+    internal fun watched(row: StatusRow) {
+        val service = api ?: return
+        val user = state.value.account?.id ?: return
+        if (row.own || row.watchKey in watchedStatuses.value) return
+        watchedStatuses.update { it + row.watchKey }
+        prefs.edit().putStringSet("watched.$user", watchedStatuses.value).apply()
+        syncWatched(service, statusFeed.value.orEmpty().ifEmpty { listOf(row) })
+    }
+
+    /** The short tour of Bliss: once on this phone, and again from Settings. */
+    internal val tour = MutableStateFlow(prefs.getInt("tour", 0) < 1)
+    internal fun tourDone() {
+        tour.value = false
+        prefs.edit().putInt("tour", 1).apply()
+    }
 
     private data class SavedStatus(val author: String, val name: String, val chat: String, val created: Long,
                                    val own: Boolean, val envelope: String, val mediaId: String?, val id: String?) {

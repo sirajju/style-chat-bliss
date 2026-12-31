@@ -23,6 +23,31 @@ internal fun liveStatuses(rows: List<StatusRow>, chats: List<Chat>, now: Long): 
     return rows.filter { !it.own && it.active(now) && it.chat in able }.sortedBy { it.created }.associateBy { it.chat }
 }
 
+/** Which update this is, for remembering that it was watched: a contact has one at a time. */
+internal val StatusRow.watchKey get() = "$author:$created"
+
+/** Watched updates worth remembering: the ones still there, plus the one just opened. */
+internal fun keepWatched(watched: Set<String>, rows: List<StatusRow>, now: Long): Set<String> {
+    val live = rows.filter { !it.own && it.active(now) }.map { it.watchKey }.toSet()
+    return watched.filterTo(mutableSetOf()) { it in live }
+}
+
+/** Someone who opened your update. */
+internal data class StatusView(val user: String, val name: String, val chat: String, val viewed: Long)
+/** [enabled] is your own read receipts setting: with it off, nobody's views are shown. */
+internal data class StatusViews(val enabled: Boolean, val views: List<StatusView>)
+
+internal fun statusViews(body: JSONObject) = StatusViews(body.getBoolean("enabled"), body.getJSONArray("views").rows {
+    StatusView(it.getString("user"), it.getString("name"), it.getString("chat"), it.getLong("viewed"))
+})
+
+internal fun viewsLabel(views: StatusViews?): String = when {
+    views == null -> "Views"
+    !views.enabled -> "Views are off"
+    views.views.isEmpty() -> "No views yet"
+    else -> "Seen by ${views.views.size}"
+}
+
 internal fun activePeerCount(rows: List<StatusRow>, now: Long) = rows.asSequence()
     .filter { !it.own && it.author.isNotBlank() && it.active(now) }.map { it.author }.distinct().count()
 

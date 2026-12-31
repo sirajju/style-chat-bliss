@@ -268,6 +268,56 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
     }
 }
 
+/** The camera button for trying out: it feels the same, but no camera opens and nothing is kept. */
+@Composable
+internal fun PracticeButton(modifier: Modifier, holding: (Boolean) -> Unit, tapped: () -> Unit, glow: (Float) -> Unit, moved: (String) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val grow = remember { Animatable(0f) }
+    var pressed by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
+    var light by remember { mutableFloatStateOf(0f) }
+    var back by remember { mutableStateOf(false) }
+    var millis by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(shown) { millis = 0; while (shown) { delay(100); millis += 100 } }
+    fun close() {
+        light = 0f
+        glow(0f)
+        holding(false)
+        scope.launch { grow.animateTo(0f, tween(180)); shown = false }
+    }
+    val scale by animateFloatAsState(if (shown) 1.12f else if (pressed) .9f else 1f, spring(dampingRatio = .45f, stiffness = 650f), label = "practice")
+    val fill by animateColorAsState(if (shown) Look.danger else if (night) Look.lime1 else Look.ink, label = "practiceFill")
+    Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
+        if (shown) RecordBubble(true, millis, grow.value, light, light, back) {
+            Box(Modifier.fillMaxSize().background(if (back) Color(0xFF6F8F78) else Look.limeTint), contentAlignment = Alignment.Center) {
+                Glyph(if (back) R.drawable.ic_image else R.drawable.ic_userround, null, 96, if (back) Color.White else Look.limeText)
+            }
+        }
+        CameraDisc(fill, if (shown) androidx.compose.ui.graphics.SolidColor(Color.White) else Look.limeBrush, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            // With a screen reader a hold can't be practised: activating it moves on.
+            .semantics { role = Role.Button; contentDescription = "Camera button, practice"; onClick("Continue") { holding(true); holding(false); true } }
+            .tapOrHold(true, press = { pressed = it }, tap = tapped, hold = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                light = 0f
+                back = false
+                shown = true
+                holding(true)
+                scope.launch { grow.snapTo(0f); grow.animateTo(1f, spring(dampingRatio = .72f, stiffness = 380f)) }
+            }, lift = ::close, away = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); moved("Cancel"); close() }, drag = { hand ->
+                if (hand.back != back || (hand.light > 0) != (light > 0)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                back = hand.back
+                light = hand.light
+                glow(light)
+                if (back) moved("Back camera")
+                if (light > 0) moved("Light")
+            })) {
+            if (shown) Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(6.dp)))
+            else Glyph(R.drawable.ic_camera, null, 24, if (night) Look.ink else Color.White)
+        }
+    }
+}
+
 /** The button's face: a dark disc inside a thin ring, with a clear gap between them. */
 @Composable
 internal fun CameraDisc(fill: Color, ring: androidx.compose.ui.graphics.Brush, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =

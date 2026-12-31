@@ -681,6 +681,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
 
     internal fun statuses() = JSONArray(request("updates", expected = 200)).rows(::statusRow)
 
+    /** Tells the server this update was opened. With read receipts off, the server keeps nothing. */
+    internal fun viewedStatus(author: String, created: Long) {
+        request("updates/views", JSONObject().put("author", author).put("created", created), expected = 200)
+    }
+
+    internal fun statusViews(): StatusViews = statusViews(JSONObject(request("updates/views", expected = 200)))
+
     internal fun publishStatus(body: JSONObject) {
         request("updates", body, expected = 201)
     }

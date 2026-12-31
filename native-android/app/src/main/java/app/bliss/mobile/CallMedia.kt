@@ -71,10 +71,9 @@ internal class CallMedia(private val context: Context, private val video: Boolea
     private var source: VideoSource? = null
     private var picture: VideoTrack? = null
     private var remote: VideoTrack? = null
-    var localView: SurfaceViewRenderer? = null
-        private set
-    var remoteView: SurfaceViewRenderer? = null
-        private set
+    /** The videos on screen right now, and whether each shows your own camera. */
+    private val views = mutableMapOf<CallVideo, Boolean>()
+    private var front = true
     // "Muted" and "camera off" travel inside the call itself, encrypted like the sound. The caller opens the channel;
     // an app that doesn't know it ignores it, and the call works as before.
     private var notes: DataChannel? = null
@@ -96,22 +95,6 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             val root = EglBase.create().also { egl = it }
             builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(root.eglBaseContext, true, true))
                 .setVideoDecoderFactory(DefaultVideoDecoderFactory(root.eglBaseContext))
-            // Both videos draw behind the call window, through holes it leaves for them, so names, buttons and the
-            // rounded frame can sit on top. The self preview is stacked above the other person's video.
-            remoteView = SurfaceViewRenderer(context).apply {
-                init(root.eglBaseContext, null)
-                setZOrderMediaOverlay(false)
-                // Show the whole picture, never a cropped zoom: the call screen gives this view only the space the
-                // video needs (wrap content), centred on black.
-                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                setEnableHardwareScaler(true)
-            }
-            localView = SurfaceViewRenderer(context).apply {
-                init(root.eglBaseContext, null)
-                setZOrderMediaOverlay(true)
-                setMirror(true)
-                setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-            }
         }
         val f = builder.createPeerConnectionFactory().also { factory = it }
         val relay = servers.rows { server ->
@@ -136,13 +119,27 @@ internal class CallMedia(private val context: Context, private val video: Boolea
             val texture = checkNotNull(SurfaceTextureHelper.create("BlissCamera", egl!!.eglBaseContext)).also { helper = it }
             val frames = f.createVideoSource(false).also { source = it }
             capture.initialize(texture, context, frames.capturerObserver)
-            picture = f.createVideoTrack("camera", frames).also {
-                it.addSink(localView!!)
-                peer.addTrack(it, listOf("bliss"))
+            picture = f.createVideoTrack("camera", frames).also { track ->
+                views.forEach { (view, mine) -> if (mine) track.addSink(view) }
+                peer.addTrack(track, listOf("bliss"))
             }
             capture.startCapture(960, 540, 24)
             cameraOn = true
         }
+    }
+
+    /** A new view of your own camera or of their video. The call screen makes one wherever it shows a picture. */
+    fun show(context: Context, mine: Boolean) = CallVideo(context).also { view ->
+        val root = egl?.takeUnless { closed } ?: return@also
+        view.open(root.eglBaseContext, mirror = mine && front)
+        views[view] = mine
+        (if (mine) picture else remote)?.addSink(view)
+    }
+
+    fun hide(view: CallVideo) {
+        val mine = views.remove(view) ?: return
+        runCatching { (if (mine) picture else remote)?.removeSink(view) }
+        view.close()
     }
 
     // The camera may be blocked (Android's camera privacy switch) or taken by another app when the call starts.
@@ -320,7 +317,16 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         if (mine.camera != on) { mine = mine.copy(camera = on); tell() }
     }
 
-    fun flip() { camera?.switchCamera(null) }
+    /** Only the front camera shows you as a mirror does. */
+    fun flip() {
+        camera?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFront: Boolean) = post {
+                front = isFront
+                views.forEach { (view, mine) -> if (mine) view.mirror(isFront) }
+            }
+            override fun onCameraSwitchError(error: String?) = Unit
+        })
+    }
 
     fun close() {
         if (closed) return
@@ -332,8 +338,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         runCatching { remote?.removeSink(blackSink) }
         runCatching { notes?.unregisterObserver(); notes?.close(); notes?.dispose() }
         notes = null
-        runCatching { remoteView?.let { remote?.removeSink(it) } }
-        runCatching { localView?.let { picture?.removeSink(it) } }
+        views.keys.toList().forEach(::hide)
         pc?.dispose()
         pc = null
         camera?.dispose()
@@ -342,8 +347,6 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         source?.dispose()
         sound?.dispose()
         mic?.dispose()
-        remoteView?.release()
-        localView?.release()
         factory?.dispose()
         egl?.release()
         if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice() else speaker(previousSpeaker)
@@ -354,7 +357,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
     override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
         val track = receiver.track() as? VideoTrack ?: return
         post {
-            remoteView?.let { remote?.removeSink(it); track.addSink(it) }
+            for ((view, mine) in views) if (!mine) { remote?.removeSink(view); track.addSink(view) }
             remote?.removeSink(blackSink)
             track.addSink(blackSink)
             remote = track
