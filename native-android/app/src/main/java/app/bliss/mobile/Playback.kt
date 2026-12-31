@@ -7,13 +7,15 @@ import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
@@ -100,27 +102,36 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, m
         if (video && !failed) Box(if (fullScreen) modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center) {
             AndroidView(factory = { context ->
-                SurfaceView(context).apply {
-                    if (once) setSecure(true)
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: SurfaceHolder) {
-                            if (!released) player.setDisplay(holder)
+                // Drawn inside the page. A SurfaceView sits behind the window and kept its first, wide size when the
+                // video turned out tall: squashed, with the chat showing through. View-once windows are secure themselves.
+                TextureView(context).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        private var surface: Surface? = null
+                        override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                            surface = Surface(texture)
+                            if (!released) player.setSurface(surface)
                         }
-                        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                            if (!released) { pause(); player.setDisplay(null) }
+                        override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                            if (!released) { pause(); player.setSurface(null) }
+                            surface?.release()
+                            surface = null
+                            return true
                         }
-                    })
+                        override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
+                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+                    }
                 }
             }, modifier = if (fullScreen) Modifier.aspectRatio(ratio)
-                else Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(ratio))
+                // A tall video is narrower, never squashed to the full width.
+                else Modifier.heightIn(max = 280.dp).aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 1f))
         }
         if (failed) Text("Cannot play this format on this phone.")
-        else if (ready && !once) Slider(position.toFloat(), {
-            position = it.toInt()
+        else if (ready && !once) SeekBar(position, duration) {
+            position = it
             player.seekTo(position)
-        }, valueRange = 0f..duration.toFloat())
-        else if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        else if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Look.lime2,
+            trackColor = LocalContentColor.current.copy(alpha = .22f))
         Row(Modifier.fillMaxWidth().padding(horizontal = if (fullScreen) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ready && !failed && !once) {
@@ -138,6 +149,22 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, m
             if (!fullScreen) Tool(R.drawable.ic_x, "Close player", size = 18, box = 44, color = LocalContentColor.current, click = close)
         }
     }
+}
+
+/** A thin lime line with a round handle; readable on the dark viewer and on light bubbles alike. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SeekBar(position: Int, duration: Int, seek: (Int) -> Unit) {
+    val rest = LocalContentColor.current.copy(alpha = .22f)
+    val done = (position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Slider(position.toFloat().coerceIn(0f, duration.toFloat()), { seek(it.toInt()) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(36.dp),
+        valueRange = 0f..duration.toFloat(),
+        thumb = { Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(14.dp).background(Look.lime1, androidx.compose.foundation.shape.CircleShape)) } },
+        track = {
+            Box(Modifier.fillMaxWidth().height(4.dp).background(rest, androidx.compose.foundation.shape.CircleShape)) {
+                Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(Look.lime1, androidx.compose.foundation.shape.CircleShape))
+            }
+        })
 }
 
 private fun clock(seconds: Int) = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

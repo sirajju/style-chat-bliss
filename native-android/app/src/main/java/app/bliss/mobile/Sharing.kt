@@ -389,9 +389,12 @@ private fun DraftVideo(file: Document, close: () -> Unit) {
             failed = bytes == null
         }
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val data = bytes
-        if (data != null) InlinePlayer(data, true, close)
+        // The same full-size player as the viewer, light on the dark page.
+        if (data != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
+            InlinePlayer(data, true, close, fullScreen = true)
+        }
         else if (failed) TextButton(close) { Text("Cannot open video. Close preview") }
         else CircularProgressIndicator()
     }
