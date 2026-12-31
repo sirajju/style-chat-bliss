@@ -14,6 +14,21 @@ class UpdaterTest {
         assertEquals(AppRelease("1.0.2", 46, 1234, sha, "https://chat.example/download/bliss.apk"), release)
     }
 
+    @Test fun silentUpdatesWaitUntilBlissIsLeftAlone() {
+        assertEquals(UpdateStep.Wait, updateStep(silent = true, foreground = true, now = false))
+        assertEquals(UpdateStep.Wait, updateStep(silent = true, foreground = false, now = false))
+        assertEquals(UpdateStep.Install, updateStep(silent = true, foreground = true, now = true))
+    }
+
+    @Test fun otherwiseAndroidAsksWhileBlissIsOpen() {
+        assertEquals(UpdateStep.Install, updateStep(silent = false, foreground = true, now = false))
+        assertEquals(UpdateStep.NextOpen, updateStep(silent = false, foreground = false, now = false))
+    }
+
+    /** Without this one Android quietly ignores the request and shows its dialog. */
+    @Test fun declaresSilentUpdates() =
+        assertTrue(java.io.File("src/main/AndroidManifest.xml").readText().contains("android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"))
+
     @Test fun ignoresAnythingIncompleteOrForeign() {
         val good = JSONObject().put("path", "/download/bliss.apk").put("code", 46).put("size", 10).put("sha256", sha)
         assertNull(releaseFrom(platform(null), "https://x"))
