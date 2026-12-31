@@ -86,6 +86,33 @@ class PageSnapshots {
         paparazzi.screen { History(s, model) }
     }
 
+    private fun cards(vararg rows: Entry) {
+        val chat = Chat("c1", "Ansiya", "See you", now - 60, 0, false, false, false)
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
+            entries = rows.toList(), security = Security("f", "1234", 1, true, null, true, true))
+        val model = paparazzi.model(s)
+        paparazzi.screen { History(s, model) }
+    }
+
+    private val contact = MessageCard.Contact("Rahul Nair", "+91 98765 43210", "person@example.com")
+    private val event = MessageCard.Event("Team lunch", now + 86400, now + 90000, place = "Cafe Mocha")
+
+    @Test fun cardsContactAndEvent() = cards(
+        Entry("1", "", false, now - 900, false, card = contact),
+        Entry("2", "", true, now - 800, false, status = "read", card = contact),
+        Entry("3", "", true, now - 700, false, status = "read", card = event))
+
+    @Test fun cardsPlaceAndFiles() {
+        fun file(name: String, mime: String, duration: Int? = null) =
+            MediaInfo.seal(name, mime, ByteArray(48_000), false, null, duration, null, false).first
+        cards(
+            Entry("1", "", true, now - 900, false, status = "read", card = MessageCard.Place(11.25, 75.78, 12.0, "Beach")),
+            Entry("2", "", false, now - 800, false, media = file("Plan.pdf", "application/pdf")),
+            Entry("3", "", true, now - 700, false, status = "read", media = file("Plan.pdf", "application/pdf")),
+            Entry("4", "", true, now - 600, false, status = "sent", media = file("voice.ogg", "audio/ogg", 8000)),
+            Entry("5", "Sounds good", true, now - 500, false, status = "delivered", reply = "2"))
+    }
+
     @Test fun notice() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, notice = "Message forwarded to 2 chats.")
         val model = paparazzi.model(s)
