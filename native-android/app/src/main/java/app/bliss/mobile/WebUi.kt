@@ -22,16 +22,24 @@ import androidx.compose.ui.unit.*
 import app.bliss.prototype.design.BlissTokens
 
 internal val night: Boolean @Composable get() = MaterialTheme.colorScheme.surface.luminance() < .5f
-internal val sidebar: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.sidebarBackground else BlissTokens.LightColors.sidebarBackground)
-internal val webPopover: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.popover else BlissTokens.LightColors.popover)
-internal val webCard: Color @Composable get() = Color(if (night) BlissTokens.DarkColors.card else BlissTokens.LightColors.card)
-internal val teal: Color @Composable get() = Color(if (night) 0xff5eead4 else 0xff0f766e)
-internal val emerald: Color @Composable get() = Color(if (night) 0xff34d399 else 0xff059669)
-internal val selectedBg: Color @Composable get() = Color(if (night) 0xff203f3d else 0xffe1f2ed)
-internal val selectedInk: Color @Composable get() = Color(if (night) 0xffb7eee1 else 0xff075c50)
+// Light values repointed to the redesign (Look.kt): teal retired to near-black ink, the accent is lime.
+// Dark values mirror them (Night in Look.kt).
+internal val sidebar: Color @Composable get() = if (night) Night.canvas else Look.canvas
+internal val webPopover: Color @Composable get() = if (night) Night.raised else Color(BlissTokens.LightColors.popover)
+internal val webCard: Color @Composable get() = if (night) Night.surface else Color(BlissTokens.LightColors.card)
+internal val teal: Color @Composable get() = if (night) Night.text else Look.ink
+internal val emerald: Color @Composable get() = Look.lime2
+internal val selectedBg: Color @Composable get() = if (night) Night.limeTint else Look.limeTint
+internal val selectedInk: Color @Composable get() = if (night) Night.onTint else Look.limeInk
+/** Quiet marks: chevrons, empty rings, resting tabs. */
+internal val faint: Color @Composable get() = if (night) Night.faint else Look.faint
+/** Secondary words and icons that are still meant to be read. */
+internal val soft: Color @Composable get() = if (night) Night.soft else Look.inkSoft
+/** Another person's name on a quote. */
+internal val quoteOther: Color @Composable get() = if (night) Color(0xffa9c8f0) else Color(0xff4b6f9c)
 internal val subtle: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 internal val edge: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
-internal val actionBrush get() = Brush.horizontalGradient(listOf(Color(0xff10b981), Color(0xff14b8a6)))
+internal val actionBrush: Brush @Composable get() = Look.limeBrush
 
 internal fun webText(size: Int, height: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontSize = size.sp, lineHeight = height.sp, fontWeight = weight, letterSpacing = 0.sp)
@@ -53,15 +61,15 @@ internal val webType = Typography(
 @Composable
 internal fun BlissMark(size: Int) {
     val start = teal
-    val end = if (night) Color(0xff2dd4bf) else Color(0xff115e59)
-    val ink = if (night) Color(0xff042f2e) else Color.White
+    val end = soft
+    val ink = MaterialTheme.colorScheme.onPrimary
     val bubble = remember { PathParser().parsePathString("M16 7.5c-5.1 0-9 3.4-9 7.8 0 2.3 1.1 4.3 2.9 5.7l-.8 3.4 3.8-1.9c1 .3 2 .5 3.1.5 5.1 0 9-3.4 9-7.7S21.1 7.5 16 7.5Z").toPath() }
     val spark = remember { PathParser().parsePathString("M16 11.2l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1Z").toPath() }
     Canvas(Modifier.size(size.dp).clip(RoundedCornerShape(28)).background(Brush.linearGradient(listOf(start,end)))) {
         drawContext.canvas.save()
         drawContext.canvas.scale(this.size.width / 32f, this.size.height / 32f)
         drawPath(bubble, ink)
-        drawPath(spark, start)
+        drawPath(spark, Look.lime2)
         drawContext.canvas.restore()
     }
 }
@@ -83,30 +91,35 @@ internal fun Tool(icon: Int, label: String, enabled: Boolean = true, size: Int =
 @Composable
 internal fun PanelTitle(title: String, back: () -> Unit, enabled: Boolean = true,
                         actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Tool(R.drawable.ic_arrowleft, "Back", enabled, 18, click = back)
+        BackButton(enabled, back)
         Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.titleLarge)
         actions()
     }
-    HorizontalDivider()
 }
+
+/** The round Back button on every page header. */
+@Composable
+internal fun BackButton(enabled: Boolean = true, back: () -> Unit) = Tool(R.drawable.ic_arrowleft, "Back", enabled, 20, 42,
+    MaterialTheme.colorScheme.onSurface, Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+        .background(MaterialTheme.colorScheme.surface).border(1.dp, edge, androidx.compose.foundation.shape.CircleShape), back)
 
 @Composable
 internal fun WebInput(value: String, placeholder: String, modifier: Modifier = Modifier,
                       enabled: Boolean = true, type: KeyboardType = KeyboardType.Text, height: Int = 44,
-                      icon: Int? = null, radius: Int = 12, font: Int = 14,
+                      icon: Int? = null, radius: Int = 16, font: Int = 15,
                       search: (() -> Unit)? = null, change: (String) -> Unit) {
     val password = type == KeyboardType.Password
     var reveal by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(radius.dp)
     Row(modifier.heightIn(min = height.dp).background(MaterialTheme.colorScheme.surface, shape)
-        .border(1.dp, edge, shape).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        .border(1.dp, edge, shape).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
-            Glyph(icon, size = 16, color = Color(0xff9ca3af))
+            Glyph(icon, size = 16, color = faint)
             Spacer(Modifier.width(12.dp))
         }
-        val style = webText(font, if (font == 16) 24 else 20)
+        val style = webText(font, if (font >= 15) 22 else 20)
         BasicTextField(value, change, Modifier.weight(1f).padding(vertical = if (height == 40) 8.dp else 10.dp), enabled = enabled,
             singleLine = true, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(keyboardType = type,
@@ -128,12 +141,11 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
 
 @Composable
 internal fun ActionButton(text: String, enabled: Boolean, busy: Boolean = false, action: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(actionBrush)
-        .clickable(enabled = enabled && !busy, role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (busy) ButtonSpinner(Color.White)
-            Text(text, color = Color.White, style = webType.labelLarge)
-        }
+    Button(action, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = enabled && !busy,
+        colors = if (busy) ButtonDefaults.buttonColors(disabledContainerColor = MaterialTheme.colorScheme.primary,
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary) else ButtonDefaults.buttonColors()) {
+        if (busy) ButtonSpinner()
+        Text(text, style = webText(15, 20, FontWeight.SemiBold))
     }
 }
 
@@ -175,9 +187,14 @@ internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, ce
 
 @Composable
 internal fun ActionMenu(close: () -> Unit, width: Int, radius: Int, above: Boolean = false,
+                        scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
                         content: @Composable ColumnScope.() -> Unit) {
+    if (LocalPagesInline.current) {
+        Surface(Modifier.width(width.dp), RoundedCornerShape(radius.dp), webPopover, border = BorderStroke(1.dp, edge)) { Column(content = content) }
+        return
+    }
     DropdownMenu(true, close, Modifier.width(width.dp),
-        offset = DpOffset(0.dp, if (above) 8.dp else 4.dp),
+        offset = DpOffset(0.dp, if (above) 8.dp else 4.dp), scrollState = scroll,
         shape = RoundedCornerShape(radius.dp), containerColor = webPopover,
         border = BorderStroke(1.dp, edge), content = content)
 }

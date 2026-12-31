@@ -13,6 +13,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -67,23 +73,17 @@ internal fun RecentCall.displayOutcome() = if (outgoing && outcome == "missed") 
 internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) {
     var missed by remember { mutableStateOf(false) }
     fun close() { if (!s.busy) model.navigate(Page.Chats) }
-    if (inline) androidx.activity.compose.BackHandler { close() }
+    // As a tab, Back is handled by the home screen: this page stays composed while another tab shows.
     PanelOrPage(inline, 12, 16, ::close) {
-        LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+        // Cached calls for instant display while sliding in; refreshed into s.calls on settle.
+        val cached = remember { model.cachedCalls() }
+        LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 104.dp)) {
             item {
                 if (inline) Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(false to "All", true to "Missed").forEach { (id, label) ->
-                        val on = missed == id
-                        Text(label, Modifier.clip(RoundedCornerShape(18.dp))
-                            .background(if (on) Color(0xff00a884).copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { missed = id }.padding(horizontal = 14.dp, vertical = 7.dp),
-                            style = webType.labelLarge, color = if (on) Color(0xff00a884) else subtle)
-                    }
-                }
-                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (missed) "Missed calls" else if (inline) "Recent" else "Call history", Modifier.weight(1f),
-                        style = webText(16,20,androidx.compose.ui.text.font.FontWeight.Bold).webLine())
-                    if (!inline) Box {
+                    listOf(false to "All", true to "Missed").forEach { (id, label) -> Pill(label, missed == id) { missed = id } }
+                } else Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (missed) "Missed calls" else "Call history", Modifier.weight(1f), style = webType.titleLarge)
+                    Box {
                         var showMenu by remember { mutableStateOf(false) }
                         Tool(R.drawable.ic_ellipsisvertical, "Call history options", !s.busy, 16, 32) { showMenu = true }
                         DropdownMenu(showMenu, { showMenu = false }) {
@@ -92,20 +92,20 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
                             DropdownMenuItem({ Text("Refresh") }, { showMenu = false; model.calls() }, enabled = !s.busy)
                         }
                     }
-                    if (!inline) Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
+                    Tool(R.drawable.ic_x, "Close", !s.busy, 16, 32, click = ::close)
                 }
             }
-            val rows = s.calls.filter { !missed || it.outcome == "missed" && !it.outgoing }
+            // Show cached calls instantly (so sliding here is never empty); s.calls replaces them on refresh.
+            val rows = (if (s.calls.isEmpty()) cached else s.calls).filter { !missed || it.outcome == "missed" && !it.outgoing }
             if (rows.isEmpty()) item {
-                Text(if (missed) "No missed calls" else "No recent calls", Modifier.padding(16.dp),
-                    style = webType.bodyMedium, color = subtle)
+                EmptyState(R.drawable.ic_phone, if (missed) "No missed calls" else "No recent calls", modifier = Modifier.padding(top = 48.dp))
             }
             items(rows, key = { it.id }) { call ->
                 // WhatsApp's call log row: photo, name (red for a call you missed), an arrow for the direction, then the time.
                 val chat = s.chats.find { it.id == call.chat }
                 val missedIn = !call.outgoing && call.outcome in setOf("missed", "declined")
                 val failed = call.outcome in setOf("missed", "declined")
-                Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
+                Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
                     .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Avatar(model, call.name, chat?.avatar.orEmpty(), 48)
@@ -115,7 +115,7 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
                             color = if (missedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             Glyph(if (call.outgoing) R.drawable.ic_arrowupright else R.drawable.ic_arrowdownleft, size = 16,
-                                color = if (failed) MaterialTheme.colorScheme.error else Color(0xff00a884))
+                                color = if (failed) MaterialTheme.colorScheme.error else Look.lime2)
                             Text(callTime(call.started), Modifier.padding(start = 6.dp), style = webType.bodyMedium.webLine(), color = subtle)
                         }
                     }
@@ -131,33 +131,47 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
     }
 }
 
-private val tones = listOf("Emerald", "Blue", "Violet", "Rose", "Amber", "Slate")
-// Preserve stored IDs 0–4. The web solids and gradients follow in palette order.
-private val solids = listOf(0xffe9e4dc, 0xffd7e9e4, 0xffdbe6f4, 0xffe8e0f3, 0xfff4dfe4, 0xfff6e7cf,
-    0xffcfd8dc, 0xff1f2c33, 0xff0f3d3e, 0xff1b2a4a, 0xff3b1f3f, 0xff2b2b2b)
-private val gradients = listOf(
-    listOf(0xffa8edea, 0xfffed6e3), listOf(0xffd4fc79, 0xff96e6a1), listOf(0xff84fab0, 0xff8fd3f4),
-    listOf(0xfffbc2eb, 0xffa6c1ee), listOf(0xfffddb92, 0xffd1fdff), listOf(0xff0f2027, 0xff203a43, 0xff2c5364),
-    listOf(0xff232526, 0xff414345), listOf(0xff42275a, 0xff734b6d))
-private val papers = listOf("None", "Dots", "Orbit", "Weave", "Doodle") +
-    solids.map { "Colour #" + it.toString(16).takeLast(6) } + gradients.indices.map { "Gradient " + (it + 1) }
+private val tones = listOf("Lime", "Sky", "Lilac", "Blush", "Honey", "Mist")
+/** A chat background colour or blend, with the name it is announced by. */
+private class Shade(val name: String, vararg val shades: Long)
+// Stored on the phone as style * 6 + bubble colour: 0–4 are the patterns, then these in order. Only ever append.
+private val solids = listOf(Shade("Sand", 0xffebe6dc), Shade("Mint", 0xffdcebe3), Shade("Sky", 0xffdde7f1), Shade("Lilac", 0xffe7e1ef),
+    Shade("Blush", 0xfff1e1e4), Shade("Honey", 0xfff4e9cf), Shade("Mist", 0xffdbe1e3), Shade("Slate", 0xff2a3438),
+    Shade("Pine", 0xff1f3a33), Shade("Navy", 0xff202c44), Shade("Plum", 0xff38273c), Shade("Charcoal", 0xff262a28))
+private val gradients = listOf(Shade("Dawn", 0xffd9efea, 0xfff8e3e6), Shade("Meadow", 0xffe9f3bd, 0xffc5dfae), Shade("Lagoon", 0xffc9ecd9, 0xffc3dff0),
+    Shade("Petal", 0xfff5dcea, 0xffd3def2), Shade("Sunrise", 0xfffae6bd, 0xffe6f2f0), Shade("Deep sea", 0xff14232a, 0xff1f3841, 0xff2b4e5b),
+    Shade("Graphite", 0xff202423, 0xff3b413e), Shade("Dusk", 0xff33263f, 0xff5d4663))
+private val papers = listOf("Plain", "Dots", "Orbit", "Weave", "Doodle") + solids.map { it.name } + gradients.map { it.name }
 internal val maxDesign = papers.size * tones.size - 1
 
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    return if (dark) with(BlissTokens.DarkBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
-        else with(BlissTokens.LightBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
+    return (if (dark) Look.nightBubbles else Look.bubbles)[tone]
+}
+
+/** A light background after dark: the same hue, deep enough for white text and the dark bubbles. Dark ones stay as they are. */
+internal fun evening(color: Color, dark: Boolean): Color {
+    if (!dark || color.luminance() < .2f) return color
+    val high = maxOf(color.red, color.green, color.blue)
+    val low = minOf(color.red, color.green, color.blue)
+    val span = high - low
+    val hue = if (span == 0f) 0f else 60 * when (high) {
+        color.red -> ((color.green - color.blue) / span + 6) % 6
+        color.green -> (color.blue - color.red) / span + 2
+        else -> (color.red - color.green) / span + 4
+    }
+    return Color.hsv(hue.coerceIn(0f, 360f), (span / high * 3.2f).coerceAtMost(.42f), .27f)
 }
 
 @Composable
 internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     val dark = night
     if (style >= 5) {
-        val solid = solids.getOrNull(style - 5)
-        val colors = gradients.getOrNull(style - 5 - solids.size)?.map { Color(it) }
+        val solid = solids.getOrNull(style - 5)?.shades?.first()
+        val colors = gradients.getOrNull(style - 5 - solids.size)?.shades?.map { evening(Color(it), dark) }
         Canvas(Modifier.fillMaxSize()) {
-            if (solid != null) drawRect(Color(solid))
+            if (solid != null) drawRect(evening(Color(solid), dark))
             if (colors != null) {
                 // CSS 160 degrees, with the endpoints projected from the rectangle corners.
                 val direction = Offset(.34202015f, .9396926f)
@@ -170,10 +184,10 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     }
     if (style == 4) {
         val tile = androidx.compose.ui.res.painterResource(R.drawable.chat_doodle)
-        // Same tile and colours as the web: neutral ink on warm beige (light) or deep blue-grey (dark).
-        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xffffffff else 0xff54402c))
+        // Same tile and colours as the web: neutral ink on a soft grey-green (light) or the dark canvas.
+        val shade = androidx.compose.ui.graphics.ColorFilter.tint(Color(if (dark) 0xffffffff else 0xff3a4043))
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
-            drawRect(Color(if (dark) 0xff0b141a else 0xffefeae2))
+            drawRect(Color(if (dark) 0xff0f1211 else 0xffeef1ec))
             val step = 360.dp.toPx()
             for (x in 0..(size.width / step).toInt()) for (y in 0..(size.height / step).toInt()) {
                 translate(x * step, y * step) {
@@ -206,74 +220,113 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     }
 }
 
+/** A chat's look: its bubble colour and background, tried live on a small chat before saving. */
 @Composable
-internal fun StyleDialog(initial: Int, initialDim: Int, close: () -> Unit, save: (Int, Int) -> Unit) {
-    var tone by remember { mutableIntStateOf(initial % 6) }
-    var style by remember { mutableIntStateOf(initial / 6) }
-    var dim by remember { mutableIntStateOf(initialDim) }
-    val palette = bubble(tone)
-    val rounded = RoundedCornerShape(12.dp)
-    AlertDialog(onDismissRequest = close, title = { Text("Wallpaper", style = webType.titleLarge) },
-        shape = RoundedCornerShape(16.dp), containerColor = webCard, text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(32.dp).background(selectedBg, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("B", color = selectedInk)
-                    }
-                    Text("Live preview", Modifier.weight(1f).padding(start = 10.dp), style = webType.titleSmall)
-                    Text("Chat", style = webType.bodySmall, color = subtle)
-                }
-                Box(Modifier.fillMaxWidth().height(128.dp).clip(rounded).background(MaterialTheme.colorScheme.background)) {
-                    Paper(style, Color(palette.wave), dim)
-                    Text("How does this look?", Modifier.align(Alignment.TopStart).padding(12.dp)
-                        .background(webCard, RoundedCornerShape(16.dp,16.dp,16.dp,6.dp)).padding(12.dp,8.dp))
-                    Text("Love it! ✨", Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                        .background(Color(palette.bg), RoundedCornerShape(16.dp,16.dp,6.dp,16.dp)).padding(12.dp,8.dp),
-                        color = Color(palette.fg))
-                }
-                TextButton({ style = 4; dim = 30 }) { Text("Use default wallpaper") }
-                val order = listOf(4, 0) + (5..papers.lastIndex) + (1..3)
-                order.chunked(5).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        row.forEach { i ->
-                            Box(Modifier.weight(1f).aspectRatio(4f/3f).clip(rounded)
-                                .border(if (style == i) 2.dp else 1.dp, if (style == i) teal else edge, rounded)
-                                .clickable(onClickLabel = papers[i]) { style = i }, contentAlignment = Alignment.Center) {
-                                Paper(i, Color(palette.wave), 0)
-                                if (i == 0) Text("None", style = webText(11,16))
-                                if (style == i && i != 0) Box(Modifier.background(webCard, CircleShape).padding(2.dp)) {
-                                    Glyph(R.drawable.ic_check, size = 14, color = teal)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (style >= 4) {
-                    Text("Dim in dark mode · $dim%", style = webType.bodyMedium)
-                    Slider(dim.toFloat(), { dim = it.toInt() }, valueRange = 0f..80f, steps = 15)
-                }
-                HorizontalDivider()
-                Text("Bubble colour", style = webType.titleSmall)
-                Text("Saved for this chat on this device.", style = webType.bodySmall, color = subtle)
-                tones.indices.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { i ->
-                            val choice = bubble(i)
-                            Column(Modifier.weight(1f).border(1.dp, if (tone == i) teal else edge, rounded)
-                                .clickable { tone = i }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(40.dp,32.dp).background(Color(choice.bg), RoundedCornerShape(12.dp,12.dp,2.dp,12.dp)),
-                                    contentAlignment = Alignment.Center) {
-                                    if (i == tone) Glyph(R.drawable.ic_check, size = 16, color = Color(choice.fg))
-                                    else Box(Modifier.size(20.dp,6.dp).background(Color(choice.fg).copy(alpha = .3f), CircleShape))
-                                }
-                                Text(tones[i], style = webType.bodySmall)
-                            }
-                        }
+internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: () -> Unit, save: (Int, Int) -> Unit) {
+    var tone by rememberSaveable { mutableIntStateOf(initial % 6) }
+    var style by rememberSaveable { mutableIntStateOf(initial / 6) }
+    var dim by rememberSaveable { mutableIntStateOf(initialDim) }
+    val changed = style * 6 + tone != initial || dim != initialDim
+    val dark = night
+    FullPage("Chat theme", close, actions = {
+        if (style != 0 || tone != 0) TextButton({ style = 0; tone = 0; dim = 30 }) { Text("Reset", color = accentInk) }
+    }) {
+        @Composable fun Choices(modifier: Modifier) = Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            CardTitle("Bubble colour")
+            Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                tones.forEachIndexed { i, name ->
+                    val choice = bubble(i)
+                    Swatch(name, tone == i, { tone = i }, CircleShape, Modifier.size(46.dp)) {
+                        Box(Modifier.matchParentSize().background(Color(choice.bg)))
                     }
                 }
             }
-        }, confirmButton = { Button({ save(style * 6 + tone, dim) }) { Text("Apply") } },
-        dismissButton = { TextButton(close) { Text("Cancel") } })
+            CardTitle("Pattern")
+            Papers(listOf(0, 4, 1, 2, 3), style, Color(bubble(tone).wave)) { style = it }
+            CardTitle("Colour")
+            Papers((5 until 5 + solids.size).toList(), style, Color.Transparent) { style = it }
+            CardTitle("Gradient")
+            Papers((5 + solids.size..papers.lastIndex).toList(), style, Color.Transparent) { style = it }
+            // Only the dark theme dims a background, so the slider only shows there.
+            if (dark && style >= 4) {
+                CardTitle("Dim background · $dim%")
+                Slider(dim.toFloat(), { dim = it.toInt() }, Modifier.padding(horizontal = 16.dp).semantics { contentDescription = "Dim background" },
+                    valueRange = 0f..80f, colors = SliderDefaults.colors(thumbColor = Look.lime2, activeTrackColor = Look.lime2,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest))
+            }
+        }
+        // The preview stays put while the choices scroll: above them, or beside them on a phone held sideways.
+        val screen = androidx.compose.ui.platform.LocalConfiguration.current
+        if (screen.screenWidthDp > screen.screenHeightDp) Row(Modifier.weight(1f).fillMaxWidth()) {
+            ThemePreview(chat, style, tone, dim, screen.screenHeightDp < 480, Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 6.dp))
+            Choices(Modifier.weight(1f).fillMaxHeight())
+        } else {
+            ThemePreview(chat, style, tone, dim, screen.screenHeightDp < 700, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                .heightIn(min = if (screen.screenHeightDp < 700) 150.dp else 212.dp))
+            Choices(Modifier.weight(1f).fillMaxWidth())
+        }
+        HorizontalDivider(color = edge)
+        Button({ save(style * 6 + tone, dim) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp), enabled = changed) {
+            Text("Save for this chat")
+        }
+    }
+}
+
+@Composable
+private fun ThemePreview(chat: String, style: Int, tone: Int, dim: Int, short: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    val palette = bubble(tone)
+    val fade = androidx.compose.animation.core.tween<Color>(if (stillMotion) 0 else 220)
+    val fill by androidx.compose.animation.animateColorAsState(Color(palette.bg), fade, label = "bubble")
+    val line by androidx.compose.animation.animateColorAsState(Color(palette.border), fade, label = "bubble edge")
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.background).border(1.dp, edge, shape), contentAlignment = Alignment.Center) {
+        androidx.compose.animation.Crossfade(style, Modifier.matchParentSize(), androidx.compose.animation.core.tween(if (stillMotion) 0 else 220), label = "paper") {
+            Paper(it, Color(palette.wave), dim)
+        }
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Composable fun Sample(text: String, own: Boolean, time: String) = Surface(Modifier.align(if (own) Alignment.End else Alignment.Start).widthIn(max = 260.dp),
+                shape = bubbleShape(own, false), color = if (own) fill else webCard, contentColor = if (own) Color(palette.fg) else MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, if (own) line else edge)) {
+                Box(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                    TimedMessage(androidx.compose.ui.text.AnnotatedString(text), time, if (own) Color(palette.muted) else subtle, if (own) "read" else "", Color(palette.read))
+                }
+            }
+            Sample("How does this look?", false, "9:40")
+            Sample("Love it, keep this one", true, "9:41")
+            if (!short) Sample("Only you see it, ${chat.trim().substringBefore(' ')} keeps their own", true, "9:41")
+        }
+    }
+}
+
+/** One row of backgrounds as small chats; it opens on the picked one. */
+@Composable
+private fun Papers(ids: List<Int>, picked: Int, tint: Color, pick: (Int) -> Unit) {
+    val row = androidx.compose.foundation.lazy.rememberLazyListState((ids.indexOf(picked) - 1).coerceAtLeast(0))
+    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().selectableGroup(), row, PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(ids, key = { it }) { id ->
+            Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Swatch(papers[id], picked == id, { pick(id) }, RoundedCornerShape(18.dp), Modifier.fillMaxWidth().height(96.dp)) {
+                    Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background)) { Paper(id, tint, 0) }
+                }
+                Text(papers[id], Modifier.padding(top = 6.dp).clearAndSetSemantics {}, style = webType.labelMedium.webLine(), maxLines = 1,
+                    color = if (picked == id) MaterialTheme.colorScheme.onSurface else subtle)
+            }
+        }
+    }
+}
+
+/** A choice you can see: ringed and ticked when picked, with a small press. */
+@Composable
+private fun Swatch(name: String, on: Boolean, pick: () -> Unit, shape: androidx.compose.ui.graphics.Shape, modifier: Modifier,
+                   fill: @Composable BoxScope.() -> Unit) {
+    val ring by androidx.compose.animation.animateColorAsState(if (on) teal else edge, androidx.compose.animation.core.tween(160), label = "ring")
+    Box(modifier.border(if (on) 2.dp else 1.dp, ring, shape).padding(if (on) 4.dp else 1.dp).clip(shape)
+        .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = pick).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center) {
+        fill()
+        if (on) Box(Modifier.popIn()) { PickMark(true) }
+    }
 }
 
 internal val stickerSymbols = "😀 😁 😂 🤣 😅 😇 😉 😍 🥰 😘 😎 🥳 🤩 🤔 🙃 😭 🥺 😴 😤 😮 🙈 ❤️ 💜 💔 🎉 🔥 ✨ 💯 👍 👎 👏 🙌 🤝 🙏 🤗 👀 🌈 🌙 ☀️ 🌸 🌻 🐈 🐶 🍕 ☕ 🎂 ⚽ 🚀".split(" ")
@@ -319,7 +372,7 @@ internal fun scaledPhoto(bytes: ByteArray, dimension: Int): Bitmap {
     require(opts.outWidth > 0 && opts.outHeight > 0)
     while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > dimension) opts.inSampleSize *= 2
     opts.inJustDecodeBounds = false
-    return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts))
+    return checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)).let { if (opts.outMimeType == "image/jpeg") it.upright(bytes) else it }
 }
 
 @Composable
@@ -344,7 +397,8 @@ internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hol
         val animation = moving
         if (animation != null) AnimatedStickerView(animation, label, Modifier.fillMaxSize().padding(3.dp))
         else if (value != null) Image(value.asImageBitmap(), label, Modifier.fillMaxSize().padding(3.dp))
-        else Text(label, maxLines = 2, style = MaterialTheme.typography.labelSmall)
+        else Box(Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { contentDescription = label })
     }
 }
 
@@ -406,7 +460,7 @@ internal fun ExpressionPicker(chat: Chat, draft: Draft, model: BlissModel, initi
     }, confirmButton = { TextButton(close) { Text("Close") } })
 }
 
-internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
+internal class ChatThumbnails : android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
 }
 
@@ -428,7 +482,9 @@ internal fun Entry.autoPreview(enabled: Boolean): Boolean {
 @Composable
 internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: ChatThumbnails,
                             automatic: Boolean, timestamp: String, interactive: Boolean,
-                            open: () -> Unit, select: () -> Unit): Boolean {
+                            open: () -> Unit, select: () -> Unit,
+                            /** Fills its box (a square in a grid) instead of taking a bubble's size. */
+                            tile: Boolean = false): Boolean {
     val file = entry.media ?: return false
     if (entry.category !in listOf("Photos", "Videos") || file.video && android.os.Build.VERSION.SDK_INT < 27)
         return false
@@ -437,6 +493,10 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
     var image by remember(cache, entry.id) { mutableStateOf(cache.get(entry.id) ?: model.sentThumbs[entry.id]?.also { cache.put(entry.id, it) }) }
     var failed by remember(chat.id, entry.id) { mutableStateOf(false) }
     var attempt by remember(chat.id, entry.id) { mutableIntStateOf(0) }
+    if (image == null && !requested && tile) {
+        TileNote(R.drawable.ic_download, if (file.video) "Load video preview" else "Load photo", interactive) { requested = true }
+        return false
+    }
     if (image == null && !requested) {
         TextButton({ requested = true }, enabled = interactive) { Text("Load thumbnail") }
         return false
@@ -502,12 +562,17 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         gif && bitmap != null && bitmap.height > 0 -> (bitmap.width.toFloat() / bitmap.height).coerceIn(.6f, 1.8f)
         else -> 1.2f
     }
-    val frame = Modifier.width(width).aspectRatio(ratio)
+    val frame = if (tile) Modifier.fillMaxSize() else Modifier.width(width).aspectRatio(ratio)
+    if (bitmap == null && tile) {
+        if (failed) TileNote(R.drawable.ic_refreshcw, "Try again", interactive) { attempt++ }
+        else TileNote(null, "Loading", false) {}
+        return !failed
+    }
     if (bitmap == null) {
         if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
         else Row(frame.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
-            CircularProgressIndicator(Modifier.size(28.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp)
+            CircularProgressIndicator(Modifier.size(28.dp), color = emerald, strokeWidth = 2.5.dp)
             ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
         }
         return !failed
@@ -528,8 +593,10 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             if (loopFailed) Text("GIF", color = Color.White, style = MaterialTheme.typography.labelLarge)
             else CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
         }
-        if (file.video && !gif) Text("▶", Modifier.align(Alignment.Center)
-            .background(Color.Black.copy(alpha = .6f), CircleShape).padding(14.dp), color = Color.White)
+        if (file.video && !gif) Box(Modifier.align(Alignment.Center).size(if (tile) 36.dp else 52.dp)
+            .background(Color.Black.copy(alpha = .55f), CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_play, size = if (tile) 16 else 22, color = Color.White)
+        }
         // Read ticks turn blue on the photo too; sent and delivered stay white.
         val stamp = if (entry.status == "read" && timestamp.endsWith("✓✓")) androidx.compose.ui.text.buildAnnotatedString {
             append(timestamp.dropLast(2))
@@ -540,6 +607,15 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
     return true
+}
+
+/** A photo tile with nothing to show yet: a soft square, with what a tap does. */
+@Composable
+private fun TileNote(icon: Int?, label: String, enabled: Boolean, click: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .clickable(enabled = enabled, onClickLabel = label, onClick = click), contentAlignment = Alignment.Center) {
+        if (icon != null) Glyph(icon, label, 20, subtle)
+    }
 }
 
 @Composable

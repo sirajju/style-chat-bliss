@@ -78,8 +78,11 @@ internal fun profileJpeg(bytes: ByteArray): ByteArray {
 
 @Composable
 internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pending: ByteArray? = null, own: Boolean = false) {
-    val fill = if (own) selectedBg else Color(if (night) 0xff042f2e else 0xffccfbf1)
-    val ink = if (own) selectedInk else Color(if (night) 0xff99f6e4 else 0xff115e59)
+    // Photoless avatars show initials on a muted, per-name tint instead of one shared glyph.
+    val (fill, ink) = when {
+        own -> selectedBg to selectedInk
+        else -> Look.avatarTint(name, night)
+    }
     var image by remember(path, pending) { mutableStateOf(if (pending == null) model.cachedAvatar(path) else null) }
     LaunchedEffect(path, pending) {
         image = when {
@@ -91,7 +94,8 @@ internal fun Avatar(model: BlissModel, name: String, path: String, size: Int, pe
     Box(Modifier.size(size.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
         val photo = image
         if (photo != null) Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-        else Glyph(R.drawable.ic_userround, name, size / 2, ink)
+        else Text(initials(name), color = ink,
+            style = webText((size * 0.4f).toInt(), (size * 0.56f).toInt(), androidx.compose.ui.text.font.FontWeight.SemiBold))
     }
 }
 
@@ -149,16 +153,19 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
                     Avatar(model, p.name, p.avatar, 150, p.photo)
                 }
                 Box(Modifier.align(Alignment.BottomEnd).size(46.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(Color(0xff00a884)).clickable(enabled = !s.busy, onClickLabel = "Change photo") { photoSheet = true },
-                    contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_camera, size = 20, color = Color.White) }
+                    .background(teal).clickable(enabled = !s.busy, onClickLabel = "Change photo") { photoSheet = true },
+                    contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_camera, size = 20, color = MaterialTheme.colorScheme.onPrimary) }
             }
         }
+        SettingsCard {
         ProfileRow(R.drawable.ic_user, "Name", p.name, "This is not your username or PIN. This name will be visible to your Bliss contacts.",
             !s.busy) { field = "name" }
         ProfileRow(R.drawable.ic_info, "About", p.about.ifBlank { "Add a few words about yourself" }, null, !s.busy) { field = "about" }
         ProfileRow(R.drawable.ic_phone, "Phone", p.phone.ifBlank { "Add phone number" }, null, !s.busy) { field = "phone" }
         ProfileRow(R.drawable.ic_mappin, "Location", p.location.ifBlank { "Add location" }, null, !s.busy) { field = "location" }
         ProfileRow(R.drawable.ic_mail, "Email", p.email, "Used to sign in. Your contacts can't see it unless you share it.", null) {}
+        }
+        Spacer(Modifier.height(32.dp))
     }
     if (photoSheet) ModalBottomSheet({ photoSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
@@ -202,14 +209,15 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
 
 @Composable
 private fun ProfileRow(icon: Int, label: String, value: String, hint: String?, enabled: Boolean?, edit: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled == true, onClick = edit).padding(horizontal = 24.dp, vertical = 14.dp)) {
-        Box(Modifier.padding(top = 4.dp)) { Glyph(icon, size = 22, color = subtle) }
-        Column(Modifier.weight(1f).padding(start = 24.dp)) {
-            Text(label, style = webType.bodyMedium, color = subtle)
-            Text(value, Modifier.padding(top = 2.dp), style = webType.bodyLarge)
-            if (hint != null) Text(hint, Modifier.padding(top = 6.dp), style = webType.bodySmall, color = subtle)
+    Row(Modifier.fillMaxWidth().rowLine(66.dp).clickable(enabled = enabled == true, onClick = edit).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        IconTile(icon)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = webText(13, 18), color = subtle)
+            Text(value, style = webType.bodyLarge.webLine())
+            if (hint != null) Text(hint, Modifier.padding(top = 2.dp), style = webType.bodySmall, color = subtle)
         }
-        if (enabled != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { Glyph(R.drawable.ic_pencil, size = 18, color = Color(0xff00a884)) }
+        if (enabled != null) Glyph(R.drawable.ic_pencil, size = 16, color = faint)
     }
 }
 
@@ -218,7 +226,7 @@ private fun PhotoChoice(icon: Int, label: String, click: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape)
-            .clickable(onClick = click), contentAlignment = Alignment.Center) { Glyph(icon, size = 22, color = Color(0xff00a884)) }
+            .clickable(onClick = click), contentAlignment = Alignment.Center) { Glyph(icon, size = 22, color = Look.lime2) }
         Text(label, Modifier.padding(top = 8.dp), style = webType.bodyMedium, color = subtle)
     }
 }
@@ -231,7 +239,7 @@ internal fun EditSheet(title: String, initial: String, limit: Int, phone: Boolea
         androidx.compose.ui.text.TextRange(initial.length))) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val green = Color(0xff00a884)
+    val green = accentInk
     val left = limit - value.text.trim().toByteArray().size
     ModalBottomSheet(close, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).imePadding().padding(bottom = 16.dp)) {
@@ -258,7 +266,7 @@ internal fun EditSheet(title: String, initial: String, limit: Int, phone: Boolea
 @Composable
 internal fun PhotoActions(hasPhoto: Boolean, enabled: Boolean, pick: () -> Unit, remove: () -> Unit) {
     Row(Modifier.padding(vertical = 8.dp)) {
-        OutlinedButton(pick, enabled = enabled, shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+        OutlinedButton(pick, enabled = enabled, shape = androidx.compose.foundation.shape.CircleShape,
             border = BorderStroke(1.dp, edge), contentPadding = PaddingValues(16.dp, 8.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalContentColor.current)) {
             Glyph(R.drawable.ic_camera, size = 16, color = LocalContentColor.current)

@@ -19,9 +19,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
@@ -66,20 +67,13 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
     }
     if (s.stars.isNotEmpty()) WebInput(query, "Find a chat, message or file", Modifier.fillMaxWidth().padding(12.dp),
         icon = R.drawable.ic_search) { query = it }
-    if (filtered.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        val amber = androidx.compose.ui.graphics.Color(0xfff59e0b)
-        Box(Modifier.size(56.dp).background(amber.copy(alpha = .12f), androidx.compose.foundation.shape.CircleShape),
-            contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_star, size = 24, color = amber) }
-        Text(if (query.isBlank()) "No starred messages" else "No matches", style = webType.titleMedium)
-        if (query.isBlank()) Text("Open a message’s menu and choose Star to find it here later.",
-            style = webType.bodyMedium, color = subtle, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
+    if (filtered.isEmpty()) EmptyState(R.drawable.ic_star, if (query.isBlank()) "No starred messages" else "No matches",
+        if (query.isBlank()) "Open a message’s menu and choose Star to find it here later." else "", Modifier.padding(top = 48.dp))
     LazyColumn {
         items(filtered, key = { it.chat.id + ":" + it.entry.id }) { (chat, entry) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface).border(1.dp, edge, RoundedCornerShape(18.dp)).padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Column(Modifier.weight(1f).clickable(enabled = !s.busy) { model.open(chat) }.padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val who = when {
@@ -95,8 +89,8 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
                     }
                     val palette = bubble(0)
                     Surface(Modifier.align(if (entry.own) Alignment.End else Alignment.Start),
-                        shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp,
-                        color = if (entry.own) Color(palette.bg) else webCard,
+                        shape = bubbleShape(entry.own, false),
+                        color = if (entry.own) Color(palette.bg) else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (entry.own) Color(palette.fg) else LocalContentColor.current) {
                         Text(entry.text.ifBlank { entry.media?.name ?: entry.card?.title ?: "Attachment" },
                             Modifier.padding(12.dp, 8.dp), style = webType.bodyMedium,
@@ -107,15 +101,6 @@ internal fun StarsScreen(s: Screen, model: BlissModel) {
             }
         }
     }
-}
-
-@Composable
-private fun Toggle(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = webType.titleMedium)
-        Switch(checked, change, enabled = enabled)
-    }
-    HorizontalDivider(color = edge)
 }
 
 @Composable
@@ -132,17 +117,16 @@ internal fun NotificationsPage(s: Screen, model: BlissModel) {
         if (granted) model.alerts(true)
     }
     Title("Notifications", s, model, model::notifications)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         val configured = Alerts.configured(context)
-        PrivacySwitch("Background alerts", when {
+        SettingsCard { SettingSwitch("Background alerts", when {
             !configured -> "This build can't receive alerts while closed. Keep Bliss open for calls."
             !p.pushAvailable -> "Turned off on this server. Bliss alerts you while it's open."
             else -> "Get message and call alerts when Bliss is closed. Alerts hide names and message text."
         }, p.pushEnabled, !s.busy && (p.pushEnabled || configured && p.pushAvailable)) {
             if (it && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else model.alerts(it)
-        }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge)
+        } }
         NotificationControls(p, model, s.busy)
     }
 }
@@ -160,95 +144,91 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
         "blocked" to "Blocked contacts", "devices" to "Linked devices", "storage" to "Storage on this phone")
     // Opened straight on a sub-page (Account → Linked devices): Back leaves Privacy, as in WhatsApp.
     fun up() { if (start.isNotEmpty() && sub == start) model.navigate(Page.Chats) else sub = "" }
-    if (sub.isNotEmpty()) {
+    androidx.compose.animation.AnimatedContent(sub, Modifier.fillMaxSize(), label = "privacy", transitionSpec = {
+        slideOver(if (initialState.isEmpty()) 0 else 1, if (targetState.isEmpty()) 0 else 1) }) { shown ->
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    if (shown.isNotEmpty()) {
         BackHandler { up() }
-        PanelTitle(titles[sub].orEmpty(), ::up, !s.busy)
+        PanelTitle(titles[shown].orEmpty(), ::up, !s.busy)
     } else Title("Privacy", s, model, model::preferences)
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        when (sub) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        when (shown) {
             "presence", "photo", "info" -> {
-                val (key, on) = when (sub) {
+                val (key, on) = when (shown) {
                     "presence" -> "showPresence" to p.presence
                     "photo" -> "photoVisibility" to p.photo
                     else -> "infoVisibility" to p.info
                 }
-                PrivacyHeading(when (sub) {
+                SettingsCard(when (shown) {
                     "presence" -> "Who can see when I'm online"
                     "photo" -> "Who can see my profile photo"
                     else -> "Who can see my about, phone and location"
-                })
-                Choice("My chats", on, !s.busy) { if (!on) model.changePreference(key, true) }
-                Choice("Nobody", !on, !s.busy) { if (on) model.changePreference(key, false) }
-                PrivacyNote(if (sub == "presence") "If you don't share when you're online, you won't see when others are online."
+                }) {
+                    Choice("My chats", on, !s.busy) { if (!on) model.changePreference(key, true) }
+                    Choice("Nobody", !on, !s.busy) { if (on) model.changePreference(key, false) }
+                }
+                CardNote(if (shown == "presence") "If you don't share when you're online, you won't see when others are online."
                     else "\"My chats\" means people you have a conversation with.")
             }
             "blocked" -> {
                 var contact by remember { mutableStateOf<Chat?>(null) }
                 contact?.let { ContactDialog(it, model, s.busy) { contact = null } }
-                if (blocked.isEmpty()) PrivacyNote("No blocked contacts. Blocked contacts can't call you or send you messages.")
-                blocked.forEach { chat ->
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { contact = chat }.padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(model, chat.name, chat.avatar, 44)
-                        Text(chat.name, Modifier.weight(1f).padding(start = 16.dp), style = webType.bodyLarge, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        Text("Unblock", color = Color(0xff00a884), style = webType.labelLarge)
-                    }
-                }
-                if (blocked.isNotEmpty()) PrivacyNote("Blocked contacts can't call you or send you messages. Tap a contact to unblock.")
+                if (blocked.isEmpty()) EmptyState(R.drawable.ic_ban, "No blocked contacts", "Blocked contacts can't call you or send you messages.")
+                else SettingsCard { blocked.forEach { chat ->
+                    PersonRow(model, chat.name, chat.avatar, enabled = !s.busy, trailing = {
+                        Text("Unblock", color = accentInk, style = webType.labelLarge)
+                    }) { contact = chat }
+                } }
+                if (blocked.isNotEmpty()) CardNote("Blocked contacts can't call you or send you messages. Tap a contact to unblock.")
             }
             "devices" -> {
-                PrivacyNote("Phones and computers linked to your account can read new encrypted messages. Unlinking does not sign a device out or erase past messages.")
-                if (p.devices.isEmpty()) PrivacyNote("No devices linked.")
+                CardNote("Phones and computers linked to your account can read new encrypted messages. Unlinking does not sign a device out or erase past messages.")
+                if (p.devices.isEmpty()) CardNote("No devices linked.")
                 // WhatsApp lists this phone first, then the rest by last use; recovery keys last.
+                if (p.devices.isNotEmpty()) SettingsCard {
                 p.devices.sortedWith(compareBy<LinkedDevice>({ it.backup }, { it.id != p.current }).thenByDescending { it.lastSeen }).forEach { device ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Glyph(if (device.backup) R.drawable.ic_lock else R.drawable.ic_shieldcheck, size = 22, color = subtle)
-                        Column(Modifier.weight(1f).padding(start = 20.dp)) {
-                            Text(when {
+                    val here = device.id == p.current
+                    Row(Modifier.fillMaxWidth().rowLine(66.dp).heightIn(min = 60.dp).padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        IconTile(if (device.backup) R.drawable.ic_lock else R.drawable.ic_shieldcheck)
+                        RowText(when {
                                 device.backup -> "Recovery key"
-                                device.id == p.current -> "This phone"
+                                here -> "This phone"
                                 else -> device.label.ifBlank { "Linked device" }
-                            }, style = webType.bodyLarge)
-                            Text("Last active ${DateFormat.getDateInstance().format(Date(device.lastSeen * 1000))} · …${device.id.takeLast(8)}",
-                                style = webType.bodySmall, color = subtle)
-                        }
-                        if (!device.backup && device.id != p.current)
+                            }, "Last active ${DateFormat.getDateInstance().format(Date(device.lastSeen * 1000))} · …${device.id.takeLast(8)}", Modifier.weight(1f))
+                        if (here) Text("Active", Modifier.padding(end = 8.dp).background(selectedBg, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+                            style = webType.labelMedium, color = selectedInk)
+                        else if (!device.backup)
                             TextButton({ removing = device }, enabled = !s.busy) { Text("Unlink", color = MaterialTheme.colorScheme.error) }
                     }
                 }
+                }
             }
-            "storage" -> Column(Modifier.padding(18.dp)) {
+            "storage" -> {
         val archive = remember(s.server, s.account?.id) {
             ArchiveStore(context.noBackupFilesDir, "${s.server}|${s.account?.id}").bytes()
         }
-        if (archive > 0) TextButton({ model.backup() }, enabled = !s.busy) {
-            Text("Manage private archive · " + android.text.format.Formatter.formatFileSize(context, archive))
+        if (archive > 0) SettingsCard {
+            SettingLink(R.drawable.ic_filearchive, "Private archive", android.text.format.Formatter.formatFileSize(context, archive), !s.busy) { model.backup() }
         }
-        Text("Manage exported files and ZIPs separately in Android Files.",
-            style = MaterialTheme.typography.bodySmall)
-        Text("Chats, media and settings are kept encrypted on this phone, so everything you've seen opens without internet, like WhatsApp. Signing out erases them.",
-            style = MaterialTheme.typography.bodySmall)
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        CardNote("Chats, media and settings are kept encrypted on this phone, so everything you've seen opens without internet. Signing out erases them.")
         if (s.cacheEnabled) {
             var checked by remember(s.cached) { mutableStateOf(emptySet<String>()) }
             var erase by remember(s.cached) { mutableStateOf(emptySet<String>()) }
-            Text("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes))
-            Text("Removed chats download again the next time they're opened.",
-                style = MaterialTheme.typography.bodySmall)
-            s.cached.forEach { chat ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) {
-                    checked = if (chat.id in checked) checked - chat.id else checked + chat.id
-                }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(chat.id in checked, null, enabled = !s.busy)
-                    Text("${chat.name} · ${chat.count} messages", Modifier.padding(start = 12.dp))
+            SettingsCard("Offline storage · " + android.text.format.Formatter.formatFileSize(context, s.cacheBytes)) {
+                s.cached.forEach { chat ->
+                    PersonRow(model, chat.name, s.chats.find { it.id == chat.id }?.avatar.orEmpty(), "${chat.count} messages", !s.busy,
+                        trailing = { PickMark(chat.id in checked) }) {
+                        checked = if (chat.id in checked) checked - chat.id else checked + chat.id
+                    }
                 }
+                if (s.cached.isEmpty()) Text("Nothing saved yet.", Modifier.padding(16.dp), style = webType.bodyMedium, color = subtle)
             }
-            if (s.cached.isNotEmpty()) TextButton({
+            CardNote("Removed chats download again the next time they're opened. Manage exported files and ZIPs in Android Files.")
+            if (s.cached.isNotEmpty()) SettingsCard { SettingLink(R.drawable.ic_trash2,
+                if (checked.isEmpty()) "Clear offline history" else "Remove selected (${checked.size})", "", !s.busy, danger = true) {
                 erase = checked.ifEmpty { s.cached.mapTo(mutableSetOf()) { it.id } }
-            }, enabled = !s.busy) {
-                Text(if (checked.isEmpty()) "Clear offline history" else "Remove selected (${checked.size})")
-            }
+            } }
             if (erase.isNotEmpty()) {
                 val copies = s.cached.filter { it.id in erase }
                 AlertDialog(onDismissRequest = { erase = emptySet() },
@@ -261,75 +241,42 @@ internal fun PrivacyPage(s: Screen, model: BlissModel, locked: Boolean, lockErro
         }
             }
             else -> {
-                PrivacyHeading("Who can see my personal info")
-                PrivacyLink("Last seen and online", if (p.presence) "My chats" else "Nobody", !s.busy) { sub = "presence" }
-                PrivacyLink("Profile photo", if (p.photo) "My chats" else "Nobody", !s.busy) { sub = "photo" }
-                PrivacyLink("About", if (p.info) "My chats" else "Nobody", !s.busy) { sub = "info" }
-                PrivacySwitch("Read receipts", "If turned off, you won't send or receive read receipts.", p.receipts, !s.busy) {
-                    model.changePreference("enabled", it)
+                SettingsCard("Who can see my personal info") {
+                    fun who(on: Boolean) = if (on) "My chats" else "Nobody"
+                    SettingLink(R.drawable.ic_clock, "Last seen and online", who(p.presence), !s.busy) { sub = "presence" }
+                    SettingLink(R.drawable.ic_image, "Profile photo", who(p.photo), !s.busy) { sub = "photo" }
+                    SettingLink(R.drawable.ic_info, "About", who(p.info), !s.busy) { sub = "info" }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge)
-                PrivacyHeading("Messaging")
                 val typingPrefs = remember { context.getSharedPreferences("chat-activity", 0) }
                 var typing by remember { mutableStateOf(typingPrefs.getBoolean("typing", true)) }
-                PrivacySwitch("Typing indicator", "Show contacts when you're typing.", typing, !s.busy) {
-                    typing = it
-                    typingPrefs.edit().putBoolean("typing", it).apply()
+                SettingsCard("Messaging") {
+                    SettingSwitch("Read receipts", "If turned off, you won't send or receive read receipts.", p.receipts, !s.busy, R.drawable.ic_checkcheck) {
+                        model.changePreference("enabled", it)
+                    }
+                    SettingSwitch("Typing indicator", "Show contacts when you're typing.", typing, !s.busy, R.drawable.ic_pencil) {
+                        typing = it
+                        typingPrefs.edit().putBoolean("typing", it).apply()
+                    }
+                    SettingLink(R.drawable.ic_ban, "Blocked contacts", if (blocked.isEmpty()) "None" else blocked.size.toString(), !s.busy) { sub = "blocked" }
                 }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge)
-                PrivacyLink("Blocked contacts", if (blocked.isEmpty()) "None" else blocked.size.toString(), !s.busy) { sub = "blocked" }
-                PrivacySwitch("App lock", "Unlock Bliss with your Android screen lock. Calls keep playing.", locked, !s.busy, toggleLock)
-                if (lockError.isNotEmpty()) PrivacyNote(lockError, MaterialTheme.colorScheme.error)
-                PrivacyLink("Linked devices", "${p.devices.size} linked", !s.busy) { sub = "devices" }
-                // As on the web: lets a newly linked phone or browser read older messages. The list of devices changes with it.
-                RecoveryKeySetting(model, !s.busy && s.account != null) { model.preferences() }
-                PrivacyLink("Storage on this phone", "Chats and media saved on this phone", !s.busy) { sub = "storage" }
+                SettingsCard("Security") {
+                    SettingSwitch("App lock", "Unlock Bliss with your Android screen lock. Calls keep playing.", locked, !s.busy, R.drawable.ic_lock, toggleLock)
+                    SettingLink(R.drawable.ic_shieldcheck, "Linked devices", "${p.devices.size} linked", !s.busy) { sub = "devices" }
+                    // As on the web: lets a newly linked phone or browser read older messages. The list of devices changes with it.
+                    RecoveryKeySetting(model, !s.busy && s.account != null) { model.preferences() }
+                    SettingLink(R.drawable.ic_harddrive, "Storage on this phone", "Chats and media saved on this phone", !s.busy) { sub = "storage" }
+                }
+                if (lockError.isNotEmpty()) CardNote(lockError, MaterialTheme.colorScheme.error)
             }
         }
+    }
+    }
     }
     removing?.let { device ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Unlink ${device.label.ifBlank { "this device" }}?") },
             text = { Text("Device ending in ${device.id.takeLast(8)} will lose access to new encrypted messages. Safety numbers will change.") },
             confirmButton = { TextButton({ removing = null; model.revoke(device) }) { Text("Unlink") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } })
-    }
-}
-
-@Composable
-private fun PrivacyHeading(text: String) =
-    Text(text, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp), style = webType.labelLarge, color = subtle)
-
-@Composable
-private fun PrivacyNote(text: String, color: Color = subtle) =
-    Text(text, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = webType.bodySmall, color = color)
-
-@Composable
-private fun PrivacyLink(label: String, value: String, enabled: Boolean, open: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = open).padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text(label, style = webType.bodyLarge)
-        Text(value, style = webType.bodyMedium, color = subtle)
-    }
-}
-
-@Composable
-private fun PrivacySwitch(label: String, detail: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { change(!checked) }.padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(label, style = webType.bodyLarge)
-            Text(detail, style = webType.bodyMedium, color = subtle)
-        }
-        Switch(checked, change, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xff00a884),
-            checkedThumbColor = Color.White))
-    }
-}
-
-@Composable
-private fun Choice(label: String, selected: Boolean, enabled: Boolean, pick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = pick).padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, pick, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = Color(0xff00a884)))
-        Text(label, Modifier.padding(start = 8.dp), style = webType.bodyLarge)
     }
 }
 
@@ -369,38 +316,40 @@ private fun NotificationControls(p: Preferences, model: BlissModel, busy: Boolea
         }
     }
     if (!allowed) {
-        PrivacyNote("Notifications are off for Bliss. Allow them to see messages, calls and ongoing call controls.",
+        CardNote("Notifications are off for Bliss. Allow them to see messages, calls and ongoing call controls.",
             MaterialTheme.colorScheme.error)
         Row(Modifier.padding(horizontal = 12.dp)) {
             if (Build.VERSION.SDK_INT >= 33)
-                TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications", color = Color(0xff00a884)) }
-            TextButton({ open() }) { Text("Open Android settings", color = Color(0xff00a884)) }
+                TextButton({ permission.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Allow notifications", color = accentInk) }
+            TextButton({ open() }) { Text("Open Android settings", color = accentInk) }
         }
     } else {
         val details = mapOf("messages" to "Tone, vibration and pop-up for new messages",
             QUIET_CHANNEL to "Messages from muted chats, without sound",
             "calls" to "Ringtone and full-screen alerts for incoming calls",
             "active-audio" to "Controls shown while you're in a call")
-        channels.forEachIndexed { index, (id, label) ->
-            if (index == 0) PrivacyHeading("Messages")
-            if (id == "calls") { HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge); PrivacyHeading("Calls") }
-            Row(Modifier.fillMaxWidth().clickable { open(id) }.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(label, style = webType.bodyLarge)
-                    Text(if (id in blocked) "Off · tap to turn on in Android settings" else details[id].orEmpty(),
-                        style = webType.bodyMedium, color = if (id in blocked) MaterialTheme.colorScheme.error else subtle)
-                }
-                if (id != "active-audio" && id !in blocked) TextButton({
-                    sample = if (runCatching { Alerts(context).preview(id) }.getOrDefault(false))
-                        "Check the notification shade for the $label test. It clears after 15 seconds."
-                    else "Test unavailable. Check Android notification settings."
-                }) { Text("Test", color = Color(0xff00a884)) }
+        @Composable fun Channel(icon: Int, id: String, label: String) = Row(Modifier.fillMaxWidth().rowLine(66.dp).clickable { open(id) }
+            .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconTile(icon, danger = id in blocked)
+            Column(Modifier.weight(1f)) {
+                Text(label, style = webType.bodyLarge.webLine())
+                Text(if (id in blocked) "Off · tap to turn on in Android settings" else details[id].orEmpty(),
+                    style = webText(13, 18), color = if (id in blocked) MaterialTheme.colorScheme.error else subtle)
             }
+            if (id != "active-audio" && id !in blocked) TextButton({
+                sample = if (runCatching { Alerts(context).preview(id) }.getOrDefault(false))
+                    "Check the notification shade for the $label test. It clears after 15 seconds."
+                else "Test unavailable. Check Android notification settings."
+            }) { Text("Test", color = accentInk) }
+        }
+        val icons = listOf(R.drawable.ic_bell, R.drawable.ic_belloff, R.drawable.ic_phone, R.drawable.ic_volume2)
+        listOf("Messages" to 0..1, "Calls" to 2..3).forEach { (title, range) ->
+            SettingsCard(title) { range.forEach { Channel(icons[it], channels[it].first, channels[it].second) } }
         }
     }
     sample?.let { result ->
-        PrivacyNote(result)
+        CardNote(result)
         LaunchedEffect(result) { delay(15_000); sample = null }
     }
     if (p.pushEnabled && refresh != null) {

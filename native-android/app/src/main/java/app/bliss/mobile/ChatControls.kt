@@ -34,36 +34,33 @@ internal fun ChatControls(chat: Chat, model: BlissModel, inList: Boolean, muteOn
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (durations) {
                     listOf(28800L to "8 hours", 604800L to "1 week", -1L to "Always").forEach { (seconds, label) ->
-                        TextButton({ apply("mute", seconds) }, Modifier.fillMaxWidth()) { Text(label) }
+                        Choice(label, false, side = 0.dp) { apply("mute", seconds) }
                     }
                 } else {
                     if (chat.archived) Text("Archived chats stay archived when new messages arrive.")
                     else if (muted && chat.mutedUntil > 0) Text("Muted until " + localTime(chat.mutedUntil))
-                    TextButton({ apply("pinned", !chat.pinned) }) {
-                        Text(when { chat.pinned -> "Unpin chat"; chat.archived -> "Unarchive and pin"; else -> "Pin chat" })
-                    }
-                    TextButton({ apply("archived", !chat.archived) }) {
-                        Text(when { chat.archived -> "Unarchive"; chat.pinned -> "Unpin and archive"; else -> "Archive" })
-                    }
-                    TextButton({ if (muted) apply("mute", 0L) else durations = true }) {
-                        Text(if (muted) "Unmute notifications" else "Mute notifications")
+                    SettingsCard(inset = 0.dp) {
+                        SettingLink(R.drawable.ic_pin, when { chat.pinned -> "Unpin chat"; chat.archived -> "Unarchive and pin"; else -> "Pin chat" }, "", true,
+                            trailing = {}) { apply("pinned", !chat.pinned) }
+                        SettingLink(R.drawable.ic_archive, when { chat.archived -> "Unarchive"; chat.pinned -> "Unpin and archive"; else -> "Archive" }, "", true,
+                            trailing = {}) { apply("archived", !chat.archived) }
+                        SettingLink(if (muted) R.drawable.ic_bell else R.drawable.ic_belloff, if (muted) "Unmute notifications" else "Mute notifications", "", true,
+                            trailing = {}) { if (muted) apply("mute", 0L) else durations = true }
+                        if (inList && (chat.marked || chat.unread == 0)) SettingLink(R.drawable.ic_mailopen,
+                            if (chat.marked) "Clear unread mark" else "Mark as unread", "", true, trailing = {}) { apply("unread", !chat.marked) }
                     }
                     if (!chat.self && tag != null) {
-                        HorizontalDivider()
-                        Text("Message alerts on this phone", style = MaterialTheme.typography.titleSmall)
+                        Text("Message alerts on this phone", Modifier.padding(top = 12.dp, bottom = 8.dp), style = webType.titleSmall)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AlertMode.entries.forEach { choice ->
-                                FilterChip(mode == choice, {
+                                Pill(choice.label, mode == choice) {
                                     alerts.change(tag, choice)
                                     mode = choice
-                                }, { Text(choice.label) })
+                                }
                             }
                         }
                         Text("Quiet uses the Quiet messages channel. These settings never override mute, archive, blocking or Android permissions.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (inList && (chat.marked || chat.unread == 0)) TextButton({ apply("unread", !chat.marked) }) {
-                        Text(if (chat.marked) "Clear unread mark" else "Mark as unread")
+                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

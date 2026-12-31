@@ -1,5 +1,10 @@
 package app.bliss.mobile.snap
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import app.bliss.mobile.*
@@ -8,13 +13,20 @@ import app.cash.paparazzi.Paparazzi
 import org.junit.Rule
 import org.junit.Test
 
-class PageSnapshots {
+open class PageSnapshots {
+    init { snapDark = this is DarkSnapshots }
     @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, showSystemUi = false)
 
     @Test fun profile() {
         val s = Screen(page = Page.Profile, server = "https://example.test/", account = me, profile = sample, originalProfile = sample)
         val model = paparazzi.model(s)
         paparazzi.screen { ProfileScreen(s, model) }
+    }
+
+    @Test fun settings() {
+        val s = Screen(page = Page.Settings, server = "https://example.test/", account = me, profile = sample, originalProfile = sample)
+        val model = paparazzi.model(s)
+        paparazzi.screen { SettingsHome(s, model, sample) {} }
     }
 
     private val prefs = Preferences(true, true, false, true,
@@ -76,6 +88,140 @@ class PageSnapshots {
         paparazzi.screen { History(s, model) }
     }
 
+    private fun cards(vararg rows: Entry) {
+        val chat = Chat("c1", "Ansiya", "See you", now - 60, 0, false, false, false)
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
+            entries = rows.toList(), security = Security("f", "1234", 1, true, null, true, true))
+        val model = paparazzi.model(s)
+        paparazzi.screen { History(s, model) }
+    }
+
+    private val contact = MessageCard.Contact("Rahul Nair", "+91 98765 43210", "person@example.com")
+    private val event = MessageCard.Event("Team lunch", now + 86400, now + 90000, place = "Cafe Mocha")
+
+    @Test fun cardsContactAndEvent() = cards(
+        Entry("1", "", false, now - 900, false, card = contact),
+        Entry("2", "", true, now - 800, false, status = "read", card = contact),
+        Entry("3", "", true, now - 700, false, status = "read", card = event))
+
+    @Test fun cardsPlaceAndFiles() {
+        fun file(name: String, mime: String, duration: Int? = null) =
+            MediaInfo.seal(name, mime, ByteArray(48_000), false, null, duration, null, false).first
+        cards(
+            Entry("1", "", true, now - 900, false, status = "read", card = MessageCard.Place(11.25, 75.78, 12.0, "Beach")),
+            Entry("2", "", false, now - 800, false, media = file("Plan.pdf", "application/pdf")),
+            Entry("3", "", true, now - 700, false, status = "read", media = file("Plan.pdf", "application/pdf")),
+            Entry("4", "", true, now - 600, false, status = "sent", media = file("voice.ogg", "audio/ogg", 8000)),
+            Entry("5", "Sounds good", true, now - 500, false, status = "delivered", reply = "2"))
+    }
+
+    @Test fun callLog() {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, calls = listOf(
+            RecentCall("1", chats[0].id, "Ansiya", false, now - 1800, "ended", true),
+            RecentCall("2", chats[0].id, "Ansiya", true, now - 9000, "missed", false),
+            RecentCall("3", chats[4].id, "Rahul", false, now - 90000, "ended", false)))
+        val model = paparazzi.model(s)
+        paparazzi.screen { CallsScreen(s, model, inline = true) }
+    }
+
+    /** The shared controls, side by side: buttons, switches, pills, fields, choices. */
+    @Test fun controls() = paparazzi.screen {
+        androidx.compose.foundation.layout.Column(Modifier.background(sidebar).fillMaxSize().padding(16.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+            androidx.compose.material3.Button({}) { androidx.compose.material3.Text("Primary button") }
+            androidx.compose.material3.OutlinedButton({}) { androidx.compose.material3.Text("Outlined button") }
+            androidx.compose.material3.TextButton({}) { androidx.compose.material3.Text("Text button") }
+            androidx.compose.material3.Button({}, enabled = false) { androidx.compose.material3.Text("Disabled") }
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Pill("All", true) {}; Pill("Unread 3", false) {}; PickMark(true); PickMark(false)
+                androidx.compose.material3.Switch(true, {}, colors = switchColors()); androidx.compose.material3.Switch(false, {}, colors = switchColors())
+            }
+            WebInput("", "Email address") {}
+            WebInput("Typed text", "Email address") {}
+            QuotePreview("The quoted message", Modifier, "Ansiya")
+            Choice("Dark", true) {}
+            Choice("Light", false, detail = "Always light") {}
+            BlissMark(56)
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                CallButton(R.drawable.ic_mic, "Mute") {}; CallButton(R.drawable.ic_micoff, "Unmute", CallTone.On) {}
+                CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}; CallButton(R.drawable.ic_phone, "Answer", CallTone.Answer) {}
+            }
+        }
+    }
+
+    @Test fun chatTheme() = paparazzi.screen { inline { ChatThemePage("Ansiya", 0, 30, {}) { _, _ -> } } }
+    @Test fun chatThemePicked() = paparazzi.screen { inline { ChatThemePage("Ansiya", 17 * 6 + 1, 30, {}) { _, _ -> } } }
+
+    @Test fun chatThemeEvening() = paparazzi.screen { inline { ChatThemePage("Ansiya", 5 * 6 + 2, 30, {}) { _, _ -> } } }
+
+    private val home get() = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, profile = sample, originalProfile = sample)
+
+    private object NoSession : SessionStore {
+        override fun read(): String? = null
+        override fun write(value: String) = Unit
+        override fun clear() = Unit
+    }
+
+    /** Hands a page the answer it would get from a server. */
+    private fun served(sample: Any, content: @androidx.compose.runtime.Composable () -> Unit) =
+        paparazzi.screen { androidx.compose.runtime.CompositionLocalProvider(LocalSample provides sample) { inline(content) } }
+
+    @Test fun updates() {
+        val model = paparazzi.model(home)
+        fun row(name: String, chat: String, ago: Long, own: Boolean = false) =
+            StatusRow(chat, name, chat, now - ago, own, org.json.JSONObject().put("sig", chat), null)
+        model.statusRows = listOf(row("You", "c3", 600, true), row("Ansiya", "c1", 1800), row("Rahul", "c5", 9000))
+        val url = serverOrigin("https://example.test/")
+        val client = StatusClient(BlissApi(url, SessionJar(url, NoSession), okhttp3.OkHttpClient()), "u1", { null }, { null }, null)
+        served(client) { UpdatesScreen(home, model, inline = true, me = sample) }
+    }
+
+    @Test fun contactInfo() {
+        val chat = chats[0]
+        val s = home.copy(page = Page.History, selected = chat)
+        val model = paparazzi.model(s)
+        served(ContactDetails("u2", "Ansiya", "", "At work", "person@example.com", "+91 98765 43210", "Kerala", false, false, "c1",
+            listOf(SharedGroup("c2", "Family")))) { ContactInfo(chat, null, s, model, ChatThumbnails(), true, {}, {}, {}, {}, {}) {} }
+    }
+
+    @Test fun messageInfo() {
+        val model = paparazzi.model(home)
+        served(MessageDetails(now - 900, listOf(Receipt("Ansiya", "", true, true, now - 800, now - 600)))) {
+            MessageInfo(chats[0], Entry("1", "See you at the station at six", true, now - 900, false, status = "read"), model, 4 * 6) {}
+        }
+    }
+
+    @Test fun attachMenu() = paparazzi.screen { inline { AttachPicker({}, {}, {}, {}, true) {} } }
+
+    @Test fun menuAndDialog() = paparazzi.screen { inline {
+        ActionMenu({}, 236, 20) {
+            MenuHeading("Conversation")
+            MenuAction(R.drawable.ic_lock, "Encryption", "On") {}
+            MenuAction(R.drawable.ic_filearchive, "Export chat", enabled = false) {}
+            androidx.compose.material3.HorizontalDivider()
+            MenuAction(R.drawable.ic_trash2, "Clear chat", danger = true) {}
+            MenuAction(R.drawable.ic_ellipsisvertical, "More tools", next = true) {}
+        }
+        PermissionPrimer(R.drawable.ic_bell, "Never miss a message", "Bliss can tell you when somebody writes.", {}, {})
+    } }
+
+    @Test fun newEvent() = paparazzi.screen { inline { EventPicker({}, {}) } }
+
+    @Test fun emojiPanel() {
+        val model = paparazzi.model(home)
+        paparazzi.screen { ExpressionPanel(chats[0], model, 0, 420.dp, {}, {}, {}, {}) }
+    }
+
+    @Test fun newGroup() { val model = paparazzi.model(home); paparazzi.screen { inline { NewGroup(home, model) {} } } }
+    @Test fun starred() { val model = paparazzi.model(home); paparazzi.screen { StarsScreen(home, model) } }
+    @Test fun search() { val model = paparazzi.model(home); paparazzi.screen { inline { MessageSearch(home, model, "station") {} } } }
+    @Test fun accounts() { val model = paparazzi.model(home); paparazzi.screen { AccountsPage(home, model) {} } }
+    @Test fun offline() {
+        val s = home.copy(cached = listOf(CachedChat("c1", "Ansiya", now - 600, listOf(Entry("1", "See you tomorrow", false, now - 900, false)))))
+        val model = paparazzi.model(s); paparazzi.screen { OfflineScreen(s, model) }
+    }
+    @Test fun maintenance() = paparazzi.screen { GatePage(Gate("maintenance", "Back in a few minutes.", now + 600), true, {}, {}) }
+
     @Test fun notice() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, notice = "Message forwarded to 2 chats.")
         val model = paparazzi.model(s)
@@ -86,6 +232,132 @@ class PageSnapshots {
             }
         }
     }
+
+    @Test fun signIn() {
+        val s = Screen(page = Page.Login, server = "https://example.test/")
+        val model = paparazzi.model(s)
+        paparazzi.screen { Access(s, model) }
+    }
+
+    @Test fun signUp() {
+        val s = Screen(page = Page.Register, server = "https://example.test/")
+        val model = paparazzi.model(s)
+        paparazzi.screen { Access(s, model) }
+    }
+
+    @Test fun groupInfo() {
+        val chat = Chat("c2", "Family", "", now, 0, true, false, false, group = true)
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
+            reports = emptyList(), members = listOf(Member("u1", "Sirajudheen Mk", true, true, ""), Member("u2", "Ansiya", true, false, ""),
+                Member("u3", "Rahul", false, false, "")))
+        val model = paparazzi.model(s)
+        paparazzi.screen { inline { GroupInfo(chat, s, model, {}, {}) {} } }
+    }
+
+    @Test fun scheduled() {
+        val chat = Chat("c1", "Ansiya", "", now, 0, false, false, false)
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
+            scheduled = emptyList())
+        val model = paparazzi.model(s)
+        paparazzi.screen { inline { DeliveryPanel(s, model, "scheduled") {} } }
+    }
+
+    private fun tint(color: Long) = android.graphics.Bitmap.createBitmap(60, 60, android.graphics.Bitmap.Config.ARGB_8888)
+        .apply { eraseColor(color.toInt()) }
+    private val gallery = Chat("c1", "Ansiya", "", now, 0, false, false, false)
+    private val shared = (1..8).map { Entry("p$it", "", it % 2 == 0, now - it * 9 * 86400, false,
+        media = MediaInfo.seal(if (it == 3) "clip.mp4" else "p$it.jpg", if (it == 3) "video/mp4" else "image/jpeg", ByteArray(400_000)).first) }.reversed() +
+        listOf(Entry("l1", "Look https://www.example.com/places/cafe-by-the-lake", false, now - 7200, false),
+            Entry("f1", "", false, now - 3600, false, media = MediaInfo.seal("Invoice December.pdf", "application/pdf", ByteArray(84_000)).first),
+            Entry("f2", "", true, now - 1800, false, media = MediaInfo.seal("Interview.mp3", "audio/mpeg", ByteArray(940_000)).first))
+    private fun mediaPage(tab: Int) {
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(gallery), selected = gallery, entries = shared, older = true)
+        val model = paparazzi.model(s)
+        val shades = listOf(0xFFB7C4A1, 0xFF8FA3AD, 0xFFD8C3A5, 0xFF6F7F72, 0xFFC9B6C8, 0xFFA8B8C8, 0xFFE0D3B8, 0xFF94A58C)
+        val thumbs = ChatThumbnails().apply { shades.forEachIndexed { i, c -> put("p${i + 1}", tint(c)) } }
+        paparazzi.screen { inline { SharedMediaPage(gallery, null, shared, s, model, thumbs, true, {}, {}, start = tab) {} } }
+    }
+    @Test fun sharedMedia() = mediaPage(0)
+    @Test fun sharedLinks() = mediaPage(1)
+    @Test fun sharedFiles() = mediaPage(2)
+
+    @Test fun mediaViewer() {
+        val row = shared.first { it.id == "p2" }.copy(text = "The view from the top")
+        val photo = android.graphics.Bitmap.createBitmap(60, 45, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF8FA3AD.toInt()) }
+        paparazzi.screen { inline { MediaViewer(row, Preview(row.id, photo), shared.take(8), false, {}, "Ansiya", {}, {}, {}, {}) {} } }
+    }
+
+    private fun call(status: String, video: Boolean, ringing: Boolean, live: Boolean = false,
+                     muted: Boolean = false, peer: CallPeer = CallPeer(),
+                     controls: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+        val model = paparazzi.model(Screen())
+        paparazzi.screen { inline { CallLayout("Ansiya", status, video, {}, ringing, live, photo = { Avatar(model, "Ansiya", "", it) }, muted = muted, peer = peer, controls = controls) } }
+    }
+    @Test fun callIncoming() = call("Incoming voice call", false, true) {
+        CallButton(R.drawable.ic_phoneoff, "Decline", CallTone.End) {}
+        CallButton(R.drawable.ic_phone, "Answer", CallTone.Answer) {}
+    }
+    @Test fun callVoice() = call("2:14", false, false) {
+        CallButton(R.drawable.ic_micoff, "Unmute", CallTone.On) {}
+        CallButton(R.drawable.ic_volume2, "Earpiece") {}
+        CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
+    }
+    @Test fun callVideo() = call("2:14", true, false, live = true) {
+        CallButton(R.drawable.ic_mic, "Mute") {}
+        CallButton(R.drawable.ic_volume2, "Speaker", CallTone.On) {}
+        CallButton(R.drawable.ic_video, "Stop video") {}
+        CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
+    }
+    @Test fun viewOnce() {
+        val model = paparazzi.model(Screen())
+        paparazzi.screen { inline { OnceViewer(gallery, Entry("5", "", false, now, false,
+            once = MediaInfo.seal("p.jpg", "image/jpeg", ByteArray(20), once = true).first), model) {} } }
+    }
+    @Test fun holdStart() = holding(0f, 0f, false)
+    @Test fun holdLight() = holding(1f, 1f, false)
+    @Test fun holdHalfLight() = holding(.45f, .45f, false)
+    @Test fun holdBack() = holding(0f, 1f, true)
+
+    private fun holding(glow: Float, light: Float, back: Boolean) = paparazzi.screen {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.lerp(
+            androidx.compose.ui.graphics.Color(0xFF3A3D3E), androidx.compose.ui.graphics.Color.White, glow)),
+            contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+            androidx.compose.foundation.layout.Box(Modifier.padding(bottom = 40.dp).size(58.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                RecordBubble(true, 14_000, 1f, glow, light, back) {}
+                CameraDisc(Look.danger, androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White)) {}
+            }
+        }
+    }
+
+    @Test fun cameraButton() {
+        paparazzi.screen { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(sidebar)) {
+            listOf(Look.limeBrush).forEach { ring ->
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(60.dp))
+                HomeTabs(0f, true, 2, camera = { place -> androidx.compose.foundation.layout.Box(place.size(58.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    CameraDisc(if (night) Look.lime1 else Look.ink, ring) { Glyph(app.bliss.mobile.R.drawable.ic_camera, null, 24, if (night) Look.ink else androidx.compose.ui.graphics.Color.White) } } }) {}
+            }
+        } }
+    }
+    @Test fun sendTo() {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats)
+        val model = paparazzi.model(s)
+        paparazzi.screen { inline { SendTo(Shot(null, null, true, 12), s, model) {} } }
+    }
+    @Test fun callMuted() = call("2:14", false, false, muted = true, peer = CallPeer(muted = true)) {
+        CallButton(R.drawable.ic_micoff, "Unmute", CallTone.On) {}
+        CallButton(R.drawable.ic_volume2, "Earpiece") {}
+        CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
+    }
+    @Test fun callCameraOff() = call("2:14", true, false, peer = CallPeer(camera = false)) {
+        CallButton(R.drawable.ic_mic, "Mute") {}
+        CallButton(R.drawable.ic_volume2, "Speaker", CallTone.On) {}
+        CallButton(R.drawable.ic_videooff, "Start video", CallTone.On) {}
+        CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun inline(content: @androidx.compose.runtime.Composable () -> Unit) =
+        androidx.compose.runtime.CompositionLocalProvider(LocalPagesInline provides true, content = content)
 
     @Test fun preLinkNote() {
         val chat = Chat("c1", "Ansiya", "Hi", now - 60, 0, false, false, false)

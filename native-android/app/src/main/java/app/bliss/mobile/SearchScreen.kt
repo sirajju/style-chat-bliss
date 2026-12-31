@@ -105,39 +105,37 @@ internal fun MessageSearch(s: Screen, model: BlissModel, initial: String, close:
         if (query.valid) runBatch(SearchScan.start(query, s.chats))
     }
     PanelTitle("Search messages", { reset(); close() }, !s.busy) {
-        TextButton({ filters = !filters }, enabled = !running && !s.busy) { Text("Filters") }
+        Pill("Filters", filters, !running && !s.busy) { filters = !filters }
     }
-    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         WebInput(text, "Words, captions or filenames", Modifier.weight(1f), !s.busy,
-            icon = R.drawable.ic_search, search = { start() }) { reset(); text = it.take(120) }
-        if (running) TextButton({ stop() }) { Text("Stop") }
-        else TextButton({ start() }, enabled = !s.busy && text.isNotBlank()) { Text("Search") }
+            height = 48, icon = R.drawable.ic_search, search = { start() }) { reset(); text = it.take(120) }
+        if (running) OutlinedButton({ stop() }, Modifier.height(48.dp)) { Text("Stop") }
+        else Button({ start() }, Modifier.height(48.dp), enabled = !s.busy && text.isNotBlank()) { Text("Search") }
     }
     if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
         if (filters) item {
-            Column(Modifier.padding(horizontal = 12.dp)) {
+            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SearchSender.entries.forEach { value ->
-                        FilterChip(sender == value, { reset(); sender = value; author = "" }, { Text(value.label) })
+                        Pill(value.label, sender == value) { reset(); sender = value; author = "" }
                     }
                 }
-                if (sender != SearchSender.Me) OutlinedTextField(author, { reset(); author = it.take(80) },
-                    singleLine = true, label = { Text("Sender name (optional)") }, modifier = Modifier.fillMaxWidth())
+                if (sender != SearchSender.Me) WebInput(author, "Sender name (optional)", Modifier.fillMaxWidth()) { reset(); author = it.take(80) }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SearchPeriod.entries.forEach { value ->
-                        FilterChip(period == value, { reset(); period = value }, { Text(value.label) })
+                        Pill(value.label, period == value) { reset(); period = value }
                     }
                 }
-                FilterChip(archives, { reset(); archives = !archives }, { Text("Include archived chats") })
+                Pill("Include archived chats", archives) { reset(); archives = !archives }
             }
         }
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 if (!filters) Text(listOfNotNull(author.ifBlank { sender.label }, period.label,
                     "Archived included".takeIf { archives }).joinToString(" · "), style = MaterialTheme.typography.labelLarge)
-                if (result == null) Text("Search loads history in batches and matches readable messages on this phone. Search words stay here.",
-                    style = MaterialTheme.typography.bodyMedium)
+                if (result == null) EmptyState(R.drawable.ic_search, "Search your messages", "Matching happens on this phone. Your search words stay here.")
                 else {
                     Text("${hits.size} matches · ${result.pages} pages checked", style = MaterialTheme.typography.bodyMedium)
                     Text("Up to 100 messages per page, 10 pages per chat. Showing up to $SEARCH_LIMIT results.",
@@ -157,18 +155,14 @@ internal fun MessageSearch(s: Screen, model: BlissModel, initial: String, close:
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     names.forEach { chat ->
-                        AssistChip({ model.open(chat) }, { Text(chat.name) }, enabled = !running && !s.busy)
+                        Pill(chat.name, false, !running && !s.busy) { model.open(chat) }
                     }
                 }
             }
             items(hits, key = { "${it.chat}|${it.id}" }) { hit ->
                 val chat = chats[hit.chat] ?: return@items
-                ListItem(
-                    overlineContent = { Text("${hit.author} · ${localTime(hit.timestamp)}") },
-                    headlineContent = { Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(hit.snippet, maxLines = 3, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.clickable(enabled = !s.busy && !running) { model.openMatch(hit, result.query) })
-                HorizontalDivider()
+                SettingsCard { PersonRow(model, chat.name, chat.avatar, "${hit.author} · ${localTime(hit.timestamp)}\n${hit.snippet}",
+                    !s.busy && !running) { model.openMatch(hit, result.query) } }
             }
         }
     }

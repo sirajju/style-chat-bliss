@@ -1,0 +1,253 @@
+package app.bliss.mobile
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.util.Rational
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.MirrorMode
+import androidx.camera.core.Preview as CameraPreview
+import androidx.camera.core.UseCase
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.ViewPort
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.LifecycleOwner
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** A photo or video on its way to a chat: just taken (a private file, deleted once used) or picked from the gallery. */
+internal class Shot(val file: File?, val uri: Uri?, val video: Boolean, val seconds: Int = 0) {
+    fun discard() { file?.delete() }
+}
+
+/** Photos and videos from a run that ended before a chat was picked: nothing can use them any more. */
+internal fun clearOldShots(cache: File) {
+    File(cache, "capture").listFiles { file -> file.name.startsWith("shot-") }?.forEach { it.delete() }
+}
+
+internal const val MAX_CLIP_MS = 60_000L
+internal const val MIN_CLIP_MS = 700L
+/** Under the 25 MiB sending limit, with room for the end of the file. */
+private const val MAX_CLIP_BYTES = 24L * 1024 * 1024
+
+/** What ended a recording still leaves a playable file, and it is long enough to be meant. */
+internal fun keepClip(error: Int, millis: Long, bytes: Long) = bytes > 0 && millis >= MIN_CLIP_MS && error in setOf(
+    VideoRecordEvent.Finalize.ERROR_NONE, VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
+    VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED, VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE)
+
+/**
+ * What the finger asks for while it holds the camera button, from how far it has moved (in dp) since it went down:
+ * left cancels, right turns the light up the further it goes, up switches to the back camera and down to the front again.
+ */
+internal class HoldDrag {
+    var cancelled = false
+        private set
+    /** 0 is off, 1 the brightest. Follows the finger both ways. */
+    var light = 0f
+        private set
+    var back = false
+        private set
+    /** The furthest point in the current direction: a turn counts from there, wherever the finger is by then. */
+    private var turn = 0f
+
+    fun move(x: Float, y: Float) {
+        if (cancelled) return
+        if (x < -CANCEL && -x > kotlin.math.abs(y)) { cancelled = true; light = 0f; return }
+        light = ((x - LIGHT_FROM) / (LIGHT_FULL - LIGHT_FROM)).coerceIn(0f, 1f)
+        if (back) {
+            turn = minOf(turn, y)
+            if (y - turn > FLIP_DOWN) { back = false; turn = y }
+        } else {
+            turn = maxOf(turn, y)
+            if (turn - y > FLIP_UP) { back = true; turn = y }
+        }
+    }
+
+    companion object {
+        const val CANCEL = 96f
+        const val LIGHT_FROM = 36f
+        /** Reachable on a narrow phone: the button sits in the middle, about 160 dp from the edge. */
+        const val LIGHT_FULL = 140f
+        const val FLIP_UP = 90f
+        const val FLIP_DOWN = 60f
+    }
+}
+
+/** The camera behind the capture screen and the hold-to-record bubble. Everything runs on the main thread. */
+internal class CameraRig(private val context: Context) {
+    private var provider: ProcessCameraProvider? = null
+    private var camera by mutableStateOf<Camera?>(null)
+    private var image: ImageCapture? = null
+    private var video: VideoCapture<Recorder>? = null
+    private var active: Recording? = null
+    /** Puts the hold-to-record camera back together on the other side, with the same recording running. */
+    private var rebind: ((CameraSelector) -> Camera?)? = null
+    var front by mutableStateOf(false)
+        private set
+    private var cancelled = false
+    /** Why the last recording gave nothing, in words; null when it was cancelled on purpose. */
+    var trouble: String? = null
+        private set
+    var recording by mutableStateOf(false)
+        private set
+    var millis by mutableLongStateOf(0L)
+        private set
+    val ready get() = camera != null
+    val canRecord get() = video != null
+    val hasFlash get() = camera?.cameraInfo?.hasFlashUnit() == true
+
+    /** Opens the camera into [view]. [square] is the bubble: selfie video only, cropped to what the circle shows. */
+    suspend fun bind(owner: LifecycleOwner, view: PreviewView, front: Boolean, square: Boolean): Boolean {
+        release()
+        val cameras = start()?.also { provider = it } ?: return false
+        while (view.width == 0 || view.display == null) withFrameNanos { }
+        val wanted = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        val selector = listOf(wanted, CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
+            .firstOrNull { runCatching { cameras.hasCamera(it) }.getOrDefault(false) } ?: return false
+        val rotation = view.display.rotation
+        val preview = CameraPreview.Builder().setTargetRotation(rotation).build().also { it.surfaceProvider = view.surfaceProvider }
+        // About 20 MB a minute: a full-length clip still fits the sending limit.
+        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(2_400_000)
+            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
+        // A selfie video is saved the way you saw it, like in the preview.
+        val clip = VideoCapture.Builder(recorder).setTargetRotation(rotation).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+        val still = ImageCapture.Builder().setTargetRotation(rotation).setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+        val frame = if (square) ViewPort.Builder(Rational(1, 1), rotation).build() else view.viewPort
+        // Some phones can't run photo and video together: then the capture screen takes photos only.
+        val sets: List<List<UseCase>> = if (square) listOf(listOf(preview, clip)) else listOf(listOf(preview, still, clip), listOf(preview, still))
+        for (cases in sets) {
+            val group = UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort) }.build()
+            val bound = runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, selector, group) }
+                .onFailure { android.util.Log.w("BlissShot", "camera setup failed: ${it.message}") }.getOrNull() ?: continue
+            image = still.takeIf { it in cases }
+            video = clip.takeIf { it in cases }
+            camera = bound
+            this.front = bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT
+            if (square) rebind = { side ->
+                runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, group) }
+                    .onFailure { android.util.Log.w("BlissShot", "camera switch failed: ${it.message}") }.getOrNull()
+            }
+            return true
+        }
+        return false
+    }
+
+    val bothSides get() = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
+        .all { side -> runCatching { provider?.hasCamera(side) }.getOrNull() == true }
+
+    /** Switches the hold-to-record camera; the clip goes on. False when this phone can't, and then the old side is back. */
+    fun turn(toFront: Boolean): Boolean {
+        val again = rebind ?: return false
+        if (front == toFront) return true
+        fun side(front: Boolean) = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        if (!runCatching { provider?.hasCamera(side(toFront)) }.getOrNull().let { it == true }) return false
+        again(side(toFront))?.let { camera = it; front = toFront; return true }
+        camera = again(side(front))
+        // Neither side opens any more: keep what was filmed so far.
+        if (camera == null) stop()
+        return false
+    }
+
+    /** The phone's own light, next to the back camera. */
+    fun torch(on: Boolean) { if (hasFlash) camera?.cameraControl?.enableTorch(on) }
+
+    /** CameraX starts once for the whole app. Its own await cancels that shared start when one waiter goes away,
+     *  which leaves the camera dead until Bliss restarts, so only the waiting is cancelled here. */
+    private suspend fun start(): ProcessCameraProvider? = suspendCancellableCoroutine { waiting ->
+        val starting = ProcessCameraProvider.getInstance(context)
+        starting.addListener({ if (waiting.isActive) waiting.resume(runCatching { starting.get() }.getOrNull()) }, context.mainExecutor)
+    }
+
+    fun flash(on: Boolean) { image?.flashMode = if (on) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF }
+
+    fun zoom(by: Float) {
+        val now = camera?.cameraInfo?.zoomState?.value ?: return
+        camera?.cameraControl?.setZoomRatio((now.zoomRatio * by).coerceIn(now.minZoomRatio, now.maxZoomRatio))
+    }
+
+    fun focus(view: PreviewView, x: Float, y: Float) {
+        val point = view.meteringPointFactory.createPoint(x, y)
+        camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).setAutoCancelDuration(3, TimeUnit.SECONDS).build())
+    }
+
+    fun photo(selfie: Boolean, done: (Shot?) -> Unit) {
+        val still = image ?: return done(null)
+        val file = captureFile(".jpg")
+        val options = ImageCapture.OutputFileOptions.Builder(file)
+            .setMetadata(ImageCapture.Metadata().apply { isReversedHorizontal = selfie }).build()
+        still.takePicture(options, context.mainExecutor, object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(saved: ImageCapture.OutputFileResults) = done(Shot(file, null, false))
+            override fun onError(error: ImageCaptureException) { file.delete(); done(null) }
+        })
+    }
+
+    /** Records until [stop], [cancel] or the limit. [done] gets null when cancelled, too short or failed. */
+    @SuppressLint("MissingPermission")
+    @androidx.annotation.OptIn(androidx.camera.video.ExperimentalPersistentRecording::class)
+    fun record(done: (Shot?) -> Unit): Boolean {
+        val clip = video ?: return false
+        if (active != null) return false
+        val file = captureFile(".mp4")
+        val options = FileOutputOptions.Builder(file).setFileSizeLimit(MAX_CLIP_BYTES).setDurationLimitMillis(MAX_CLIP_MS).build()
+        cancelled = false
+        millis = 0
+        val sound = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        active = clip.output.prepareRecording(context, options).apply { if (sound) withAudioEnabled() }
+            .let { if (rebind != null) it.asPersistentRecording() else it }.start(context.mainExecutor) { event ->
+            val length = event.recordingStats.recordedDurationNanos / 1_000_000
+            when (event) {
+                is VideoRecordEvent.Start -> recording = true
+                is VideoRecordEvent.Status -> millis = length
+                is VideoRecordEvent.Finalize -> {
+                    active = null
+                    recording = false
+                    val keep = !cancelled && keepClip(event.error, length, file.length())
+                    if (!keep) file.delete()
+                    trouble = when { keep || cancelled -> null; length < MIN_CLIP_MS -> "Keep holding to record."; else -> "Could not record the video. Try again." }
+                    done(if (keep) Shot(file, null, true, ((length + 500) / 1000).toInt()) else null)
+                }
+            }
+        }
+        return true
+    }
+
+    /** Gets CameraX ready without turning the camera on, so it opens sooner. */
+    fun warm() { runCatching { ProcessCameraProvider.getInstance(context) } }
+
+    fun stop() { active?.stop() }
+
+    fun cancel() { cancelled = true; active?.stop() }
+
+    fun release() {
+        active?.stop()
+        provider?.unbindAll()
+        rebind = null
+        camera = null
+        image = null
+        video = null
+    }
+
+    private fun captureFile(end: String): File = File.createTempFile("shot-", end, File(context.cacheDir, "capture").apply { mkdirs() })
+}

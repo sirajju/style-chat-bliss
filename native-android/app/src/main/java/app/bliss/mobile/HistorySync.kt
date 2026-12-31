@@ -9,6 +9,9 @@ import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.*
 
+/** Whose keys read the saved history, and how rows are saved: when either changes, each chat is fetched once more. */
+internal fun savedAs(me: Identity?) = me?.reader?.id.orEmpty() + "|rows2"
+
 /**
  * Brings one chat's history on this phone up to date, like WhatsApp keeping every chat on the phone:
  * - never synced (or new encryption keys): every page, newest to oldest;
@@ -156,7 +159,7 @@ class HistorySyncJob : JobService() {
                 runCatching { client.deliver(chats) }
                 offline.home(tag, LocalHome(user, chats))
                 val me = DeviceKeys(context, server, user.id).linked()
-                val identity = me?.reader?.id.orEmpty()
+                val identity = savedAs(me)
                 val pending = chats.filter {
                     val cursor = offline.get(tag, "cursor:${it.id}", SyncCursor::class.java)
                     cursor == null || !cursor.complete || cursor.identity != identity || cursor.timestamp != it.timestamp

@@ -31,6 +31,8 @@ internal class TransferTicket {
         call?.cancel()
     }
 
+    val cancelled @Synchronized get() = stopped
+
     @Synchronized fun finish(): Boolean {
         current = null
         finished = true
@@ -44,7 +46,9 @@ internal class TransferControl {
 
     fun <T> run(work: (TransferTicket) -> T): T {
         val next = TransferTicket()
-        check(ticket.compareAndSet(null, next))
+        // One transfer uses the slot at a time. The composer stays live during an upload now, so a
+        // second transfer (e.g. a download tapped mid-upload) is refused clearly rather than asserting.
+        if (!ticket.compareAndSet(null, next)) throw MessagingError("A file is still sending. Try again in a moment.")
         val result = runCatching { work(next) }
         val completed = next.finish()
         ticket.compareAndSet(next, null)
