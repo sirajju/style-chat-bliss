@@ -51,8 +51,18 @@ internal sealed interface UpdateState {
     data class Available(val version: String, val megabytes: Int) : UpdateState // on mobile data: download on request
     data class Downloading(val version: String, val percent: Int) : UpdateState
     data class Ready(val version: String) : UpdateState            // installing, or waiting for the person to confirm
+    data class Waiting(val version: String) : UpdateState          // installs by itself once Bliss has been left alone
     data class NeedsPermission(val version: String) : UpdateState  // "Install unknown apps" is off for Bliss
     data class Failed(val version: String, val reason: String = "") : UpdateState
+}
+
+internal enum class UpdateStep { Install, Wait, NextOpen }
+
+/** With a verified download at hand. Installing closes Bliss, so a silent one waits until nobody is using it, unless asked for [now]. */
+internal fun updateStep(silent: Boolean, foreground: Boolean, now: Boolean): UpdateStep = when {
+    silent && !(now && foreground) -> UpdateStep.Wait
+    foreground -> UpdateStep.Install
+    else -> UpdateStep.NextOpen // Android's dialog can only open over Bliss
 }
 
 /** Update files Bliss can delete: anything for this version or older, and partial downloads of other releases. */
@@ -64,13 +74,16 @@ internal fun staleUpdateFiles(names: List<String>, installedCode: Int, keepPrefi
 /**
  * Keeps the app current, like a store would: each time Bliss comes to the front it asks its server for the latest
  * build, downloads a newer one (on Wi-Fi by itself, on mobile data when asked), checks it against the server's
- * SHA-256 and installs it while Bliss is on screen. Android refuses an update not signed with the same key.
+ * SHA-256 and installs it. On Android 12 and newer that happens silently, some minutes after the person has left Bliss
+ * ([QuietUpdateJob]); otherwise Android's dialog asks while Bliss is on screen. Android refuses an update not signed with the same key.
  * The download runs outside any screen, so leaving the app doesn't cancel it, and an interrupted download
  * resumes where it stopped. Update files are deleted once installed or when an install fails.
  */
 internal object AppUpdater {
     val state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     @Volatile var foreground = false
+    /** True while closing Bliss would lose something. Set by the open app; nothing to lose when it isn't running. */
+    @Volatile var busy: (() -> Boolean)? = null
     @Volatile private var lastCheck = 0L
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     @Volatile private var job: kotlinx.coroutines.Job? = null
@@ -81,7 +94,10 @@ internal object AppUpdater {
         val app = context.applicationContext
         if (!BuildConfig.AUTO_UPDATE || origin.isNullOrBlank() || !origin.startsWith("https://")) return
         if (job?.isActive == true) return
+        val now = force && state.value is UpdateState.Waiting
         job = scope.launch {
+            // "Tap to install now" needs no server: the file is already here and checked.
+            if (now) ready(app)?.let { deliver(app, it, versionOf(app, it), now = true); return@launch }
             clean(app, keepPrefix = null, everythingButLatest = true)
             if (state.value is UpdateState.NeedsPermission) { resumeInstall(app); return@launch }
             check(app, origin, force, mobileData)
@@ -107,9 +123,60 @@ internal object AppUpdater {
         }
         // Updates download by themselves on any connection (resumable), then install when Bliss is open.
         val apk = downloadWithRetries(context, release, origin) ?: return
-        if (foreground) install(context, apk, release.version)
-        else state.value = UpdateState.Idle // installs the next time Bliss is on screen
+        deliver(context, apk, release.version)
     }
+
+    private fun deliver(context: Context, apk: File, version: String, now: Boolean = false) {
+        when (updateStep(silent(context), foreground, now)) {
+            UpdateStep.Install -> install(context, apk, version)
+            UpdateStep.NextOpen -> state.value = UpdateState.Idle
+            UpdateStep.Wait -> {
+                state.value = UpdateState.Waiting(version)
+                if (!foreground) QuietUpdateJob.schedule(context)
+            }
+        }
+    }
+
+    /** Whether Android lets Bliss update itself without asking. Some phones ask anyway: then this version keeps to the dialog. */
+    fun silent(context: Context) = Build.VERSION.SDK_INT >= 31 &&
+        context.checkSelfPermission(android.Manifest.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+        context.packageManager.canRequestPackageInstalls() && !notes(context).getBoolean(asks, false)
+
+    private val asks = "asks.${BuildConfig.VERSION_CODE}"
+    private fun notes(context: Context) = context.getSharedPreferences("updates", 0)
+
+    /**
+     * A quiet install didn't go through: Android wanted to ask, or the person said no to Google Play Protect, which checks
+     * builds it hasn't seen and shows its own dialog. Never try again behind their back: this version asks when Bliss is open.
+     */
+    internal fun askNextTime(context: Context, session: Int) {
+        notes(context).edit().clear().putBoolean(asks, true).apply()
+        runCatching { context.packageManager.packageInstaller.abandonSession(session) }
+        state.value = UpdateState.Idle
+    }
+
+    fun opened(context: Context) {
+        foreground = true
+        QuietUpdateJob.cancel(context)
+    }
+
+    fun left(context: Context) {
+        foreground = false
+        val app = context.applicationContext
+        scope.launch { if (!foreground && silent(app) && ready(app) != null) QuietUpdateJob.schedule(app) }
+    }
+
+    /** Runs a while after Bliss was left. False when something still needs it: try again later. */
+    internal fun installQuietly(context: Context): Boolean {
+        if (foreground || !silent(context)) return true
+        val apk = ready(context) ?: return true
+        if (busy?.invoke() == true || IncomingCallService.ringingId != null || OngoingCall.active) return false
+        install(context, apk, versionOf(context, apk), quiet = true)
+        return true
+    }
+
+    private fun versionOf(context: Context, apk: File) =
+        runCatching { context.packageManager.getPackageArchiveInfo(apk.path, 0)?.versionName }.getOrNull().orEmpty()
 
     private fun fetchRelease(origin: String): AppRelease? =
         client.newCall(Request.Builder().url(origin.trimEnd('/') + "/api/platform").build()).execute().use {
@@ -195,7 +262,7 @@ internal object AppUpdater {
         return file
     }
 
-    fun install(context: Context, apk: File, version: String) {
+    fun install(context: Context, apk: File, version: String, quiet: Boolean = false) {
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
             state.value = UpdateState.NeedsPermission(version)
             return
@@ -207,7 +274,9 @@ internal object AppUpdater {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apk.length())
-            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(
+                // Without a dialog Bliss would just vanish: only when it's closed, or the person tapped "install now".
+                if (silent(context)) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
         val id = installer.createSession(params)
         try {
@@ -216,7 +285,9 @@ internal object AppUpdater {
                     apk.inputStream().use { it.copyTo(out) }
                     session.fsync(out)
                 }
-                val status = Intent(context, UpdateReceiver::class.java).setPackage(context.packageName)
+                // Opened again while the file was being copied: leave it for the next time.
+                if (quiet && foreground) { session.abandon(); state.value = UpdateState.Waiting(version); return }
+                val status = Intent(context, UpdateReceiver::class.java).setPackage(context.packageName).putExtra("quiet", quiet)
                     .putExtra("version", version).putExtra("file", apk.name)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 session.commit(PendingIntent.getBroadcast(context, id, status, flags).intentSender)
@@ -232,7 +303,7 @@ internal object AppUpdater {
     private fun resumeInstall(context: Context) {
         val version = (state.value as? UpdateState.NeedsPermission)?.version ?: return
         val apk = ready(context) ?: run { state.value = UpdateState.Idle; return }
-        if (foreground) install(context, apk, version)
+        deliver(context, apk, version)
     }
 
     /** The install finished or failed: the downloaded file is no longer needed (kept only if the person said "not now"). */
@@ -260,12 +331,46 @@ internal object AppUpdater {
     }
 }
 
+/**
+ * Installs a waiting update once Bliss has been left alone for ten minutes: long enough that picking a photo, reading a
+ * code in another app or a quick reply elsewhere doesn't find Bliss restarted. A call, an upload or a draft puts it off.
+ */
+class QuietUpdateJob : android.app.job.JobService() {
+    companion object {
+        private const val ID = 1321
+        private const val WAIT = 10 * 60_000L
+
+        fun schedule(context: Context) {
+            val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java) ?: return
+            val job = android.app.job.JobInfo.Builder(ID, android.content.ComponentName(context, QuietUpdateJob::class.java))
+                .setMinimumLatency(WAIT).setBackoffCriteria(WAIT, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).setPersisted(true).build()
+            runCatching { scheduler.schedule(job) }
+        }
+
+        fun cancel(context: Context) { context.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(ID) }
+    }
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    override fun onStartJob(params: android.app.job.JobParameters): Boolean {
+        scope.launch { jobFinished(params, !AppUpdater.installQuietly(applicationContext)) }
+        return true
+    }
+
+    override fun onStopJob(params: android.app.job.JobParameters) = false
+}
+
 /** The system's answer to an install: confirm with the person when Android needs it, otherwise report and tidy up. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val version = intent.getStringExtra("version").orEmpty()
         val file = intent.getStringExtra("file")
-        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (status != PackageInstaller.STATUS_SUCCESS && intent.getBooleanExtra("quiet", false)) {
+            AppUpdater.askNextTime(context, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0))
+            return
+        }
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
@@ -294,7 +399,9 @@ internal fun UpdateBar() {
     val state by AppUpdater.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val s = state
-    AnimatedVisibility(s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.UpToDate && !(s is UpdateState.Failed && s.version.isEmpty())) {
+    // Silent updates stay silent: Settings › App updates still shows how far along one is.
+    val hidden = s is UpdateState.Waiting || s is UpdateState.Downloading && remember(s.version) { AppUpdater.silent(context) }
+    AnimatedVisibility(!hidden && s !is UpdateState.Idle && s !is UpdateState.Checking && s !is UpdateState.UpToDate && !(s is UpdateState.Failed && s.version.isEmpty())) {
         Row(Modifier.fillMaxWidth().background(emerald.copy(alpha = .12f)).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val text = when (s) {
@@ -335,6 +442,7 @@ internal fun updateDetail(state: UpdateState): String = "Bliss ${BuildConfig.VER
     UpdateState.UpToDate -> "You're up to date"
     is UpdateState.Downloading -> "Downloading ${state.version}… ${state.percent}%"
     is UpdateState.Ready -> "Installing ${state.version}"
+    is UpdateState.Waiting -> "${state.version} installs after you leave Bliss. Tap to install it now"
     is UpdateState.NeedsPermission -> "${state.version} is ready: allow Bliss to install updates"
     is UpdateState.Failed -> if (state.version.isEmpty()) "Couldn't reach the server. Tap to try again" else "Couldn't update to ${state.version}. Tap to try again"
     is UpdateState.Available -> "${state.version} is available (${state.megabytes} MB). Tap to download"
