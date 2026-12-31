@@ -27,8 +27,8 @@ internal fun PermissionPrimer(icon: Int, title: String, body: String, onContinue
                                action: String = "Continue", hint: String? = "Tap \u201cAllow\u201d on the next screen.") {
     AlertDialog(onDismissRequest = onLater, containerColor = webCard,
         icon = {
-            Box(Modifier.size(64.dp).background(Color(0x2610b981), CircleShape), contentAlignment = Alignment.Center) {
-                Glyph(icon, null, 30, emerald)
+            Box(Modifier.size(64.dp).background(selectedBg, CircleShape), contentAlignment = Alignment.Center) {
+                Glyph(icon, null, 30, accentInk)
             }
         },
         title = { Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold) },

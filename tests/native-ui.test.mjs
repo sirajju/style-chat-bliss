@@ -51,12 +51,18 @@ test("Android doodle wallpaper uses the web tile positions, rotations and sizes"
   assert.doesNotMatch(android, /NaN|undefined/);
 });
 
-test("Android solid and gradient wallpapers preserve web colours and stops", () => {
+// Android has its own softer shades (its redesign is Android-only), but the same backgrounds in the same order:
+// a saved choice is stored by position.
+test("Android wallpapers keep the web's solids and gradient stops, one for one", () => {
   const source = read("src/lib/appearance.ts");
   const web = source.slice(source.indexOf("export const WALLPAPER_COLORS"), source.indexOf("export const wallpaperUrl"));
   const client = read(kotlin + "Personalize.kt");
-  const palette = client.slice(client.indexOf("private val solids"), client.indexOf("private val papers"));
-  const expected = [...web.matchAll(/#([0-9a-f]{6})/g)].map(match => match[1]);
-  assert.equal(expected.length, 29);
-  assert.deepEqual([...palette.matchAll(/0xff([0-9a-f]{6})/g)].map(match => match[1]), expected);
+  const solids = client.slice(client.indexOf("private val solids"), client.indexOf("private val gradients"));
+  const gradients = client.slice(client.indexOf("private val gradients"), client.indexOf("private val papers"));
+  const stops = text => [...text.matchAll(/0xff[0-9a-f]{6}/g)].length;
+  const webGradients = [...web.matchAll(/linear-gradient\([^)]*\)/g)].map(match => [...match[0].matchAll(/#[0-9a-f]{6}/g)].length);
+  const total = [...web.matchAll(/#[0-9a-f]{6}/g)].length;
+  assert.equal(total, 29);
+  assert.equal(stops(solids), total - webGradients.reduce((sum, count) => sum + count, 0));
+  assert.deepEqual([...gradients.matchAll(/Shade\(([^)]*)\)/g)].map(match => stops(match[1])), webGradients);
 });

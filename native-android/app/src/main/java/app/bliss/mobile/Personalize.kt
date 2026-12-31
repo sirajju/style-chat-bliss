@@ -150,14 +150,28 @@ internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     return (if (dark) Look.nightBubbles else Look.bubbles)[tone]
 }
 
+/** A light background after dark: the same hue, deep enough for white text and the dark bubbles. Dark ones stay as they are. */
+internal fun evening(color: Color, dark: Boolean): Color {
+    if (!dark || color.luminance() < .2f) return color
+    val high = maxOf(color.red, color.green, color.blue)
+    val low = minOf(color.red, color.green, color.blue)
+    val span = high - low
+    val hue = if (span == 0f) 0f else 60 * when (high) {
+        color.red -> ((color.green - color.blue) / span + 6) % 6
+        color.green -> (color.blue - color.red) / span + 2
+        else -> (color.red - color.green) / span + 4
+    }
+    return Color.hsv(hue.coerceIn(0f, 360f), (span / high * 3.2f).coerceAtMost(.42f), .27f)
+}
+
 @Composable
 internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     val dark = night
     if (style >= 5) {
         val solid = solids.getOrNull(style - 5)?.shades?.first()
-        val colors = gradients.getOrNull(style - 5 - solids.size)?.shades?.map { Color(it) }
+        val colors = gradients.getOrNull(style - 5 - solids.size)?.shades?.map { evening(Color(it), dark) }
         Canvas(Modifier.fillMaxSize()) {
-            if (solid != null) drawRect(Color(solid))
+            if (solid != null) drawRect(evening(Color(solid), dark))
             if (colors != null) {
                 // CSS 160 degrees, with the endpoints projected from the rectangle corners.
                 val direction = Offset(.34202015f, .9396926f)

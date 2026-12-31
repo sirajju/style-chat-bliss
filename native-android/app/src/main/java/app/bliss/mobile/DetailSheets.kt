@@ -30,7 +30,8 @@ import kotlinx.coroutines.withContext
 internal fun <T : Any> DetailSheet(title: String, model: BlissModel, close: () -> Unit,
                                   request: (BlissApi) -> T, full: Boolean = false, local: (BlissApi) -> T? = { null }, content: @Composable ColumnScope.(T) -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
-    var details by remember(attempt) { mutableStateOf<T?>(null) }
+    @Suppress("UNCHECKED_CAST") val sample = LocalSample.current as T?
+    var details by remember(attempt) { mutableStateOf(sample) }
     var failed by remember(attempt) { mutableStateOf(false) }
     LaunchedEffect(attempt) {
         try {
@@ -102,6 +103,9 @@ internal fun sharedItems(entries: List<Entry>, memberId: String?): SharedItems {
 
 /** Screenshot tests can't draw a separate window: they turn this on to get the page in place. */
 internal val LocalPagesInline = staticCompositionLocalOf { false }
+
+/** Screenshot tests hand a page its server answer here, since they have no server. */
+internal val LocalSample = staticCompositionLocalOf<Any?> { null }
 
 /** Space the status and navigation bars take, measured in the activity: a dialog window may not be told about them. */
 @Composable

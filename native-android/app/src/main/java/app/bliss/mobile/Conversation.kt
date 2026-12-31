@@ -1437,12 +1437,12 @@ private fun BubbleActions(entry: Entry, model: BlissModel, busy: Boolean, react:
 internal fun chatMenuWidth(screenWidth: Int) = (screenWidth - 152).coerceIn(168, 320)
 
 @Composable
-private fun MenuHeading(label: String) {
+internal fun MenuHeading(label: String) {
     Text(label, Modifier.padding(15.dp, 6.dp), style = webText(12,16,FontWeight.Bold).webLine(), color = subtle)
 }
 
 @Composable
-private fun MenuAction(icon: Int, label: String, detail: String? = null, danger: Boolean = false,
+internal fun MenuAction(icon: Int, label: String, detail: String? = null, danger: Boolean = false,
                        enabled: Boolean = true, next: Boolean = false, click: () -> Unit) {
     val ink = if (!enabled) subtle else if (danger) MaterialTheme.colorScheme.error else LocalContentColor.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp).heightIn(min = 40.dp)

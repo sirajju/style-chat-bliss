@@ -110,7 +110,7 @@ internal fun redesignDark(): ColorScheme = androidx.compose.material3.darkColorS
     tertiaryContainer = Night.limeTint, onTertiaryContainer = Night.onTint,
     background = Night.canvas, onBackground = Night.text,
     surface = Night.surface, onSurface = Night.text,
-    surfaceVariant = Night.raised, onSurfaceVariant = Night.muted,
+    surfaceVariant = Night.high, onSurfaceVariant = Night.muted, // not `raised`: menus use that, and would take the muted text
     surfaceTint = Night.text,
     surfaceContainerLowest = Night.canvas, surfaceContainerLow = Night.surface,
     surfaceContainer = Night.surface, surfaceContainerHigh = Night.raised,
