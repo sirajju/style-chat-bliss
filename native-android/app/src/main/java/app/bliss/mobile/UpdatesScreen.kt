@@ -469,6 +469,13 @@ private suspend fun loadStatus(client: StatusClient, row: StatusRow, chat: Chat,
         }
     }
 
+/** A contact's update, opened from their photo in the chat list. */
+@Composable
+internal fun StatusPeek(row: StatusRow, chat: Chat, model: BlissModel, close: () -> Unit) = key(row.key) {
+    val client = remember { runCatching { model.statusClient() }.getOrNull() }
+    StatusViewer(row, chat, { report -> loadStatus(checkNotNull(client), row, chat, report) }, model, chat.avatar, null, close)
+}
+
 /** WhatsApp's status viewer: full screen, a progress bar along the top, the poster and time, and the update itself. */
 @Composable
 internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -> Unit) -> Pair<StatusContent, StatusDraft?>, model: BlissModel, avatar: String,

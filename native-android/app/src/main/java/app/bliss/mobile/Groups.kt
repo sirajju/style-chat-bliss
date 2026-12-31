@@ -77,14 +77,18 @@ private fun InviteError(remaining: Int) {
 private data class GroupChange(val action: String, val member: Member? = null, val report: Report? = null)
 
 @Composable
-internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -> Unit, contact: (String) -> Unit, close: () -> Unit) {
-    val me = s.members.singleOrNull { it.self }
+internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -> Unit, contact: (String) -> Unit,
+                       /** Set when shown over the chat list: admins go into the group to change it. */
+                       manage: (() -> Unit)? = null, failed: Boolean = false, close: () -> Unit) {
+    // Over the chat list the page opens at once and the members follow.
+    val me = s.members.singleOrNull { it.self } ?: if (manage != null) Member("", "", false, true, "") else null
     if (me == null) {
         AlertDialog(onDismissRequest = close, text = { Text("Unable to load group members. Refresh the conversation.") },
             confirmButton = { TextButton(close) { Text("Close") } })
         return
     }
     val canLeave = canLeaveGroup(s.members)
+    val admin = me.admin && manage == null
     var pending by remember(chat.id, me.admin) { mutableStateOf<GroupChange?>(null) }
     var name by remember(chat.name, me.admin) { mutableStateOf(chat.name) }
     var addresses by remember(me.admin, s.members.size) { mutableStateOf("") }
@@ -92,7 +96,7 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
     val count = s.members.size
     val reports = s.reports.orEmpty()
     LaunchedEffect(chat.id, me.admin) {
-        if (me.admin && s.reports == null && !s.busy) model.reports()
+        if (admin && s.reports == null && !s.busy) model.reports()
     }
     var managing by remember { mutableStateOf<Member?>(null) }
     FullPage("Group info", { if (!s.busy) close() }) {
@@ -102,13 +106,16 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
                     Avatar(model, chat.name, chat.avatar, 112)
                     Text(chat.name, Modifier.padding(top = 14.dp, start = 24.dp, end = 24.dp), style = webType.headlineSmall,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Text(if (count == 1) "1 member" else "$count members", style = webType.bodyMedium, color = subtle)
-                    if (me.admin) PhotoActions(chat.avatar.isNotEmpty(), !s.busy, pickPhoto) { pending = GroupChange("photo") }
+                    if (count > 0) Text(if (count == 1) "1 member" else "$count members", style = webType.bodyMedium, color = subtle)
+                    if (admin) PhotoActions(chat.avatar.isNotEmpty(), !s.busy, pickPhoto) { pending = GroupChange("photo") }
                 }
                 if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 s.notice?.let { CardNote(it, MaterialTheme.colorScheme.error) }
             }
-            if (me.admin) {
+            if (me.admin && manage != null) item {
+                SettingsCard { SettingLink(R.drawable.ic_settings, "Manage group", "Name, photo, people and reports", !s.busy) { close(); manage() } }
+            }
+            if (admin) {
                 item {
                     CardTitle("Name")
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -145,13 +152,15 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
                     } }
                 }
             }
-            item {
+            if (count == 0) item {
+                if (failed) CardNote("Couldn't load the members. Check your connection and try again.") else SlowLoader(Modifier.fillMaxWidth())
+            } else item {
                 SettingsCard(if (count == 1) "1 member" else "$count members") {
                     s.members.forEach { person ->
                         PersonRow(model, person.name + if (person.self) " (you)" else "", person.avatar, enabled = !person.self && !s.busy, trailing = {
                             if (person.admin) Text("Admin", Modifier.background(selectedBg, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
                                 style = webType.labelMedium, color = selectedInk)
-                            if (me.admin && !person.self) Box {
+                            if (admin && !person.self) Box {
                                 Tool(R.drawable.ic_ellipsisvertical, "Manage ${person.name}", !s.busy, 18, 40) { managing = person }
                                 DropdownMenu(managing?.id == person.id, { managing = null }) {
                                     DropdownMenuItem({ Text(if (person.admin) "Remove as admin" else "Make admin") },

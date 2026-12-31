@@ -17,6 +17,12 @@ internal class StatusRow(val author: String, val name: String, val chat: String,
     fun active(now: Long) = created > now - 86400
 }
 
+/** The live update to open from each contact's photo in the chat list: their newest one, by chat. */
+internal fun liveStatuses(rows: List<StatusRow>, chats: List<Chat>, now: Long): Map<String, StatusRow> {
+    val able = chats.filter { it.statusEligible }.map { it.id }.toSet()
+    return rows.filter { !it.own && it.active(now) && it.chat in able }.sortedBy { it.created }.associateBy { it.chat }
+}
+
 internal fun activePeerCount(rows: List<StatusRow>, now: Long) = rows.asSequence()
     .filter { !it.own && it.author.isNotBlank() && it.active(now) }.map { it.author }.distinct().count()
 
