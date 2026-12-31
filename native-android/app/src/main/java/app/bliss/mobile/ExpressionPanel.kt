@@ -201,7 +201,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
         }
     }
     removing?.let { id ->
-        androidx.compose.material3.AlertDialog({ removing = null }, title = { Text("Remove this sticker?") },
+        AlertDialog({ removing = null }, title = { Text("Remove this sticker?") },
             text = { Text("It is removed from your saved stickers. Chats that have it keep it.") },
             confirmButton = { androidx.compose.material3.TextButton({
                 removing = null
@@ -329,7 +329,7 @@ internal data class StickerChoice(val kind: String, val id: String, val label: S
 /** "Send this sticker?" with a large preview; saved stickers can also be removed from here. */
 @Composable
 private fun ConfirmSendDialog(choice: StickerChoice, dismiss: () -> Unit, remove: (() -> Unit)? = null, send: () -> Unit) {
-    androidx.compose.material3.AlertDialog(dismiss,
+    AlertDialog(dismiss,
         title = { Text(if (choice.kind == "gif") "Send this GIF?" else "Send this sticker?") },
         text = {
             Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {

@@ -31,18 +31,21 @@ internal fun pageKey(s: Screen) = if (s.starting) "starting" else when (s.page) 
     else -> "access"
 }
 
-/** Going deeper slides the new page in from the right; going back slides it away, like WhatsApp. */
-internal fun pageTransition(from: Int, to: Int): ContentTransform = when {
-    from == 0 || to == 0 || from == to -> ContentTransform(fadeIn(tween(180)), fadeOut(tween(120)), sizeTransform = null)
-    to > from -> ContentTransform(
-        slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it },
-        slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween(240), targetAlpha = .5f),
-        targetContentZIndex = 1f, sizeTransform = null)
-    else -> ContentTransform(
-        slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(220), initialAlpha = .5f),
-        slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it },
-        targetContentZIndex = -1f, sizeTransform = null)
-}
+/**
+ * The one way a full screen opens or closes, for pages, settings screens and their sub-pages alike: the deeper
+ * screen slides in from the right over the current one, and slides back out to the right.
+ * The covered screen is held by an invisible fade (ExitTransition.None would drop it at once and leave a blank),
+ * and the size never animates (the default SizeTransform grows the screen from nothing).
+ */
+internal fun slideOver(from: Int, to: Int): ContentTransform = if (to > from) ContentTransform(
+        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it }, fadeOut(tween(260), targetAlpha = .99f),
+        targetContentZIndex = to.toFloat(), sizeTransform = null)
+    else ContentTransform(EnterTransition.None, slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it },
+        targetContentZIndex = to.toFloat(), sizeTransform = null)
+
+internal fun pageTransition(from: Int, to: Int): ContentTransform =
+    if (from == 0 || to == 0 || from == to) ContentTransform(fadeIn(tween(180)), fadeOut(tween(120)), sizeTransform = null)
+    else slideOver(from, to)
 
 /** A small scale-and-fade entrance for a control that replaces another (the send button taking the mic's place). */
 internal fun Modifier.popIn(): Modifier = composed {

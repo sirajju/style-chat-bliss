@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 AppUpdater.foreground = true
-                model.savedEpoch.value++ // a push may have saved new messages while Bliss was away
+                model.resumed() // a push may have saved new messages while Bliss was away
                 AppUpdater.start(applicationContext, origin(applicationContext))
                 try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.foreground = false }
             }
@@ -151,7 +151,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
-            val dark = theme == ThemeMode.Dark || (theme == ThemeMode.System && isSystemInDarkTheme())
+            // Redesign: light for everyone for now; the dark interpretation lands in a later pass.
+            // (Was: theme == ThemeMode.Dark || (theme == ThemeMode.System && isSystemInDarkTheme()).)
+            @Suppress("UNUSED_VARIABLE")
+            val ignoredThemeSetting = theme
+            val dark = false
             SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
@@ -214,7 +218,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = webType.bodyMedium)
                             Spacer(Modifier.height(40.dp))
-                            Box(Modifier.size(76.dp).clip(CircleShape).background(Color(0xff0f766e))
+                            Box(Modifier.size(76.dp).clip(CircleShape).background(emerald)
                                 .clickable(onClickLabel = "Unlock Bliss") { lock.authenticate(true) },
                                 contentAlignment = Alignment.Center) {
                                 Glyph(R.drawable.ic_lock, size = 30, color = Color.White)
@@ -264,7 +268,7 @@ class MainActivity : ComponentActivity() {
                                         var slow by remember { mutableStateOf(false) }
                                         LaunchedEffect(Unit) { kotlinx.coroutines.delay(2_500); slow = true }
                                         if (slow) CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp).size(22.dp),
-                                            color = Color(0xff00a884), strokeWidth = 2.dp)
+                                            color = emerald, strokeWidth = 2.dp)
                                     }
                                     else when (s.page) {
                                         Page.Chats, Page.Calls, Page.Updates ->
@@ -290,7 +294,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Access(s: Screen, model: BlissModel) {
+internal fun Access(s: Screen, model: BlissModel) {
     var address by remember { mutableStateOf(s.server.ifBlank { BuildConfig.DEFAULT_SERVER }) }
     var email by remember(s.server) { mutableStateOf(model.challengeEmail) }
     var name by remember(s.server) { mutableStateOf(model.challengeName) }
@@ -330,13 +334,13 @@ private fun Access(s: Screen, model: BlissModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BlissMark(32)
-            Text("Bliss", style = webText(18, 28, FontWeight.Bold))
+            BlissMark(44)
+            Text("Bliss", style = webText(26, 34, FontWeight.Bold))
         }
         Spacer(Modifier.height(24.dp))
-        Text(title, style = webType.headlineSmall, color = if (night) LocalContentColor.current else Color(0xff1f2937))
+        Text(title, style = webType.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
         Text(subtitle, Modifier.padding(top = 8.dp, bottom = 28.dp), style = webType.bodyMedium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (night) subtle else Color(0xff4b5563))
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = subtle)
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             if (s.page == Page.Register) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f)) { AuthField("First Name", name, "John", !s.busy) { name = it } }
@@ -354,7 +358,7 @@ private fun Access(s: Screen, model: BlissModel) {
                     !s.busy, KeyboardType.Password) { confirmation = it }
             }
             if (login) Text("Forgot password?", Modifier.align(Alignment.End)
-                .clickable(enabled = !s.busy && !server) { model.navigate(Page.Forgot) }, color = emerald, style = webType.labelLarge)
+                .clickable(enabled = !s.busy && !server) { model.navigate(Page.Forgot) }, color = accentInk, style = webType.labelLarge)
             val valid = !server && email.isNotBlank() && (s.page != Page.Register || name.isNotBlank() && surname.isNotBlank()) &&
                 (!needsCode || code.isNotBlank()) && (!needsPassword || password.isNotEmpty()) &&
                 (!(s.page == Page.Register || reset) || (password.toByteArray().size in 8..72 && confirmation == password))
@@ -369,8 +373,7 @@ private fun Access(s: Screen, model: BlissModel) {
             if (login && !server) {
                 val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
                 androidx.compose.material3.OutlinedButton({ activity?.let(model::passkeySignIn) },
-                    Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp), enabled = !s.busy && activity != null,
-                    shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !s.busy && activity != null, border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
                     Glyph(R.drawable.ic_keyround, size = 18, color = MaterialTheme.colorScheme.onBackground)
                     Text("Sign in with a passkey", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onBackground, style = webType.labelLarge)
                 }
@@ -389,10 +392,10 @@ private fun Access(s: Screen, model: BlissModel) {
                     Text(if (login) "Don't have an account? " else "Already have an account? ", color = subtle)
                     Text(if (login) "Sign up" else "Sign in", Modifier.clickable(enabled = !server && !s.busy) {
                         model.navigate(if (login) Page.Register else Page.Login)
-                    }, color = emerald, fontWeight = FontWeight.Medium)
+                    }, color = accentInk, fontWeight = FontWeight.SemiBold)
                 }
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .3f), RoundedCornerShape(12.dp))
-                    .border(1.dp, edge, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+                    .border(1.dp, edge, RoundedCornerShape(18.dp)).padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Glyph(R.drawable.ic_server, size = 16)
                         Text("Server: " + if (server) "not set" else s.server.removePrefix("https://").trimEnd('/'),
@@ -404,10 +407,8 @@ private fun Access(s: Screen, model: BlissModel) {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             WebInput(address, "https://bliss.example.ts.net", Modifier.weight(1f), !s.busy,
-                                KeyboardType.Uri, 40, radius = 6, font = 12) { address = it }
-                            Button({ model.connect(address) }, enabled = !s.busy && address.isNotBlank(), shape = RoundedCornerShape(6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
-                                    contentColor = MaterialTheme.colorScheme.surface)) { if (s.busy) ButtonSpinner(); Text("Save") }
+                                KeyboardType.Uri, 48, font = 14) { address = it }
+                            Button({ model.connect(address) }, Modifier.height(48.dp), enabled = !s.busy && address.isNotBlank()) { if (s.busy) ButtonSpinner(); Text("Save") }
                         }
                         Text("Save your HTTPS server before signing in.", Modifier.padding(top = 6.dp), style = webType.bodySmall, color = subtle)
                     }
@@ -429,8 +430,8 @@ private fun Access(s: Screen, model: BlissModel) {
 private fun AuthField(label: String, value: String, hint: String, enabled: Boolean,
                       type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = webType.labelLarge, color = Color(if (night) 0xffd1d5db else 0xff374151))
-        WebInput(value, hint, Modifier.fillMaxWidth(), enabled, type, 48, radius = 6, font = 16, change = change)
+        Text(label, style = webType.labelLarge, color = if (night) Color(0xffd1d5db) else Look.inkSoft)
+        WebInput(value, hint, Modifier.fillMaxWidth(), enabled, type, 52, font = 16, change = change)
     }
 }
 
@@ -496,7 +497,7 @@ internal fun NoticeSnackbar(screen: Screen, model: BlissModel, modifier: Modifie
             Text(last, Modifier.weight(1f).padding(vertical = 14.dp), style = webType.bodyMedium,
                 color = if (MaterialTheme.colorScheme.background.luminance() < .5f) Color(0xff111b21) else Color.White)
             if (request != null) TextButton({ shown = null; model.retryTransfer(request) }) {
-                Text(if (request.draft == null) "Retry" else "Retry send", color = Color(0xff00a884))
+                Text(if (request.draft == null) "Retry" else "Retry send", color = accentInk)
             }
         }
     }

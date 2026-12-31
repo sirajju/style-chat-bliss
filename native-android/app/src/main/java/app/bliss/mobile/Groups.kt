@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,51 +39,39 @@ internal fun canManage(members: List<Member>, member: Member?, action: String): 
 }
 
 @Composable
-private fun GroupDialog(title: String, busy: Boolean, close: () -> Unit, content: LazyListScope.() -> Unit) {
-    PanelDialog(0, 0, { if (!busy) close() }) {
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(25.dp, 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { PanelHeading(title, !busy, close, centered = true) }
-            content()
-        }
-    }
-}
-
-@Composable
 internal fun NewGroup(s: Screen, model: BlissModel, close: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var addresses by remember { mutableStateOf("") }
     val emails = groupEmails(addresses)
-    GroupDialog("New Group", s.busy, close) {
-        item { WebInput(name, "Group name", Modifier.fillMaxWidth(), !s.busy, height = 40, radius = 6, font = 16) { name = it } }
-        item {
-            WebInput(addresses, "Registered emails, comma separated", Modifier.fillMaxWidth(),
-                !s.busy, KeyboardType.Email, 40, radius = 6, font = 16) { addresses = it }
-            Text("Add up to 99 other registered users. You will be the first admin.",
-                Modifier.padding(top = 8.dp), style = webType.bodySmall, color = subtle)
-        }
-        item {
-            if (!validGroupName(name) && name.isNotBlank()) NameLimit()
-            if (addresses.isNotBlank() && !validInvites(emails, 1)) InviteError(99)
-            Button({ model.group(null, "create", name, emails); close() },
-                enabled = !s.busy && validGroupName(name) && validInvites(emails, 1),
-                shape = RoundedCornerShape(6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xff10b981), contentColor = Color.White)) {
-                Text("Create")
+    FullPage("New group", { if (!s.busy) close() }) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            CardTitle("Name")
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                WebInput(name, "Group name", Modifier.fillMaxWidth(), !s.busy, height = 52) { name = it }
             }
+            if (!validGroupName(name) && name.isNotBlank()) NameLimit()
+            CardTitle("People")
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                WebInput(addresses, "Registered emails, comma separated", Modifier.fillMaxWidth(), !s.busy, KeyboardType.Email, 52) { addresses = it }
+            }
+            if (addresses.isNotBlank() && !validInvites(emails, 1)) InviteError(99)
+            CardNote("Add up to 99 other registered users. You will be the first admin.")
+        }
+        Box(Modifier.padding(12.dp)) {
+            ActionButton("Create group", !s.busy && validGroupName(name) && validInvites(emails, 1)) { model.group(null, "create", name, emails); close() }
         }
     }
 }
 
 @Composable
 private fun NameLimit() {
-    Text("Group names can use up to 120 bytes.", color = MaterialTheme.colorScheme.error, style = webType.bodySmall)
+    CardNote("Group names can use up to 120 bytes.", MaterialTheme.colorScheme.error)
 }
 
 @Composable
 private fun InviteError(remaining: Int) {
-    Text(if (remaining == 0) "This group has reached 100 members." else "Enter valid addresses for up to $remaining people.",
-        color = MaterialTheme.colorScheme.error, style = webType.bodySmall)
+    CardNote(if (remaining == 0) "This group has reached 100 members." else "Enter valid addresses for up to $remaining people.",
+        MaterialTheme.colorScheme.error)
 }
 
 private data class GroupChange(val action: String, val member: Member? = null, val report: Report? = null)
@@ -106,84 +94,77 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
     LaunchedEffect(chat.id, me.admin) {
         if (me.admin && s.reports == null && !s.busy) model.reports()
     }
-    GroupDialog(chat.name, s.busy, close) {
-        if (s.busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        s.notice?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error, style = webType.bodyMedium) } }
-        if (me.admin) {
+    var managing by remember { mutableStateOf<Member?>(null) }
+    FullPage("Group info", { if (!s.busy) close() }) {
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Avatar(model, chat.name, chat.avatar, 112)
-                    PhotoActions(chat.avatar.isNotEmpty(), !s.busy, pickPhoto) { pending = GroupChange("photo") }
+                    Text(chat.name, Modifier.padding(top = 14.dp, start = 24.dp, end = 24.dp), style = webType.headlineSmall,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(if (count == 1) "1 member" else "$count members", style = webType.bodyMedium, color = subtle)
+                    if (me.admin) PhotoActions(chat.avatar.isNotEmpty(), !s.busy, pickPhoto) { pending = GroupChange("photo") }
                 }
-                HorizontalDivider()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(R.drawable.ic_flag, size = 16)
-                    val total = if (s.reports == null) "" else " (${reports.size}${if (reports.size == 50) "+" else ""})"
-                    Text("Reports$total", Modifier.weight(1f).padding(start = 8.dp), style = webType.titleMedium)
-                    TextButton(model::reports, enabled = !s.busy) { Text("Refresh") }
-                }
-                if (reports.isNotEmpty()) Text("Encrypted excerpts are supplied by the reporter. Verify the context before removing a message.",
-                    style = webType.bodySmall, color = subtle)
+                if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                s.notice?.let { CardNote(it, MaterialTheme.colorScheme.error) }
             }
-            items(reports, key = { "report-" + it.id }) { report ->
-                Column(Modifier.fillMaxWidth().background(if (night) MaterialTheme.colorScheme.surfaceVariant else Color(0xfff1f5f9), RoundedCornerShape(8.dp))
-                    .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${report.reason} · ${report.author}", style = webType.bodyMedium.webLine())
-                    if (report.created > 0) Text(localTime(report.created), color = subtle, style = webType.bodySmall)
-                    Text(report.text, Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), style = webType.bodyMedium)
-                    GroupActions {
-                        OutlinedButton({ model.moderate(report, false) }, enabled = !s.busy, shape = RoundedCornerShape(6.dp)) { Text("Dismiss") }
-                        Button({ pending = GroupChange("moderate", report = report) }, enabled = !s.busy,
-                            shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                            Text("Remove message")
+            if (me.admin) {
+                item {
+                    CardTitle("Name")
+                    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WebInput(name, "Group name", Modifier.weight(1f), !s.busy, height = 48) { name = it }
+                        Button({ model.group(chat, "rename", name) }, Modifier.height(48.dp),
+                            enabled = !s.busy && validGroupName(name) && name.trim() != chat.name) { Text("Rename") }
+                    }
+                    if (name.isNotBlank() && !validGroupName(name)) NameLimit()
+                    CardTitle("Add people")
+                    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WebInput(addresses, "Registered emails", Modifier.weight(1f), !s.busy && count < 100, KeyboardType.Email, 48) { addresses = it }
+                        Button({ model.group(chat, "add", emails = emails) }, Modifier.height(48.dp),
+                            enabled = !s.busy && validInvites(emails, count)) { Text("Add") }
+                    }
+                    if (count >= 100 || addresses.isNotBlank() && !validInvites(emails, count)) InviteError(100 - count)
+                    CardNote("Separate addresses with commas. New members need a linked device. They can only decrypt messages sent to their keys.")
+                }
+                item {
+                    val total = if (s.reports == null) "" else if (reports.isEmpty()) "None" else "${reports.size}${if (reports.size == 50) "+" else ""} to review"
+                    SettingsCard { SettingLink(R.drawable.ic_flag, "Reports", total, !s.busy,
+                        trailing = { Glyph(R.drawable.ic_refreshcw, "Refresh", 16) }, onClick = model::reports) }
+                    if (reports.isNotEmpty()) CardNote("Encrypted excerpts are supplied by the reporter. Verify the context before removing a message.")
+                }
+                items(reports, key = { "report-" + it.id }) { report ->
+                    SettingsCard { Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${report.reason} · ${report.author}", style = webType.titleSmall)
+                        if (report.created > 0) Text(localTime(report.created), color = subtle, style = webType.bodySmall)
+                        Text(report.text, Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), style = webType.bodyMedium)
+                        GroupActions {
+                            OutlinedButton({ model.moderate(report, false) }, enabled = !s.busy) { Text("Dismiss") }
+                            Button({ pending = GroupChange("moderate", report = report) }, enabled = !s.busy,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Remove message") }
                         }
-                    }
+                    } }
                 }
             }
             item {
-                HorizontalDivider()
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WebInput(name, "Group name", Modifier.weight(1f), !s.busy, height = 40, radius = 6, font = 16) { name = it }
-                    Button({ model.group(chat, "rename", name) }, shape = RoundedCornerShape(6.dp),
-                        enabled = !s.busy && validGroupName(name) && name.trim() != chat.name) { Text("Rename") }
-                }
-                if (name.isNotBlank() && !validGroupName(name)) NameLimit()
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    WebInput(addresses, "Registered emails", Modifier.weight(1f), !s.busy && count < 100,
-                        KeyboardType.Email, 40, radius = 6, font = 16) { addresses = it }
-                    Button({ model.group(chat, "add", emails = emails) },
-                        enabled = !s.busy && validInvites(emails, count), shape = RoundedCornerShape(6.dp)) { Text("Add") }
-                }
-                if (count >= 100 || addresses.isNotBlank() && !validInvites(emails, count)) InviteError(100 - count)
-                Text("Separate addresses with commas. New members need a linked device. They can only decrypt messages sent to their keys.",
-                    Modifier.padding(top = 8.dp), style = webType.bodySmall, color = subtle)
-            }
-        }
-        item { Text("$count members", style = webType.titleMedium) }
-        items(s.members, key = { "member-" + it.id }) { person ->
-            GroupActions {
-                Row(Modifier.clickable(enabled = !person.self && !s.busy) { close(); contact(person.id) },
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(model, person.name, person.avatar, 32)
-                    Text(person.name + (if (person.self) " (you)" else "") + (if (person.admin) " · Admin" else ""))
-                }
-                if (me.admin && !person.self) Row {
-                    OutlinedButton({ pending = GroupChange(roleAction(person), person) },
-                        enabled = !s.busy, shape = RoundedCornerShape(6.dp)) { Text(if (person.admin) "Demote" else "Promote") }
-                    TextButton({ pending = GroupChange("remove", person) }, enabled = !s.busy) {
-                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                SettingsCard(if (count == 1) "1 member" else "$count members") {
+                    s.members.forEach { person ->
+                        PersonRow(model, person.name + if (person.self) " (you)" else "", person.avatar, enabled = !person.self && !s.busy, trailing = {
+                            if (person.admin) Text("Admin", Modifier.background(selectedBg, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp),
+                                style = webType.labelMedium, color = selectedInk)
+                            if (me.admin && !person.self) Box {
+                                Tool(R.drawable.ic_ellipsisvertical, "Manage ${person.name}", !s.busy, 18, 40) { managing = person }
+                                DropdownMenu(managing?.id == person.id, { managing = null }) {
+                                    DropdownMenuItem({ Text(if (person.admin) "Remove as admin" else "Make admin") },
+                                        { managing = null; pending = GroupChange(roleAction(person), person) })
+                                    DropdownMenuItem({ Text("Remove from group", color = MaterialTheme.colorScheme.error) },
+                                        { managing = null; pending = GroupChange("remove", person) })
+                                }
+                            }
+                        }) { close(); contact(person.id) }
                     }
                 }
-            }
-            HorizontalDivider()
-        }
-        item {
-            if (!canLeave) Text("Promote another admin first.", style = webType.bodySmall, color = subtle)
-            Button({ pending = GroupChange("leave") }, Modifier.fillMaxWidth(), enabled = canLeave && !s.busy,
-                shape = RoundedCornerShape(6.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                Text("Leave group")
+                SettingsCard { SettingLink(R.drawable.ic_logout, "Leave group", if (canLeave) "" else "Promote another admin first.",
+                    canLeave && !s.busy, danger = true) { pending = GroupChange("leave") } }
             }
         }
     }

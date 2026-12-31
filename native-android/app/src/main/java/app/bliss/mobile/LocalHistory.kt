@@ -86,8 +86,8 @@ internal class LocalHistory(context: Context, private val tag: String, space: St
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
                     val bytes = records.open("row:$k:$id", cursor.getBlob(1))
-                    val row = decodeEntry(JSONObject(String(bytes, Charsets.UTF_8)))
-                    if (row.id == id.toString() && row.cacheable) add(row)
+                    val row = restoreEntry(JSONObject(String(bytes, Charsets.UTF_8)))
+                    if (row != null && row.id == id.toString()) add(row)
                 }
             }.asReversed()
         }
@@ -115,14 +115,14 @@ internal class LocalHistory(context: Context, private val tag: String, space: St
             db.delete("history", where, args)
             db.compileStatement("INSERT INTO history VALUES(?,?,?,?)").use { statement ->
                 for (row in rows) {
-                    if (!row.cacheable) continue
+                    val saved = storeEntry(row) ?: continue
                     val id = row.id.toLong()
                     require(id in min until max)
                     statement.clearBindings()
                     statement.bindString(1, k)
                     statement.bindLong(2, id)
-                    statement.bindBlob(3, records.seal("row:$k:$id", encodeEntry(row).toString().toByteArray()))
-                    row.media?.let {
+                    statement.bindBlob(3, records.seal("row:$k:$id", saved.toString().toByteArray()))
+                    row.media?.takeIf { row.cacheable }?.let {
                         val token = mediaCacheKey(tag, chat.id, row.id, it)
                         stale.remove(token)
                         statement.bindString(4, token)
@@ -149,7 +149,7 @@ internal class LocalHistory(context: Context, private val tag: String, space: St
                 it.getInt(0)
             }
             if (count == 0) null else CachedChat(chat.id, saved.name, saved.saved,
-                if (summary) emptyList() else messages(chat.id, limit = count), count)
+                if (summary) emptyList() else messages(chat.id, limit = count).filter { it.cacheable }, count)
         }.sortedByDescending { it.saved }
     }
 
@@ -171,7 +171,7 @@ internal class LocalHistory(context: Context, private val tag: String, space: St
         }
         dropDetails("chat=?", arrayOf(k))
         db.delete("history", "chat=?", arrayOf(k))
-        for (kind in listOf("saved","cursor","members","contact","directory"))
+        for (kind in listOf("saved","cursor","members","contact","directory","security"))
             db.delete("records", "k=?", arrayOf(index("$kind:$chat")))
         return stale
     }

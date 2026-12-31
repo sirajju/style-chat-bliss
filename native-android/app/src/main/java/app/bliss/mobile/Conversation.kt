@@ -111,7 +111,8 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
-    var design by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, 24).coerceIn(0, maxDesign)) }
+    // Redesign default: a plain canvas (no doodle), matching the chat list and the reference.
+    var design by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, 0).coerceIn(0, maxDesign)) }
     var dim by remember(appearanceKey) { mutableIntStateOf(appearance.getInt("dim.$appearanceKey", 30).coerceIn(0, 80)) }
     val palette = bubble(design % 6)
     var autoPhotos by remember(appearanceKey) {
@@ -240,12 +241,12 @@ internal fun History(s: Screen, model: BlissModel) {
     var contact by remember(chat.id) { mutableStateOf<String?>(null) }
     var groupInfo by rememberSaveable(chat.id) { mutableStateOf(false) }
     var blocking by remember(chat.id) { mutableStateOf(false) }
-    var sortBySize by remember(chat.id) { mutableStateOf(false) }
-    val largest = sortBySize && filter.isNotEmpty() && filter != "Pinned"
+    // The shared media page: null when closed, "" for the whole chat, else the group member it is about.
+    var sharedOf by remember(chat.id) { mutableStateOf<String?>(null) }
     val browsing = search != null || filter.isNotEmpty()
     val results = remember(entries, search, filter) { historyMatches(entries, search.orEmpty(), filter) }
-    val displayed = remember(results, largest, local, browsing) {
-        timelineRows(results, largest, local.map { it.bubble() }, browsing).rows
+    val displayed = remember(results, local, browsing) {
+        timelineRows(results, false, local.map { it.bubble() }, browsing).rows
     }
     // Where a message sits in the full (unfiltered) timeline, counting the upload row when it shows.
     fun timelinePosition(id: String): Int {
@@ -254,7 +255,7 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     // Photos and videos sent together show as one album (not while selecting or searching, like the web).
     val albums = remember(displayed, browsing, selected.isEmpty(), local) {
-        if (browsing || selected.isNotEmpty() || largest) emptyMap() else albumGroups(displayed, local.mapTo(HashSet()) { it.id })
+        if (browsing || selected.isNotEmpty()) emptyMap() else albumGroups(displayed, local.mapTo(HashSet()) { it.id })
     }
     val shownRows = remember(displayed, albums) { foldAlbums(displayed, albums) }
     val selection = remember(results, selected) {
@@ -303,6 +304,8 @@ internal fun History(s: Screen, model: BlissModel) {
     fun chooseMessage(entry: Entry, command: String) {
         if (s.busy) return
         if (s.preview != null && command != "save") model.closePreview()
+        // From the photo viewer: these happen in the chat, so the pages over it close.
+        if (command != "save" && command != "star") { sharedOf = null; contact = null }
         when (command) {
             "reply" -> beginReply(entry)
             "star" -> model.toggleStar(chat, entry)
@@ -492,7 +495,7 @@ internal fun History(s: Screen, model: BlissModel) {
                     }
                     if (!chat.self) MenuAction(if (chat.group) R.drawable.ic_users else R.drawable.ic_userround,
                         if (chat.group) "Group info" else "Contact info") { menu = false; showContact() }
-                    MenuAction(R.drawable.ic_image, "Media and files") { menu = false; filter = "All media"; search = null }
+                    MenuAction(R.drawable.ic_image, "Media, links and files") { menu = false; sharedOf = "" }
                     MenuAction(R.drawable.ic_pin, "Pinned messages") { menu = false; filter = "Pinned"; search = null }
                     MenuAction(R.drawable.ic_search, "Find messages") { menu = false; search = "" }
                     MenuAction(R.drawable.ic_settings, "Manage chat") { menu = false; planner = "manage" }
@@ -528,8 +531,12 @@ internal fun History(s: Screen, model: BlissModel) {
         if (!chat.group || s.members.any { it.id == id && !it.self })
             ContactInfo(chat, id.ifEmpty { null }, s.copy(entries = entries), model, thumbnails, autoPhotos,
                 verify = { review = true }, timer = { planner = "timer" }, block = { blocking = true },
-                gallery = { filter = "All media"; search = null }, search = { search = "" }) { contact = null }
+                gallery = { sharedOf = id }, search = { search = "" }) { contact = null }
         else LaunchedEffect(id) { contact = null }
+    }
+    sharedOf?.let { member ->
+        SharedMediaPage(chat, member.ifEmpty { null }, entries, s, model, thumbnails, autoPhotos, save = { chooseMessage(it, "save") },
+            show = { sharedOf = null; contact = null; model.closePreview(); model.jumpTo(it.id) }) { model.closePreview(); sharedOf = null }
     }
     if (s.scheduled != null) DeliveryPanel(s, model, "scheduled", model::closePanel)
     when (planner) {
@@ -555,8 +562,7 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
-    if (filter.isNotEmpty()) HistoryFilter(filter, results, largest,
-        sort = { sortBySize = !sortBySize }, search = { if (search == null) search = "" }) { filter = it }
+    if (filter.isNotEmpty()) PinnedBar(results.size, search = { if (search == null) search = "" }) { filter = ""; search = null }
     if (search != null) Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         WebInput(search.orEmpty(), "Search messages and filenames", Modifier.weight(1f),
@@ -614,7 +620,7 @@ internal fun History(s: Screen, model: BlissModel) {
         fun canDeleteForEveryone() = selection.all {
             it.own && !it.system && System.currentTimeMillis() / 1000 - it.timestamp < 60 * 3600
         }
-        val green = ButtonDefaults.textButtonColors(contentColor = Color(0xff00a884))
+        val green = ButtonDefaults.textButtonColors(contentColor = accentInk)
         AlertDialog(onDismissRequest = { action = "" }, containerColor = colors.surface, shape = RoundedCornerShape(24.dp),
             text = { Text(if (selection.size == 1) "Delete message?" else "Delete ${selection.size} messages?",
                 style = webText(16, 24), color = colors.onSurface) },
@@ -644,7 +650,7 @@ internal fun History(s: Screen, model: BlissModel) {
         val row = byId[shown.id]?.takeIf { !it.deleted && it.media != null }
         if (row == null) LaunchedEffect(shown.id) { model.closePreview() }
         else if (row.media?.let { it.image || it.video } == true)
-            MediaViewer(row, shown, galleryItems(if (largest) displayed else results, now), s.busy, { TransferBar(s, model) },
+            MediaViewer(row, shown, galleryItems(if (sharedOf != null || contact != null) sharedItems(entries, (sharedOf ?: contact).orEmpty().ifEmpty { null }).visuals.asReversed() else results, now), s.busy, { TransferBar(s, model) },
                 sender = if (row.own) "You" else row.author.ifBlank { chat.name },
                 actions = {
                     MessageOptions(row, chat, !s.busy, ready && row.readable && draft.file?.once != true,
@@ -672,7 +678,7 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     val timeline = key(chat.id) { rememberLazyListState() }
-    val list = if (browsing) key(chat.id, filter, search, largest) { rememberLazyListState() } else timeline
+    val list = if (browsing) key(chat.id, filter, search) { rememberLazyListState() } else timeline
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress }.collectLatest { if (it) exposed = null }
     }
@@ -688,7 +694,7 @@ internal fun History(s: Screen, model: BlissModel) {
         }
     }
     val incoming = remember(entries) { entries.lastOrNull { !it.own && !it.deleted } }
-    val eligible = !fxOpen && !switching && contact == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
+    val eligible = !fxOpen && !switching && contact == null && sharedOf == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
         viewer == null && (chat.unread > 0 || chat.marked) && incoming != null
     // The list key the newest incoming message shows under: photos sent together fold into one album under
     // the album's first id, so a burst of photos at the end must be looked up through its album.
@@ -773,12 +779,12 @@ internal fun History(s: Screen, model: BlissModel) {
             LaunchedEffect(chat.id, s.opening) { slowOpen = false; if (s.opening) { delay(700); slowOpen = true } }
             if (s.opening && slowOpen && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
                 Surface(Modifier.align(Alignment.Center).size(44.dp), shape = CircleShape, color = webCard, shadowElevation = 2.dp) {
-                    Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xff00a884), strokeWidth = 2.5.dp) }
+                    Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = emerald, strokeWidth = 2.5.dp) }
                 }
-            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = !largest,
+            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
                 // Newest at the bottom: the list is drawn bottom-up unless the screen is large.
-                if (!browsing) items(if (largest) stickersOut else stickersOut.reversed(), key = { "sticker-sending-${it.key}" }) { stickerOut ->
+                if (!browsing) items(stickersOut.reversed(), key = { "sticker-sending-${it.key}" }) { stickerOut ->
                     // A sticker or GIF on its way: shown at once like any message, with an X to stop it.
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.size(if (stickerOut.gif) 180.dp else 150.dp).clip(RoundedCornerShape(14.dp))
@@ -808,7 +814,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
                 itemsIndexed(shownRows, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
                     val sending = local.firstOrNull { it.id == entry.id }
-                    val before = shownRows.getOrNull(if (largest) index - 1 else index + 1)
+                    val before = shownRows.getOrNull(index + 1)
                     val album = albums[entry.id]
                     val day = remember(entry.timestamp, today) { messageDay(entry.timestamp) }
                     // reverseLayout reverses sibling placeables too. Keep each date above its first bubble.
@@ -922,7 +928,7 @@ internal fun History(s: Screen, model: BlissModel) {
                 }
             }
 
-            if (!largest) FloatingDate(list, byBubble, today, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+            FloatingDate(list, byBubble, today, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
             LatestButton(timeline, entries, !browsing && selection.isEmpty(),
                 Modifier.align(Alignment.BottomEnd).padding(12.dp))
         }
@@ -996,7 +1002,7 @@ internal fun History(s: Screen, model: BlissModel) {
                         Tool(R.drawable.ic_x, "Remove style and effect", !s.busy, 16, 32) { model.styleDraft(chat.id, null) }
                     }
                 }
-                VoiceComposer(!s.busy && draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null,
+                VoiceComposer(!s.busy && !(s.opening && sec == null) && draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null,
                     { model.sendVoice(chat.id, it) }, { if (s.preview != null) model.closePreview() },
                     { activity.recording = it }) { microphone, holding ->
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom,
@@ -1055,24 +1061,28 @@ internal fun History(s: Screen, model: BlissModel) {
                                 }, contentAlignment = Alignment.Center) { Text(emoji, fontSize = 26.sp) }
                             }
                         }
+                        // The reply/edit quote sits inside the input pill as a quiet header: a slim lime
+                        // accent, a label, then the quoted line — no detached card.
                         val quoting = draft.reply != null && editing == null
-                        if (quoting || editing != null) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp)
-                            .clip(RoundedCornerShape(14.dp)).background(colors.background.copy(alpha = .6f))
-                            .height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.animation.AnimatedVisibility(visible = quoting || editing != null) {
                             val original = editing
-                            if (original != null) {
-                                Box(Modifier.width(4.dp).fillMaxHeight().background(teal))
-                                Spacer(Modifier.width(8.dp))
-                                Glyph(R.drawable.ic_pencil, size = 16, color = teal)
-                                Column(Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
-                                    Text("Edit message", style = webType.labelMedium, color = teal)
-                                    Text(original.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = webType.bodySmall, color = subtle)
+                            val who = if (original != null) "Editing message"
+                                else "Replying to " + (if (reply?.own == true) "you"
+                                    else reply?.author?.ifBlank { chat.name } ?: chat.name)
+                            val quoted = original?.text ?: reply?.label ?: "Original unavailable"
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp)
+                                .height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(Look.lime2))
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        if (original != null) Glyph(R.drawable.ic_pencil, size = 13, color = Look.lime2)
+                                        Text(who, style = webType.labelMedium.webLine(), color = Look.lime2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text(quoted, style = webType.bodySmall.webLine(), color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Tool(R.drawable.ic_x, "Cancel editing", !s.busy, 14, 32, colors.onSurface) { finishEdit(false) }
-                            } else {
-                                QuotePreview(reply?.label ?: "Original unavailable", Modifier.weight(1f),
-                                    if (reply?.own == true) "You" else reply?.author?.ifBlank { chat.name } ?: chat.name)
-                                Tool(R.drawable.ic_x, "Cancel reply", !s.busy, 14, 32, colors.onSurface) { model.editDraft(draft.text, null) }
+                                Tool(R.drawable.ic_x, if (original != null) "Cancel editing" else "Cancel reply", !s.busy, 14, 32, colors.onSurface) {
+                                    if (original != null) finishEdit(false) else model.editDraft(draft.text, null)
+                                }
                             }
                         }
                         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
@@ -1125,15 +1135,15 @@ internal fun History(s: Screen, model: BlissModel) {
                             // Mid-upload with an empty composer: show progress in the send slot. As soon as the
                             // user types or stages another item, the Send button below takes over, so a text can
                             // be sent while a file is still uploading.
-                            if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(40.dp).background(Color(0xff0f766e), RoundedCornerShape(12.dp)),
+                            if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(44.dp).background(Look.lime2, CircleShape),
                                 contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
                             } else microphone()
                         }
-                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || (s.busy && sec == null)) && !invalid &&
+                        else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || ((s.busy || s.opening) && sec == null)) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
-                            size = 16, color = Color.White,
-                            modifier = Modifier.padding(bottom = 2.dp).popIn().background(Color(0xff0f766e), RoundedCornerShape(12.dp))) {
+                            size = 18, box = 44, color = Look.limeInk,
+                            modifier = Modifier.padding(bottom = 2.dp).background(Look.limeBrush, CircleShape)) {
                             sendHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             activity.edited(false)
                             picking = false
@@ -1170,8 +1180,9 @@ internal fun groupSubtitle(members: List<Member>): String {
     return (names + if (members.any { it.self }) listOf("You") else emptyList()).joinToString(", ").ifBlank { "Group" }
 }
 
+// Softer, rounder bubbles with a small tail only on the sender's near corner of the last in a run.
 internal fun bubbleShape(outgoing: Boolean, grouped: Boolean) = RoundedCornerShape(
-    16.dp, 16.dp, if (outgoing && !grouped) 6.dp else 16.dp, if (!outgoing && !grouped) 6.dp else 16.dp)
+    22.dp, 22.dp, if (outgoing && !grouped) 7.dp else 22.dp, if (!outgoing && !grouped) 7.dp else 22.dp)
 
 internal fun groupedWith(previous: Entry?, current: Entry) =
     previous != null && !previous.system && !current.system && previous.own == current.own &&
@@ -1229,8 +1240,8 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
     }
     val outgoing = entry.own && !entry.system
     val selectable = selecting && !entry.system && !entry.deleted
-    Box(Modifier.fillMaxWidth().padding(top = if (grouped) 3.dp else 13.dp)
-        .background(if (menuOpen) selectedBg else if (selected) Color(0xff10b981).copy(alpha = .26f) else Color.Transparent)) {
+    Box(Modifier.fillMaxWidth().padding(top = if (grouped) 2.dp else 14.dp)
+        .background(if (menuOpen) selectedBg else if (selected) emerald.copy(alpha = .26f) else Color.Transparent)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp).padding(vertical = 2.dp), contentAlignment = when {
                 entry.system -> Alignment.Center
                 outgoing -> Alignment.CenterEnd
@@ -1245,7 +1256,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
             Row(if (selectable) Modifier.clearAndSetSemantics {} else Modifier, verticalAlignment = Alignment.Top) {
                 Box {
                 Surface(Modifier.padding(bottom = if (entry.reactions.isNotEmpty()) 16.dp else 0.dp)
-                    .widthIn(max = this@BoxWithConstraints.maxWidth * .85f - actionWidth),
+                    .widthIn(max = this@BoxWithConstraints.maxWidth * .82f - actionWidth),
                     shape = bubbleShape(outgoing, grouped || entry.system),
                     border = if (bare) null else BorderStroke(1.dp, if (outgoing) Color(palette.border) else edge),
                     color = if (bare) Color.Transparent else if (outgoing) Color(palette.bg) else webCard,
@@ -1254,7 +1265,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         enabled = !busy && !entry.system && !entry.deleted,
                         onLongClickLabel = "Select message", onLongClick = toggle,
                         onClick = { if (selecting) toggle() })
-                        .padding(horizontal = if (bare) 2.dp else if (outgoing) 12.dp else 13.dp, vertical = if (bare) 2.dp else if (outgoing) 8.dp else 9.dp)) {
+                        .padding(horizontal = if (bare) 2.dp else 15.dp, vertical = if (bare) 2.dp else 10.dp)) {
                         if (!grouped && !entry.own && entry.author.isNotBlank()) Text(entry.author,
                             Modifier.clickable(enabled = !busy && entry.authorId.isNotBlank(), onClick = author).padding(bottom = 4.dp),
                             style = webType.labelMedium, color = emerald)
@@ -1303,7 +1314,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         // Like WhatsApp, a voice note's time and ticks share its bottom line with the duration.
                         val voiceTime = voice && entry.text.isBlank()
                         if (voice) entry.media?.let { file ->
-                            VoiceNote(file, playback, !busy, if (outgoing) Color(0xff53bdeb) else Color(0xff00a884),
+                            VoiceNote(file, playback, !busy, if (outgoing) Look.lime1 else Look.lime2,
                                 if (outgoing) Color(palette.muted) else subtle, { if (selecting) toggle() else preview() },
                                 if (voiceTime) { {
                                     TimedMessage(androidx.compose.ui.text.AnnotatedString(""), if (entry.edited) "Edited  $time" else time,
@@ -1670,13 +1681,13 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                     }
                     file != null && file.recording -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(Color(0xff00a884), 40)
+                        Ring(Look.lime2, 40)
                         Glyph(R.drawable.ic_mic, "Voice message", 18, Color(palette.muted))
                         Text(voiceClock((file.duration ?: 0).toLong()), style = webType.bodyMedium)
                     }
                     file != null -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(Color(0xff00a884), 40)
+                        Ring(Look.lime2, 40)
                         Text(if (file.once) "View once" else file.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +28,7 @@ internal fun PermissionPrimer(icon: Int, title: String, body: String, onContinue
     AlertDialog(onDismissRequest = onLater, containerColor = webCard,
         icon = {
             Box(Modifier.size(64.dp).background(Color(0x2610b981), CircleShape), contentAlignment = Alignment.Center) {
-                Glyph(icon, null, 30, Color(0xff00a884))
+                Glyph(icon, null, 30, emerald)
             }
         },
         title = { Text(title, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold) },
@@ -41,9 +40,9 @@ internal fun PermissionPrimer(icon: Int, title: String, body: String, onContinue
             }
         },
         confirmButton = {
-            Button(onContinue, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xff00a884))) { Text(action) }
+            Button(onContinue, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors()) { Text(action) }
         },
-        dismissButton = { TextButton(onLater, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Not now", color = Color(0xff00a884)) } })
+        dismissButton = { TextButton(onLater, Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("Not now", color = accentInk) } })
 }
 
 /** Coming back after this long away counts as opening Bliss again. */
