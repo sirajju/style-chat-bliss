@@ -19,7 +19,12 @@ CREATE TABLE IF NOT EXISTS status_media (
  media_id TEXT UNIQUE NOT NULL REFERENCES media(id),
  created INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS status_media_expiry ON status_media(created);`
+CREATE INDEX IF NOT EXISTS status_media_expiry ON status_media(created);
+CREATE TABLE IF NOT EXISTS status_views (
+ author TEXT NOT NULL REFERENCES users(id),viewer TEXT NOT NULL REFERENCES users(id),
+ created INTEGER NOT NULL,viewed INTEGER NOT NULL,
+ PRIMARY KEY(author,viewer));
+CREATE INDEX IF NOT EXISTS status_views_expiry ON status_views(created);`
 
 // The status attachment is one encrypted blob shared by all chosen audience
 // entries. Keys, original MIME/name and caption are only in their envelopes.
@@ -83,7 +88,74 @@ func (s *server) expireStatuses(ctx context.Context) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM status_updates WHERE created<=?", now); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM status_views WHERE created<=?", now); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// Who opened a status. It follows read receipts both ways: someone who turned
+// them off is never recorded, and sees nobody's views on their own status.
+func (s *server) statusViews(w http.ResponseWriter, r *http.Request, u user) {
+	ctx := r.Context()
+	var enabled bool
+	if s.db.QueryRowContext(ctx, "SELECT COALESCE((SELECT enabled FROM read_privacy WHERE user_id=?),1)", u.ID).Scan(&enabled) != nil {
+		fail(w, 500, "STATUS_FAILED")
+		return
+	}
+	if r.Method == "POST" {
+		var x struct {
+			Author  string `json:"author"`
+			Created int64  `json:"created"`
+		}
+		if !decode(w, r, &x) {
+			return
+		}
+		// Only a live status that was shared with this person, and the first time they open it.
+		var one int
+		if s.db.QueryRowContext(ctx, `SELECT 1 FROM status_updates x WHERE x.author=?1 AND x.recipient=?2 AND x.author<>?2 AND x.created=?3
+ AND x.created>unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM user_blocks b
+ WHERE (b.blocker=?1 AND b.blocked=?2) OR (b.blocker=?2 AND b.blocked=?1))`, x.Author, u.ID, x.Created).Scan(&one) != nil {
+			fail(w, 404, "STATUS_NOT_FOUND")
+			return
+		}
+		if enabled {
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO status_views(author,viewer,created,viewed) VALUES(?1,?2,?3,unixepoch())
+ ON CONFLICT(author,viewer) DO UPDATE SET created=excluded.created,viewed=excluded.viewed WHERE created<>excluded.created`, x.Author, u.ID, x.Created); err != nil {
+				fail(w, 500, "STATUS_FAILED")
+				return
+			}
+		}
+		send(w, 200, true)
+		return
+	}
+	views := []map[string]any{}
+	if enabled {
+		rows, err := s.db.QueryContext(ctx, `SELECT v.viewer,p.name,x.chat,v.viewed FROM status_views v JOIN users p ON p.id=v.viewer
+ JOIN status_updates x ON x.author=v.author AND x.recipient=v.viewer AND x.created=v.created
+ WHERE v.author=?1 AND x.created>unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM user_blocks b
+ WHERE (b.blocker=v.author AND b.blocked=v.viewer) OR (b.blocker=v.viewer AND b.blocked=v.author))
+ ORDER BY v.viewed DESC,p.name`, u.ID)
+		if err != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, name, chat string
+			var viewed int64
+			if rows.Scan(&id, &name, &chat, &viewed) != nil {
+				fail(w, 500, "STATUS_FAILED")
+				return
+			}
+			views = append(views, map[string]any{"user": id, "name": name, "chat": chat, "viewed": viewed})
+		}
+		if rows.Err() != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
+	}
+	send(w, 200, map[string]any{"enabled": enabled, "views": views})
 }
 
 func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
@@ -137,6 +209,10 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 			fail(w, 500, "STATUS_FAILED")
 			return
 		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM status_views WHERE author=?", u.ID); err != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM status_updates WHERE author=?", u.ID); err != nil || tx.Commit() != nil {
 			fail(w, 500, "STATUS_FAILED")
 			return
@@ -175,6 +251,10 @@ func (s *server) updates(w http.ResponseWriter, r *http.Request, u user) {
 			return
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM status_updates WHERE author=?", u.ID); err != nil {
+			fail(w, 500, "STATUS_FAILED")
+			return
+		}
+		if _, err = tx.ExecContext(ctx, "DELETE FROM status_views WHERE author=?", u.ID); err != nil {
 			fail(w, 500, "STATUS_FAILED")
 			return
 		}

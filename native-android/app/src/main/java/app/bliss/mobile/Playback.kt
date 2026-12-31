@@ -49,7 +49,7 @@ internal class MemorySource(private val data: ByteArray) : MediaDataSource() {
 
 @Composable
 internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, modifier: Modifier = Modifier,
-                          once: Boolean = false, fullScreen: Boolean = false) = key(bytes) {
+                          once: Boolean = false, fullScreen: Boolean = false, held: Boolean = false) = key(bytes) {
     val player = remember { MediaPlayer() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var ready by remember { mutableStateOf(false) }
@@ -89,6 +89,15 @@ internal fun InlinePlayer(bytes: ByteArray, video: Boolean, close: () -> Unit, m
             released = true
             lifecycle.removeObserver(observer)
             player.release()
+        }
+    }
+    // Held with a finger: stands still, and goes on from there if it was playing.
+    var resume by remember { mutableStateOf(false) }
+    LaunchedEffect(held) {
+        if (held && playing) { resume = true; pause() }
+        else if (!held && resume) {
+            resume = false
+            if (!released && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) runCatching { player.start(); playing = true }
         }
     }
     LaunchedEffect(playing) {

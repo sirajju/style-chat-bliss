@@ -33,6 +33,8 @@ const chatRemovedSQL = `EXISTS(SELECT 1 FROM chat_removals cr WHERE cr.user_id=?
 // resetUserTables lists the caller's own rows that a reset deletes.
 var resetUserTables = []string{
 	"DELETE FROM status_updates WHERE author=?",
+	"DELETE FROM status_views WHERE author=?",
+	"DELETE FROM status_views WHERE viewer=?",
 	"DELETE FROM status_media WHERE author=?",
 	"DELETE FROM sticker_packs WHERE user_id=?",
 	"DELETE FROM user_stickers WHERE user_id=?",
