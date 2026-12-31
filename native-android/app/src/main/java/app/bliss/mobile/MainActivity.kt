@@ -43,7 +43,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Process-wide, so turning the phone neither asks again nor drops the dialog. */
-private object NotifyAsk {
+internal object NotifyAsk {
     val showing = androidx.compose.runtime.mutableStateOf(false)
     val fullScreen = androidx.compose.runtime.mutableStateOf(false)
     @Volatile var stoppedAt = -1L // -1: not on screen yet in this process (a fresh open)

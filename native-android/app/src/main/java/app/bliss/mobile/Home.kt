@@ -24,6 +24,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
@@ -107,6 +109,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     val pending by model.localTexts.collectAsStateWithLifecycle()
     // A photo with a ring opens that contact's update; any other photo opens the contact or group details.
     val live = remember(feed, s.chats, now) { liveStatuses(feed.orEmpty(), s.chats, now) }
+    val watched by model.watchedStatuses.collectAsStateWithLifecycle()
     var watching by remember(s.account?.id) { mutableStateOf<String?>(null) }
     watching?.let { id ->
         val row = live[id]
@@ -136,6 +139,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     // The tabs live in a pager, so they slide: swipe or tap. The pager decides which tab shows and tells the
     // model once it settles; it is never driven back by its own navigation.
     val scope = rememberCoroutineScope()
+    var button by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
     val pages = listOf("chats", "updates", "calls", "you")
     val pager = rememberPagerState(initialPage = pages.indexOf(tab).coerceAtLeast(0)) { pages.size }
     val shownTab = pages[pager.currentPage]
@@ -169,6 +173,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     /** A settings row: a tab, a panel, a chat list filter, or a screen of its own. */
     fun setting(name: String) {
         when (name) {
+            "Tour" -> { home(); scope.launch { pager.scrollToPage(0) }; model.tour.value = true }
             "Outbox" -> panel = "outbox"
             "Unread", "Groups" -> { view = name; query = ""; home(); scope.launch { pager.scrollToPage(0) } }
             "Updates" -> { home(); scope.launch { pager.scrollToPage(1) } }
@@ -272,7 +277,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                     Row(Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(enabled = enabled,
                         onClick = { model.open(chat) }, onLongClickLabel = "Manage chat", onLongClick = { options = chat.id })
                         .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val status = chat.id in live
+                        val status = live[chat.id]?.let { it.watchKey !in watched } == true
                         // Your own notes have no details page: their photo opens the chat, like the rest of the row.
                         Box(if (chat.self) Modifier else Modifier.combinedClickable(remember(chat.id) { MutableInteractionSource() },
                             ripple(bounded = false, radius = 28.dp), enabled = enabled, role = Role.Button,
@@ -340,7 +345,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
         // Tabs stay tappable even while something loads — switching is never blocked.
         HomeTabs(slotPos, s.account != null, s.chats.count { !it.archived && it.unread > 0 },
-            camera = { place -> CameraButton(model, s.account != null, place, status = shownTab == "updates") { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
+            camera = { place -> CameraButton(model, s.account != null, place.onGloballyPositioned { button = it.boundsInRoot().center }, status = shownTab == "updates") { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
             when (next) {
                 // Tapping a tab slides the pager; the pager then tells the model (see targetPage above).
                 "chats" -> scope.launch { pager.animateScrollToPage(0) }
@@ -350,6 +355,12 @@ internal fun ChatList(s: Screen, model: BlissModel) {
             }
         }
     }
+        // The tour waits until nothing else asks for attention, and for a screen tall enough to show it.
+        val touring by model.tour.collectAsStateWithLifecycle()
+        val calling by model.callOnScreen.collectAsStateWithLifecycle()
+        if (touring && !stillMotion && s.account != null && !calling && stack.isEmpty() && !camera && shot == null && info == null && watching == null &&
+            !NotifyAsk.showing.value && !NotifyAsk.fullScreen.value && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 520)
+            Tour(model, button, pager) { model.tourDone(); scope.launch { pager.animateScrollToPage(0) } }
         AnimatedContent(stack, Modifier.fillMaxSize(), contentKey = { it.lastOrNull() }, label = "screen",
             transitionSpec = { slideOver(initialState.size, targetState.size) }) { shown ->
             val name = shown.lastOrNull()
@@ -673,6 +684,7 @@ internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open:
             SettingLink(R.drawable.ic_harddrive, "Storage and data", "Storage used, photo quality", enabled) { open("storage") }
             SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { open("lists") }
         }
+        SettingsCard { SettingLink(R.drawable.ic_sparkles, "Show the tour", "The camera button, updates and swiping", enabled) { open("Tour") } }
         if (BuildConfig.AUTO_UPDATE) {
             val update by AppUpdater.state.collectAsStateWithLifecycle()
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -709,10 +721,7 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
     }
     Box(contentAlignment = Alignment.Center) {
         // With an update to see: the camera button's lime ring. The photo shrinks a little, so rows stay lined up.
-        if (ring) Box(Modifier.size(44.dp).drawBehind {
-            drawCircle(Look.limeBrush, 23.25.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
-        }, contentAlignment = Alignment.Center) { Avatar(model, chat.name, chat.avatar, 40) }
-        else Avatar(model, chat.name, chat.avatar, 44)
+        RingedAvatar(model, chat.name, chat.avatar, ring)
         if ((connected ?: online) && !chat.blocked && !chat.group && !chat.self)
             Box(Modifier.align(Alignment.BottomEnd).offset(if (connected == null) 2.dp else 4.dp, if (connected == null) 2.dp else 4.dp)
                 .size(if (connected == null) 14.dp else 12.dp)
@@ -720,6 +729,14 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
     }
 }
 
+
+/** A photo in a list, with the lime ring that says there is a new update behind it. */
+@Composable
+internal fun RingedAvatar(model: BlissModel, name: String, avatar: String, ring: Boolean) =
+    if (ring) Box(Modifier.size(44.dp).drawBehind {
+        drawCircle(Look.limeBrush, 23.25.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
+    }, contentAlignment = Alignment.Center) { Avatar(model, name, avatar, 40) }
+    else Avatar(model, name, avatar, 44)
 
 /** Contact or group details over the chat list. The chat itself stays closed, so looking never marks messages as read;
  *  only actions that need the chat (its media, encryption, timer, search) open it. */

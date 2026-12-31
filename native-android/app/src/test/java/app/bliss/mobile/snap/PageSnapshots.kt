@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.bliss.mobile.*
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
@@ -257,6 +263,8 @@ open class PageSnapshots {
     @Test fun chatListRings() {
         val model = paparazzi.model(home)
         model.statusRows = listOf("c1", "c5").map { StatusRow(it, it, it, now - 600, false, org.json.JSONObject().put("sig", it), null) }
+        // Rahul's was already watched: no ring.
+        model.watchedStatuses.value = setOf("c5:${now - 600}")
         paparazzi.screen { ChatList(home, model) }
     }
 
@@ -305,10 +313,12 @@ open class PageSnapshots {
     }
 
     private fun call(status: String, video: Boolean, ringing: Boolean, live: Boolean = false,
-                     muted: Boolean = false, peer: CallPeer = CallPeer(),
+                     muted: Boolean = false, peer: CallPeer = CallPeer(), pictures: Boolean = false,
                      controls: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
         val model = paparazzi.model(Screen())
-        paparazzi.screen { inline { CallLayout("Ansiya", status, video, {}, ringing, live, photo = { Avatar(model, "Ansiya", "", it) }, muted = muted, peer = peer, controls = controls) } }
+        paparazzi.screen { inline { CallLayout("Ansiya", status, video, {}, ringing, live, photo = { Avatar(model, "Ansiya", "", it) }, muted = muted, peer = peer,
+            remote = if (pictures) ({ Stand(androidx.compose.ui.graphics.Color(0xFFC9B8A4)) }) else null, local = if (pictures) ({ Stand(androidx.compose.ui.graphics.Color(0xFF8FA3A8)) }) else null,
+            shrink = if (video && !ringing) ({}) else null, controls = controls) } }
     }
     @Test fun callIncoming() = call("Incoming voice call", false, true) {
         CallButton(R.drawable.ic_phoneoff, "Decline", CallTone.End) {}
@@ -319,12 +329,50 @@ open class PageSnapshots {
         CallButton(R.drawable.ic_volume2, "Earpiece") {}
         CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
     }
-    @Test fun callVideo() = call("2:14", true, false, live = true) {
+    @Test fun callVideo() = call("2:14", true, false, live = true, pictures = true) {
         CallButton(R.drawable.ic_mic, "Mute") {}
         CallButton(R.drawable.ic_volume2, "Speaker", CallTone.On) {}
         CallButton(R.drawable.ic_video, "Stop video") {}
         CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
     }
+    /** Stands in for a person's video. */
+    @androidx.compose.runtime.Composable
+    private fun Stand(color: androidx.compose.ui.graphics.Color) = androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.fillMaxSize().background(color), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Glyph(R.drawable.ic_userround, null, 72, androidx.compose.ui.graphics.Color.White)
+    }
+    /** The call shrunk into a corner over the chat list. */
+    @Test fun callCorner() {
+        val model = paparazzi.model(home)
+        paparazzi.screen { androidx.compose.foundation.layout.Box {
+            ChatList(home, model)
+            CallCorner("Ansiya", true, { Avatar(model, "Ansiya", "", it) }, { Stand(androidx.compose.ui.graphics.Color(0xFFC9B8A4)) }) {}
+        } }
+    }
+    private fun tour(step: Int) {
+        val model = paparazzi.model(home)
+        paparazzi.screen { androidx.compose.foundation.layout.Box {
+            ChatList(home, model)
+            val pager = androidx.compose.foundation.pager.rememberPagerState { 4 }
+            var button by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
+            // Where the real button sits, measured the way ChatList does.
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().onSizeChanged {
+                button = androidx.compose.ui.geometry.Offset(it.width / 2f, it.height - it.width * 85f / 461f)
+            })
+            Tour(model, button, pager, start = step) {}
+        } }
+    }
+    @Test fun tourHold() = tour(0)
+    @Test fun tourRing() = tour(1)
+    @Test fun tourSwipe() = tour(2)
+    private fun views(views: StatusViews) {
+        val model = paparazzi.model(home)
+        paparazzi.screen { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF1F6F64)),
+            contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { ViewsSheet(views, model, { "" }, 0.dp) } }
+    }
+    @Test fun statusViews() = views(StatusViews(true, listOf(StatusView("u2", "Ansiya", "c1", now - 60), StatusView("u5", "Rahul", "c5", now - 4000))))
+    @Test fun statusViewsOff() = views(StatusViews(false, emptyList()))
+
     @Test fun viewOnce() {
         val model = paparazzi.model(Screen())
         paparazzi.screen { inline { OnceViewer(gallery, Entry("5", "", false, now, false,
@@ -365,7 +413,7 @@ open class PageSnapshots {
         CallButton(R.drawable.ic_volume2, "Earpiece") {}
         CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
     }
-    @Test fun callCameraOff() = call("2:14", true, false, peer = CallPeer(camera = false)) {
+    @Test fun callCameraOff() = call("2:14", true, false, peer = CallPeer(camera = false), pictures = true) {
         CallButton(R.drawable.ic_mic, "Mute") {}
         CallButton(R.drawable.ic_volume2, "Speaker", CallTone.On) {}
         CallButton(R.drawable.ic_videooff, "Start video", CallTone.On) {}
