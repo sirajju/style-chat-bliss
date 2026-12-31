@@ -141,10 +141,10 @@ class MainActivity : ComponentActivity() {
         // The download itself runs outside this screen, so leaving Bliss doesn't cancel it.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                AppUpdater.foreground = true
+                AppUpdater.opened(applicationContext)
                 model.resumed() // a push may have saved new messages while Bliss was away
                 AppUpdater.start(applicationContext, origin(applicationContext))
-                try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.foreground = false }
+                try { kotlinx.coroutines.awaitCancellation() } finally { AppUpdater.left(applicationContext) }
             }
         }
         askAlerts
