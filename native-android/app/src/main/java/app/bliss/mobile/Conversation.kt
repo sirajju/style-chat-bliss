@@ -111,9 +111,9 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val drafts by model.draftState.collectAsStateWithLifecycle()
     val draft = drafts[chat.id] ?: Draft()
     val sendingMedia by model.sendingMedia.collectAsStateWithLifecycle()
-    // The attachment batch uploading now (if any), separate from the editable composer draft above.
-    val uploading by model.sendingDrafts.collectAsStateWithLifecycle()
-    val sendingDraft = uploading[chat.id]
+    // The attachments uploading now, separate from the editable composer draft above.
+    val uploading by model.uploads.collectAsStateWithLifecycle()
+    val uploads = uploading.filter { it.job.chat == chat.id }
     val pending by model.localTexts.collectAsStateWithLifecycle()
     val local = remember(pending, chat.id, s.bubbleKeys) {
         pending.filter { it.chat == chat.id && it.id !in s.bubbleKeys.values }.asReversed()
@@ -257,10 +257,10 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val displayed = remember(results, local, browsing) {
         timelineRows(results, false, local.map { it.bubble() }, browsing).rows
     }
-    // Where a message sits in the full (unfiltered) timeline, counting the upload row when it shows.
+    // Where a message sits in the full (unfiltered) timeline, counting the uploads below it.
     fun timelinePosition(id: String): Int {
         val at = timelineRows(entries, false, local.map { it.bubble() }, false).position(id)
-        return if (at < 0) -1 else at + if (sendingDraft != null && (sendingDraft.file != null || sendingDraft.card != null)) 1 else 0
+        return if (at < 0) -1 else at + uploads.size
     }
     // Photos and videos sent together show as one album (not while selecting or searching, like the web).
     val albums = remember(displayed, browsing, selected.isEmpty(), local) {
@@ -768,20 +768,22 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     // (scrollToItem) resets the list's item animations, which made every bubble fade out and back in after a send.
     val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
     val stickersOut = pendingStickers.filter { it.chat == chat.id }
-    val head = remember(chat.id) { arrayOfNulls<Any>(2) }
-    val headKey = listOf(displayed.firstOrNull()?.id, stickersOut.size, sendingMedia)
+    val head = remember(chat.id) { arrayOfNulls<Any>(3) }
+    val headKey = listOf(displayed.firstOrNull()?.id, stickersOut.size, sendingMedia, uploads.lastOrNull()?.job?.key)
     if (head[0] != headKey) {
-        val ownNew = (local.firstOrNull()?.id != null && local.firstOrNull()?.id != head[1]) || (sendingMedia && head[0] != null)
+        val ownNew = (local.firstOrNull()?.id != null && local.firstOrNull()?.id != head[1]) || (sendingMedia && head[0] != null) ||
+            (uploads.isNotEmpty() && head[0] != null && uploads.last().job.key != head[2])
         val atBottom = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
             timeline.firstVisibleItemIndex == 0 && timeline.firstVisibleItemScrollOffset == 0
         }
         if (head[0] != null && !browsing && (atBottom || ownNew && !selecting)) timeline.requestScrollToItem(0)
         head[0] = headKey
         head[1] = local.firstOrNull()?.id
+        head[2] = uploads.lastOrNull()?.job?.key
     }
-    LaunchedEffect(local.firstOrNull()?.id, sendingMedia) {
+    LaunchedEffect(local.firstOrNull()?.id, sendingMedia, uploads.lastOrNull()?.job?.key) {
         // Only when the bottom request above could not apply (for example while a fling was running).
-        if ((local.isNotEmpty() || sendingMedia) && !browsing && !selecting && timeline.firstVisibleItemIndex != 0) timeline.scrollToItem(0)
+        if ((local.isNotEmpty() || sendingMedia || uploads.isNotEmpty()) && !browsing && !selecting && timeline.firstVisibleItemIndex != 0) timeline.scrollToItem(0)
     }
     val follow = remember(timeline, latest) {
         !timeline.canScrollBackward && !timeline.isScrollInProgress && selection.isEmpty() && !browsing
@@ -805,12 +807,12 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     ChatStack(bars, bottom = true) {
         Box(Modifier.underBars().fillMaxSize()) {
             Paper(design / 6, Color(palette.wave), dim)
-            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            if (!s.opening && results.isEmpty() && local.isEmpty() && !sendingMedia && uploads.isEmpty() && stickersOut.isEmpty()) Text(if (search == null && filter.isEmpty()) "No messages yet" else "No matches in loaded history", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
             // Opening with nothing saved on the phone yet: a spinner instead of an empty wallpaper.
             // Saved chats open from the phone at once; a spinner only if this chat truly has nothing yet after a moment.
             var slowOpen by remember(chat.id) { mutableStateOf(false) }
             LaunchedEffect(chat.id, s.opening) { slowOpen = false; if (s.opening) { delay(700); slowOpen = true } }
-            if (s.opening && slowOpen && results.isEmpty() && local.isEmpty() && !sendingMedia && stickersOut.isEmpty())
+            if (s.opening && slowOpen && results.isEmpty() && local.isEmpty() && !sendingMedia && uploads.isEmpty() && stickersOut.isEmpty())
                 Surface(Modifier.align(Alignment.Center).size(44.dp), shape = CircleShape, color = webCard, shadowElevation = 2.dp) {
                     Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = emerald, strokeWidth = 2.5.dp) }
                 }
@@ -840,10 +842,9 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                         }
                     }
                 }
-                val upload = sendingDraft
-                if (upload != null && (upload.file != null || upload.card != null) && !browsing) item(key = "upload") {
+                if (!browsing) items(uploads.asReversed(), key = { "upload-${it.job.key}" }) { upload ->
                     // What you're sending shows at once, from the phone, like WhatsApp: the picture with a ring.
-                    SendingBubble(upload, palette, model)
+                    SendingBubble(upload.draft, palette, model, job = upload.job)
                 }
                 itemsIndexed(shownRows, key = { _, row -> s.bubbleKeys[row.id] ?: row.id }) { index, entry ->
                     val sending = local.firstOrNull { it.id == entry.id }
@@ -1662,11 +1663,12 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
 @Composable
 private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, model: BlissModel,
                           /** A message waiting in the offline outbox (clock; X removes it). */ queuedId: String? = null,
-                          /** A voice note sent beside other uploads: its X stops only itself. */ voiceId: String? = null) {
-    val transfer by model.transfer.collectAsStateWithLifecycle()
+                          /** A voice note sent beside other uploads: its X stops only itself. */ voiceId: String? = null,
+                          /** Attachments uploading: their own progress and X. */ job: Outgoing? = null) {
+    val uploaded = job?.percent?.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val file = draft.file
-    val percent = transfer.second.takeIf { transfer.first.isNotBlank() && queuedId == null && voiceId == null }
+    val percent = uploaded?.value
     val preview by produceState<android.graphics.Bitmap?>(null, file, queuedId) {
         if (queuedId != null) {
             val op = model.offlineOps.value.firstOrNull { it.id == queuedId } ?: return@produceState
@@ -1692,7 +1694,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
     @Composable fun Ring(tint: Color, size: Int = 44) {
         Box(Modifier.size(size.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f))
             .clickable(onClickLabel = if (queuedId != null) "Remove from outbox" else "Stop sending") {
-                if (queuedId != null) model.cancelOp(queuedId) else if (voiceId != null) model.cancelVoice(voiceId) else model.stopSending()
+                if (queuedId != null) model.cancelOp(queuedId) else if (voiceId != null) model.cancelVoice(voiceId) else job?.cancel()
             },
             contentAlignment = Alignment.Center) {
             if (queuedId != null) {

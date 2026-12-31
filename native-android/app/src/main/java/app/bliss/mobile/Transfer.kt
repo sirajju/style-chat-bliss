@@ -59,8 +59,49 @@ internal class TransferControl {
     }
 }
 
+/**
+ * One tap of Send with attachments: its files go out one after another, beside whatever else is uploading.
+ * Its X stops only this one, whichever file it has got to.
+ */
+internal class Outgoing(val key: String, val chat: String) {
+    /** 0 while the file is being prepared or waits for its turn. */
+    val percent = MutableStateFlow(0)
+    private var ticket: TransferTicket? = null
+    private var stop = false
+    val stopped @Synchronized get() = stop
+
+    /** A fresh ticket for the next file. */
+    @Synchronized fun next(): TransferTicket {
+        if (stop) throw TransferStopped()
+        percent.value = 0
+        return TransferTicket().also { ticket = it }
+    }
+
+    fun cancel() {
+        val current = synchronized(this) { stop = true; ticket }
+        current?.cancel()
+    }
+}
+
+/** What an [Outgoing] still has to send, shown in its bubble. */
+internal data class Upload(val job: Outgoing, val draft: Draft)
+
+/** How many attachments upload at once: enough that a photo never waits for a video, without choking a slow connection. */
+internal const val UPLOADS_AT_ONCE = 3
+
 internal class TransferRetry(val chat: String, val message: String? = null,
                              val destination: Uri? = null, val draft: Draft? = null)
+
+/**
+ * The open chat with what the server just returned for it. Only the conversation is taken over: everything else on
+ * screen may have moved on meanwhile, and so may the chat itself, so messages newer than the answer stay.
+ */
+internal fun Screen.reloaded(fresh: Screen): Screen {
+    val last = fresh.entries.lastOrNull()?.id?.toLongOrNull() ?: 0L
+    return copy(chats = fresh.chats, selected = fresh.selected, members = fresh.members, security = fresh.security,
+        reports = fresh.reports, older = fresh.older,
+        entries = fresh.entries + entries.filter { (it.id.toLongOrNull() ?: 0L) > last })
+}
 
 internal fun IOException.canRetryTransfer() = when (this) {
     is SSLException -> false
