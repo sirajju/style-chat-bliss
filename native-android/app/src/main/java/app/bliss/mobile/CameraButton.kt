@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -117,12 +118,14 @@ private fun previewView(context: Context) = PreviewView(context).apply {
 
 /** The raised centre button: tap for the camera, hold to record a selfie video that shows live behind it. */
 @Composable
-internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifier = Modifier, openCamera: () -> Unit) {
+internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifier = Modifier, status: Boolean = false, openCamera: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val rig = remember { CameraRig(context) }
+    // Decided when the hold starts, whatever tab shows by the time it ends.
+    var forStatus by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
     // The bubble is on screen from the hold until it has shrunk away; the finger decides [holding].
     var shown by remember { mutableStateOf(false) }
@@ -148,7 +151,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
         }
     }
     fun finished(shot: Shot?) {
-        if (shot != null) model.captured.value = shot else rig.trouble?.let(context::say)
+        if (shot != null) { if (forStatus) model.statusShot.value = shot else model.captured.value = shot } else rig.trouble?.let(context::say)
         if (shown) close()
     }
     fun lift() {
@@ -189,7 +192,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
         CameraDisc(fill, if (shown) androidx.compose.ui.graphics.SolidColor(Color.White) else Look.limeBrush, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .semantics {
                 role = Role.Button
-                contentDescription = "Camera"
+                contentDescription = if (status) "Camera for my status" else "Camera"
                 onClick("Open camera") { if (enabled) openCamera(); enabled }
             }
             .tapOrHold(enabled, press = { pressed = it; if (it) rig.warm() }, tap = {
@@ -207,6 +210,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
                     need.isNotEmpty() -> { thenOpen = false; asking = need }
                     else -> {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        forStatus = status
                         holding = true
                         shown = true
                         scope.launch { grow.snapTo(0f); grow.animateTo(1f, spring(dampingRatio = .72f, stiffness = 380f)) }
@@ -272,7 +276,7 @@ private fun ClipPill(rig: CameraRig, modifier: Modifier = Modifier) = Box(modifi
 
 /** The capture screen: tap the shutter for a photo, hold it for a video, or pick one from the gallery. */
 @Composable
-internal fun CameraPage(model: BlissModel, close: () -> Unit) {
+internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> Unit)? = null, close: () -> Unit) {
     val (top, bottom) = systemBarSpace()
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         FullScreenWindow(darkIcons = false)
@@ -290,13 +294,17 @@ internal fun CameraPage(model: BlissModel, close: () -> Unit) {
         var filming by remember { mutableStateOf(false) }
         val shot by model.captured.collectAsStateWithLifecycle()
         val calling by model.callOnScreen.collectAsStateWithLifecycle()
+        fun hand(result: Shot) {
+            // Opened for one place (a chat, My status) it goes straight there; otherwise you pick a chat next.
+            if (use != null) { use(result); close() } else model.captured.value = result
+        }
         fun done(result: Shot?) {
             taking = false
             filming = false
-            if (result != null) model.captured.value = result
+            if (result != null) hand(result)
         }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri != null) model.captured.value = Shot(null, uri, context.contentResolver.getType(uri)?.startsWith("video/") == true)
+            if (uri != null) hand(Shot(null, uri, context.contentResolver.getType(uri)?.startsWith("video/") == true))
         }
         val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             context.say(if (it) "Ready. Hold the button to record." else "Allow the microphone for Bliss in Android settings.")
@@ -319,7 +327,8 @@ internal fun CameraPage(model: BlissModel, close: () -> Unit) {
         Column(Modifier.fillMaxSize().background(viewerInk).padding(top = top, bottom = bottom)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundTool(R.drawable.ic_x, "Close camera", click = close)
-                Spacer(Modifier.weight(1f))
+                Text(title, Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = webType.titleMedium.webLine(),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (rig.hasFlash) Tool(R.drawable.ic_zap, if (flash) "Turn flash off" else "Turn flash on", !filming, 20, 44,
                     if (flash) Look.limeInk else Color.White, Modifier.clip(CircleShape).background(if (flash) Look.lime1 else Color.White.copy(alpha = .1f))) {
                     flash = !flash
@@ -382,13 +391,34 @@ internal fun CameraPage(model: BlissModel, close: () -> Unit) {
     }
 }
 
+/** Attach › Camera in a chat: the same camera, and what you take goes into this chat's preview. */
+@Composable
+internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
+    val context = LocalContext.current
+    var open by rememberSaveable(chat.id) { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) open = true else context.say("Allow the camera for Bliss in Android settings.")
+    }
+    if (asking) PermissionPrimer(R.drawable.ic_camera, "Allow camera", "So you can take photos and videos in Bliss.",
+        onContinue = { asking = false; permission.launch(Manifest.permission.CAMERA) }, onLater = { asking = false })
+    if (open) CameraPage(model, "To " + chat.name, { shot -> model.stageShot(chat, shot, direct = true) { context.say(it) } }) { open = false }
+    return {
+        when {
+            model.callOnScreen.value -> context.say("Finish your call first.")
+            context.has(Manifest.permission.CAMERA) -> open = true
+            else -> asking = true
+        }
+    }
+}
+
 @Composable
 private fun CameraSide(icon: Int, label: String, enabled: Boolean, click: () -> Unit) = Tool(icon, label, enabled, 22, 52,
     Color.White.copy(alpha = if (enabled) 1f else .35f), Modifier.clip(CircleShape).background(Color.White.copy(alpha = .1f)), click)
 
 /** After capturing: who gets it. Picking a chat opens it with the photo or video ready, to add a caption and send. */
 @Composable
-internal fun SendTo(shot: Shot, s: Screen, model: BlissModel, picked: () -> Unit = {}, back: () -> Unit) {
+internal fun SendTo(shot: Shot, s: Screen, model: BlissModel, picked: () -> Unit = {}, status: () -> Unit = {}, back: () -> Unit) {
     val context = LocalContext.current
     val drafts by model.draftState.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
@@ -408,7 +438,7 @@ internal fun SendTo(shot: Shot, s: Screen, model: BlissModel, picked: () -> Unit
                     }
                 }
                 RowText(if (shot.video) "Video" + (if (shot.seconds > 0) " · " + clipClock(shot.seconds * 1000L) else "") else "Photo",
-                    "Pick a chat, then add a caption and send.", Modifier.weight(1f).padding(horizontal = 14.dp))
+                    "Pick where it goes, then add a caption.", Modifier.weight(1f).padding(horizontal = 14.dp))
                 if (going) CircularProgressIndicator(Modifier.padding(10.dp).size(24.dp), color = Look.lime2, strokeWidth = 2.5.dp)
                 else Tool(R.drawable.ic_trash2, "Discard", size = 18, box = 44, click = ::leave)
             }
@@ -416,6 +446,15 @@ internal fun SendTo(shot: Shot, s: Screen, model: BlissModel, picked: () -> Unit
         WebInput(query, "Search chats", Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), icon = R.drawable.ic_search) { query = it }
         val chats = s.chats.map { it.namedFor(s.account) }.filter { !it.blocked && !it.official && it.name.contains(query.trim(), true) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (query.isBlank()) item(key = "status") {
+                Row(Modifier.fillMaxWidth().clickable(enabled = !going, onClick = status).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).background(selectedBg, CircleShape), contentAlignment = Alignment.Center) {
+                        Glyph(R.drawable.ic_circledashed, size = 22, color = selectedInk)
+                    }
+                    RowText("My status", "Share for 24 hours", Modifier.weight(1f).padding(horizontal = 14.dp))
+                }
+            }
             if (chats.isEmpty()) item { EmptyState(R.drawable.ic_searchx, if (query.isBlank()) "No chats yet" else "No chats match “${query.trim()}”") }
             items(chats, key = { it.id }) { chat ->
                 val occupied = drafts[chat.id]?.let { it.file != null || it.card != null } == true

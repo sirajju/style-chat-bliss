@@ -332,7 +332,7 @@ internal fun History(s: Screen, model: BlissModel) {
     LaunchedEffect(selecting, browsing) { exposed = null }
     BackHandler { if (editing != null) finishEdit(false) else if (exposed != null) exposed = null else if (selecting) { picking = false; selected = emptySet() } else if (search != null) search = null else if (filter.isNotEmpty()) filter = "" else model.navigate(Page.Chats) }
     if (selecting) {
-        Row(Modifier.fillMaxWidth().background(webCard).padding(12.dp),
+        Row(Modifier.riseIn().fillMaxWidth().background(webCard).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Tool(R.drawable.ic_x, "Cancel selection", size = 16, color = colors.onSurface) { picking = false; selected = emptySet() }
             Text(if (picking) "${selection.size} selected" else "${selection.size}", Modifier.weight(1f).padding(start = 8.dp), style = webType.titleMedium,
@@ -513,7 +513,7 @@ internal fun History(s: Screen, model: BlissModel) {
     // WhatsApp's pinned banner: under the header, the latest pin; tap to jump to it.
     val pinnedRows = remember(entries) { entries.filter { it.pinned && !it.deleted && !it.system } }
     pinnedRows.lastOrNull()?.let { pin ->
-        Row(Modifier.fillMaxWidth().background(webCard).clickable(enabled = !s.busy) { model.jumpTo(pin.id) }
+        Row(Modifier.riseIn().fillMaxWidth().background(webCard).clickable(enabled = !s.busy) { model.jumpTo(pin.id) }
             .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(3.dp).height(30.dp).background(teal, RoundedCornerShape(2.dp)))
             Box(Modifier.padding(start = 12.dp)) { Glyph(R.drawable.ic_pin, size = 16, color = subtle) }
@@ -563,11 +563,13 @@ internal fun History(s: Screen, model: BlissModel) {
     }
     if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
     if (filter.isNotEmpty()) PinnedBar(results.size, search = { if (search == null) search = "" }) { filter = ""; search = null }
-    if (search != null) Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    if (search != null) Row(Modifier.riseIn().padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        WebInput(search.orEmpty(), "Search messages and filenames", Modifier.weight(1f),
+        val searchBox = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { searchBox.requestFocus() } }
+        WebInput(search.orEmpty(), "Search messages and filenames", Modifier.weight(1f).focusRequester(searchBox),
             icon = R.drawable.ic_search, search = { focus.clearFocus() }) { search = it }
-        Text(results.size.toString(), style = webType.labelMedium, color = subtle)
+        if (!search.isNullOrBlank()) Text(results.size.toString(), style = webType.labelMedium, color = subtle)
         Tool(R.drawable.ic_x, "Close search") { search = null }
     }
     if (customizing) StyleDialog(design, dim, { customizing = false }) { next, darkness ->
@@ -742,7 +744,7 @@ internal fun History(s: Screen, model: BlissModel) {
         val atBottom = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
             timeline.firstVisibleItemIndex == 0 && timeline.firstVisibleItemScrollOffset == 0
         }
-        if (head[0] != null && !browsing && !selecting && (atBottom || ownNew)) timeline.requestScrollToItem(0)
+        if (head[0] != null && !browsing && (atBottom || ownNew && !selecting)) timeline.requestScrollToItem(0)
         head[0] = headKey
         head[1] = local.firstOrNull()?.id
     }
@@ -986,12 +988,12 @@ internal fun History(s: Screen, model: BlissModel) {
             }
             else -> Column {
                 HorizontalDivider()
-                if (needsApproval) Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { review = true }
+                Strip(needsApproval) { Row(Modifier.fillMaxWidth().clickable(enabled = !s.busy) { review = true }
                     .background(Color(0x1Ff59e0b)).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Glyph(R.drawable.ic_lock, size = 14, color = Color(0xfff59e0b))
                     Text("Security code changed. Tap to review.", style = webType.bodySmall, color = colors.onSurfaceVariant)
-                }
+                } }
                 if (draft.fx != null && draft.file == null && draft.card == null) {
                     Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val previewId = draft.fx.effect
@@ -1120,9 +1122,10 @@ internal fun History(s: Screen, model: BlissModel) {
                                     expressions = false
                                     composer.requestFocus()
                                     keyboard?.show()
-                                }, contentAlignment = Alignment.Center) { Text("⌨", fontSize = 18.sp, color = colors.onSurface) }
+                                }, contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_keyboard, "Keyboard", 18, colors.onSurface) }
                                 else Tool(R.drawable.ic_smile, "Emoji", true, 16, 28, colors.onSurface) {
                                     expressionTab = 0
+                                    selected = emptySet()
                                     keyboard?.hide()
                                     expressions = true
                                 }
@@ -1138,12 +1141,12 @@ internal fun History(s: Screen, model: BlissModel) {
                             if (sendingMedia) Box(Modifier.padding(bottom = 2.dp).size(44.dp).background(Look.lime2, CircleShape),
                                 contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                            } else microphone()
+                            } else Box(Modifier.popIn()) { microphone() }
                         }
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || ((s.busy || s.opening) && sec == null)) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 18, box = 44, color = Look.limeInk,
-                            modifier = Modifier.padding(bottom = 2.dp).background(Look.limeBrush, CircleShape)) {
+                            modifier = Modifier.popIn().padding(bottom = 2.dp).background(Look.limeBrush, CircleShape)) {
                             sendHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             activity.edited(false)
                             picking = false
@@ -1240,8 +1243,12 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
     }
     val outgoing = entry.own && !entry.system
     val selectable = selecting && !entry.system && !entry.deleted
+    val marked by androidx.compose.animation.animateColorAsState(if (menuOpen) selectedBg else if (selected) Look.lime1.copy(alpha = .3f)
+        else Look.lime1.copy(alpha = 0f), androidx.compose.animation.core.tween(140), label = "marked")
+    // Only a reaction that arrives while you watch pops; scrolling past older ones stays calm.
+    val reactedBefore = remember(entry.id) { entry.reactions.isNotEmpty() }
     Box(Modifier.fillMaxWidth().padding(top = if (grouped) 2.dp else 14.dp)
-        .background(if (menuOpen) selectedBg else if (selected) emerald.copy(alpha = .26f) else Color.Transparent)) {
+        .background(marked)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp).padding(vertical = 2.dp), contentAlignment = when {
                 entry.system -> Alignment.Center
                 outgoing -> Alignment.CenterEnd
@@ -1278,9 +1285,9 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             style = webText(10, 14, FontWeight.Bold), letterSpacing = .6.sp, color = LocalContentColor.current.copy(alpha = .7f))
                         // WhatsApp's quote: a coloured bar, the author in colour, then the quoted text.
                         if (quoted != null) Row(Modifier.padding(bottom = 4.dp).widthIn(min = 160.dp).height(IntrinsicSize.Min)
-                            .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = if (outgoing) .16f else .22f))
+                            .clip(RoundedCornerShape(8.dp)).background(if (outgoing && night) Color.White.copy(alpha = .1f) else Look.ink.copy(alpha = .06f))
                             .clickable(enabled = !busy, onClickLabel = "Jump to message", onClick = jump)) {
-                            val accent = if (quotedOwn) Color(0xff34d399) else Color(0xff60a5fa)
+                            val accent = if (outgoing && night) (if (quotedOwn) Look.lime1 else Color(0xffb9d7ff)) else if (quotedOwn) Look.limeText else Color(0xff4b6f9c)
                             Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                                 if (quotedAuthor != null) Text(quotedAuthor, style = webType.labelMedium, fontWeight = FontWeight.SemiBold,
@@ -1314,7 +1321,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         // Like WhatsApp, a voice note's time and ticks share its bottom line with the duration.
                         val voiceTime = voice && entry.text.isBlank()
                         if (voice) entry.media?.let { file ->
-                            VoiceNote(file, playback, !busy, if (outgoing) Look.lime1 else Look.lime2,
+                            VoiceNote(file, playback, !busy, if (!outgoing) Look.lime2 else if (night) Look.lime1 else Look.limeText,
                                 if (outgoing) Color(palette.muted) else subtle, { if (selecting) toggle() else preview() },
                                 if (voiceTime) { {
                                     TimedMessage(androidx.compose.ui.text.AnnotatedString(""), if (entry.edited) "Edited  $time" else time,
@@ -1388,7 +1395,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 }
                 // Like WhatsApp: reactions sit in a pill overlapping the bubble's bottom edge.
                 if (entry.reactions.isNotEmpty()) Surface(Modifier.align(if (outgoing) Alignment.BottomEnd else Alignment.BottomStart)
-                    .padding(horizontal = 10.dp), shape = RoundedCornerShape(14.dp), color = webPopover,
+                    .popIn(!reactedBefore).bumpOn(entry.reactions.map { it.emoji }).padding(horizontal = 10.dp), shape = RoundedCornerShape(14.dp), color = webPopover,
                     border = BorderStroke(1.5.dp, colors.background), shadowElevation = 1.dp) {
                     Box(Modifier.padding(horizontal = 2.dp)) { ReactionChips(entry, model, if (busy || selecting) null else react) }
                 }
@@ -1599,7 +1606,7 @@ private fun DocumentCard(name: String, size: Long, outgoing: Boolean, enabled: B
     }
     val context = LocalContext.current
     Row(Modifier.widthIn(min = 220.dp).clip(RoundedCornerShape(8.dp))
-        .background(Color.Black.copy(alpha = if (outgoing) .16f else .22f))
+        .background(if (outgoing && night) Color.White.copy(alpha = .1f) else Look.ink.copy(alpha = .06f))
         .combinedClickable(enabled = enabled, onClickLabel = "Save $name", onLongClick = hold, onClick = save).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.size(36.dp, 42.dp).background(badge, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
@@ -1663,13 +1670,14 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
         }
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
-        Surface(shape = bubbleShape(true, false), color = Color(palette.bg), contentColor = Color(palette.fg)) {
+        Surface(shape = bubbleShape(true, false), color = Color(palette.bg), contentColor = Color(palette.fg),
+            border = BorderStroke(1.dp, Color(palette.border))) {
             Column(Modifier.widthIn(max = 260.dp).padding(4.dp)) {
                 val image = preview
                 when {
                     draft.card != null -> Box {
                         Box(Modifier.padding(8.dp)) { CardBubble(draft.card, false, {}, "", androidx.compose.ui.text.SpanStyle()) }
-                        Box(Modifier.align(Alignment.Center)) { Ring(Color.White) }
+                        Box(Modifier.align(Alignment.Center)) { Ring(if (night) Color.White else Look.limeText) }
                     }
                     file != null && file.visual && !file.once -> Box(Modifier.width(220.dp).aspectRatio(
                         // The same frame as the sent bubble, so nothing resizes when it goes out.
@@ -1681,13 +1689,13 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                     }
                     file != null && file.recording -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(Look.lime2, 40)
+                        Ring(if (night) Look.lime2 else Look.limeText, 40)
                         Glyph(R.drawable.ic_mic, "Voice message", 18, Color(palette.muted))
                         Text(voiceClock((file.duration ?: 0).toLong()), style = webType.bodyMedium)
                     }
                     file != null -> Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Ring(Look.lime2, 40)
+                        Ring(if (night) Look.lime2 else Look.limeText, 40)
                         Text(if (file.once) "View once" else file.name, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }

@@ -47,8 +47,38 @@ internal fun pageTransition(from: Int, to: Int): ContentTransform =
     if (from == 0 || to == 0 || from == to) ContentTransform(fadeIn(tween(180)), fadeOut(tween(120)), sizeTransform = null)
     else slideOver(from, to)
 
+/** Snapshots draw one frame: everything is then shown where it ends up. */
+internal var stillMotion = false
+
+/** Fades in while settling up a little: bars, notes and empty screens that appear inside a page. */
+internal fun Modifier.riseIn(): Modifier = if (stillMotion) this else composed {
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+    graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * 10.dp.toPx() }
+}
+
+/** A short bump when [value] changes while it is on screen (a count, a reaction); scrolling back to it plays nothing. */
+internal fun Modifier.bumpOn(value: Any?): Modifier = if (stillMotion) this else composed {
+    val size = remember { Animatable(1f) }
+    val first = remember { arrayOf(value) }
+    LaunchedEffect(value) {
+        if (first[0] != value) {
+            first[0] = value
+            size.snapTo(1.25f)
+            size.animateTo(1f, androidx.compose.animation.core.spring(.5f, 500f))
+        }
+    }
+    graphicsLayer { scaleX = size.value; scaleY = size.value }
+}
+
+/** A strip that opens and closes its own space instead of making the page jump. */
+@Composable
+internal fun Strip(shown: Boolean, content: @Composable () -> Unit) = AnimatedVisibility(shown,
+    enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+    exit = shrinkVertically(tween(160, easing = FastOutSlowInEasing)) + fadeOut(tween(120))) { content() }
+
 /** A small scale-and-fade entrance for a control that replaces another (the send button taking the mic's place). */
-internal fun Modifier.popIn(): Modifier = composed {
+internal fun Modifier.popIn(play: Boolean = true): Modifier = if (!play || stillMotion) this else composed {
     val shown = remember { Animatable(.6f) }
     LaunchedEffect(Unit) { shown.animateTo(1f, tween(140, easing = FastOutSlowInEasing)) }
     graphicsLayer { scaleX = shown.value; scaleY = shown.value; alpha = (shown.value - .6f) / .4f }

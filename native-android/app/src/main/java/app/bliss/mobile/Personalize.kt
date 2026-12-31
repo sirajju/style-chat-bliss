@@ -101,7 +101,7 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
                 val chat = s.chats.find { it.id == call.chat }
                 val missedIn = !call.outgoing && call.outcome in setOf("missed", "declined")
                 val failed = call.outcome in setOf("missed", "declined")
-                Row(Modifier.fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
+                Row(Modifier.animateItem().fillMaxWidth().clickable(enabled = chat != null && !s.busy) { chat?.let(model::open) }
                     .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Avatar(model, call.name, chat?.avatar.orEmpty(), 48)
@@ -142,7 +142,7 @@ internal val maxDesign = papers.size * tones.size - 1
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    // Redesign: light uses one charcoal outgoing bubble (tone personalization returns in a later pass).
+    // Redesign: light uses one pale-lime outgoing bubble (tone personalization returns in a later pass).
     if (!dark) return Look.redesignBubble
     return with(BlissTokens.DarkBubbles) { listOf(Emerald, Blue, Violet, Rose, Amber, Slate)[tone] }
 }

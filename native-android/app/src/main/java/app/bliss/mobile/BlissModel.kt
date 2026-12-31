@@ -91,6 +91,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val callOnScreen = MutableStateFlow(false)
     /** Taken with the camera button and waiting for a chat. */
     internal val captured = MutableStateFlow<Shot?>(null)
+    /** Taken for My status and waiting for the Updates screen to open it. */
+    internal val statusShot = MutableStateFlow<Shot?>(null)
     internal fun requestCall(chat: Chat, video: Boolean? = null) {
         callTarget.value = CallRequest(chat, video)
     }
@@ -643,7 +645,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val deliveredSent = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) { if (captured.value == null) clearOldShots(app.cacheDir) }
+        viewModelScope.launch(Dispatchers.IO) { if (captured.value == null && statusShot.value == null) clearOldShots(app.cacheDir) }
         ChatText.load(app)
         val saved = prefs.getString("server", null)
         if (saved != null) {
@@ -798,14 +800,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal fun readablePreview(chat: Chat): String? = findPreview(chat)?.also { previews[chat.id] = chat.timestamp to it }
         ?: cachedPreview(chat)
 
+    /** Is this saved message the chat's latest? What you just sent carries this phone's clock, a little off the server's. */
+    private fun Chat.endsWith(row: Entry) = row.timestamp + (if (row.own && lastOwn != false) 30 else 0) >= timestamp
+
     private fun findPreview(chat: Chat): String? {
         val service = api ?: return null
         // The warm copy can predate messages saved in the background (a push): then read the store again.
-        val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() && it.last().timestamp >= chat.timestamp }
+        val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() && chat.endsWith(it.last()) }
             ?: runCatching { localRows(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
         val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
         if (!last.readable) return null
-        if (last.timestamp < chat.timestamp) return null
+        if (!chat.endsWith(last)) return null
         (last.card as? MessageCard.Rsvp)?.let { return rsvpPreview(if (last.own) "You" else last.author.ifBlank { chat.name }, it) }
         val text = last.text.takeIf { it.isNotBlank() && !it.startsWith("Encrypted message") }
             ?: (last.card as? MessageCard.Status)?.let { if (it.emoji.isNotEmpty()) "Reacted ${it.emoji} to status" else null }
@@ -1209,22 +1214,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 recentRows.remove(chat.id)
                 row.copy(text = text, edited = true)
             }
-            "pin" -> {
-                service.pin(chat, row.id, !row.pinned)
-                row.copy(pinned = !row.pinned)
-            }
             else -> error("Unknown action")
         }
         val rows = s.entries.map { if (it.id == updated.id) updated else it }
         rememberRows(service.sessionTag(), chat, rows, !s.older)
         s.copy(entries = rows)
-    }
-
-    private fun toggleStarOnline(chat: Chat, entry: Entry) = runRequest {
-        val s = state.value
-        checkNotNull(api).star(chat, entry.id, !entry.starred)
-        if (s.page == Page.Stars) s.copy(stars = s.stars.filterNot { it.entry.id == entry.id })
-        else s.copy(entries = s.entries.map { if (it.id == entry.id) it.copy(starred = !entry.starred) else it })
     }
 
     fun stars() = runRequest {
@@ -1638,7 +1632,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Puts a fresh photo or video into [chat]'s draft and opens the chat, where the preview adds a caption and sends. */
-    internal fun stageShot(chat: Chat, shot: Shot, failed: (String) -> Unit) {
+    internal fun stageShot(chat: Chat, shot: Shot, direct: Boolean = false, failed: (String) -> Unit) {
         viewModelScope.launch {
             try {
                 val file = withContext(Dispatchers.IO) {
@@ -1650,30 +1644,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 if (!file.visual) throw MessagingError("Bliss can't send this kind of photo or video here.")
                 // A refresh may be finishing: opening a chat waits its turn.
                 kotlinx.coroutines.withTimeoutOrNull(8_000) { state.first { !it.busy } } ?: throw MessagingError("Bliss is busy. Try again.")
-                if (captured.value !== shot) return@launch
+                if (!direct && captured.value !== shot) return@launch
                 if (drafts.value[chat.id]?.let { it.file != null || it.card != null } == true) throw MessagingError("Finish your existing attachment first.")
                 open(chat)
                 if (state.value.selected?.id != chat.id) throw MessagingError("Could not open this chat. Try again.")
                 drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(file = file)) }
-                captured.value = null
+                captured.compareAndSet(shot, null)
                 shot.discard()
             } catch (e: CancellationException) { throw e }
-            catch (e: MessagingError) { failed(e.detail) }
-            catch (_: Exception) { failed("Could not open this photo or video.") }
-        }
-    }
-
-    internal fun capture(chat: String, photo: java.io.File) = runRequest {
-        try {
-            val s = state.value
-            require(s.selected?.id == chat)
-            if (drafts.value[chat]?.file != null) throw MessagingError("Finish your existing attachment first.")
-            val data = photo.inputStream().use { readDocument(it, photo.length()) }
-            val doc = Document(null, "Camera-${System.currentTimeMillis()}.jpg", "image/jpeg", data.size.toLong(), data, photo = true)
-            drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = doc)) }
-            s
-        } finally {
-            photo.delete()
+            catch (e: MessagingError) { if (direct) shot.discard(); failed(e.detail) }
+            catch (_: Exception) { if (direct) shot.discard(); failed("Could not open this photo or video.") }
         }
     }
 
@@ -2177,8 +2157,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private fun nowSeconds() = System.currentTimeMillis() / 1000
     private fun String.serverId() = toLongOrNull()?.let { it > 0 } == true
 
+    // Stars, reactions and pins show at once and go to the server behind the scenes, online or not.
     fun toggleStar(chat: Chat, entry: Entry) {
-        if (!workingOffline()) return toggleStarOnline(chat, entry).let { }
         if (!entry.id.serverId()) return
         enqueue(OfflineOp(newOpId(), "star", chat.id, nowSeconds(), target = entry.id, flag = !entry.starred))
         if (state.value.page == Page.Stars) state.update { s -> s.copy(stars = s.stars.filterNot { it.entry.id == entry.id }) }
@@ -2186,7 +2166,6 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun react(id: String, emoji: String) {
-        if (!workingOffline()) return reactOnline(id, emoji).let { }
         val chat = state.value.selected ?: return
         if (!id.serverId()) return
         enqueue(OfflineOp(newOpId(), "react", chat.id, nowSeconds(), target = id, value = emoji))
@@ -2194,7 +2173,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun changeMessage(chat: Chat, original: Entry, operation: String, value: String) {
-        if (!workingOffline()) return changeMessageOnline(chat, original, operation, value).let { }
+        if (!workingOffline() && operation != "pin") return changeMessageOnline(chat, original, operation, value).let { }
         val row = state.value.entries.firstOrNull { it.id == original.id } ?: return
         if (!row.id.serverId() || row.deleted) return
         when (operation) {
@@ -2256,6 +2235,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty() || destinations.isEmpty()) return
         enqueue(OfflineOp(newOpId(), "forward", source.id, nowSeconds(), ids = ids, destinations = destinations.map { it.id }))
         state.update { it.copy(notice = "Forwarded. It goes out when you're back online.") }
+    }
+
+    private fun Entry.after(op: OfflineOp) = when (op.kind) {
+        "star" -> copy(starred = op.flag)
+        "pin" -> copy(pinned = op.flag)
+        "react" -> copy(reactions = reactions.withMine(op.value.orEmpty()))
+        else -> this
     }
 
     private fun List<Reaction>.withMine(emoji: String): List<Reaction> {
@@ -2410,7 +2396,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (failure == null || !op.message) {
                     finishOp(op)
-                    if (failure != null) state.update { it.copy(notice = failure) }
+                    val open = state.value.selected?.takeIf { it.id == op.chat }
+                    if (failure != null) {
+                        state.update { it.copy(notice = failure) }
+                        // The server said no: show what it really has.
+                        if (open != null) refreshOpen(service, open.id, 0L)
+                    } else if (open != null && op.kind in setOf("star", "react", "pin"))
+                        // A refresh that was already on its way may have brought the old state back.
+                        applyLocally(open) { rows -> rows.map { if (it.id == op.target) it.after(op) else it } }
                 } else {
                     offlineOps.update { list -> list.map { if (it.id == op.id) it.copy(failure = failure) else it } }
                     persistOps()
@@ -2791,12 +2784,6 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return null
-    }
-
-    private fun reactOnline(id: String, emoji: String) = runRequest {
-        val chat = checkNotNull(state.value.selected)
-        checkNotNull(api).react(chat, id, emoji)
-        load(chat)
     }
 
     private val syncRequests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)

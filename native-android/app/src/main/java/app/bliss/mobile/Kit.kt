@@ -112,7 +112,7 @@ internal fun switchColors() = if (night) SwitchDefaults.colors() else SwitchDefa
 internal fun PickMark(on: Boolean, size: Int = 22) {
     val fill by animateColorAsState(if (on) (if (night) emerald else Look.ink) else Color.Transparent, tween(140), label = "pick")
     Box(Modifier.size(size.dp).clip(CircleShape).background(fill).border(if (on) 0.dp else 1.5.dp, if (on) Color.Transparent else Look.faint, CircleShape),
-        contentAlignment = Alignment.Center) { if (on) Glyph(R.drawable.ic_check, size = size * 6 / 10, color = Look.lime1) }
+        contentAlignment = Alignment.Center) { if (on) Box(Modifier.popIn()) { Glyph(R.drawable.ic_check, size = size * 6 / 10, color = Look.lime1) } }
 }
 
 /** One of several choices: a label and the round mark. Used in cards and in dialogs ([side] is the inner padding). */
@@ -142,7 +142,7 @@ internal fun Pill(label: String, on: Boolean, enabled: Boolean = true, click: ()
 /** What a list shows when it has nothing: a soft disc, a short title and what to do next. */
 @Composable
 internal fun EmptyState(icon: Int, title: String, detail: String = "", modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.riseIn().fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(72.dp).clip(CircleShape).background(selectedBg), contentAlignment = Alignment.Center) {
             Glyph(icon, size = 28, color = selectedInk)
         }
