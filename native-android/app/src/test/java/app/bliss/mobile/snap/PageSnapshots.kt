@@ -149,6 +149,9 @@ open class PageSnapshots {
         }
     }
 
+    @Test fun chatTheme() = paparazzi.screen { inline { ChatThemePage("Ansiya", 0, 30, {}) { _, _ -> } } }
+    @Test fun chatThemePicked() = paparazzi.screen { inline { ChatThemePage("Ansiya", 17 * 6 + 1, 30, {}) { _, _ -> } } }
+
     @Test fun notice() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, notice = "Message forwarded to 2 chats.")
         val model = paparazzi.model(s)

@@ -187,9 +187,10 @@ internal fun PanelHeading(title: String, enabled: Boolean, close: () -> Unit, ce
 
 @Composable
 internal fun ActionMenu(close: () -> Unit, width: Int, radius: Int, above: Boolean = false,
+                        scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
                         content: @Composable ColumnScope.() -> Unit) {
     DropdownMenu(true, close, Modifier.width(width.dp),
-        offset = DpOffset(0.dp, if (above) 8.dp else 4.dp),
+        offset = DpOffset(0.dp, if (above) 8.dp else 4.dp), scrollState = scroll,
         shape = RoundedCornerShape(radius.dp), containerColor = webPopover,
         border = BorderStroke(1.dp, edge), content = content)
 }

@@ -1107,15 +1107,75 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         s.copy(profile = saved, originalProfile = null, account = s.account?.copy(name = saved.name), notice = "Profile saved.")
     }
 
-    /** Like WhatsApp: a released voice note goes straight out. It stays as a draft only if sending fails. */
-    fun sendVoice(chat: String, clip: VoiceClip) {
-        if (state.value.selected?.id != chat || state.value.busy) return
-        if (drafts.value[chat]?.file != null) return
+    /** Voice notes go one after another among themselves, but never wait for a photo or video that is uploading. */
+    private val voiceOrder = Mutex()
+    private val voiceTickets = java.util.concurrent.ConcurrentHashMap<String, TransferTicket>()
+
+    /** Like WhatsApp: a released voice note goes straight out, whatever else is being sent or typed. */
+    fun sendVoice(chatId: String, clip: VoiceClip) {
+        val screen = state.value
+        val chat = screen.selected?.takeIf { it.id == chatId } ?: return
+        if (chat.blocked) return
         val name = "voice-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".m4a"
         val voice = Document(null, name, "audio/mp4", clip.bytes.size.toLong(), clip.bytes, recording = true,
             duration = clip.duration, waveform = clip.waveform)
-        drafts.update { it + (chat to (it[chat] ?: Draft()).copy(file = voice)) }
-        send()
+        // It takes the reply it was recorded for; anything else in the composer stays there.
+        val written = drafts.value[chatId]
+        val draft = Draft(file = voice, reply = written?.reply, fx = written?.fx.takeIf { written?.text.isNullOrBlank() })
+        if (written != null) drafts.update { map ->
+            val left = written.copy(reply = null, fx = if (written.text.isBlank()) null else written.fx)
+            if (left == Draft()) map - chatId else map + (chatId to left)
+        }
+        // No connection, or earlier messages to this chat still waiting: it joins the outbox, in order.
+        if (workingOffline() || offlineOps.value.any { it.chat == chatId && it.message && it.failure == null }) {
+            queueDraft(chat, draft, composer = false)
+            return
+        }
+        val service = api ?: return
+        val account = screen.account ?: return
+        val item = LocalText(java.util.UUID.randomUUID().toString(), chatId, draft, nowSeconds())
+        val ticket = TransferTicket()
+        voiceTickets[item.id] = ticket
+        pendingTexts.update { it + item }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                voiceOrder.withLock {
+                    if (service !== api || account.id != state.value.account?.id || ticket.cancelled) return@withLock
+                    sendOne(chat, draft, bubbleKey = item.id, ticket = ticket)?.let { stop ->
+                        // The security code needs a review: it waits in the outbox and goes out after that.
+                        queueDraft(chat, draft, composer = false)
+                        state.update { if (it.selected?.id == chatId) it.copy(security = stop.security, notice = stop.notice) else it }
+                        return@withLock
+                    }
+                    state.update { current -> current.copy(chats = current.chats.map { row ->
+                        if (row.id == chatId) row.copy(timestamp = maxOf(row.timestamp, item.time), preview = "Encrypted message") else row
+                    }) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (ticket.cancelled || service !== api) return@launch
+                if (e is ApiFailure && e.status == 401) { state.update { expired(it) }; return@launch }
+                // Never lose a recording: a dropped connection sends it later, anything else hands it back.
+                val dropped = e is java.io.IOException && e !is SSLException && (e !is ApiFailure || e.status >= 500 || Reach.down)
+                if (dropped) queueDraft(chat, draft, composer = false)
+                else {
+                    val free = (drafts.value[chatId] ?: Draft()) == Draft()
+                    if (free) restoreUnsent(chatId, draft) else queueDraft(chat, draft, composer = false)
+                    state.update { sendFailure(it, e) }
+                }
+            } finally {
+                voiceTickets.remove(item.id)
+                pendingTexts.update { list -> list.filterNot { it.id == item.id } }
+            }
+        }
+    }
+
+    /** The X on a voice note that is on its way. Does nothing once the message itself has gone out. */
+    internal fun cancelVoice(id: String) {
+        val ticket = voiceTickets[id] ?: return
+        ticket.cancel()
+        if (ticket.cancelled) pendingTexts.update { list -> list.filterNot { it.id == id } }
     }
 
     private fun deleteOnline(ids: List<String>, scope: String) = runRequest {
@@ -2300,7 +2360,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private fun newOpId() = java.util.UUID.randomUUID().toString()
 
     /** Put a message from the composer in the outbox: text, card, or each attachment (photos, videos, files, voice). */
-    private fun queueDraft(chat: Chat, draft: Draft) {
+    private fun queueDraft(chat: Chat, draft: Draft, composer: Boolean = true) {
         val service = api ?: return
         if (chat.blocked || chat.official) return
         val now = System.currentTimeMillis() / 1000
@@ -2331,7 +2391,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                         hd = draft.hd, file = QueuedFile(doc.name, doc.mime, doc.size ?: 0L, doc.once, doc.kind, doc.recording,
                             doc.duration, doc.waveform, doc.photo, key))
                 }
-                drafts.update { it - chat.id }
+                if (composer) drafts.update { it - chat.id }
                 offlineOps.update { it + queued }
                 persistOps()
                 if (!deliveryOffline.value) replayOps()
@@ -2701,7 +2761,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         else -> start.copy(notice = "Could not complete the request. Check your connection and try again.")
     }
 
-    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null): Screen? {
+    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null, /** A send beside the main batch. */ ticket: TransferTicket? = null): Screen? {
+        fun stopped() = ticket?.cancelled ?: stopBatch
         val text = draft.text.trim()
         val file = draft.file
         if (file?.once == true && (chat.group || text.isNotEmpty() || chat.self || !file.visual))
@@ -2747,15 +2808,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             }.getOrNull()
             if (!it.once && it.kind == "gif") sentGif = plain.clone()
             val (info, bytes) = try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd) } finally { plain.fill(0) }
-            if (stopBatch) throw TransferStopped()
+            if (stopped()) throw TransferStopped()
             sealed = bytes
-            info to retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
+            info to if (ticket != null) service.upload(chat, bytes, ticket) else retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
         val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card, draft.fx)
-        if (stopBatch) throw TransferStopped()
-        val serverId = try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first).also { lastSentId = it } }
+        if (ticket?.finish() == false || ticket == null && stopBatch) throw TransferStopped()
+        val serverId = try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first).also { if (ticket == null) lastSentId = it } }
         catch (e: Exception) {
             if (e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
             if (file != null && file.visual && file.kind == null) {

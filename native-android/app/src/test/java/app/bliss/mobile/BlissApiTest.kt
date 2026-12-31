@@ -296,6 +296,35 @@ class BlissApiTest {
         assertNull(control.active.value)
     }
 
+    @Test fun voiceUploadRunsBesideTheMainTransfer() = withServer { server, api, _ ->
+        val chat = Chat("ab", "Bob", "", 0, 0, false, false, false)
+        val bytes = ByteArray(64)
+        val control = TransferControl()
+        api.control = control
+        val seen = mutableListOf<String>()
+        api.progress = { label, _ -> seen.add(label) }
+        val id = "b".repeat(32)
+        // A photo holds the only transfer slot: a voice note with its own ticket still goes out, and leaves it alone.
+        control.run { photo ->
+            server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"$id"}"""))
+            assertEquals(id, api.upload(chat, bytes, TransferTicket()))
+            assertThrows(MessagingError::class.java) { api.upload(chat, bytes) }
+            assertSame(photo, control.active.value)
+            assertFalse(photo.cancelled)
+        }
+        assertTrue(seen.isEmpty())
+        // Stopped before it starts: nothing is sent.
+        val stopped = TransferTicket().apply { cancel() }
+        val before = server.requestCount
+        assertThrows(TransferStopped::class.java) { api.upload(chat, bytes, stopped) }
+        assertEquals(before, server.requestCount)
+        // Once the upload is finished the message itself is going out: too late to cancel.
+        val done = TransferTicket()
+        assertTrue(done.finish())
+        done.cancel()
+        assertFalse(done.cancelled)
+    }
+
     @Test fun mediaRoutesCursorAndReceipt() = withServer { server, api, _ ->
         val chat = Chat("ab","Bob","",0,0,false,false,false)
         val plain = "secret bytes".toByteArray()
