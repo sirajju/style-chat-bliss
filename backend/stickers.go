@@ -315,3 +315,17 @@ func (s *server) saveSticker(w http.ResponseWriter, r *http.Request, u user) {
 		send(w, status, map[string]string{"id": id})
 	}
 }
+
+// stickerToTop puts one saved sticker first in its owner's library, which is listed newest first.
+func (s *server) stickerToTop(w http.ResponseWriter, r *http.Request, u user) {
+	res, err := s.db.ExecContext(r.Context(), "UPDATE user_stickers SET created=? WHERE id=? AND user_id=?", time.Now().UnixNano(), r.PathValue("id"), u.ID)
+	if err != nil {
+		fail(w, 500, "STICKER_FAILED")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		fail(w, 404, "NOT_FOUND")
+		return
+	}
+	w.WriteHeader(204)
+}

@@ -303,6 +303,8 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             model.alertFocused()
         }
     }
+    // A tapped sticker opens its own sheet: it is already on screen, there is nothing to load.
+    var sticker by remember(chat.id) { mutableStateOf<String?>(null) }
     fun beginReply(entry: Entry) {
         selected = emptySet()
         search = null
@@ -677,6 +679,20 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             dismissingMedia = false
         }
     }
+    byId[sticker]?.takeIf { !it.deleted && it.media != null }?.let { row ->
+        StickerSheet(model, "sticker:${row.id}", thumbnails.get(row.id) ?: model.sentThumbs[row.id], { model.mediaBytes(model.callApi(), chat, row) },
+            send = if (!ready || chat.blocked) null else { { id, plain -> model.attachLibrary(chat, "sticker", id.orEmpty(), preview = thumbnails.get(row.id), data = plain) } },
+            close = { sticker = null }) { done ->
+            fun act(command: String) { done(); chooseMessage(row, command) }
+            SettingsCard(inset = 0.dp) {
+                if (ready && row.readable && draft.file?.once != true) SettingLink(R.drawable.ic_reply, "Reply", "", !s.busy) { act("reply") }
+                if (sec?.linked == true && row.canForward) SettingLink(R.drawable.ic_forward, "Forward", "", !s.busy) { act("forward") }
+                SettingLink(if (row.starred) R.drawable.ic_staroff else R.drawable.ic_star, if (row.starred) "Unstar message" else "Star message", "", !s.busy) { act("star") }
+                SettingLink(R.drawable.ic_download, "Save as a picture", "", !s.busy) { act("save") }
+                SettingLink(R.drawable.ic_trash2, "Delete message", "", !s.busy, danger = true) { act("delete") }
+            }
+        }
+    }
     if (!dismissingMedia) s.preview?.let { shown ->
         val row = byId[shown.id]?.takeIf { !it.deleted && it.media != null }
         if (row == null) LaunchedEffect(shown.id) { model.closePreview() }
@@ -925,7 +941,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                 once = { model.closePreview(); viewing = entry },
                                 playback = s.preview?.takeIf { it.id == entry.id && entry.media?.video != true }?.playback,
                                 close = model::closePreview,
-                                preview = { model.openMedia(chat.id, entry.id) },
+                                preview = { if (entry.media?.kind == "sticker") sticker = entry.id else model.openMedia(chat.id, entry.id) },
                                 save = {
                                     saving = entry.id
                                     save.launch(checkNotNull(entry.media).name)

@@ -1,6 +1,15 @@
 package app.bliss.mobile.snap
 
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
@@ -195,6 +204,90 @@ open class PageSnapshots {
     @Test fun bubbleBigTextPictures() { bigText(); bubblePictures() }
     @Test fun bubbleGift() = cards(Entry("1", "Happy birthday!", false, now - 900, false, fx = MessageFx(gift = true)),
         Entry("2", "Happy birthday!", true, now - 800, false, status = "read", fx = MessageFx(gift = true)))
+
+    /** [still]: a made-up sticker. */
+    @Test fun stickerSheet() = paparazzi.screen {
+        val still = remember { android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888).also { map ->
+            val canvas = android.graphics.Canvas(map)
+            canvas.drawCircle(150f, 150f, 130f, android.graphics.Paint(1).apply { color = 0xFFF7C76E.toInt() })
+            canvas.drawCircle(105f, 125f, 14f, android.graphics.Paint(1).apply { color = 0xFF3D2803.toInt() })
+            canvas.drawCircle(195f, 125f, 14f, android.graphics.Paint(1).apply { color = 0xFF3D2803.toInt() })
+        } }
+        androidx.compose.foundation.layout.Column(Modifier.background(androidx.compose.material3.MaterialTheme.colorScheme.background).padding(top = 40.dp)) {
+            StickerChoices(still, null, true, false, true, false, "", {}, {}, {}) {
+                SettingsCard(inset = 0.dp) {
+                    SettingLink(R.drawable.ic_reply, "Reply", "", true) {}
+                    SettingLink(R.drawable.ic_forward, "Forward", "", true) {}
+                    SettingLink(R.drawable.ic_star, "Star message", "", true) {}
+                    SettingLink(R.drawable.ic_download, "Save as a picture", "", true) {}
+                    SettingLink(R.drawable.ic_trash2, "Delete message", "", true, danger = true) {}
+                }
+            }
+        }
+    }
+    private fun appearance(name: String, black: Boolean = false) {
+        try {
+            val model = paparazzi.model(Screen(page = Page.Chats, account = me))
+            Look.paint = paints.first { it.name == name } // a new model starts with the stored theme
+            Look.pureBlack = black
+            paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).verticalScroll(rememberScrollState())) { PanelTitle("Appearance", {}); AppearancePage(model) {} } }
+        } finally { Look.paint = paints.first(); Look.pureBlack = false }
+    }
+    @Test fun appearanceLime() = appearance("Lime")
+    @Test fun appearanceMint() = appearance("Mint")
+    @Test fun appearanceOcean() = appearance("Ocean")
+    @Test fun appearanceLilac() = appearance("Lilac")
+    @Test fun appearanceRose() = appearance("Rose")
+    @Test fun appearanceCoral() = appearance("Coral")
+    @Test fun appearanceHoney() = appearance("Honey")
+    @Test fun appearanceGraphite() = appearance("Graphite", black = true)
+    private fun themed(name: String, test: () -> Unit) { snapPaint = name; try { test() } finally { snapPaint = null; Look.paint = paints.first() } }
+    @Test fun themedChat() = themed("Ocean") { bubbleFiles() }
+    @Test fun themedHome() = themed("Coral") { chatList() }
+    @Test fun themedEvent() = themed("Lilac") { bubbleEvent() }
+
+    @Test fun handEffects() {
+        val model = paparazzi.model(Screen(page = Page.Chats, account = me))
+        model.handEffects.value = true
+        model.handModel.state.value = HandModel.Ready
+        paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).verticalScroll(rememberScrollState())) { HandEffectsChoice(model) } }
+    }
+
+    /** Every effect early, in full and on its way out, over a tall picture like the camera's. */
+    @Test fun handEffectMoments() = paparazzi.screen {
+        androidx.compose.foundation.layout.Column {
+            HandEffect.entries.chunked(2).forEach { pair ->
+                androidx.compose.foundation.layout.Row(Modifier.weight(1f)) {
+                    pair.forEach { effect -> listOf(.25f, 1f, 2.1f).forEach { at ->
+                        androidx.compose.foundation.Canvas(Modifier.weight(1f).fillMaxHeight().padding(1.dp).background(Color(0xFF59666B)).clipToBounds()) {
+                            drawContext.canvas.nativeCanvas.drawHandEffect(effect, at, size.width, size.height, .6f, .7f)
+                        }
+                    } }
+                }
+            }
+        }
+    }
+
+    /** The launcher icon in the shapes launchers cut, its one-colour version and the notification symbol. */
+    @Test fun logo() = paparazzi.screen {
+        @androidx.compose.runtime.Composable fun icon(shape: androidx.compose.ui.graphics.Shape, mono: Boolean) =
+            androidx.compose.foundation.layout.Box(Modifier.size(96.dp).clip(shape).background(Color(0xFF3B4420))) {
+                // A launcher shows the middle 72 of 108.
+                listOf(R.drawable.logo_back, if (mono) R.drawable.logo_mono else R.drawable.logo_front).drop(if (mono) 1 else 0).forEach {
+                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(it), null, Modifier.requiredSize(144.dp))
+                }
+            }
+        androidx.compose.foundation.layout.Column(Modifier.padding(24.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                icon(androidx.compose.foundation.shape.CircleShape, false); icon(androidx.compose.foundation.shape.RoundedCornerShape(26.dp), false)
+                icon(androidx.compose.foundation.shape.CircleShape, true)
+            }
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) { BlissMark(72); BlissMark(44); BlissMark(24) }
+            androidx.compose.foundation.layout.Row(Modifier.background(Color(0xFF202427)).padding(12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                listOf(20, 24, 72).forEach { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.alert), null, Modifier.size(it.dp)) }
+            }
+        }
+    }
 
     @Test fun callLog() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, calls = listOf(

@@ -447,7 +447,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** Stickers and GIFs being sent: each shows in the chat at once, like a message, with its own X. Sent in order. */
     internal data class PendingSticker(val key: Long, val chat: String, val kind: String, val id: String, val emoji: Boolean,
-                                       val preview: Bitmap? = null) { val gif get() = kind == "gif" }
+                                       val preview: Bitmap? = null,
+                                       /** The sticker itself when it is sent on from a chat; [id] is then empty unless it is a saved one. */
+                                       val data: ByteArray? = null) { val gif get() = kind == "gif" }
     internal val pendingStickers = MutableStateFlow<List<PendingSticker>>(emptyList())
     private val stickerKeys = java.util.concurrent.atomic.AtomicLong()
     private val stickerWorker = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -497,6 +499,39 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         savedStickers.value?.let { ids -> savedStickers.value = ids - id }
     }
 
+    /** Which saved sticker this picture is, as far as this phone knows; null when it isn't one. */
+    internal fun savedSticker(plain: ByteArray): String? = savedStickers.value.orEmpty().firstOrNull { id ->
+        stickerMemory.get(id)?.contentEquals(plain) ?: java.io.File(stickerDir, id).let { it.length() == plain.size.toLong() && runCatching { it.readBytes().contentEquals(plain) }.getOrDefault(false) }
+    }
+
+    /** Keeps a sticker from a chat. New ones go first; one you already have keeps its place. */
+    internal fun saveSticker(plain: ByteArray): String {
+        val service = checkNotNull(api)
+        val id = try { service.addSticker(plain) }
+        catch (e: ApiFailure) { service.addSticker(if (e.status == 400) stickerPng(plain) ?: throw e else throw e) }
+        stickerMemory.put(id, plain.copyOf())
+        runCatching { stickerDir.mkdirs(); java.io.File(stickerDir, "$id.part").apply { writeBytes(plain); renameTo(java.io.File(stickerDir, id)) } }
+        orderStickers { ids -> if (id in ids) ids else listOf(id) + ids }
+        return id
+    }
+
+    internal fun stickerToTop(id: String) {
+        checkNotNull(api).stickerToTop(id)
+        orderStickers { ids -> listOf(id) + (ids - id) }
+    }
+
+    internal fun dropSticker(id: String) {
+        checkNotNull(api).removeSticker(id)
+        stickerUsage.forget(id)
+        forgetSticker(id)
+        orderStickers { it - id }
+    }
+
+    private fun orderStickers(change: (List<String>) -> List<String>) {
+        val account = state.value.account?.id ?: return
+        rememberStickerIds(account, change(cachedStickerIds(account).orEmpty()))
+    }
+
     /** This account's sticker cache only; other signed-in accounts keep theirs. */
     private fun clearStickerCache() {
         stickerMemory.evictAll()
@@ -505,10 +540,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         runCatching { stickerDir.deleteRecursively() }
     }
 
-    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null) {
+    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null, data: ByteArray? = null) {
         if (kind !in setOf("sticker", "gif")) return
         // The bubble appears before anything is downloaded; tapping again queues another, like sending messages quickly.
-        pendingStickers.update { it + PendingSticker(stickerKeys.incrementAndGet(), chat.id, kind, id, emoji, preview) }
+        pendingStickers.update { it + PendingSticker(stickerKeys.incrementAndGet(), chat.id, kind, id, emoji, preview, data) }
         drainStickers()
     }
 
@@ -560,7 +595,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val gif = item.gif
         if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
         if (chat.blocked) throw MessagingError("Unblock this contact first.")
-        val data = if (item.emoji) emojiSticker(item.id) else if (gif) checkNotNull(api).libraryFile(item.id, true) else stickerBytes(item.id)
+        val data = item.data?.copyOf() ?: if (item.emoji) emojiSticker(item.id) else if (gif) checkNotNull(api).libraryFile(item.id, true) else stickerBytes(item.id)
         if (stopBatch) throw TransferStopped()
         if (!gif && item.preview == null) {
             val still = runCatching { scaledPhoto(data, 240) }.getOrNull()
@@ -572,7 +607,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         // Typed text stays in the box.
         val typed = drafts.value[chat.id]
         sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return it }
-        if (!gif) state.value.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (item.emoji) "e:${item.id}" else item.id) }
+        if (!gif && item.id.isNotEmpty()) state.value.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (item.emoji) "e:${item.id}" else item.id) }
         drafts.update { if (typed == null || typed.text.isBlank()) it - chat.id else it + (chat.id to typed.copy(reply = null)) }
         val service = checkNotNull(api)
         return try {
@@ -1010,6 +1045,35 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         mainButton.value = choice
         buttonNow.value = choice
         prefs.edit().putString("main-button", choice.name).apply()
+    }
+
+    /** The app's colour theme; [Look] hands it to every screen. */
+    internal fun setPaint(choice: AppPaint) {
+        Look.paint = choice
+        prefs.edit().putString("paint", choice.name).apply()
+    }
+
+    internal fun setPureBlack(on: Boolean) {
+        Look.pureBlack = on
+        prefs.edit().putBoolean("pure-black", on).apply()
+    }
+
+    /** Hand effects in the main button's camera: off until switched on, here or in the camera itself. */
+    internal val handModel = HandModelStore(app.noBackupFilesDir)
+    internal val handEffects = MutableStateFlow(prefs.getBoolean("hand-effects", false))
+    /** The recogniser's file when the effects are on and it is here; null means a plain camera. */
+    internal fun handModelNow() = handModel.file.takeIf { handsAble && handEffects.value && handModel.state.value == HandModel.Ready }
+    internal fun setHandEffects(on: Boolean) {
+        handEffects.value = on
+        prefs.edit().putBoolean("hand-effects", on).apply()
+        if (on) viewModelScope.launch(Dispatchers.IO) { handModel.fetch() }
+    }
+
+    init {
+        // Closed while the recogniser was still coming: carry on.
+        if (handEffects.value && handModel.state.value != HandModel.Ready) setHandEffects(true)
+        Look.paint = paints.find { it.name == prefs.getString("paint", null) } ?: paints.first()
+        Look.pureBlack = prefs.getBoolean("pure-black", false)
     }
 
     private val themeChoice = MutableStateFlow(ThemeMode.entries.find {

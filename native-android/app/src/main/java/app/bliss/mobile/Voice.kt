@@ -56,7 +56,7 @@ class VoiceClip(val bytes: ByteArray, val duration: Int, val waveform: String?)
 
 internal const val VOICE_LIMIT_MS = 15 * 60 * 1000
 internal const val VOICE_MIN_MS = 700
-private val recordGreen = Look.lime2
+private val recordGreen get() = Look.lime2
 private val recordRed = Color(0xffef4444)
 
 internal fun voiceClock(ms: Long): String {

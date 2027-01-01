@@ -3,6 +3,7 @@ package app.bliss.mobile
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import android.os.Bundle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
@@ -159,7 +160,7 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
                 // Behind the page, for the moments it isn't drawn: the theme picked in Bliss, not the phone's.
-                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (dark) 0xFF0F1211.toInt() else android.graphics.Color.WHITE))
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (dark) Night.canvas.toArgb() else android.graphics.Color.WHITE))
             }
             // Android draws the launch window itself. From Android 12 it can be told which theme Bliss uses (Auto follows the phone).
             LaunchedEffect(theme) {
