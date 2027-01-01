@@ -57,6 +57,10 @@ class MainActivity : ComponentActivity() {
 
     private val lock by lazy { AppLock(this) }
 
+    override fun onPause() {
+        super.onPause()
+        AppUpdater.paused(applicationContext)
+    }
     override fun onStop() {
         lock.background()
         if (!isChangingConfigurations) NotifyAsk.stoppedAt = System.currentTimeMillis()
