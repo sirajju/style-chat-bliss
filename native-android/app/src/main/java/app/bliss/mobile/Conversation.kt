@@ -912,7 +912,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                         chooseMessage(entry, command)
                                     }
                                 },
-                                react = if (!ready || !entry.readable) null else { emoji ->
+                                react = if (!ready || !entry.canReact) null else { emoji ->
                                     exposed = null
                                     selected = emptySet()
                                     model.react(entry.id, reactionValue(entry.reactions, emoji))

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -81,6 +82,16 @@ func TestE2EEMedia(t *testing.T) {
 		t.Fatal("view once body")
 	}
 	request(t, s, "POST", "/chats/ab/messages/"+oid+"/view", "b", "", 410)
+	// Once its file is erased it is still an encrypted, opened message: the apps refuse one that stops saying so.
+	if err := s.purgeViewOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"a", "b"} {
+		att, _ = listFor(t, s, who)[oid]["attachment"].(map[string]any)
+		if att["viewOnce"] != true || att["encrypted"] != true || who == "b" && att["opened"] != true || who == "a" && att["openedCount"] != float64(1) {
+			t.Fatalf("erased view once as %s sees it: %v", who, att)
+		}
+	}
 
 	// Stickers and GIFs keep their kind.
 	st := uploadBlobAs(t, s, "a", "ab", "sticker-ciphertext", 201)

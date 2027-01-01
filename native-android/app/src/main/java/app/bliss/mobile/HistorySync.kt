@@ -88,6 +88,7 @@ internal fun fetchForAlert(context: Context, client: BlissApi, server: String, c
 
 /** One line for a message in a notification: its text, or what kind of file it is. */
 internal fun alertText(row: Entry): String {
+    oncePreview(row)?.let { return it }
     val text = row.text.takeIf { row.readable && it.isNotBlank() && !it.startsWith("Encrypted message") }
     val media = row.media
     return text ?: when {
