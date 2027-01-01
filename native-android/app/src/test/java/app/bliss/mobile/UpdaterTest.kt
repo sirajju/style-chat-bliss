@@ -47,6 +47,24 @@ class UpdaterTest {
             assertNull(noticeFor(other, inFront = true))
     }
 
+    @Test fun aSilentInstallOnlyWaitsWhatIsLeftOfTheTenMinutes() {
+        assertEquals(600, quietWait(now = 5_000, left = 5_000, wait = 600))
+        assertEquals(200, quietWait(now = 5_000, left = 4_600, wait = 600))
+        assertEquals(0, quietWait(now = 5_000, left = 1_000, wait = 600))
+        assertEquals(600, quietWait(now = 5_000, left = 0, wait = 600))      // never recorded
+        assertEquals(600, quietWait(now = 5_000, left = 9_000, wait = 600))  // the clock was set back
+    }
+
+    @Test fun anUpdatePushIsForThisPhonesAccountAndNotAMessage() {
+        val push = mapOf("kind" to "update", "binding" to "b1", "expires" to "200")
+        assertTrue(updatePush(push, "b1", 100))
+        assertFalse(updatePush(push, "other", 100))
+        assertFalse(updatePush(push, null, 100))
+        assertFalse(updatePush(push, "b1", 200))
+        assertFalse(updatePush(push + ("kind" to "message"), "b1", 100))
+        assertFalse(validAlert(push, "b1", 100)) // never shown as a notification
+    }
+
     @Test fun declaresTheBackgroundCheck() =
         assertTrue(java.io.File("src/main/AndroidManifest.xml").readText().contains(".UpdateCheckJob"))
 }

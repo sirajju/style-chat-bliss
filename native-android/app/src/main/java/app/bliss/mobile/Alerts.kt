@@ -18,6 +18,10 @@ internal fun validAlert(data: Map<String, String>, expected: String?, now: Long)
     !expected.isNullOrBlank() && data["binding"] == expected && data["kind"] in setOf("message", "call") &&
         (data["expires"]?.toLongOrNull() ?: 0L) > now
 
+/** The server has a newer Bliss ([AppUpdater.told]). Like any push it only counts for the account this phone registered. */
+internal fun updatePush(data: Map<String, String>, expected: String?, now: Long): Boolean =
+    data["kind"] == "update" && validAlert(data + ("kind" to "message"), expected, now)
+
 internal class Alerts(private val context: Context) {
     private val prefs = context.getSharedPreferences("alerts", 0)
     private val choice = context.getSharedPreferences("alerts-choice", 0)
@@ -191,6 +195,11 @@ class BlissMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) { AlertRefreshJob.enqueue(this) }
     override fun onMessageReceived(message: RemoteMessage) {
         android.util.Log.i("BlissPush", "push received: kind=${message.data["kind"]}, priority=${message.priority}/${message.originalPriority}")
+        if (message.data["kind"] == "update") {
+            if (updatePush(message.data, getSharedPreferences("alerts", 0).getString("binding", null), System.currentTimeMillis() / 1000))
+                AppUpdater.told(this)
+            return
+        }
         runCatching { Alerts(this).show(message.data) }.onFailure { android.util.Log.w("BlissPush", "push not shown: $it") }
     }
 }

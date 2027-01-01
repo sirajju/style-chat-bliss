@@ -59,6 +59,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
     val sample = LocalSample.current as? StatusClient
     val client = remember { sample ?: runCatching { model.statusClient() }.getOrNull() }
     val scope = rememberCoroutineScope()
+    val app = LocalContext.current.applicationContext
     val resolver = LocalContext.current.contentResolver
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Starts from the list read earlier this session, so the page opens without a loader.
@@ -71,6 +72,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
     var paper by remember { mutableIntStateOf(6) }
     var font by remember { mutableIntStateOf(0) }
     var draft by remember { mutableStateOf<StatusDraft?>(null) }
+    var cut by remember(draft) { mutableStateOf(Cut()) }
     var chosen by remember { mutableStateOf(setOf<String>()) }
     var confirming by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
@@ -170,6 +172,7 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
         committing = delete
         stage = if (delete) "Deleting…" else "Preparing…"
         val file = draft
+        val piece = cut
         val caption = text
         val look = paper to font
         operation = scope.launch {
@@ -177,7 +180,10 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
                 withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext().job
                     if (delete) commitStatus { client.api.deleteStatus() }
-                    else client.publish(caption, file, audience, look.first, look.second, beforeCommit = {
+                    else client.publish(caption, if (file != null && piece.changes && file.mime.startsWith("video/")) {
+                        stage = "Preparing video…"
+                        StatusDraft("video/mp4", editClip(app, file.bytes, piece) { !job.isActive })
+                    } else file, audience, look.first, look.second, beforeCommit = {
                         committing = true
                         job.ensureActive()
                         stage = "Saving status…"
@@ -197,7 +203,8 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
             } catch (e: CancellationException) {
                 notice = if (committing) "Check your status before trying again." else "Cancelled before sharing."
                 throw e
-            } catch (e: MessagingError) { notice = e.detail }
+            } catch (_: TransferStopped) { notice = "Cancelled before sharing." }
+            catch (e: MessagingError) { notice = e.detail }
             catch (e: ApiFailure) {
                 notice = when (e.status) {
                     401 -> "Session expired. Refresh your chats."
@@ -280,10 +287,11 @@ private fun UpdatesContent(s: Screen, model: BlissModel, inline: Boolean, me: Pr
     }
 
     if (composing) StatusComposer(draft, text, { if (validStatusText(it)) text = it }, contacts, chosen, { chosen = it },
-        busy, stage, committing, notice, removeMedia = { if (!busy) draft = null }, cancel = { if (!committing) operation?.cancel() },
+        busy, stage, committing, notice, cancel = { if (!committing) operation?.cancel() },
         canSend = validAudience(audience) && chosen.size == audience.size && (draft != null || text.isNotBlank()),
         send = { submit(false) }, close = { if (!busy) { composing = false; draft = null; notice = "" } },
-        paper = paper, font = font, restyle = { p, f -> paper = p; font = f })
+        paper = paper, font = font, restyle = { p, f -> paper = p; font = f }, cut = cut, recut = { cut = it },
+        avatar = { Avatar(model, me?.name ?: s.account?.name.orEmpty(), me?.avatar.orEmpty(), 38, own = true) })
     active.firstOrNull { it.key == opened }?.let { row ->
         val chat = contacts.find { it.id == row.chat }
         key(row.key) {
@@ -328,13 +336,16 @@ private fun pageInsets(): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.
 @Composable
 internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> Unit, contacts: List<Chat>, chosen: Set<String>,
                            choose: (Set<String>) -> Unit, busy: Boolean, stage: String, committing: Boolean, notice: String,
-                           removeMedia: () -> Unit, cancel: () -> Unit, canSend: Boolean, send: () -> Unit, close: () -> Unit,
-                           paper: Int = 0, font: Int = 0, restyle: (Int, Int) -> Unit = { _, _ -> }) {
+                           cancel: () -> Unit, canSend: Boolean, send: () -> Unit, close: () -> Unit,
+                           paper: Int = 0, font: Int = 0, restyle: (Int, Int) -> Unit = { _, _ -> }, cut: Cut = Cut(), recut: (Cut) -> Unit = {},
+                           avatar: @Composable () -> Unit = {}) {
     // Keyboard and navigation bar heights, read in the activity's window: the dialog window doesn't receive them.
     val density = androidx.compose.ui.platform.LocalDensity.current
     val bottom = with(density) { maxOf(WindowInsets.ime.getBottom(this), WindowInsets.navigationBars.getBottom(this)).toDp() }
     val statusBar = systemBarSpace().first
     val host = androidx.compose.ui.platform.LocalView.current
+    val light = !night
+    val typing = WindowInsets.ime.getBottom(density) > 0
     var picking by remember { mutableStateOf(false) }
     // The keyboard opens with a text status, as in WhatsApp.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -355,7 +366,10 @@ internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> 
             }
             @Suppress("DEPRECATION")
             window?.apply { statusBarColor = android.graphics.Color.TRANSPARENT; navigationBarColor = android.graphics.Color.TRANSPARENT }
-            window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightStatusBars = false }
+            window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView).apply {
+                isAppearanceLightStatusBars = file != null && light
+                isAppearanceLightNavigationBars = file != null && light
+            } }
             window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
         // Where Android still starts the window below the status bar, part of it hangs below the screen.
@@ -372,16 +386,19 @@ internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> 
             page.viewTreeObserver.addOnGlobalLayoutListener(measure)
             onDispose { page.viewTreeObserver.removeOnGlobalLayoutListener(measure) }
         }
-        val backdrop by androidx.compose.animation.animateColorAsState(if (file == null) statusPaper(paper) else viewerInk, label = "paper")
-        Column(Modifier.fillMaxSize().background(backdrop)
-            .padding(top = (statusBar - with(density) { above.toDp() }).coerceAtLeast(0.dp), bottom = bottom + with(density) { overhang.toDp() })) {
+        val top = (statusBar - with(density) { above.toDp() }).coerceAtLeast(0.dp)
+        val low = bottom + with(density) { overhang.toDp() }
+        val backdrop by androidx.compose.animation.animateColorAsState(statusPaper(paper), label = "paper")
+        if (file != null) StatusMediaSend(file, cut, recut, text, edit, chosen.size, { picking = true }, busy, stage, notice, if (committing) null else cancel,
+            typing, top, low, avatar, canSend, send, close)
+        else Column(Modifier.fillMaxSize().background(backdrop)
+            .padding(top = top, bottom = low)) {
             Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoundTool(R.drawable.ic_x, "Close", !busy, close)
                 Spacer(Modifier.weight(1f))
-                if (file != null) RoundTool(R.drawable.ic_trash2, "Remove photo or video", !busy, removeMedia)
                 // Like WhatsApp: "T" changes the font, the palette changes the colour.
-                if (file == null) {
+                run {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = .1f)).clickable(enabled = !busy, onClickLabel = "Change font") {
                         restyle(paper, (font + 1) % STATUS_FONTS)
                     }, contentAlignment = Alignment.Center) { Text("T", style = statusStyle(font, 20)) }
@@ -391,8 +408,7 @@ internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> 
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (file != null) StatusPreview(file) {}
-                else BasicTextField(text, edit, Modifier.fillMaxWidth().padding(28.dp)
+                BasicTextField(text, edit, Modifier.fillMaxWidth().padding(28.dp)
                     .then(Modifier.focusRequester(focus)), enabled = !busy,
                     textStyle = statusStyle(font), keyboardOptions = sentenceKeys,
                     cursorBrush = SolidColor(Color.White), decorationBox = { inner ->
@@ -403,10 +419,6 @@ internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> 
                         }
                     })
             }
-            if (file != null) BasicTextField(text, edit, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(26.dp)).background(viewerField).padding(horizontal = 18.dp, vertical = 14.dp),
-                enabled = !busy, maxLines = 4, keyboardOptions = sentenceKeys, textStyle = webType.bodyLarge.copy(color = Color.White), cursorBrush = SolidColor(Color.White),
-                decorationBox = { inner -> Box { if (text.isEmpty()) Text("Add a caption…", style = webType.bodyLarge, color = Color.White.copy(alpha = .6f)); inner() } })
             if (notice.isNotEmpty()) Text(notice, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.White, style = webType.bodyMedium)
             if (busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color.White, trackColor = Color.White.copy(alpha = .25f))

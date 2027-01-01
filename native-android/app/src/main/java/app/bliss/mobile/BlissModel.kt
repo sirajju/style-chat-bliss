@@ -30,9 +30,14 @@ class Document(val uri: Uri?, val name: String, val mime: String, val size: Long
                     val once: Boolean = false, val kind: String? = null, val recording: Boolean = false,
                     val duration: Int? = null, val waveform: String? = null,
                     /** Picked from the gallery or the camera: re-encoded at the photo quality before sending (N58). */
-                    val photo: Boolean = false) {
+                    val photo: Boolean = false,
+                    /** Trimmed or silenced in the send page; done to the video when it is sent. */
+                    val cut: Cut? = null) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
+/** The same file with other choices from the send page. */
+internal fun Document.edited(cut: Cut?, once: Boolean) = Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo,
+    cut?.takeIf { it.changes && mime.startsWith("video/") })
 internal fun Document.forViewOnce(chat: Chat, text: String): Document {
     if (chat.group || chat.self || !visual || kind != null || text.isNotBlank())
         throw MessagingError("Choose a supported photo or video without a caption in a direct chat.")
@@ -1724,6 +1729,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Trim, sound or view once changed for one staged file. View once goes without a caption, so [caption] can be given with it. */
+    internal fun changeFile(chat: String, file: Document, next: Document, caption: String? = null) {
+        if (state.value.busy || state.value.selected?.id != chat) return
+        retry.value = null
+        drafts.update { map ->
+            val draft = map[chat] ?: return@update map
+            if (draft.unconfirmed === file || draft.attachments.none { it.file === file } || next.once && draft.attachments.size > 1) return@update map
+            map + (chat to draft.withAttachments(draft.attachments.map {
+                if (it.file === file) PendingAttachment(next, if (next.once) "" else caption ?: it.caption) else it
+            }))
+        }
+    }
+
     internal fun reviewAttachments(chat: String, draft: Draft, items: List<PendingAttachment>) {
         if (state.value.busy || state.value.selected?.id != chat || drafts.value[chat] !== draft) return
         retry.value = null
@@ -2486,6 +2504,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             enqueue(OfflineOp(newOpId(), "text", chat.id, now, text = text, reply = draft.reply, fx = draft.fx))
             return
         }
+        // Out of the box at once: trimming takes a moment, and a second tap would queue it twice.
+        if (composer) drafts.update { it - chat.id }
+        fun back() { if (composer) restoreUnsent(chat.id, draft) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val tag = service.sessionTag()
@@ -2496,23 +2517,31 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 }
                 draft.attachments.forEachIndexed { index, item ->
                     val doc = item.file
-                    val bytes = doc.bytes?.clone() ?: doc.uri?.let { uri -> resolver.openInputStream(uri)?.use { readDocument(it, doc.size) } }
+                    var bytes = doc.bytes?.clone() ?: doc.uri?.let { uri -> resolver.openInputStream(uri)?.use { readDocument(it, doc.size) } }
                         ?: throw MessagingError("Choose the attachment again.")
+                    val cut = doc.cut?.takeIf { it.changes }
+                    if (cut != null) {
+                        val whole = bytes
+                        bytes = try { synchronized(editing) { editClip(getApplication(), whole, cut) } } finally { whole.fill(0) }
+                    }
                     val id = newOpId()
                     if (!doc.once && doc.mime.startsWith("image/")) runCatching { if (doc.kind == null) bubblePhoto(bytes) else scaledPhoto(bytes, 480) }.getOrNull()?.let { queuedPreviews.put(id, it) }
+                    val length = bytes.size.toLong()
                     val key = try { offline.putBlob(tag, id, bytes) } finally { bytes.fill(0) }
                         ?: throw MessagingError("Couldn't keep this file on the phone. Check storage.")
                     queued += OfflineOp(id, "file", chat.id, now, text = item.caption.trim(), reply = if (index == 0) draft.reply else null,
-                        hd = draft.hd, file = QueuedFile(doc.name, doc.mime, doc.size ?: 0L, doc.once, doc.kind, doc.recording,
+                        hd = draft.hd, file = QueuedFile(if (cut != null) editedName(doc.name) else doc.name, if (cut != null) "video/mp4" else doc.mime,
+                            if (cut != null) length else doc.size ?: 0L, doc.once, doc.kind, doc.recording,
                             doc.duration, doc.waveform, doc.photo, key))
                 }
-                if (composer) drafts.update { it - chat.id }
                 offlineOps.update { it + queued }
                 persistOps()
                 if (!deliveryOffline.value) replayOps()
             } catch (e: MessagingError) {
+                back()
                 state.update { it.copy(notice = e.detail) }
             } catch (e: Exception) {
+                back()
                 state.update { it.copy(notice = "Couldn't keep this on the phone. Check storage.") }
             }
         }
@@ -2788,6 +2817,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val uploadSlots = kotlinx.coroutines.sync.Semaphore(UPLOADS_AT_ONCE)
     /** Shrinking and encrypting a file needs several times its size in memory, so that part is done one file at a time. */
     private val sealing = Any()
+    /** One video is trimmed at a time. Not under [sealing]: other files go out meanwhile. */
+    private val editing = Any()
 
     /**
      * Upload and send the chat's attachment draft in the background.
@@ -2927,14 +2958,24 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         var sentGif: ByteArray? = null
         var sealed: ByteArray? = null
         val upload = file?.let {
+          fun read() = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
+              ?: throw MessagingError("Choose the attachment again.")
+          val piece = it.cut?.takeIf { cut -> cut.changes }?.let { cut -> synchronized(editing) {
+              if (stopped()) throw TransferStopped()
+              val whole = read()
+              try { editClip(getApplication(), whole, cut, ::stopped) } finally { whole.fill(0) }
+          } }
           val (info, bytes) = synchronized(sealing) {
             if (stopped()) throw TransferStopped()
-            var plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
-                ?: throw MessagingError("Choose the attachment again.")
+            var plain = piece ?: read()
             // N58: photos go at Standard or HD quality, EXIF stripped. GIFs, stickers and documents are never touched.
             val quality = if (draft.hd ?: photoHd.value) PhotoQuality.HD else PhotoQuality.Standard
             var name = it.name
             var mime = it.mime
+            if (piece != null) {
+                mime = "video/mp4"
+                name = editedName(it.name)
+            }
             if (recompressible(it.mime, it.kind, it.photo)) recompressPhoto(plain, it.mime, quality)?.let { jpeg ->
                 plain.fill(0)
                 plain = jpeg

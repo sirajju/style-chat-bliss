@@ -229,9 +229,13 @@ internal fun VoiceScene(levels: SnapshotStateList<Float>, millis: Long, recordin
     var origin by remember { mutableStateOf(Offset.Zero) }
     val spot = button - origin
     val open by remember(grow) { derivedStateOf { grow() > .6f } }
+    // Unlike the camera there is no picture to set off, so this follows the theme.
+    val dark = night
+    val ink = if (dark) Color.White else Look.ink
+    val veil = if (dark) Color(0xFF0F1112).copy(alpha = .8f) else Look.canvas.copy(alpha = .92f)
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
         // Past this box's edges too, so the strips behind the system bars dim with the rest.
-        .drawBehind { drawRect(Color(0xFF0F1112).copy(alpha = .8f * grow().coerceIn(0f, 1f)), Offset(-4000f, -4000f), Size(size.width + 8000f, size.height + 8000f)) }
+        .drawBehind { drawRect(veil.copy(alpha = veil.alpha * grow().coerceIn(0f, 1f)), Offset(-4000f, -4000f), Size(size.width + 8000f, size.height + 8000f)) }
         // Hands-free, nothing underneath reacts. Held, the finger still belongs to the button below.
         .then(if (free) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } } else Modifier)) {
         if (free && open) Row(Modifier.fillMaxWidth().offset { IntOffset(0, (spot.y - 26.dp.toPx()).roundToInt()) }.padding(horizontal = 20.dp),
@@ -247,16 +251,16 @@ internal fun VoiceScene(levels: SnapshotStateList<Float>, millis: Long, recordin
                 scaleX = grow(); scaleY = grow(); alpha = grow().coerceIn(0f, 1f); transformOrigin = TransformOrigin(.5f, .98f)
             }, contentAlignment = Alignment.Center) {
                 SoundWave(levels, recording, Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().padding(WAVE_ROOM).clip(CircleShape).background(viewerField), contentAlignment = Alignment.Center) {
-                    LiveWave(levels, Modifier.size(size * .64f, size * .3f), Look.lime1)
+                Box(Modifier.fillMaxSize().padding(WAVE_ROOM).clip(CircleShape).background(if (dark) viewerField else Color.White), contentAlignment = Alignment.Center) {
+                    LiveWave(levels, Modifier.size(size * .64f, size * .3f), if (dark) Look.lime1 else Look.limeText)
                 }
             }
             if (open) {
-                ClipPill(recording, millis, Modifier.requiredWidth(120.dp).offset(y = -(size + 18.dp)))
+                ClipPill(recording, millis, Modifier.requiredWidth(120.dp).offset(y = -(size + 18.dp)), if (dark) Color(0xB3000000) else Color.White, ink)
                 if (!free) {
-                    HoldHint(R.drawable.ic_lock, "Slide up for hands-free", Color.White, Modifier.requiredWidth(260.dp).offset(y = -(size + 56.dp)))
+                    HoldHint(R.drawable.ic_lock, "Slide up for hands-free", ink, Modifier.requiredWidth(260.dp).offset(y = -(size + 56.dp)))
                     val side = ((screen.screenWidthDp / 2 - 40) / 2).coerceIn(60, 90)
-                    HoldHint(R.drawable.ic_arrowleft, "Cancel", Color.White, Modifier.requiredWidth((side * 2 - 16).dp).offset(x = -(side + 34).dp))
+                    HoldHint(R.drawable.ic_arrowleft, "Cancel", ink, Modifier.requiredWidth((side * 2 - 16).dp).offset(x = -(side + 34).dp))
                 }
             }
             CameraDisc(Look.danger, SolidColor(Color.White), Modifier.graphicsLayer {
@@ -273,10 +277,11 @@ internal fun VoiceScene(levels: SnapshotStateList<Float>, millis: Long, recordin
 
 @Composable
 private fun VoiceChoice(icon: Int, text: String, enabled: Boolean, click: () -> Unit) =
-    Row(Modifier.height(52.dp).clip(CircleShape).background(Color(0xFF2B3134)).clickable(enabled = enabled, role = Role.Button, onClick = click).padding(horizontal = 18.dp),
+    Row(Modifier.height(52.dp).clip(CircleShape).background(if (night) Color(0xFF2B3134) else Color.White).clickable(enabled = enabled, role = Role.Button, onClick = click).padding(horizontal = 18.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Glyph(icon, size = 18, color = Color.White)
-        Text(text, color = Color.White, style = webType.labelLarge.webLine())
+        val ink = if (night) Color.White else Look.ink
+        Glyph(icon, size = 18, color = ink)
+        Text(text, color = ink, style = webType.labelLarge.webLine())
     }
 
 /** After recording with the main button: listen, tick one or more chats, send. */

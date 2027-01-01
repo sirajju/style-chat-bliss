@@ -156,23 +156,12 @@ internal fun validCaption(text: String) = '\u0000' !in text && text.trim().toByt
 internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boolean, model: BlissModel,
                              notice: String?, canSend: Boolean, send: () -> Unit) {
     val context = LocalContext.current
-    val items = draft.attachments
-    var selected by remember(chat.id) { mutableStateOf<Document?>(null) }
-    var previousSize by remember(chat.id) { mutableIntStateOf(items.size) }
-    LaunchedEffect(items.size) {
-        if (items.size > previousSize) selected = items[previousSize].file
-        previousSize = items.size
-    }
-    val index = items.indexOfFirst { it.file === selected }.coerceAtLeast(0)
-    val current = items[index]
-    val media = current.file
-    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) model.attachMedia(chat.id, uris, append = true)
-    }
+    val media = file
     var playing by remember(media) { mutableStateOf(false) }
     var preview by remember(media) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(media.uri, media.bytes) {
-        if (!media.visual) return@LaunchedEffect
+        // Photos and videos have a page of their own that loads them.
+        if (!media.visual || media.kind == null) return@LaunchedEffect
         preview = withContext(Dispatchers.IO) {
             runCatching {
                 when {
@@ -210,12 +199,6 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         return
     }
     if (file.visual && file.kind == null) {
-        fun move(to: Int) {
-            selected = media
-            val reordered = items.toMutableList()
-            reordered.add(to, reordered.removeAt(index))
-            model.reviewAttachments(chat.id, draft, reordered)
-        }
         fun cancel() { if (!busy) model.removeFile() }
         // Read the real bar sizes from the window: by here the screen has already consumed its insets.
         val view = androidx.compose.ui.platform.LocalView.current
@@ -223,102 +206,13 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
         val bars = remember(view) {
             val raw = androidx.core.view.ViewCompat.getRootWindowInsets(view)
                 ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            with(density) { PaddingValues(top = (raw?.top ?: 0).toDp(), bottom = (raw?.bottom ?: 0).toDp() + 10.dp) }
+            with(density) { (raw?.top ?: 0).toDp() to (raw?.bottom ?: 0).toDp() }
         }
-        // WhatsApp's media preview: full screen on black, thumbnails and caption at the bottom, a round send button.
         androidx.compose.ui.window.Dialog(::cancel, androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            FullScreenWindow(darkIcons = false)
-            Box(Modifier.fillMaxSize().background(viewerInk).padding(bars).imePadding()) {
-                val video = media.mime.startsWith("video/")
-                Box(Modifier.fillMaxSize().padding(top = 64.dp, bottom = if (file.once) 104.dp else 184.dp), contentAlignment = Alignment.Center) {
-                    if (video && playing && !busy) DraftVideo(media) { playing = false }
-                    else {
-                        val bitmap = preview
-                        if (bitmap != null) Image(bitmap.asImageBitmap(), media.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                        else if (!video) CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
-                        if (video) Box(Modifier.size(64.dp).background(Color.Black.copy(alpha = .55f), CircleShape)
-                            .clickable(enabled = !busy, onClickLabel = "Play video") { playing = true }, contentAlignment = Alignment.Center) {
-                            Glyph(R.drawable.ic_play, "Play", 26, Color.White)
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoundTool(R.drawable.ic_x, "Discard", !busy) { cancel() }
-                    Text("To " + chat.name, Modifier.weight(1f).padding(start = 4.dp), style = webType.titleMedium.webLine(), color = Color.White,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    // N58: send this batch's photos in HD or Standard; starts from Settings › Storage and data.
-                    if (!file.once && items.any { it.file.photo && it.file.kind == null }) {
-                        val standard by model.photoHd.collectAsState()
-                        val hd = draft.hd ?: standard
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(if (hd) Look.lime1 else Color.White.copy(alpha = .1f))
-                            .clickable(enabled = !busy, onClickLabel = if (hd) "Send in standard quality" else "Send in HD") {
-                                model.setDraftHd(chat.id, !hd)
-                            }, contentAlignment = Alignment.Center) {
-                            Text("HD", color = if (hd) Look.limeInk else Color.White, style = webText(13, 16, FontWeight.Bold))
-                        }
-                    }
-                    if (!file.once && items.size > 1) {
-                        RoundTool(R.drawable.ic_arrowleft, "Move attachment earlier", !busy && index > 0) { move(index - 1) }
-                        RoundTool(R.drawable.ic_arrowright, "Move attachment later", !busy && index < items.lastIndex) { move(index + 1) }
-                    }
-                    if (items.size > 1) RoundTool(R.drawable.ic_trash2, "Remove attachment", !busy) {
-                        if (items.size == 1) cancel() else {
-                            val rest = items.filterIndexed { i, _ -> i != index }
-                            selected = rest[index.coerceAtMost(rest.lastIndex)].file
-                            model.reviewAttachments(chat.id, draft, rest)
-                        }
-                    }
-                }
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(viewerInk.copy(alpha = .85f)).padding(bottom = 8.dp)) {
-                    val warning = when {
-                        !notice.isNullOrBlank() -> notice
-                        draft.unconfirmed != null -> "Delivery uncertain for ${draft.unconfirmed.name}. Remove it before continuing."
-                        draft.sentCount > 0 -> "${draft.sentCount} sent · ${items.size} remaining"
-                        file.once -> "This photo or video can only be opened once."
-                        else -> null
-                    }
-                    if (warning != null) Text(warning, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = webType.bodySmall,
-                        color = if (notice.isNullOrBlank() && draft.unconfirmed == null) Color.White.copy(alpha = .75f) else Color(0xfffca5a5))
-                    if (!file.once) {
-                        val strip = rememberScrollState()
-                        Row(Modifier.fillMaxWidth().horizontalScroll(strip).padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            items.forEachIndexed { i, item ->
-                                val shape = RoundedCornerShape(14.dp)
-                                Box(Modifier.size(52.dp).clip(shape).border(if (index == i) 2.dp else 0.dp,
-                                    if (!validCaption(item.caption)) MaterialTheme.colorScheme.error else if (index == i) Look.lime1 else Color.Transparent, shape)
-                                    .semantics { contentDescription = "Select attachment ${i + 1}: ${item.file.name}" }
-                                    .clickable(enabled = !busy) { selected = item.file }) { DraftThumb(item.file) }
-                            }
-                            if (items.size < MAX_ATTACHMENTS) Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = .1f))
-                                .clickable(enabled = !busy, onClickLabel = "Add photos or videos") { add.launch(arrayOf("image/*", "video/*")) },
-                                contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_plus, size = 22, color = Color.White) }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.weight(1f).heightIn(min = 52.dp).background(viewerField, RoundedCornerShape(26.dp))
-                            .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                            if (file.once) Text("View once", color = Color.White.copy(alpha = .6f))
-                            else key(media) {
-                                androidx.compose.foundation.text.BasicTextField(current.caption, { model.editCaption(chat.id, media, it) },
-                                    Modifier.fillMaxWidth(), enabled = !busy && draft.unconfirmed !== media, maxLines = 4, keyboardOptions = sentenceKeys,
-                                    textStyle = webType.bodyLarge.copy(color = Color.White),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Look.lime1),
-                                    decorationBox = { field ->
-                                        if (current.caption.isEmpty()) Text("Add a caption…", color = Color.White.copy(alpha = .6f), style = webType.bodyLarge)
-                                        field()
-                                    })
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        val ok = !busy && canSend && draft.readyToUpload && (!file.once || draft.text.isBlank()) && validCaption(current.caption)
-                        LimeSend(if (items.size > 1) "Send ${items.size} attachments" else "Send", ok, busy, count = items.size) { playing = false; send() }
-                    }
-                }
-            }
+            FullScreenWindow()
+            val keyboard = with(density) { WindowInsets.ime.getBottom(this).toDp() }
+            ChatMediaSend(chat, draft, busy, model, notice, canSend, bars.first, maxOf(bars.second, keyboard), ::cancel, send)
         }
         return
     }
@@ -342,38 +236,14 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
 }
 
 @Composable
-private fun DraftVideo(file: Document, close: () -> Unit) {
-    val resolver = LocalContext.current.contentResolver
-    var bytes by remember(file) { mutableStateOf(file.bytes) }
-    var failed by remember(file) { mutableStateOf(false) }
-    LaunchedEffect(file) {
-        if (bytes == null) {
-            bytes = withContext(Dispatchers.IO) {
-                runCatching { resolver.openInputStream(checkNotNull(file.uri))?.use { readDocument(it, file.size) } }.getOrNull()
-            }
-            failed = bytes == null
-        }
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val data = bytes
-        // The same full-size player as the viewer, light on the dark page.
-        if (data != null) CompositionLocalProvider(LocalContentColor provides Color.White) {
-            InlinePlayer(data, true, close, fullScreen = true)
-        }
-        else if (failed) TextButton(close) { Text("Cannot open video. Close preview") }
-        else CircularProgressIndicator()
-    }
-}
-
-@Composable
-private fun DraftThumb(file: Document) {
+internal fun DraftThumb(file: Document) {
     val context = LocalContext.current
     val bitmap by produceState<android.graphics.Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 when {
                     file.mime.startsWith("image/") && file.bytes != null -> scaledPhoto(file.bytes, 160)
-                    file.mime.startsWith("video/") && file.bytes != null -> clipFrame(file.bytes, 160)
+                    file.mime.startsWith("video/") && file.bytes != null -> clipFrame(file.bytes, 160, file.cut?.start ?: 0)
                     file.uri != null && android.os.Build.VERSION.SDK_INT >= 29 ->
                         context.contentResolver.loadThumbnail(file.uri, android.util.Size(160, 160), null)
                     else -> null
