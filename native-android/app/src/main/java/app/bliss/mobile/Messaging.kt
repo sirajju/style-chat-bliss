@@ -166,13 +166,14 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             payload.has("f") -> {
                 val file = payload.getJSONObject("f")
                 val attachment = row.getJSONObject("attachment")
-                require(attachment.getBoolean("encrypted"))
+                // Older servers stop saying "encrypted" once a view-once file is erased; its envelope was just verified.
+                require(attachment.optBoolean("encrypted") || attachment.optBoolean("viewOnce"))
                 val info = MediaInfo.parse(file, attachment.optBoolean("viewOnce"))
                 if (info.once) {
                     val own = row.getBoolean("isOwn")
                     val opened = attachment.optBoolean("opened") || attachment.optInt("openedCount") > 0
                     return Content(when {
-                        opened -> "Opened"
+                        opened -> if (info.video) "Opened · Video" else "Opened · Photo"
                         info.video -> "View once · Video"
                         else -> "View once · Photo"
                     }, readable = false, once = info.takeUnless { own || opened })

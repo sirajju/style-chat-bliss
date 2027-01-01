@@ -63,6 +63,10 @@ internal fun restoreEntry(json: JSONObject): Entry? = decodeEntry(json).copy(rea
     deleted = json.optBoolean("deleted"), viewOnce = json.optBoolean("viewOnce"),
     card = MessageCard.parseOrNull(json.optJSONObject("card"))).takeIf { it.cacheable || it.keepsake == it }
 
+private val statusOrder = listOf("sending", "sent", "delivered", "read")
+/** A tick only ever moves on, whichever of the two copies heard of it first. */
+internal fun laterStatus(a: String, b: String) = if (statusOrder.indexOf(a) > statusOrder.indexOf(b)) a else b
+
 /**
  * The rows to show from the phone: what is saved, plus what only memory may hold (disappearing messages that haven't
  * expired, a view-once message that can still be opened). A row missing from the saved copy was deleted, so it goes.
@@ -71,7 +75,16 @@ internal fun mergeLocal(shown: List<Entry>, saved: List<Entry>, now: Long): List
     if (saved.isEmpty()) return shown.filter { it.expires == 0L || it.expires > now }.let { if (it.size == shown.size) shown else it }
     val before = shown.associateBy { it.id }
     val ids = saved.mapTo(HashSet()) { it.id }
-    val rows = saved.map { row -> before[row.id]?.takeIf { !row.cacheable && !row.deleted && it.keepsake?.copy(status = row.status) == row } ?: row }
+    val rows = saved.map { row ->
+        val old = before[row.id]?.takeIf { !row.cacheable && !row.deleted } ?: return@map row
+        val status = laterStatus(old.status, row.status)
+        when {
+            old.keepsake?.copy(status = row.status) == row -> if (status == old.status) old else old.copy(status = status)
+            // Something else about it changed, such as a reaction: it can still be opened.
+            old.once != null && row.viewOnce && row.text == old.text -> row.copy(once = old.once, status = status)
+            else -> row
+        }
+    }
     val from = if (saved.size < 100) 0L else saved.first().id.toLong()
     val extra = shown.filter { it.id !in ids && (if (it.expires != 0L) it.expires > now else !it.cacheable && it.keepsake == null) && (it.id.toLongOrNull() ?: 0L) > from }
     return reconcileRows(shown, if (extra.isEmpty()) rows else (rows + extra).sortedBy { it.id.toLong() })

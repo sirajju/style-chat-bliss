@@ -87,7 +87,7 @@ internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: 
 /** What needs no practice, only knowing that it's there. */
 private val goodToKnow = listOf(
     Triple(R.drawable.ic_camera, "A camera in every chat", "It sits in the message box while that's empty."),
-    Triple(R.drawable.ic_sparkles, "Hand effects", "Switch them on in the main camera, then make a heart with your hands."),
+    Triple(R.drawable.ic_sparkles, "Hand effects", "Switch them on in the main camera, then make a heart with your hands. They work in video calls too."),
     Triple(R.drawable.ic_eye, "Before you send", "Trim a video, drop its sound, or let it be opened only once."),
     Triple(R.drawable.ic_image, "Photos and videos", "Tap for the picture alone, swipe for the next, pull down to close."),
     Triple(R.drawable.ic_palette, "Your colours", "Eight themes and a pure black, in Settings under Appearance."))
