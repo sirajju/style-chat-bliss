@@ -242,6 +242,36 @@ open class PageSnapshots {
     @Test fun appearanceHoney() = appearance("Honey")
     @Test fun appearanceGraphite() = appearance("Graphite", black = true)
     private fun themed(name: String, test: () -> Unit) { snapPaint = name; try { test() } finally { snapPaint = null; Look.paint = paints.first() } }
+    private fun styled(style: AppStyle, wall: StyleWall = StyleWall.Pattern, test: () -> Unit) {
+        snapStyle = style
+        snapWall = wall
+        try { test() } finally { snapStyle = null; Look.style = AppStyle.Classic; snapWall = StyleWall.Pattern; Look.wall = snapWall; Look.scenery = true; Look.paint = paints.first() }
+    }
+    /** Drawn a moment in: who sits on the bar is known once the list has been laid out. */
+    private fun styledList(rows: List<Chat> = chats, scenery: Boolean = true) {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = rows)
+        val model = paparazzi.model(s)
+        Look.scenery = scenery
+        paparazzi.screen(after = 600) { ChatList(s, model) }
+    }
+    @Test fun styleGarden() = styled(AppStyle.Garden) { styledList() }
+    @Test fun styleCats() = styled(AppStyle.Cats) { styledList() }
+    @Test fun styleRainy() = styled(AppStyle.Rainy) { styledList() }
+    @Test fun styleSpace() = styled(AppStyle.Space) { styledList() }
+    @Test fun styleSnacks() = styled(AppStyle.Snacks) { styledList() }
+    @Test fun styleLittle() = styled(AppStyle.Cats) { styledList(scenery = false) }
+    /** Too many chats to fit: nobody sits on them. */
+    @Test fun styleManyChats() = styled(AppStyle.Rainy) { styledList(List(14) { chats[it % 5].copy(id = "m$it") }) }
+    @Test fun styleSettings() = styled(AppStyle.Cats, StyleWall.Scene) {
+        val model = paparazzi.model(Screen(page = Page.Chats, account = me))
+        paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).verticalScroll(rememberScrollState())) { PanelTitle("Appearance", {}); AppearancePage(model) {} } }
+    }
+    private fun wallpapers(scene: Boolean) = paparazzi.screen {
+        androidx.compose.foundation.layout.Row { AppStyle.drawn.forEach { style -> androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight()) {
+            Paper(usualDesign(style, if (scene) StyleWall.Scene else StyleWall.Pattern) / 6, Color.Transparent) } } }
+    }
+    @Test fun stylePatterns() = wallpapers(false)
+    @Test fun styleScenes() = wallpapers(true)
     @Test fun themedChat() = themed("Ocean") { bubbleFiles() }
     @Test fun themedHome() = themed("Coral") { chatList() }
     @Test fun themedEvent() = themed("Lilac") { bubbleEvent() }
