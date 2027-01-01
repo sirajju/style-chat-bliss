@@ -141,8 +141,16 @@ private val solids = listOf(Shade("Sand", 0xffebe6dc), Shade("Mint", 0xffdcebe3)
 private val gradients = listOf(Shade("Dawn", 0xffd9efea, 0xfff8e3e6), Shade("Meadow", 0xffe9f3bd, 0xffc5dfae), Shade("Lagoon", 0xffc9ecd9, 0xffc3dff0),
     Shade("Petal", 0xfff5dcea, 0xffd3def2), Shade("Sunrise", 0xfffae6bd, 0xffe6f2f0), Shade("Deep sea", 0xff14232a, 0xff1f3841, 0xff2b4e5b),
     Shade("Graphite", 0xff202423, 0xff3b413e), Shade("Dusk", 0xff33263f, 0xff5d4663))
-private val papers = listOf("Plain", "Dots", "Orbit", "Weave", "Doodle") + solids.map { it.name } + gradients.map { it.name }
+private val papers = listOf("Plain", "Dots", "Orbit", "Weave", "Doodle") + solids.map { it.name } + gradients.map { it.name } +
+    AppStyle.drawn.flatMap { listOf(it.name, it.name + " scene") }
+private val firstDrawn = 5 + solids.size + gradients.size
 internal val maxDesign = papers.size * tones.size - 1
+
+/** What a chat without a choice of its own shows: the style's wallpaper, or nothing. */
+internal fun usualDesign(style: AppStyle = Look.style, wall: StyleWall = Look.wall): Int {
+    val place = AppStyle.drawn.indexOf(style)
+    return if (place < 0 || wall == StyleWall.Off) 0 else (firstDrawn + place * 2 + (if (wall == StyleWall.Scene) 1 else 0)) * tones.size
+}
 
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
@@ -167,6 +175,10 @@ internal fun evening(color: Color, dark: Boolean): Color {
 @Composable
 internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
     val dark = night
+    if (style >= firstDrawn) {
+        StylePaper(AppStyle.drawn[(style - firstDrawn) / 2], (style - firstDrawn) % 2 == 1, dark)
+        return
+    }
     if (style >= 5) {
         val solid = solids.getOrNull(style - 5)?.shades?.first()
         val colors = gradients.getOrNull(style - 5 - solids.size)?.shades?.map { evening(Color(it), dark) }
@@ -222,14 +234,14 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
 
 /** A chat's look: its bubble colour and background, tried live on a small chat before saving. */
 @Composable
-internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: () -> Unit, save: (Int, Int) -> Unit) {
+internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: () -> Unit, usual: Int = usualDesign(), save: (Int, Int) -> Unit) {
     var tone by rememberSaveable { mutableIntStateOf(initial % 6) }
     var style by rememberSaveable { mutableIntStateOf(initial / 6) }
     var dim by rememberSaveable { mutableIntStateOf(initialDim) }
     val changed = style * 6 + tone != initial || dim != initialDim
     val dark = night
     FullPage("Chat theme", close, actions = {
-        if (style != 0 || tone != 0) TextButton({ style = 0; tone = 0; dim = 30 }) { Text("Reset", color = accentInk) }
+        if (style * 6 + tone != usual) TextButton({ style = usual / 6; tone = usual % 6; dim = 30 }) { Text("Reset", color = accentInk) }
     }) {
         @Composable fun Choices(modifier: Modifier) = Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             CardTitle("Bubble colour")
@@ -243,12 +255,14 @@ internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: (
             }
             CardTitle("Pattern")
             Papers(listOf(0, 4, 1, 2, 3), style, Color(bubble(tone).wave)) { style = it }
+            CardTitle("Cartoon")
+            Papers((firstDrawn..papers.lastIndex).toList(), style, Color.Transparent) { style = it }
             CardTitle("Colour")
             Papers((5 until 5 + solids.size).toList(), style, Color.Transparent) { style = it }
             CardTitle("Gradient")
-            Papers((5 + solids.size..papers.lastIndex).toList(), style, Color.Transparent) { style = it }
+            Papers((5 + solids.size until firstDrawn).toList(), style, Color.Transparent) { style = it }
             // Only the dark theme dims a background, so the slider only shows there.
-            if (dark && style >= 4) {
+            if (dark && style in 4 until firstDrawn) {
                 CardTitle("Dim background · $dim%")
                 Slider(dim.toFloat(), { dim = it.toInt() }, Modifier.padding(horizontal = 16.dp).semantics { contentDescription = "Dim background" },
                     valueRange = 0f..80f, colors = SliderDefaults.colors(thumbColor = Look.lime2, activeTrackColor = Look.lime2,
@@ -309,7 +323,7 @@ private fun Papers(ids: List<Int>, picked: Int, tint: Color, pick: (Int) -> Unit
                 Swatch(papers[id], picked == id, { pick(id) }, RoundedCornerShape(18.dp), Modifier.fillMaxWidth().height(96.dp)) {
                     Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.background)) { Paper(id, tint, 0) }
                 }
-                Text(papers[id], Modifier.padding(top = 6.dp).clearAndSetSemantics {}, style = webType.labelMedium.webLine(), maxLines = 1,
+                Text(if (papers[id].endsWith(" scene")) "Scene" else papers[id], Modifier.padding(top = 6.dp).clearAndSetSemantics {}, style = webType.labelMedium.webLine(), maxLines = 1,
                     color = if (picked == id) MaterialTheme.colorScheme.onSurface else subtle)
             }
         }

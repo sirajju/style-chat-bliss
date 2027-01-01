@@ -24,6 +24,14 @@ internal object Look {
     /** In the dark look: a black page, for screens that switch black pixels off. */
     var pureBlack by mutableStateOf(false)
 
+    /** The drawings of the whole app, and how many of them: see [AppStyle]. */
+    var style by mutableStateOf(AppStyle.Classic)
+    /** The scene and the faint drawings on the chat list. */
+    var scenery by mutableStateOf(true)
+    /** The characters move now and then. */
+    var moving by mutableStateOf(true)
+    var wall by mutableStateOf(StyleWall.Pattern)
+
     val canvas get() = paint.page          // app background
     val surface = Color(0xFFFFFFFF)    // cards, bars, bubbles (incoming)
     val ink = Color(0xFF15181A)        // primary text / black actions

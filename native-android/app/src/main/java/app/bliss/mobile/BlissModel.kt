@@ -1056,6 +1056,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString("paint", choice.name).apply()
     }
 
+    /** A style brings its colour theme, which can be changed afterwards. Classic gives back the one from before. */
+    internal fun setStyle(style: AppStyle) {
+        if (style == Look.style) return
+        if (Look.style == AppStyle.Classic) prefs.edit().putString("paint-classic", Look.paint.name).apply()
+        val paint = if (style == AppStyle.Classic) prefs.getString("paint-classic", null) else style.paint
+        Look.style = style
+        prefs.edit().putString("style", style.name).apply()
+        setPaint(paints.find { it.name == paint } ?: paints.first())
+    }
+    internal fun setScenery(on: Boolean) { Look.scenery = on; prefs.edit().putBoolean("style-scenery", on).apply() }
+    internal fun setMoving(on: Boolean) { Look.moving = on; prefs.edit().putBoolean("style-moving", on).apply() }
+    internal fun setWall(wall: StyleWall) { Look.wall = wall; prefs.edit().putString("style-wall", wall.name).apply() }
+
     internal fun setPureBlack(on: Boolean) {
         Look.pureBlack = on
         prefs.edit().putBoolean("pure-black", on).apply()
@@ -1077,6 +1090,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (handEffects.value && handModel.state.value != HandModel.Ready) setHandEffects(true)
         Look.paint = paints.find { it.name == prefs.getString("paint", null) } ?: paints.first()
         Look.pureBlack = prefs.getBoolean("pure-black", false)
+        Look.style = AppStyle.named(prefs.getString("style", null))
+        Look.scenery = prefs.getBoolean("style-scenery", true)
+        Look.moving = prefs.getBoolean("style-moving", true)
+        Look.wall = StyleWall.entries.find { it.name == prefs.getString("style-wall", null) } ?: StyleWall.Pattern
     }
 
     private val themeChoice = MutableStateFlow(ThemeMode.entries.find {

@@ -12,6 +12,9 @@ import app.cash.paparazzi.Paparazzi
 
 /** A colour theme for the next picture; a new model otherwise starts with the stored one. */
 internal var snapPaint: String? = null
+/** Likewise a style, with its own colour. */
+internal var snapStyle: AppStyle? = null
+internal var snapWall = StyleWall.Pattern
 
 /** A BlissModel with no server, for rendering screens in Paparazzi. */
 internal fun Paparazzi.model(screen: Screen): BlissModel {
@@ -26,7 +29,8 @@ internal fun Paparazzi.model(screen: Screen): BlissModel {
     val app = Application()
     ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }
         .invoke(app, base)
-    return BlissModel(app).also { model -> model.preview(screen); snapPaint?.let { name -> Look.paint = paints.first { it.name == name } } }
+    return BlissModel(app).also { model -> model.preview(screen); snapStyle?.let { style -> Look.style = style; Look.wall = snapWall; Look.paint = paints.first { it.name == style.paint } }
+        snapPaint?.let { name -> Look.paint = paints.first { it.name == name } } }
 }
 
 private val registry = object : androidx.activity.result.ActivityResultRegistryOwner {
