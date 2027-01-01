@@ -40,13 +40,15 @@ A native client written in Kotlin and Jetpack Compose. The screens here and in t
 
 <img src="docs/images/app-create.webp" width="100%" alt="Trimming a video before sending it, the hand effects, swiping the button up to record, and the tour">
 
-**Your style.** Five cartoon styles with their own little characters (Garden, Cats, Rainy, Space and Snacks), eight colour themes for the whole app, and a wallpaper for each chat.
+**Your style.** Eight cartoon styles with their own little characters (Garden, Cats, Rainy, Space, Snacks, Ocean, Forest, and a Festival that changes with the season), eight colour themes for the whole app, and a wallpaper for each chat. Share a chat's style and you both see the same scene.
 
 <img src="docs/images/app-themes.webp" width="100%" alt="The chat list in the Cats style, a chat in Rainy, the Appearance settings, and the chat list in Space after dark">
 
 **A dark look everywhere**, with an optional pure black.
 
 <img src="docs/images/app-dark.webp" width="100%" alt="The chat list, a conversation, the photo viewer and the settings in the dark look">
+
+**Close at hand.** Hold Send to pick a time for a message, get reminded of one even when Bliss is closed, answer straight from the notification, keep a video call in a small window over other apps, and put your chats on the home screen with a widget.
 
 A short tour shows the gestures the first time, and again from Settings. The server can offer the app to its own users: see the [server configuration](https://github.com/sirajju/style-chat-bliss/blob/development/backend/README.md) and the [Android build and testing instructions](native-android/README.md).
 
@@ -61,7 +63,7 @@ A short tour shows the gestures the first time, and again from Settings. The ser
 | **Call and reconnect** | Direct audio/video calls using WebRTC, call history, optional TURN relay and browser-dependent Web Push |
 | **Privacy controls** | Blocking, disappearing messages, view-once media, encrypted direct-chat text and media flows, device verification and recovery keys |
 
-Availability depends on the browser, server configuration and feature gates. Scheduled sending and the encrypted offline direct-text queue are implemented behind release gates pending further validation. Reminders notify while the authenticated app is open; closed-app reminder delivery is not supported. Group-call and extended group features remain deferred. The Kotlin/Jetpack Compose Android app is the main mobile client; the older Capacitor APK was an interim one.
+Availability depends on the browser, server configuration and feature gates. Scheduled sending covers text in direct chats and is on unless the server sets `BLISS_SCHEDULED=0`; the encrypted offline direct-text queue is behind a release gate. On Android reminders also ring when Bliss is closed; on the web only while it is open. Group-call and extended group features remain deferred. The Kotlin/Jetpack Compose Android app is the main mobile client; the older Capacitor APK was an interim one.
 
 ## Quick start
 

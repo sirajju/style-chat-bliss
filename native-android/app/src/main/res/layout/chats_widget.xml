@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled in by ChatsWidget.kt: the style's scene, and up to four chats over it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/scene" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <LinearLayout android:id="@+id/chats" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
+        android:orientation="horizontal" android:paddingTop="10dp" android:paddingStart="8dp" android:paddingEnd="8dp">
+        <LinearLayout android:id="@+id/chat1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_horizontal" android:background="?android:attr/selectableItemBackground" android:visibility="invisible">
+            <ImageView android:id="@+id/face1" android:layout_width="58dp" android:layout_height="58dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name1" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:maxLines="1" android:ellipsize="end" android:textSize="12sp" android:textStyle="bold" android:paddingStart="3dp" android:paddingEnd="3dp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/chat2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_horizontal" android:background="?android:attr/selectableItemBackground" android:visibility="invisible">
+            <ImageView android:id="@+id/face2" android:layout_width="58dp" android:layout_height="58dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name2" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:maxLines="1" android:ellipsize="end" android:textSize="12sp" android:textStyle="bold" android:paddingStart="3dp" android:paddingEnd="3dp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/chat3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_horizontal" android:background="?android:attr/selectableItemBackground" android:visibility="invisible">
+            <ImageView android:id="@+id/face3" android:layout_width="58dp" android:layout_height="58dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name3" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:maxLines="1" android:ellipsize="end" android:textSize="12sp" android:textStyle="bold" android:paddingStart="3dp" android:paddingEnd="3dp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/chat4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center_horizontal" android:background="?android:attr/selectableItemBackground" android:visibility="invisible">
+            <ImageView android:id="@+id/face4" android:layout_width="58dp" android:layout_height="58dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name4" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+                android:maxLines="1" android:ellipsize="end" android:textSize="12sp" android:textStyle="bold" android:paddingStart="3dp" android:paddingEnd="3dp"/>
+        </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
+        android:gravity="center" android:padding="16dp" android:textSize="14sp" android:textStyle="bold" android:visibility="gone"/>
+</FrameLayout>

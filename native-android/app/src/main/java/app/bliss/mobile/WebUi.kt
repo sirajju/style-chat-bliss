@@ -80,9 +80,11 @@ internal fun Glyph(icon: Int, label: String? = null, size: Int = 20, color: Colo
 
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, size: Int = 20, box: Int = 40,
-                  color: Color = subtle, modifier: Modifier = Modifier, click: () -> Unit) {
+                  color: Color = subtle, modifier: Modifier = Modifier, /** What holding it does, and its name. */ hold: Pair<String, () -> Unit>? = null, click: () -> Unit) {
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     Box(modifier.size(box.dp).clip(RoundedCornerShape(10.dp))
-        .clickable(enabled = enabled, role = Role.Button, onClick = click), contentAlignment = Alignment.Center) {
+        .then(if (hold == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = click)
+            else Modifier.combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = hold.first, onLongClick = hold.second, onClick = click)), contentAlignment = Alignment.Center) {
         Glyph(icon, label, size, if (enabled) color else color.copy(alpha = .45f))
     }
 }
@@ -102,7 +104,7 @@ internal fun PanelTitle(title: String, back: () -> Unit, enabled: Boolean = true
 @Composable
 internal fun BackButton(enabled: Boolean = true, back: () -> Unit) = Tool(R.drawable.ic_arrowleft, "Back", enabled, 20, 42,
     MaterialTheme.colorScheme.onSurface, Modifier.clip(androidx.compose.foundation.shape.CircleShape)
-        .background(MaterialTheme.colorScheme.surface).border(1.dp, edge, androidx.compose.foundation.shape.CircleShape), back)
+        .background(MaterialTheme.colorScheme.surface).border(1.dp, edge, androidx.compose.foundation.shape.CircleShape), click = back)
 
 /** The keyboard opens with its shift on for the first letter of each sentence. What is typed is never changed. */
 internal val sentenceKeys = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

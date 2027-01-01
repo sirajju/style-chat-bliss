@@ -37,6 +37,7 @@ internal class AppLock(private val activity: MainActivity) {
         }
         enabled = next
         prefs.edit().putBoolean("enabled", next).apply()
+        ChatsWidget.refresh(activity)
         protect()
         locked = false
         unlocked = true
