@@ -304,7 +304,7 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
                             if (file.once) Text("View once", color = Color.White.copy(alpha = .6f))
                             else key(media) {
                                 androidx.compose.foundation.text.BasicTextField(current.caption, { model.editCaption(chat.id, media, it) },
-                                    Modifier.fillMaxWidth(), enabled = !busy && draft.unconfirmed !== media, maxLines = 4,
+                                    Modifier.fillMaxWidth(), enabled = !busy && draft.unconfirmed !== media, maxLines = 4, keyboardOptions = sentenceKeys,
                                     textStyle = webType.bodyLarge.copy(color = Color.White),
                                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Look.lime1),
                                     decorationBox = { field ->

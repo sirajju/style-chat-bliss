@@ -194,7 +194,11 @@ internal fun ProfileScreen(s: Screen, model: BlissModel) {
             "phone" -> Triple("Phone", 64, p.phone)
             else -> Triple("Location", 200, p.location)
         }
-        EditSheet(title, initial, limit, field == "phone", { field = "" }) { value ->
+        EditSheet(title, initial, limit, when (field) {
+            "phone" -> androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Phone)
+            "name" -> nameKeys
+            else -> sentenceKeys
+        }, { field = "" }) { value ->
             val v = value.trim()
             if (v != initial.trim()) model.updateProfile(when (field) {
                 "name" -> p.copy(name = v, photo = null)
@@ -234,7 +238,7 @@ private fun PhotoChoice(icon: Int, label: String, click: () -> Unit) {
 /** WhatsApp's small edit sheet: a title, an underlined field with a counter, Cancel and Save. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EditSheet(title: String, initial: String, limit: Int, phone: Boolean, close: () -> Unit, save: (String) -> Unit) {
+internal fun EditSheet(title: String, initial: String, limit: Int, keys: androidx.compose.foundation.text.KeyboardOptions, close: () -> Unit, save: (String) -> Unit) {
     var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial,
         androidx.compose.ui.text.TextRange(initial.length))) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -247,7 +251,7 @@ internal fun EditSheet(title: String, initial: String, limit: Int, phone: Boolea
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Bottom) {
                 androidx.compose.foundation.text.BasicTextField(value, { value = it },
                     Modifier.weight(1f).focusRequester(focus).padding(bottom = 6.dp), maxLines = 4,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = if (phone) KeyboardType.Phone else KeyboardType.Text),
+                    keyboardOptions = keys,
                     textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(green))
                 if (left < 40) Text(left.toString(), Modifier.padding(start = 8.dp, bottom = 6.dp), style = webType.bodySmall,

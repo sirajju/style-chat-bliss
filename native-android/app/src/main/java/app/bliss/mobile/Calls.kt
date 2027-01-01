@@ -23,6 +23,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -479,6 +486,22 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
 
 private val LocalCallButtonSize = compositionLocalOf { 56 }
 
+/** Something opened from the call buttons (the audio menu) keeps them from hiding while it is open. */
+private val LocalHoldControls = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+/** How long the buttons of a connected video call stay after the last touch. */
+private const val CONTROLS_STAY = 5_000L
+
+/** The screen stays on for as long as this is showing. */
+@Composable
+internal fun KeepScreenOn() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
 internal fun callButtonSize(width: Int) = ((width - 24) / 4).coerceIn(48, 64)
 
 internal enum class CallTone { Plain, On, End, Answer }
@@ -512,7 +535,8 @@ internal fun CallButton(icon: Int, label: String, tone: CallTone = CallTone.Plai
 
 /**
  * Every call: the other person large on the app's light canvas, controls in a white card at the bottom.
- * Once a video call connects ([live]) their picture fills the whole screen. A tap there hides or shows the controls and a
+ * Once a video call connects ([live]) their picture fills the whole screen and the controls soon slide away, leaving a small
+ * button that brings them back ([tucked] starts that way). A tap on the picture hides or shows them too and a
  * double tap shows all of a picture that doesn't fit; your own sits in a corner: drag it to another, tap it to swap the two.
  * [remote] and [local] draw a picture, whole or filling its space.
  */
@@ -520,15 +544,29 @@ internal fun CallButton(icon: Int, label: String, tone: CallTone = CallTone.Plai
 internal fun CallLayout(name: String, status: String, video: Boolean, close: () -> Unit, ringing: Boolean = false, live: Boolean = false,
                         photo: @Composable (Int) -> Unit, remote: (@Composable (Boolean) -> Unit)? = null, local: (@Composable (Boolean) -> Unit)? = null,
                         muted: Boolean = false, cameraOff: Boolean = false, peer: CallPeer = CallPeer(), flip: () -> Unit = {},
-                        shrink: (() -> Unit)? = null, controls: @Composable RowScope.() -> Unit) {
+                        shrink: (() -> Unit)? = null, tucked: Boolean = false, controls: @Composable RowScope.() -> Unit) {
     val (top, bottom) = systemBarSpace()
     var swapped by remember { mutableStateOf(false) }
     var whole by remember { mutableStateOf(false) }
-    var plain by remember { mutableStateOf(false) }
+    var plain by remember { mutableStateOf(tucked) }
+    var held by remember { mutableStateOf(false) }
+    val hold = remember<(Boolean) -> Unit> { { held = it } }
+    var touches by remember { mutableIntStateOf(0) }
     LaunchedEffect(live) { if (!live) { swapped = false; whole = false; plain = false } }
+    val context = LocalContext.current
+    val patience = androidx.compose.ui.platform.LocalAccessibilityManager.current
+    LaunchedEffect(live, plain, held, touches, swapped) {
+        if (!live || plain || held) return@LaunchedEffect
+        // With a screen reader the buttons stay; others who asked Android for more time get it.
+        if (context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true) return@LaunchedEffect
+        delay(patience?.calculateRecommendedTimeoutMillis(CONTROLS_STAY, containsIcons = true, containsText = true, containsControls = true) ?: CONTROLS_STAY)
+        plain = true
+    }
     val swap = swapped && live && local != null
     val shown by androidx.compose.animation.core.animateFloatAsState(if (plain && live) 0f else 1f, androidx.compose.animation.core.tween(180), label = "controls")
     val body = @Composable {
+        // Here and not outside: the call has a window of its own, and only the one on top can keep the screen on.
+        if (video) KeepScreenOn()
         Box(Modifier.fillMaxSize().background(if (live) Color.Black else MaterialTheme.colorScheme.background)) {
             if (live) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures(onDoubleTap = { whole = !whole }, onTap = { plain = !plain })
@@ -569,13 +607,23 @@ internal fun CallLayout(name: String, status: String, video: Boolean, close: () 
                         CallNote(peer.muted, R.drawable.ic_micoff, "$name is muted")
                         CallNote(muted, R.drawable.ic_micoff, "You're muted", mine = true)
                     }
-                    CompositionLocalProvider(LocalCallButtonSize provides side) {
-                        Box(Modifier.onSizeChanged { bar = it.height }.pointerInput(Unit) { detectTapGestures { } }) {
-                            Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().graphicsLayer { alpha = shown }.clip(RoundedCornerShape(32.dp)).background(webCard)
-                                .padding(horizontal = 8.dp, vertical = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top, content = controls)
-                            // Hidden buttons don't press: the first tap only brings them back.
-                            if (plain && live) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { plain = false } })
+                    CompositionLocalProvider(LocalCallButtonSize provides side, LocalHoldControls provides hold) {
+                        Box(Modifier.onSizeChanged { bar = it.height }.pointerInput(Unit) {
+                            // Any touch on the buttons starts their time again.
+                            awaitPointerEventScope { while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); touches++ } }
+                        }.pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.BottomCenter) {
+                            val open = !(plain && live)
+                            androidx.compose.animation.AnimatedVisibility(open,
+                                enter = expandVertically(tween(240), clip = false) + slideInVertically(tween(240)) { it } + fadeIn(tween(200)),
+                                exit = shrinkVertically(tween(240), clip = false) + slideOutVertically(tween(240)) { it } + fadeOut(tween(180))) {
+                                Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(webCard)
+                                    .padding(horizontal = 8.dp, vertical = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top, content = controls)
+                            }
+                            androidx.compose.animation.AnimatedVisibility(!open, enter = fadeIn(tween(200, delayMillis = 120)), exit = fadeOut(tween(100))) {
+                                Tool(R.drawable.ic_chevronup, "Show the call buttons", size = 24, box = 48, color = Color.White,
+                                    modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .45f))) { plain = false }
+                            }
                         }
                     }
                 }
@@ -651,6 +699,7 @@ private fun BoxWithConstraintsScope.CornerTile(width: androidx.compose.ui.unit.D
 /** A video call kept in a corner over the rest of Bliss. Drag it out of the way; a tap brings the call back. */
 @Composable
 internal fun CallCorner(name: String, live: Boolean, photo: @Composable (Int) -> Unit, picture: @Composable () -> Unit, open: () -> Unit) {
+    KeepScreenOn()
     val (top, bottom) = systemBarSpace()
     BoxWithConstraints(Modifier.zIndex(1f).fillMaxSize().padding(top = top + 64.dp, bottom = bottom + 84.dp, start = 12.dp, end = 12.dp).imePadding()) {
         CornerTile(116.dp, 172.dp, 0.dp, 0.dp, "Call with $name. Open", open) {
@@ -700,6 +749,11 @@ private fun AudioRoutes(media: CallMedia) {
     var routes by remember { mutableStateOf(emptyList<Pair<Int, String>>()) }
     var selected by remember { mutableStateOf<Int?>(null) }
     var failed by remember { mutableStateOf(false) }
+    val hold = LocalHoldControls.current
+    DisposableEffect(menu || failed) {
+        hold(menu || failed)
+        onDispose { hold(false) }
+    }
     Box {
         DisposableEffect(media) {
             val unsubscribe = media.observeRoutes {

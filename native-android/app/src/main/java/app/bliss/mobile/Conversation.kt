@@ -1088,6 +1088,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                     field = androidx.compose.ui.text.input.TextFieldValue(next, androidx.compose.ui.text.TextRange(colon.start + emoji.length))
                                     model.editDraft(next, draft.reply)
                                     activity.edited(next.isNotBlank())
+                                    rememberEmoji(context, emoji)
                                 }, contentAlignment = Alignment.Center) { Text(emoji, fontSize = 26.sp) }
                             }
                         }
@@ -1126,7 +1127,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                 .onFocusChanged { composerFocused = it.isFocused }
                                 .padding(start = 18.dp, end = if (plain) 82.dp else 16.dp, top = 10.dp, bottom = 10.dp),
                                 // Typing only changes the draft on the phone: never wait for the server (a new chat, a refresh).
-                                enabled = draft.file?.once != true, maxLines = 7,
+                                enabled = draft.file?.once != true, maxLines = 7, keyboardOptions = sentenceKeys,
                                 textStyle = chatStyle(webType.bodyLarge).copy(color = colors.onSurface),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(teal),
                                 decorationBox = { field ->

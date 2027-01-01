@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -140,6 +142,12 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     // model once it settles; it is never driven back by its own navigation.
     val scope = rememberCoroutineScope()
     var button by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val mic = remember(model) { MicRig(context.applicationContext, context::say) { model.voiceTaken.value = it } }
+    // A chat opening over the list ends the recording; it waits here for when you come back.
+    DisposableEffect(mic) { onDispose { mic.end(true, quiet = true) } }
+    val spoken by model.voiceTaken.collectAsStateWithLifecycle()
+    spoken?.let { SendVoiceTo(it, s, model) { model.voiceTaken.value = null } }
     val pages = listOf("chats", "updates", "calls", "you")
     val pager = rememberPagerState(initialPage = pages.indexOf(tab).coerceAtLeast(0)) { pages.size }
     val shownTab = pages[pager.currentPage]
@@ -308,7 +316,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                 // The last event was incoming when it is also the newest incoming message.
                                 val callOwn = chat.lastOwn ?: if (chat.incoming <= 0) null else chat.incoming < chat.timestamp
                                 val callText = callSummary(chat.preview, callOwn)
-                                val preview = if (draft == null) local?.draft?.text ?: callText ?: (readable ?: chat.preview).ifBlank { if (chat.self) "Private notes and files" else "" }
+                                val preview = if (draft == null) local?.draft?.let { if (it.file?.recording == true) "Voice message" else it.text } ?: callText ?: (readable ?: chat.preview).ifBlank { if (chat.self) "Private notes and files" else "" }
                                     else draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
                                 Text(buildAnnotatedString {
                                     if (draft == null) append(preview) else {
@@ -345,7 +353,8 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         }
         // Tabs stay tappable even while something loads — switching is never blocked.
         HomeTabs(slotPos, s.account != null, s.chats.count { !it.archived && it.unread > 0 },
-            camera = { place -> CameraButton(model, s.account != null, place.onGloballyPositioned { button = it.boundsInRoot().center }, status = shownTab == "updates") { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
+            camera = { place -> CameraButton(model, s.account != null, mic, place.onGloballyPositioned { button = it.boundsInRoot().center }, status = shownTab == "updates",
+                newChat = { if (!s.busy) open("New") }) { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
             when (next) {
                 // Tapping a tab slides the pager; the pager then tells the model (see targetPage above).
                 "chats" -> scope.launch { pager.animateScrollToPage(0) }
@@ -361,6 +370,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         if (touring && !stillMotion && s.account != null && !calling && stack.isEmpty() && !camera && shot == null && info == null && watching == null &&
             !NotifyAsk.showing.value && !NotifyAsk.fullScreen.value && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 520)
             Tour(model, button, pager) { model.tourDone(); scope.launch { pager.animateScrollToPage(0) } }
+        VoiceOverlay(mic, button)
         AnimatedContent(stack, Modifier.fillMaxSize(), contentKey = { it.lastOrNull() }, label = "screen",
             transitionSpec = { slideOver(initialState.size, targetState.size) }) { shown ->
             val name = shown.lastOrNull()
@@ -540,7 +550,7 @@ private fun NewChat(s: Screen, model: BlissModel, back: () -> Unit) {
 
 /** The settings pages kept while another page covers them; anything else on the stack closes. */
 private val settingsPages = mapOf("account" to "Account", "server" to "Server", "passkeys" to "Passkeys", "chats" to "Chats",
-    "storage" to "Storage and data", "lists" to "Lists")
+    "storage" to "Storage and data", "lists" to "Lists", "button" to "Main button")
 private val settingsStack = androidx.compose.runtime.saveable.Saver<List<String>, ArrayList<String>>(
     save = { ArrayList(if (it.all(settingsPages::containsKey)) it else emptyList()) }, restore = { it.toList() })
 
@@ -643,6 +653,17 @@ private fun SettingsPage(name: String, s: Screen, model: BlissModel, up: () -> U
                     SettingLink(R.drawable.ic_image, "Photo upload quality", if (hd) "HD" else "Standard", enabled) { quality = true }
                 }
             }
+            "button" -> {
+                val first by model.mainButton.collectAsStateWithLifecycle()
+                SettingsCard {
+                    HomeButton.entries.forEach { button ->
+                        SettingLink(button.icon, button.label, button.detail, true, trailing = {
+                            Box(Modifier.semantics { if (button == first) contentDescription = "Chosen" }) { PickMark(button == first) }
+                        }) { model.setMainButton(button) }
+                    }
+                }
+                CardNote("This is the button in the middle when you open Bliss. Swipe it left or right any time to reach the other two.")
+            }
             "lists" -> SettingsCard {
                 SettingLink(R.drawable.ic_mail, "Unread", "Chats with unread messages", enabled) { open("Unread") }
                 SettingLink(R.drawable.ic_users, "Groups", "Group conversations", enabled) { open("Groups") }
@@ -680,6 +701,8 @@ internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open:
         SettingsCard {
             SettingLink(R.drawable.ic_lock, "Privacy", "Blocked contacts, read receipts, app lock", enabled, onClick = model::preferences)
             SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Theme, text size, backup, call history", enabled) { open("chats") }
+            val first by model.mainButton.collectAsStateWithLifecycle()
+            SettingLink(first.icon, "Main button", "Starts with ${first.label}", enabled) { open("button") }
             SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts", enabled) { model.notifications() }
             SettingLink(R.drawable.ic_harddrive, "Storage and data", "Storage used, photo quality", enabled) { open("storage") }
             SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { open("lists") }
