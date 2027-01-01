@@ -135,7 +135,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     // Opened from Updates, the camera makes a status; from the other tabs, a message.
     var cameraStatus by rememberSaveable(s.account?.id) { mutableStateOf(false) }
     if (camera) CameraPage(model, if (cameraStatus) "My status" else "",
-        if (cameraStatus) ({ taken -> model.statusShot.value = taken }) else null) { camera = false }
+        if (cameraStatus) ({ taken -> model.statusShot.value = taken }) else null, effects = handsAble) { camera = false }
     val shot by model.captured.collectAsStateWithLifecycle()
     val tab = when (s.page) { Page.Updates -> "updates"; Page.Calls -> "calls"; else -> "chats" }
     // The tabs live in a pager, so they slide: swipe or tap. The pager decides which tab shows and tells the
@@ -550,7 +550,7 @@ private fun NewChat(s: Screen, model: BlissModel, back: () -> Unit) {
 
 /** The settings pages kept while another page covers them; anything else on the stack closes. */
 private val settingsPages = mapOf("account" to "Account", "server" to "Server", "passkeys" to "Passkeys", "chats" to "Chats",
-    "storage" to "Storage and data", "lists" to "Lists", "button" to "Main button")
+    "storage" to "Storage and data", "look" to "Appearance", "lists" to "Lists", "button" to "Main button")
 private val settingsStack = androidx.compose.runtime.saveable.Saver<List<String>, ArrayList<String>>(
     save = { ArrayList(if (it.all(settingsPages::containsKey)) it else emptyList()) }, restore = { it.toList() })
 
@@ -560,13 +560,6 @@ private fun SettingsPage(name: String, s: Screen, model: BlissModel, up: () -> U
     BackHandler { up() }
     PanelTitle(settingsPages[name].orEmpty(), up)
     val enabled = !s.busy && s.account != null
-    val mode by model.theme.collectAsStateWithLifecycle()
-    var theme by remember { mutableStateOf(false) }
-    if (theme) AlertDialog(onDismissRequest = { theme = false }, title = { Text("Theme") }, text = {
-        Column { ThemeMode.entries.forEach { option ->
-            Choice(if (option == ThemeMode.System) "System default" else option.name, option == mode, side = 0.dp) { model.setTheme(option) }
-        } }
-    }, confirmButton = { TextButton({ theme = false }) { Text("Done") } })
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
         when (name) {
             "account" -> {
@@ -600,14 +593,13 @@ private fun SettingsPage(name: String, s: Screen, model: BlissModel, up: () -> U
                 }
             }
             "passkeys" -> PasskeysPage(model, enabled)
-            "chats" -> {
-                val chatText by ChatText.setting.collectAsStateWithLifecycle()
+            "look" -> {
                 var textSize by remember { mutableStateOf(false) }
                 if (textSize) TextSizeDialog { textSize = false }
-                SettingsCard("Look") {
-                    SettingLink(R.drawable.ic_palette, "Theme", if (mode == ThemeMode.System) "System default" else mode.name, enabled) { theme = true }
-                    SettingLink(R.drawable.ic_type, "Text size and font", "${chatText.size.label} · ${chatText.font.label}", enabled) { textSize = true }
-                }
+                AppearancePage(model) { textSize = true }
+            }
+            "chats" -> {
+                SettingsCard { SettingLink(R.drawable.ic_palette, "Appearance", "Light or dark, colours, text size", enabled) { open("look") } }
                 val confirmStickers by model.confirmStickers.collectAsStateWithLifecycle()
                 SettingsCard("Sending") {
                     SettingSwitch("Confirm stickers and GIFs", "Preview before sending", confirmStickers, enabled, R.drawable.ic_sticker) {
@@ -663,6 +655,7 @@ private fun SettingsPage(name: String, s: Screen, model: BlissModel, up: () -> U
                     }
                 }
                 CardNote("This is the button in the middle when you open Bliss. Swipe it left or right any time to reach the other two.")
+                if (handsAble) HandEffectsChoice(model)
             }
             "lists" -> SettingsCard {
                 SettingLink(R.drawable.ic_mail, "Unread", "Chats with unread messages", enabled) { open("Unread") }
@@ -699,8 +692,10 @@ internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open:
             SettingLink(R.drawable.ic_userplus, "Accounts", if (signedIn.size > 1) "${signedIn.size} accounts on this phone" else "Add another account", !s.busy) { open("Accounts") }
         }
         SettingsCard {
+            val mode by model.theme.collectAsStateWithLifecycle()
+            SettingLink(R.drawable.ic_palette, "Appearance", "${Look.paint.name} · ${if (mode == ThemeMode.System) "Automatic" else mode.name}", enabled) { open("look") }
             SettingLink(R.drawable.ic_lock, "Privacy", "Blocked contacts, read receipts, app lock", enabled, onClick = model::preferences)
-            SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Theme, text size, backup, call history", enabled) { open("chats") }
+            SettingLink(R.drawable.ic_messagesquareplus, "Chats", "Sending, backup, call history", enabled) { open("chats") }
             val first by model.mainButton.collectAsStateWithLifecycle()
             SettingLink(first.icon, "Main button", "Starts with ${first.label}", enabled) { open("button") }
             SettingLink(R.drawable.ic_bell, "Notifications", "Message and call alerts", enabled) { model.notifications() }

@@ -131,7 +131,7 @@ internal fun CallsScreen(s: Screen, model: BlissModel, inline: Boolean = false) 
     }
 }
 
-private val tones = listOf("Lime", "Sky", "Lilac", "Blush", "Honey", "Mist")
+private val tones = listOf("Theme", "Sky", "Lilac", "Blush", "Honey", "Mist")
 /** A chat background colour or blend, with the name it is announced by. */
 private class Shade(val name: String, vararg val shades: Long)
 // Stored on the phone as style * 6 + bubble colour: 0–4 are the patterns, then these in order. Only ever append.
@@ -147,7 +147,7 @@ internal val maxDesign = papers.size * tones.size - 1
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
-    return (if (dark) Look.nightBubbles else Look.bubbles)[tone]
+    return Look.own(tone, dark)
 }
 
 /** A light background after dark: the same hue, deep enough for white text and the dark bubbles. Dark ones stay as they are. */
@@ -391,7 +391,7 @@ internal fun LibraryTile(key: String, label: String, fetch: () -> ByteArray, hol
     Box(Modifier.aspectRatio(1f).then(when {
         choose == null -> Modifier
         hold == null -> Modifier.clickable(onClickLabel = label, onClick = choose)
-        else -> Modifier.combinedClickable(onClickLabel = label, onLongClickLabel = "Remove", onLongClick = hold, onClick = choose)
+        else -> Modifier.combinedClickable(onClickLabel = label, onLongClickLabel = "Sticker options", onLongClick = hold, onClick = choose)
     }), contentAlignment = Alignment.Center) {
         val value = bitmap
         val animation = moving

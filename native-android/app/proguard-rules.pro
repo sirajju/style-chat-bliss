@@ -15,3 +15,9 @@
 -dontwarn org.joda.time.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
+# The hand recogniser: its native side calls into Java by name, and its messages find their fields by name.
+# Its reporting classes are left out on purpose, so they are removed from the app (see build.gradle.kts).
+-keep class !com.google.mediapipe.tasks.core.logging.**,com.google.mediapipe.** { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+-dontwarn com.google.mediapipe.proto.**
+-dontwarn com.google.auto.value.**
