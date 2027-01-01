@@ -361,17 +361,17 @@ internal class HandCamera(private val context: Context, private val model: File)
         }
     }
 
-    /** Looks about eight times a second until cancelled. [began] hears each effect. */
-    suspend fun watch(view: PreviewView, began: (HandEffect) -> Unit) {
+    /** Looks about eight times a second until cancelled. [began] hears each effect, [failed] that it can't look at all. */
+    suspend fun watch(view: PreviewView, failed: () -> Unit = {}, began: (HandEffect) -> Unit) {
         val background = looking.asCoroutineDispatcher()
         val ready = withContext(background) {
             runCatching {
                 if (recognizer == null) recognizer = GestureRecognizer.createFromOptions(context, GestureRecognizer.GestureRecognizerOptions.builder()
                     .setBaseOptions(BaseOptions.builder().setModelAssetPath(model.path).build())
                     .setRunningMode(RunningMode.VIDEO).setNumHands(2).build())
-            }.onFailure { Log.w("BlissHands", "no recogniser: ${it.message}") }.isSuccess
+            }.onFailure { Log.w("BlissHands", "no recogniser", it) }.isSuccess
         }
-        if (!ready) return
+        if (!ready) return failed()
         val power = context.getSystemService(PowerManager::class.java)
         while (true) {
             delay(110)

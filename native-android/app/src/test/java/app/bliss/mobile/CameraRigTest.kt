@@ -30,6 +30,23 @@ class CameraRigTest {
         assertFalse(gone.back)
     }
 
+    @Test fun theBackCamerasFlashTakesAClearMoveToTheRight() {
+        // A thumb reaching up drifts to the right.
+        val up = drag(20 to -50, 45 to -100, 70 to -140, 90 to -180)
+        assertTrue(up.back)
+        assertEquals("no flash by accident", 0f, up.light)
+        up.move(112f, -180f); assertEquals(1f, up.light)
+        up.move(95f, -180f); assertEquals("it doesn't flicker at the limit", 1f, up.light)
+        up.move(80f, -180f); assertEquals(0f, up.light)
+        // Already far right when it switched: that alone is no reason either.
+        val far = drag(80 to -50, 80 to -100, 115 to -130)
+        assertTrue(far.back)
+        assertEquals(0f, far.light)
+        far.move(132f, -130f); assertEquals(1f, far.light)
+        // The front camera's light is as it was.
+        assertEquals(.5f, drag(88 to 0).light, .01f)
+    }
+
     @Test fun reachingUpAtAnAngleIsNotACancel() {
         val up = drag(-60 to -120, -110 to -200)
         assertFalse(up.cancelled)

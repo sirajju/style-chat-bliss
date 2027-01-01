@@ -9,8 +9,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -45,27 +47,65 @@ import kotlin.math.roundToInt
 /** The words on a tour card. */
 internal data class TourWords(val title: String, val text: String, val next: String? = null)
 
-internal fun tourWords(step: Int, done: Boolean, holding: Boolean = false, tapped: Boolean = false): TourWords = when {
-    step == 0 && holding -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light.")
-    step == 0 && done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away. Swipe the button sideways for Voice and New chat.", "Next")
-    step == 0 && tapped -> TourWords("Hold to record yourself", "A tap opens the camera. This time, keep your finger on it.")
-    step == 0 -> TourWords("Hold to record yourself", "Tap this button for the camera. Press and hold it for a quick selfie video. Try it now, nothing is sent.")
-    step == 1 && done -> TourWords("There it is", "Once you've watched it, the ring goes away.", "Next")
-    step == 1 -> TourWords("A ring means a new update", "Tap the photo to watch it. Without a ring, the photo opens their contact details.")
-    done -> TourWords("You're ready", "You can play this again from Settings.", "Start using Bliss")
-    else -> TourWords("Slide between pages", "Swipe left or right to go through Chats, Updates, Calls and You.")
+internal const val TOUR_HOLD = 0
+internal const val TOUR_UP = 1
+internal const val TOUR_SIDE = 2
+internal const val TOUR_RING = 3
+internal const val TOUR_PAGES = 4
+internal const val TOUR_MORE = 5
+
+/** Everything, and what is new for someone who took the first, shorter tour. */
+internal val tourWhole = (TOUR_HOLD..TOUR_MORE).toList()
+internal val tourNews = listOf(TOUR_UP, TOUR_SIDE, TOUR_MORE)
+
+/** The version of the tour finished on this phone decides what is still to show. */
+internal fun tourRoute(finished: Int): List<Int> = when (finished) { 0 -> tourWhole; 1 -> tourNews; else -> emptyList() }
+
+/** [busy]: the finger is on the button, or the hands-free recording is running. */
+internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: Boolean = false): TourWords = when (step) {
+    TOUR_HOLD -> when {
+        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light.")
+        done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away.", "Next")
+        tapped -> TourWords("Hold to record yourself", "A tap opens the camera. This time, keep your finger on it.")
+        else -> TourWords("Hold to record yourself", "Tap this button for the camera. Press and hold it for a quick selfie video. Try it now, nothing is sent.")
+    }
+    TOUR_UP -> when {
+        busy -> TourWords("Recording, hands-free", "Your finger is free and Bliss stays usable. Tap the button to stop.")
+        done -> TourWords("Filmed without holding", "It runs for up to a minute with the front camera. Then you choose who gets it.", "Next")
+        tapped -> TourWords("Swipe up to record hands-free", "Not a press this time. Slide the button up, then let go.")
+        else -> TourWords("Swipe up to record hands-free", "Slide the button up and let go. Try it now, nothing is recorded.")
+    }
+    TOUR_SIDE -> if (done) TourWords("One button, three jobs", "Voice records a message, New chat finds someone to write to. Swipe again to come back to the camera.", "Next")
+        else TourWords("Swipe the button sideways", "It turns from the camera to Voice and New chat.")
+    TOUR_RING -> if (done) TourWords("There it is", "Once you've watched it, the ring goes away.", "Next")
+        else TourWords("A ring means a new update", "Tap the photo to watch it. Without a ring, the photo opens their contact details.")
+    TOUR_PAGES -> if (done) TourWords("Four pages, side by side", "The bar below takes you there too.", "Next")
+        else TourWords("Slide between pages", "Swipe left or right to go through Chats, Updates, Calls and You.")
+    else -> TourWords("Good to know", "You can play this again from Settings.", "Start using Bliss")
 }
 
+/** What needs no practice, only knowing that it's there. */
+private val goodToKnow = listOf(
+    Triple(R.drawable.ic_camera, "A camera in every chat", "It sits in the message box while that's empty."),
+    Triple(R.drawable.ic_sparkles, "Hand effects", "Switch them on in the main camera, then make a heart with your hands."),
+    Triple(R.drawable.ic_eye, "Before you send", "Trim a video, drop its sound, or let it be opened only once."),
+    Triple(R.drawable.ic_image, "Photos and videos", "Tap for the picture alone, swipe for the next, pull down to close."),
+    Triple(R.drawable.ic_palette, "Your colours", "Eight themes and a pure black, in Settings under Appearance."))
+
 /**
- * Three things nobody finds by themselves, each tried by hand over the real home screen: holding the camera button
- * (where it really is, at [button] in the window), a ringed photo, and swiping between the tabs. Skip is always there.
+ * What nobody finds by themselves, tried by hand over the real home screen: the camera button's hold, swipe up and swipe
+ * sideways (where it really is, at [button] in the window), a ringed photo, and swiping between the tabs. Then a short
+ * list of the rest. [route] is which of them, in order. Skip is always there.
  */
 @Composable
-internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, start: Int = 0, close: () -> Unit) {
-    var step by rememberSaveable { mutableIntStateOf(start) }
+internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, route: List<Int> = tourWhole, close: () -> Unit) {
+    var at by rememberSaveable { mutableIntStateOf(0) }
+    val step = route[at.coerceAtMost(route.lastIndex)]
     var done by rememberSaveable(step) { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
-    var tapped by remember { mutableStateOf(false) }
+    var filming by remember(step) { mutableStateOf(false) }
+    var tapped by remember(step) { mutableStateOf(false) }
+    val onButton = step <= TOUR_SIDE
     var glow by remember { mutableFloatStateOf(0f) }
     var tried by remember { mutableStateOf(emptySet<String>()) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -73,7 +113,7 @@ internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, start: I
     val spot = if (button == Offset.Unspecified) null else button - origin
     val tall = LocalConfiguration.current.screenHeightDp >= 700
     BackHandler(onBack = close)
-    val shade by animateFloatAsState(if (step == 2) .5f else .77f, label = "shade")
+    val shade by animateFloatAsState(if (step == TOUR_PAGES) .5f else .77f, label = "shade")
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }
         // Past this box's edges too, so the strips behind the status and navigation bars dim with the rest.
         .drawBehind {
@@ -81,13 +121,13 @@ internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, start: I
             val path = Path().apply {
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(-far, -far, size.width + far, size.height + far))
-                if (step == 0 && !holding && spot != null) addOval(Rect(spot, 42.dp.toPx()))
+                if (onButton && !holding && spot != null) addOval(Rect(spot, 42.dp.toPx()))
             }
             drawPath(path, lerp(Color(0xFF0B0E0D), Color.White, glow).copy(alpha = shade + (1f - shade) * glow))
         }
         // Nothing underneath reacts meanwhile. Listening is enough: taking the events would also cancel taps on the card when a finger wobbles.
         .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-        if (step == 2 && !done) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        if (step == TOUR_PAGES && !done) Box(Modifier.fillMaxSize().pointerInput(Unit) {
             var total = 0f
             fun settle() {
                 val far = abs(total) > 48.dp.toPx()
@@ -102,37 +142,50 @@ internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, start: I
                 pager.dispatchRawDelta(-by)
             }
         })
-        if (step == 0 && spot != null) {
-            PracticeButton(Modifier.offset { IntOffset((spot.x - 29.dp.toPx()).roundToInt(), (spot.y - 29.dp.toPx()).roundToInt()) },
-                holding = { if (holding && !it) done = true; holding = it }, tapped = { tapped = true }, glow = { glow = it }, moved = { tried = tried + it })
-            if (!holding && !done) Fingertip(Modifier.offset { IntOffset((spot.x - 22.dp.toPx()).roundToInt(), (spot.y - 22.dp.toPx()).roundToInt()) }, 0)
+        if (onButton && spot != null) key(step) {
+            PracticeButton(step, Modifier.offset { IntOffset((spot.x - 29.dp.toPx()).roundToInt(), (spot.y - 29.dp.toPx()).roundToInt()) },
+                holding = { if (holding && !it) done = true; holding = it }, tapped = { tapped = true }, glow = { glow = it }, moved = { tried = tried + it },
+                filming = { filming = it; if (!it) done = true }, turned = { done = true })
+            if (!holding && !filming && !done) Fingertip(Modifier.offset { IntOffset((spot.x - 22.dp.toPx()).roundToInt(), (spot.y - 22.dp.toPx()).roundToInt()) }, when (step) { TOUR_UP -> 3; TOUR_SIDE -> 2; else -> 0 })
         }
-        if (step == 2 && !done) Fingertip(Modifier.align(BiasAlignment(0f, -.1f)), 2)
-        Column(Modifier.align(when { holding -> Alignment.TopCenter; step == 2 -> BiasAlignment(0f, .45f); step == 0 -> BiasAlignment(0f, -.25f); else -> BiasAlignment(0f, -.45f) })
+        if (step == TOUR_PAGES && !done) Fingertip(Modifier.align(BiasAlignment(0f, -.1f)), 2)
+        Column(Modifier.align(when { holding -> Alignment.TopCenter; step == TOUR_PAGES -> BiasAlignment(0f, .45f); step == TOUR_MORE -> Alignment.Center; onButton -> BiasAlignment(0f, -.25f); else -> BiasAlignment(0f, -.45f) })
             .padding(horizontal = 18.dp, vertical = 12.dp).widthIn(max = 420.dp), Arrangement.spacedBy(14.dp)) {
-            if (step == 1) DemoRow(model, done) { done = true }
-            val words = tourWords(step, done, holding, tapped)
+            if (step == TOUR_RING) DemoRow(model, done) { done = true }
+            val words = tourWords(step, done, holding || filming, tapped)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(webCard).border(1.dp, edge, RoundedCornerShape(26.dp))
                 .animateContentSize().padding(horizontal = 20.dp, vertical = 18.dp)) {
                 Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
                     Text(words.title, style = webText(19, 26, FontWeight.SemiBold).webLine(), color = MaterialTheme.colorScheme.onSurface)
                     Text(words.text, Modifier.padding(top = 4.dp), style = webType.bodyLarge, color = subtle)
                 }
-                if (step == 0 && (holding && tall || done)) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp)) {
+                // With large text the list scrolls, and the button below it stays in sight.
+                if (step == TOUR_MORE) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 14.dp), Arrangement.spacedBy(14.dp)) {
+                    goodToKnow.forEach { (icon, title, text) ->
+                        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Look.limeTint), contentAlignment = Alignment.Center) { Glyph(icon, null, 20, Look.limeText) }
+                            Column(Modifier.weight(1f)) {
+                                Text(title, style = webText(15, 20, FontWeight.SemiBold).webLine(), color = MaterialTheme.colorScheme.onSurface)
+                                Text(text, style = webType.bodyMedium, color = subtle)
+                            }
+                        }
+                    }
+                }
+                if (step == TOUR_HOLD && (holding && tall || done)) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp)) {
                     TourChip(R.drawable.ic_arrowleft, "Cancel", "Cancel" in tried)
                     TourChip(R.drawable.ic_arrowup, "Back camera", "Back camera" in tried)
                     TourChip(R.drawable.ic_sun, "Light", "Light" in tried)
                 }
                 if (!holding) Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    repeat(3) { i ->
-                        Box(Modifier.padding(end = 6.dp).size(if (i == step) 20.dp else 6.dp, 6.dp).background(if (i == step) Look.lime2 else edge, CircleShape))
+                    repeat(route.size) { i ->
+                        Box(Modifier.padding(end = 6.dp).size(if (i == at) 20.dp else 6.dp, 6.dp).background(if (i == at) Look.lime2 else edge, CircleShape))
                     }
                     Spacer(Modifier.weight(1f))
-                    if (!(step == 2 && done)) Text("Skip", Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = close)
+                    if (step != TOUR_MORE) Text("Skip", Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = close)
                         .padding(horizontal = 16.dp, vertical = 12.dp), style = webType.bodyLarge.webLine(), color = subtle)
                     words.next?.let { label ->
                         Text(label, Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                            .clickable(role = Role.Button) { if (step == 2) close() else step++ }.padding(horizontal = 20.dp, vertical = 12.dp),
+                            .clickable(role = Role.Button) { if (at >= route.lastIndex) close() else at++ }.padding(horizontal = 20.dp, vertical = 12.dp),
                             style = webType.labelLarge.webLine(), color = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
@@ -168,7 +221,7 @@ private fun TourChip(icon: Int, text: String, on: Boolean) {
     }
 }
 
-/** A fingertip showing what to do: 0 presses and stays, 1 taps, 2 swipes. */
+/** A fingertip showing what to do: 0 presses and stays, 1 taps, 2 swipes sideways, 3 swipes up. */
 @Composable
 private fun Fingertip(modifier: Modifier, kind: Int) {
     val beat by rememberInfiniteTransition(label = "finger").animateFloat(0f, 1f, infiniteRepeatable(tween(if (kind == 1) 1700 else 2500, easing = LinearEasing)), label = "beat")
@@ -180,6 +233,7 @@ private fun Fingertip(modifier: Modifier, kind: Int) {
         scaleX = 1.1f - .28f * down
         scaleY = scaleX
         if (kind == 2) translationX = (90 - 180 * FastOutSlowInEasing.transform(part(.34f, .76f))).dp.toPx()
+        else if (kind == 3) translationY = (-96 * FastOutSlowInEasing.transform(part(.34f, .76f))).dp.toPx()
         else { translationX = (1 - part(.08f, .24f)) * 20.dp.toPx(); translationY = (1 - part(.08f, .24f)) * 24.dp.toPx() }
     }.background(Color.White.copy(alpha = .72f), CircleShape).border(2.dp, Color.White, CircleShape))
 }

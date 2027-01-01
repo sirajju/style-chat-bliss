@@ -1,5 +1,7 @@
 package app.bliss.mobile
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,23 +71,24 @@ internal fun OnceViewer(chat: Chat, entry: Entry, model: BlissModel, close: () -
                     "After you close it, it's gone. Opening counts even if the download fails, and leaving the app closes it.")
             }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { ActionButton("Open now", true, action = ::open) }
-        } else CompositionLocalProvider(LocalContentColor provides Color.White) {
-            Column(Modifier.fillMaxSize().background(viewerInk).padding(top = top, bottom = bottom)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RoundTool(R.drawable.ic_x, "Close", click = close)
-                    Text("View once", style = webType.titleMedium.webLine())
+        } else Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = top, bottom = bottom)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IslandTool(R.drawable.ic_x, "Close", click = close)
+                Column(Modifier.weight(1f).heightIn(min = 52.dp).island().padding(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
+                    Text("View once", style = webType.titleSmall.webLine())
+                    Text("Gone when you close it", style = webType.bodySmall.webLine(), color = subtle, maxLines = 1)
                 }
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val photo = image
-                    val movie = video
-                    when {
-                        failure != null -> Text(failure.orEmpty(), Modifier.padding(horizontal = 32.dp), style = webType.bodyLarge,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        photo != null -> Image(photo.asImageBitmap(), "View-once photo", Modifier.fillMaxSize())
-                        movie != null -> InlinePlayer(movie, true, close, once = true, fullScreen = true)
-                        else -> CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
-                    }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+                val photo = image
+                val movie = video
+                when {
+                    failure != null -> Text(failure.orEmpty(), Modifier.padding(horizontal = 32.dp), style = webType.bodyLarge,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    photo != null -> Image(photo.asImageBitmap(), "View-once photo", Modifier.aspectRatio(photo.width.toFloat() / photo.height).clip(RoundedCornerShape(28.dp)))
+                    movie != null -> InlinePlayer(movie, true, close, once = true, fullScreen = true)
+                    else -> CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime2, strokeWidth = 3.dp)
                 }
             }
         }
@@ -93,7 +96,7 @@ internal fun OnceViewer(chat: Chat, entry: Entry, model: BlissModel, close: () -
     if (LocalPagesInline.current) body()
     else Dialog(onDismissRequest = close, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn,
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FullScreenWindow(darkIcons = !started)
+        FullScreenWindow(darkIcons = !night)
         body()
     }
 }

@@ -181,7 +181,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     /** A settings row: a tab, a panel, a chat list filter, or a screen of its own. */
     fun setting(name: String) {
         when (name) {
-            "Tour" -> { home(); scope.launch { pager.scrollToPage(0) }; model.tour.value = true }
+            "Tour" -> { home(); scope.launch { pager.scrollToPage(0) }; model.tourSteps = tourWhole; model.tour.value = true }
             "Outbox" -> panel = "outbox"
             "Unread", "Groups" -> { view = name; query = ""; home(); scope.launch { pager.scrollToPage(0) } }
             "Updates" -> { home(); scope.launch { pager.scrollToPage(1) } }
@@ -369,7 +369,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         val calling by model.callOnScreen.collectAsStateWithLifecycle()
         if (touring && !stillMotion && s.account != null && !calling && stack.isEmpty() && !camera && shot == null && info == null && watching == null &&
             !NotifyAsk.showing.value && !NotifyAsk.fullScreen.value && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 520)
-            Tour(model, button, pager) { model.tourDone(); scope.launch { pager.animateScrollToPage(0) } }
+            Tour(model, button, pager, model.tourSteps) { model.tourDone(); scope.launch { pager.animateScrollToPage(0) } }
         VoiceOverlay(mic, button)
         AnimatedContent(stack, Modifier.fillMaxSize(), contentKey = { it.lastOrNull() }, label = "screen",
             transitionSpec = { slideOver(initialState.size, targetState.size) }) { shown ->
@@ -702,7 +702,7 @@ internal fun SettingsHome(s: Screen, model: BlissModel, profile: Profile?, open:
             SettingLink(R.drawable.ic_harddrive, "Storage and data", "Storage used, photo quality", enabled) { open("storage") }
             SettingLink(R.drawable.ic_alignleft, "Lists", "Unread chats and groups", enabled) { open("lists") }
         }
-        SettingsCard { SettingLink(R.drawable.ic_sparkles, "Show the tour", "The camera button, updates and swiping", enabled) { open("Tour") } }
+        SettingsCard { SettingLink(R.drawable.ic_sparkles, "Show the tour", "The camera button, swipes and what's new", enabled) { open("Tour") } }
         if (BuildConfig.AUTO_UPDATE) {
             val update by AppUpdater.state.collectAsStateWithLifecycle()
             val context = androidx.compose.ui.platform.LocalContext.current

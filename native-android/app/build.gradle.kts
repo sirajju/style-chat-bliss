@@ -51,8 +51,8 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 79
-        versionName = "1.0.35"
+        versionCode = 80
+        versionName = "1.0.36"
         manifestPlaceholders["appLabel"] = if (production) "Bliss" else "Bliss Dev"
         // Only the public app updates itself; dev copies are installed by hand.
         buildConfigField("boolean", "AUTO_UPDATE", production.toString())
@@ -106,8 +106,9 @@ abstract class SilentMediaPipe : com.android.build.api.instrumentation.AsmClassV
         }
 }
 androidComponents.onVariants { variant ->
+    // -PblissEmulator keeps it for the emulator too: the only way to try the shrunk app without a phone.
     // Released only for 64-bit phones, where it adds 10 MB; on others the effects aren't offered (handsAble in HandEffects.kt).
-    if (variant.buildType == "release") listOf("armeabi-v7a", "x86", "x86_64").forEach {
+    if (variant.buildType == "release") listOfNotNull("armeabi-v7a", "x86", "x86_64".takeUnless { project.hasProperty("blissEmulator") }).forEach {
         variant.packaging.jniLibs.excludes.add("lib/$it/libmediapipe_tasks_vision_jni.so")
     }
     variant.instrumentation.transformClassesWith(SilentMediaPipe::class.java, com.android.build.api.instrumentation.InstrumentationScope.ALL) {}

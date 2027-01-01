@@ -295,6 +295,7 @@ class MainActivity : ComponentActivity() {
                         }
                         NoticeSnackbar(screen, model, Modifier.align(Alignment.BottomCenter))
                         }
+                        Box(Modifier.fillMaxSize()) { FreeClipHost(screen, model) }
                     }
                 }
             }

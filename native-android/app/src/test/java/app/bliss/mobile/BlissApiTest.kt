@@ -674,6 +674,11 @@ class BlissApiTest {
         assertEquals(0,swipeStep(60f,0f,72f))
         assertEquals(1,swipeStep(-80f,0f,72f))
         assertEquals(-1,swipeStep(80f,0f,72f))
+        // Only a clear pull down closes the viewer.
+        assertTrue(pulledAway(20f,130f,110f))
+        assertFalse(pulledAway(0f,90f,110f))
+        assertFalse(pulledAway(120f,130f,110f))
+        assertFalse(pulledAway(0f,-300f,110f))
     }
 
     @Test fun forwardTargetsExcludeSourceAndBlockedChats() {

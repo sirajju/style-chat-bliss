@@ -21,3 +21,5 @@
 -keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
 -dontwarn com.google.mediapipe.proto.**
 -dontwarn com.google.auto.value.**
+# Its logging library finds who calls it by class name while the recogniser starts; renamed, the recogniser never starts.
+-keep class com.google.common.flogger.** { *; }
