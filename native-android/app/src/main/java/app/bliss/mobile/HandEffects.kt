@@ -43,7 +43,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /*
- * Hand effects for the main button's camera: hold up a shape and something happens in the picture, drawn into the video itself.
+ * Hand effects for the main button's camera and video calls (CallHands): hold up a shape and something happens in the picture, drawn into the video itself.
  * Off unless switched on. Everything is recognised on this phone; no picture leaves it, and the recogniser's own usage
  * statistics are cut out when the app is built (see build.gradle.kts).
  */
@@ -377,13 +377,37 @@ internal class HandMark(val effect: HandEffect, val x: Float, val y: Float, val 
 /** Draws for every camera in turn. It stays: CameraX still hands work to it for a while after a camera is let go. */
 private val drawing by lazy { HandlerThread("hand-effects").apply { start() } }
 
+/** The recogniser itself. Everything on one thread of the caller's own. */
+internal class HandEyes(private val context: Context, private val model: File) {
+    private var recognizer: GestureRecognizer? = null
+
+    /** False when this phone can't. */
+    fun open(): Boolean = runCatching {
+        if (recognizer == null) recognizer = GestureRecognizer.createFromOptions(context, GestureRecognizer.GestureRecognizerOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(model.path).build())
+            .setRunningMode(RunningMode.VIDEO).setNumHands(2)
+            // Forgiving about what is a hand: the shape and the time it is held decide.
+            .setMinHandDetectionConfidence(HAND_SURE).setMinHandPresenceConfidence(HAND_SURE).setMinTrackingConfidence(HAND_SURE).build())
+    }.onFailure { Log.w("BlissHands", "no recogniser", it) }.isSuccess
+
+    fun look(picture: Bitmap): List<HandPose> = runCatching {
+        val found = recognizer?.recognizeForVideo(BitmapImageBuilder(picture).build(), SystemClock.uptimeMillis()) ?: return emptyList()
+        found.landmarks().mapIndexed { i, points ->
+            HandPose(found.gestures().getOrNull(i)?.firstOrNull()?.takeIf { it.score() > NAME_SURE }?.categoryName().orEmpty(),
+                points.map { it.x() * picture.width to it.y() * picture.height })
+        }
+    }.onFailure { Log.w("BlissHands", "look failed: ${it.message}") }.getOrDefault(emptyList())
+
+    fun close() { recognizer?.close(); recognizer = null }
+}
+
 /** Watches the preview for hand shapes and draws what they set off. Make it on the main thread, [close] it after the camera let go. */
-internal class HandCamera(private val context: Context, private val model: File) {
+internal class HandCamera(private val context: Context, model: File) {
     private val looking = Executors.newSingleThreadExecutor()
     @Volatile var moment: HandMoment? = null
         private set
     private var marked = false
-    private var recognizer: GestureRecognizer? = null
+    private val eyes = HandEyes(context, model)
     private var closed = false
     /** Hears each effect once the camera no longer draws them into the video itself ([detach]). */
     private var later: ((HandMoment) -> Unit)? = null
@@ -425,15 +449,7 @@ internal class HandCamera(private val context: Context, private val model: File)
     /** Looks about eight times a second until cancelled. [began] hears each effect, [failed] that it can't look at all. */
     suspend fun watch(view: PreviewView, failed: () -> Unit = {}, began: (HandEffect) -> Unit) {
         val background = looking.asCoroutineDispatcher()
-        val ready = withContext(background) {
-            runCatching {
-                if (recognizer == null) recognizer = GestureRecognizer.createFromOptions(context, GestureRecognizer.GestureRecognizerOptions.builder()
-                    .setBaseOptions(BaseOptions.builder().setModelAssetPath(model.path).build())
-                    .setRunningMode(RunningMode.VIDEO).setNumHands(2)
-                    // Forgiving about what is a hand: the shape and the time it is held decide.
-                    .setMinHandDetectionConfidence(HAND_SURE).setMinHandPresenceConfidence(HAND_SURE).setMinTrackingConfidence(HAND_SURE).build())
-            }.onFailure { Log.w("BlissHands", "no recogniser", it) }.isSuccess
-        }
+        val ready = withContext(background) { eyes.open() }
         if (!ready) return failed()
         val power = context.getSystemService(PowerManager::class.java)
         while (true) {
@@ -446,7 +462,7 @@ internal class HandCamera(private val context: Context, private val model: File)
             if (wide <= 0f || high <= 0f) continue
             val small = 320f / min(wide, high)
             val picture = live.getBitmap((wide * small).toInt().coerceIn(1, 960), (high * small).toInt().coerceIn(1, 960)) ?: continue
-            val hands = withContext(background) { look(picture) }
+            val hands = withContext(background) { eyes.look(picture) }
             val effect = gate.see(effectOf(hands), SystemClock.elapsedRealtime()) ?: continue
             // The middle of the hands, from the whole frame to the part of it that shows.
             val all = hands.flatMap { it.points }
@@ -458,14 +474,6 @@ internal class HandCamera(private val context: Context, private val model: File)
             began(effect)
         }
     }
-
-    private fun look(picture: Bitmap): List<HandPose> = runCatching {
-        val found = recognizer?.recognizeForVideo(BitmapImageBuilder(picture).build(), SystemClock.uptimeMillis()) ?: return emptyList()
-        found.landmarks().mapIndexed { i, points ->
-            HandPose(found.gestures().getOrNull(i)?.firstOrNull()?.takeIf { it.score() > NAME_SURE }?.categoryName().orEmpty(),
-                points.map { it.x() * picture.width to it.y() * picture.height })
-        }
-    }.onFailure { Log.w("BlissHands", "look failed: ${it.message}") }.getOrDefault(emptyList())
 
     /** The camera let go of [overlay] for good, but the looking goes on: from here the screen shows the effects and [mark] hears them. */
     fun detach(mark: (HandMoment) -> Unit) {
@@ -480,7 +488,7 @@ internal class HandCamera(private val context: Context, private val model: File)
         closed = true
         onScreen = null
         if (later == null) (overlay as OverlayEffect).close()
-        looking.execute { recognizer?.close(); recognizer = null }
+        looking.execute { eyes.close() }
         looking.shutdown()
     }
 }

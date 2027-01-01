@@ -192,9 +192,17 @@ internal fun onceWords(entry: Entry): Pair<String, String>? = when {
     entry.once != null -> (if (entry.once.video) "Video" else "Photo") to "View once"
     entry.text == "View once · Video" -> "Video" to "View once"
     entry.text == "View once · Photo" -> "Photo" to "View once"
+    entry.text == "Opened · Video" -> "Video" to "Opened"
+    entry.text == "Opened · Photo" -> "Photo" to "Opened"
     entry.text == "Opened" -> "View once" to "Opened"
     else -> null
 }
+
+/** A view-once message in the chat list and in notifications. Null for every other message. */
+internal fun oncePreview(entry: Entry): String? = onceWords(entry)?.let { (what, _) -> if (what == "Video") "🎥 View once video" else "📷 View once photo" }
+
+/** Every message that shows what it is can get a reaction; a view-once one can, before and after it is opened. */
+internal val Entry.canReact get() = !deleted && !system && (readable || onceWords(this) != null)
 
 /** A quoted message in one line: a small symbol for what isn't text, and its words. */
 internal fun quoteWords(entry: Entry): Pair<Int?, String> {

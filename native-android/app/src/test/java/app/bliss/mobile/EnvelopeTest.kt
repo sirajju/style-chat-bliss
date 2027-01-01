@@ -99,6 +99,14 @@ class EnvelopeTest {
             assertEquals("", content.text)
             assertTrue(content.readable)
         }
+        // A view-once photo before and after the server erased its file, also from a server that then stops calling it encrypted.
+        val once = MediaInfo.seal("p.jpg", "image/jpeg", byteArrayOf(1), once = true).first
+        val photo = JSONObject().put("isOwn", true).put("e2ee", dir.encrypt(me, approved, "", media = once))
+        fun seen(attachment: JSONObject) = dir.decrypt(photo.put("attachment", attachment), me, null).text
+        assertEquals("View once · Photo", seen(JSONObject().put("encrypted", true).put("viewOnce", true)))
+        assertEquals("Opened · Photo", seen(JSONObject().put("encrypted", true).put("viewOnce", true).put("openedCount", 1)))
+        assertEquals("Opened · Photo", seen(JSONObject().put("viewOnce", true).put("openedCount", 1)))
+        assertThrows(Exception::class.java) { seen(JSONObject().put("encrypted", true)) }
         val second = JSONObject(device.toString()).put("id","b".repeat(24))
         data.getJSONArray("devices").put(second)
         assertThrows(MessagingError::class.java) { directory().encrypt(me,approved,"hello") }

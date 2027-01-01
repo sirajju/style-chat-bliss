@@ -28,7 +28,7 @@ internal fun HandEffectsChoice(model: BlissModel, inset: androidx.compose.ui.uni
         SettingSwitch("Hand effects", when (val now = file) {
             is HandModel.Coming -> "Getting ready, ${now.percent}%"
             HandModel.Failed -> if (on) "Couldn’t download. Switch off and on to try again." else "Off"
-            HandModel.Ready -> if (on) "Hold up a shape in the main button’s camera" else "Off"
+            HandModel.Ready -> if (on) "Hold up a shape in the main button’s camera or a video call" else "Off"
             HandModel.Missing -> if (on) "Getting ready" else "Off. Switching on downloads 8 MB from Google, once."
         }, on, true, R.drawable.ic_sparkles, model::setHandEffects)
     }
@@ -37,7 +37,7 @@ internal fun HandEffectsChoice(model: BlissModel, inset: androidx.compose.ui.uni
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { EffectTile(it, Modifier.weight(1f)) } }
         }
     }
-    CardNote("Only in the main button’s camera, for videos and photos. Switching between front and back while you film ends them for that video. Your hands are recognised on this phone; no picture is sent anywhere.", inset = inset)
+    CardNote("In the main button’s camera and in video calls. In a call both of you see your effects; for their own hands the other person switches this on too. It uses more battery, but only while that camera is on. Your hands are recognised on this phone; no picture is sent anywhere for it.", inset = inset)
 }
 
 /** What an effect looks like; a tap plays it. */

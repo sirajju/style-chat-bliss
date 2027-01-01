@@ -865,8 +865,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val rows = recentRows.get(chat.id)?.takeIf { it.isNotEmpty() && chat.endsWith(it.last()) }
             ?: runCatching { localRows(service.sessionTag(), chat.id) }.getOrNull().orEmpty()
         val last = rows.lastOrNull { !it.system && !it.deleted } ?: return null
-        if (!last.readable) return null
         if (!chat.endsWith(last)) return null
+        oncePreview(last)?.let { return if (last.own) "You: $it" else it }
+        if (!last.readable) return null
         (last.card as? MessageCard.Rsvp)?.let { return rsvpPreview(if (last.own) "You" else last.author.ifBlank { chat.name }, it) }
         val text = last.text.takeIf { it.isNotBlank() && !it.startsWith("Encrypted message") }
             ?: (last.card as? MessageCard.Status)?.let { if (it.emoji.isNotEmpty()) "Reacted ${it.emoji} to status" else null }
@@ -1060,7 +1061,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("pure-black", on).apply()
     }
 
-    /** Hand effects in the main button's camera: off until switched on, here or in the camera itself. */
+    /** Hand effects in the main button's camera and video calls: off until switched on, here or in the camera itself. */
     internal val handModel = HandModelStore(app.noBackupFilesDir)
     internal val handEffects = MutableStateFlow(prefs.getBoolean("hand-effects", false))
     /** The recogniser's file when the effects are on and it is here; null means a plain camera. */
