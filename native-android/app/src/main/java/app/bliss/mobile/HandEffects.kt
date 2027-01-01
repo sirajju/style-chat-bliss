@@ -17,6 +17,9 @@ import android.view.TextureView
 import androidx.camera.core.CameraEffect
 import androidx.camera.effects.OverlayEffect
 import androidx.camera.view.PreviewView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -40,7 +43,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /*
- * Hand effects for the main button's camera: hold up a shape and something happens in the picture, drawn into the video itself.
+ * Hand effects for the main button's camera and video calls (CallHands): hold up a shape and something happens in the picture, drawn into the video itself.
  * Off unless switched on. Everything is recognised on this phone; no picture leaves it, and the recogniser's own usage
  * statistics are cut out when the app is built (see build.gradle.kts).
  */
@@ -89,9 +92,40 @@ internal fun isHeart(a: HandPose, b: HandPose): Boolean {
     return height(THUMB_TIP) - height(INDEX_TIP) > .35f * size && height(INDEX_MIDDLE) < height(INDEX_TIP) + .15f * size
 }
 
+/**
+ * Thumb up, thumb down or peace sign, read from the points alone. The recogniser finds a tilted hand well but often can't name it.
+ * Tried on photos tilted up to 35 degrees, small, dark and blurred (HandEffectsTest).
+ */
+internal fun shapeOf(hand: HandPose): String {
+    val p = hand.points
+    val size = if (p.size < 21) 0f else hand.span
+    if (size <= 0f) return ""
+    fun far(a: Int, b: Int) = hand.gap(a, hand, b)
+    // A finger's knuckle and its tip; the joint between them is one after the knuckle.
+    fun bent(knuckle: Int) = far(WRIST, knuckle + 3) < far(WRIST, knuckle + 1)
+    fun straight(knuckle: Int) = far(WRIST, knuckle + 3) > 1.15f * far(WRIST, knuckle + 1) && far(knuckle, knuckle + 3) > .55f * size
+    if (bent(5) && bent(9) && bent(13) && bent(17)) {
+        val x = p[THUMB_TIP].first - p[2].first
+        val y = p[THUMB_TIP].second - p[2].second
+        val long = hypot(x, y)
+        if (long < .85f * (far(2, 3) + far(3, THUMB_TIP)) || long < .45f * size || abs(y) < 1.2f * abs(x)) return ""
+        if (listOf(5, INDEX_MIDDLE, 10).any { far(THUMB_TIP, it) < .4f * size }) return ""
+        val others = listOf(5, INDEX_MIDDLE, 10, 14, 18).map { p[it].second }
+        return if (y < 0 && others.all { p[THUMB_TIP].second < it }) "Thumb_Up" else if (y > 0 && others.all { p[THUMB_TIP].second > it }) "Thumb_Down" else ""
+    }
+    return if (straight(5) && straight(9) && bent(13) && bent(17) && far(INDEX_TIP, 12) > .3f * size && p[INDEX_TIP].second < p[5].second) "Victory" else ""
+}
+
+/** Thumbs this close together are on their way to a heart or coming from one. */
+private fun together(hands: List<HandPose>) = hands.size >= 2 && hands.all { it.points.size >= 21 } &&
+    hands[0].gap(THUMB_TIP, hands[1], THUMB_TIP) < .6f * (hands[0].span + hands[1].span)
+
 internal fun effectOf(hands: List<HandPose>): HandEffect? {
     if (hands.size >= 2 && isHeart(hands[0], hands[1])) return HandEffect.Hearts
-    fun count(shape: String) = hands.count { it.shape == shape }
+    val near = together(hands)
+    val named = setOf("Thumb_Up", "Thumb_Down", "Victory", "ILoveYou")
+    val shapes = hands.map { if (it.shape in named || near) it.shape else shapeOf(it) }
+    fun count(shape: String) = shapes.count { it == shape }
     return when {
         count("Thumb_Up") > 1 -> HandEffect.Fireworks
         count("Thumb_Down") > 1 -> HandEffect.Rain
@@ -105,32 +139,46 @@ internal fun effectOf(hands: List<HandPose>): HandEffect? {
     }
 }
 
-/** A shape has to be held for a moment, works once until the hand changes, and effects never follow each other closely. */
+/**
+ * A shape has to be held for a moment, works once until the hand changes, and effects never follow each other closely.
+ * It goes by most of the last looks: on a slow phone or in poor light some of them miss the hand, and that mustn't start it over.
+ */
 internal class HandGate {
-    private var shape: HandEffect? = null
-    private var since = 0L
+    private val looks = ArrayDeque<Pair<Long, HandEffect?>>()
+    private var last: HandEffect? = null
     private var seen = 0L
-    private var done = false
     private var quiet = 0L
 
     fun see(effect: HandEffect?, now: Long): HandEffect? {
-        if (effect == null) {
-            // One missed look in the middle of holding doesn't count.
-            if (now - seen > LOST_MS) { shape = null; done = false }
-            return null
-        }
-        if (effect != shape) { shape = effect; since = now; done = false }
+        looks.addLast(now to effect)
+        while (now - looks.first().first > WINDOW_MS) looks.removeFirst()
+        if (last != null && now - seen > LOST_MS) last = null
+        if (effect == last && effect != null) { seen = now; return null }
+        if (effect == null || now < quiet) return null
+        // One of two hands was missed this time: that isn't the one-handed shape.
+        if (looks.any { it.second != null && it.second == effect.twice }) return null
+        val since = looks.first { it.second == effect }.first
+        val counted = looks.filter { it.first >= since }
+        if (now - since < HOLD_MS || counted.count { it.second == effect } * 2 <= counted.size) return null
+        last = effect
         seen = now
-        if (done || now < quiet || now - since < HOLD_MS) return null
-        done = true
         quiet = now + QUIET_MS
         return effect
     }
 
+    /** The same shape with both hands. */
+    private val HandEffect.twice get() = when (this) {
+        HandEffect.Like -> HandEffect.Fireworks
+        HandEffect.Dislike -> HandEffect.Rain
+        HandEffect.Balloons -> HandEffect.Confetti
+        else -> null
+    }
+
     companion object {
-        const val HOLD_MS = 450L
-        const val LOST_MS = 350L
-        const val QUIET_MS = 3_500L
+        const val WINDOW_MS = 1_000L
+        const val HOLD_MS = 350L
+        const val LOST_MS = 500L
+        const val QUIET_MS = 2_500L
     }
 }
 
@@ -304,6 +352,10 @@ internal fun Canvas.drawHandEffect(effect: HandEffect, t: Float, w: Float, h: Fl
 
 // ---------- The camera's side
 
+/** An ordinary thumb up is named with a certainty of .5 to .8. */
+private const val NAME_SURE = .4f
+private const val HAND_SURE = .3f
+
 /** An effect under way. */
 internal class HandMoment(val effect: HandEffect, val x: Float, val y: Float, private val began: Long = SystemClock.elapsedRealtime()) {
     fun seconds(now: Long = SystemClock.elapsedRealtime()) = (now - began) / 1000f
@@ -319,16 +371,49 @@ internal fun stampPhoto(file: File, moment: HandMoment, seconds: Float): Boolean
     check(next.renameTo(file))
 }.onFailure { Log.w("BlissHands", "photo kept plain: ${it.message}") }.isSuccess
 
+/** An effect still to be drawn into a video: what, where, and when it begins, in milliseconds. */
+internal class HandMark(val effect: HandEffect, val x: Float, val y: Float, val at: Long)
+
 /** Draws for every camera in turn. It stays: CameraX still hands work to it for a while after a camera is let go. */
 private val drawing by lazy { HandlerThread("hand-effects").apply { start() } }
 
+/** The recogniser itself. Everything on one thread of the caller's own. */
+internal class HandEyes(private val context: Context, private val model: File) {
+    private var recognizer: GestureRecognizer? = null
+
+    /** False when this phone can't. */
+    fun open(): Boolean = runCatching {
+        if (recognizer == null) recognizer = GestureRecognizer.createFromOptions(context, GestureRecognizer.GestureRecognizerOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(model.path).build())
+            .setRunningMode(RunningMode.VIDEO).setNumHands(2)
+            // Forgiving about what is a hand: the shape and the time it is held decide.
+            .setMinHandDetectionConfidence(HAND_SURE).setMinHandPresenceConfidence(HAND_SURE).setMinTrackingConfidence(HAND_SURE).build())
+    }.onFailure { Log.w("BlissHands", "no recogniser", it) }.isSuccess
+
+    fun look(picture: Bitmap): List<HandPose> = runCatching {
+        val found = recognizer?.recognizeForVideo(BitmapImageBuilder(picture).build(), SystemClock.uptimeMillis()) ?: return emptyList()
+        found.landmarks().mapIndexed { i, points ->
+            HandPose(found.gestures().getOrNull(i)?.firstOrNull()?.takeIf { it.score() > NAME_SURE }?.categoryName().orEmpty(),
+                points.map { it.x() * picture.width to it.y() * picture.height })
+        }
+    }.onFailure { Log.w("BlissHands", "look failed: ${it.message}") }.getOrDefault(emptyList())
+
+    fun close() { recognizer?.close(); recognizer = null }
+}
+
 /** Watches the preview for hand shapes and draws what they set off. Make it on the main thread, [close] it after the camera let go. */
-internal class HandCamera(private val context: Context, private val model: File) {
+internal class HandCamera(private val context: Context, model: File) {
     private val looking = Executors.newSingleThreadExecutor()
     @Volatile var moment: HandMoment? = null
         private set
     private var marked = false
-    private var recognizer: GestureRecognizer? = null
+    private val eyes = HandEyes(context, model)
+    private var closed = false
+    /** Hears each effect once the camera no longer draws them into the video itself ([detach]). */
+    private var later: ((HandMoment) -> Unit)? = null
+    /** The effect the screen has to draw over the picture, after [detach]. */
+    var onScreen by mutableStateOf<HandMoment?>(null)
+        private set
     private val gate = HandGate()
 
     val overlay: CameraEffect = OverlayEffect(CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE, 0, Handler(drawing.looper)) {
@@ -364,13 +449,7 @@ internal class HandCamera(private val context: Context, private val model: File)
     /** Looks about eight times a second until cancelled. [began] hears each effect, [failed] that it can't look at all. */
     suspend fun watch(view: PreviewView, failed: () -> Unit = {}, began: (HandEffect) -> Unit) {
         val background = looking.asCoroutineDispatcher()
-        val ready = withContext(background) {
-            runCatching {
-                if (recognizer == null) recognizer = GestureRecognizer.createFromOptions(context, GestureRecognizer.GestureRecognizerOptions.builder()
-                    .setBaseOptions(BaseOptions.builder().setModelAssetPath(model.path).build())
-                    .setRunningMode(RunningMode.VIDEO).setNumHands(2).build())
-            }.onFailure { Log.w("BlissHands", "no recogniser", it) }.isSuccess
-        }
+        val ready = withContext(background) { eyes.open() }
         if (!ready) return failed()
         val power = context.getSystemService(PowerManager::class.java)
         while (true) {
@@ -383,28 +462,33 @@ internal class HandCamera(private val context: Context, private val model: File)
             if (wide <= 0f || high <= 0f) continue
             val small = 320f / min(wide, high)
             val picture = live.getBitmap((wide * small).toInt().coerceIn(1, 960), (high * small).toInt().coerceIn(1, 960)) ?: continue
-            val hands = withContext(background) { look(picture) }
+            val hands = withContext(background) { eyes.look(picture) }
             val effect = gate.see(effectOf(hands), SystemClock.elapsedRealtime()) ?: continue
             // The middle of the hands, from the whole frame to the part of it that shows.
             val all = hands.flatMap { it.points }
             val at = floatArrayOf(all.map { it.first }.average().toFloat() / picture.width * live.width, all.map { it.second }.average().toFloat() / picture.height * live.height)
             live.matrix.mapPoints(at)
-            moment = HandMoment(effect, ((at[0] + live.left) / view.width).coerceIn(0f, 1f), ((at[1] + live.top) / view.height).coerceIn(0f, 1f))
+            val begun = HandMoment(effect, ((at[0] + live.left) / view.width).coerceIn(0f, 1f), ((at[1] + live.top) / view.height).coerceIn(0f, 1f))
+            val marking = later
+            if (marking == null) moment = begun else { onScreen = begun; marking(begun) }
             began(effect)
         }
     }
 
-    private fun look(picture: Bitmap): List<HandPose> = runCatching {
-        val found = recognizer?.recognizeForVideo(BitmapImageBuilder(picture).build(), SystemClock.uptimeMillis()) ?: return emptyList()
-        found.landmarks().mapIndexed { i, points ->
-            HandPose(found.gestures().getOrNull(i)?.firstOrNull()?.takeIf { it.score() > .55f }?.categoryName().orEmpty(),
-                points.map { it.x() * picture.width to it.y() * picture.height })
-        }
-    }.onFailure { Log.w("BlissHands", "look failed: ${it.message}") }.getOrDefault(emptyList())
+    /** The camera let go of [overlay] for good, but the looking goes on: from here the screen shows the effects and [mark] hears them. */
+    fun detach(mark: (HandMoment) -> Unit) {
+        if (later != null) return
+        later = mark
+        moment = null
+        (overlay as OverlayEffect).close()
+    }
 
     fun close() {
-        (overlay as OverlayEffect).close()
-        looking.execute { recognizer?.close(); recognizer = null }
+        if (closed) return
+        closed = true
+        onScreen = null
+        if (later == null) (overlay as OverlayEffect).close()
+        looking.execute { eyes.close() }
         looking.shutdown()
     }
 }

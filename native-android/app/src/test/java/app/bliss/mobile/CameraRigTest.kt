@@ -47,13 +47,13 @@ class CameraRigTest {
         assertEquals(.5f, drag(88 to 0).light, .01f)
     }
 
-    @Test fun theLockIsWellPastTheCameraSwitch() {
-        val up = drag(0 to -100)
-        assertTrue(up.back)
-        assertTrue(up.up < HoldDrag.LOCK_UP)
-        up.move(0f, -190f); assertTrue(up.up >= HoldDrag.LOCK_UP)
-        assertFalse(up.cancelled)
-        assertEquals(0f, drag(0 to -150, 10 to 0).up, .01f)
+    /** On the capture screen only; the main button's finger goes down for the front camera. */
+    @Test fun slidingDownLocksOnTheCaptureScreen() {
+        assertTrue(drag(0 to 30).down < HoldDrag.LOCK_DOWN)
+        val hand = drag(5 to 45)
+        assertTrue(hand.down >= HoldDrag.LOCK_DOWN)
+        assertFalse(hand.cancelled)
+        assertTrue(drag(0 to -400).down < 0)
     }
 
     /** At the limit a slow finger moves back and forth by a hair. */

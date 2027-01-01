@@ -123,6 +123,7 @@ internal class CallMedia(private val context: Context, private val video: Boolea
                 views.forEach { (view, mine) -> if (mine) track.addSink(view) }
                 peer.addTrack(track, listOf("bliss"))
             }
+            applyHands()
             capture.startCapture(960, 540, 24)
             cameraOn = true
         }
@@ -317,6 +318,27 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         if (mine.camera != on) { mine = mine.copy(camera = on); tell() }
     }
 
+    private var hands: CallHands? = null
+    private var handFile: java.io.File? = null
+    private var handsFailed: () -> Unit = {}
+
+    /** Hand effects in your own picture, seen by both of you. Without [model] the camera's pictures go out as they are. */
+    fun hands(model: java.io.File?, failed: () -> Unit) {
+        if (closed || model == handFile) return
+        handFile = model
+        handsFailed = failed
+        applyHands()
+    }
+
+    // Also when the camera starts: the wish may come before it.
+    private fun applyHands() {
+        val frames = source ?: return
+        val before = hands
+        hands = handFile?.let { CallHands(context, it) { post(handsFailed) } }
+        frames.setVideoProcessor(hands)
+        before?.close()
+    }
+
     /** Only the front camera shows you as a mirror does. */
     fun flip() {
         camera?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
@@ -344,6 +366,9 @@ internal class CallMedia(private val context: Context, private val video: Boolea
         camera?.dispose()
         helper?.dispose()
         picture?.dispose()
+        runCatching { source?.setVideoProcessor(null) }
+        hands?.close()
+        hands = null
         source?.dispose()
         sound?.dispose()
         mic?.dispose()

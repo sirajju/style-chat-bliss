@@ -64,7 +64,7 @@ internal fun tourRoute(finished: Int): List<Int> = when (finished) { 0 -> tourWh
 /** [busy]: the finger is on the button, or the hands-free recording is running. */
 internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: Boolean = false): TourWords = when (step) {
     TOUR_HOLD -> when {
-        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light. Up to the lock, it goes on without your finger.")
+        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light.")
         done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away.", "Next")
         tapped -> TourWords("Hold to record yourself", "A tap opens the camera. This time, keep your finger on it.")
         else -> TourWords("Hold to record yourself", "Tap this button for the camera. Press and hold it for a quick selfie video. Try it now, nothing is sent.")
@@ -87,7 +87,7 @@ internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: 
 /** What needs no practice, only knowing that it's there. */
 private val goodToKnow = listOf(
     Triple(R.drawable.ic_camera, "A camera in every chat", "It sits in the message box while that's empty."),
-    Triple(R.drawable.ic_sparkles, "Hand effects", "Switch them on in the main camera, then make a heart with your hands."),
+    Triple(R.drawable.ic_sparkles, "Hand effects", "Switch them on in the main camera, then make a heart with your hands. They work in video calls too."),
     Triple(R.drawable.ic_eye, "Before you send", "Trim a video, drop its sound, or let it be opened only once."),
     Triple(R.drawable.ic_image, "Photos and videos", "Tap for the picture alone, swipe for the next, pull down to close."),
     Triple(R.drawable.ic_palette, "Your colours", "Eight themes and a pure black, in Settings under Appearance."))
@@ -173,9 +173,8 @@ internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, route: L
                 }
                 if (step == TOUR_HOLD && (holding && tall || done)) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp)) {
                     TourChip(R.drawable.ic_arrowleft, "Cancel", "Cancel" in tried)
-                    TourChip(R.drawable.ic_arrowup, "Back", "Back camera" in tried)
+                    TourChip(R.drawable.ic_arrowup, "Back camera", "Back camera" in tried)
                     TourChip(R.drawable.ic_sun, "Light", "Light" in tried)
-                    TourChip(R.drawable.ic_lock, "Lock", "Lock" in tried)
                 }
                 if (!holding) Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     repeat(route.size) { i ->

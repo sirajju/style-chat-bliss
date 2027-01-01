@@ -52,13 +52,22 @@ internal class DeviceKeys(context: Context, origin: String, owner: String) {
     }
 
     fun approved(chat: String) = prefs.getString("$scope.${chat.digest()}", null)
-    fun approve(chat: String, fingerprint: String) {
-        check(prefs.edit().putString("$scope.${chat.digest()}", fingerprint).commit())
+    /** Takes the chat's current devices as they are, without asking. A change is remembered until [seen], so the chat can mention it. */
+    fun settle(directory: Directory, me: Identity?): Security {
+        val chat = "$scope.${directory.chat.id.digest()}"
+        return directory.accept(me, approved(directory.chat.id), prefs.getBoolean("$chat.changed", false)) { fingerprint, changed ->
+            check(prefs.edit().putString(chat, fingerprint).putBoolean("$chat.changed", changed).commit())
+        }
     }
+
+    /** The mention of a device change was read. */
+    fun seen(chat: String) = prefs.edit().remove("$scope.${chat.digest()}.changed").apply()
 }
 
 data class Security(val fingerprint: String, val number: String, val count: Int,
-                    val approved: Boolean, val warning: String?, val linked: Boolean, val canApprove: Boolean)
+                    val approved: Boolean, val warning: String?, val linked: Boolean, val canApprove: Boolean,
+                    /** The devices aren't the ones from before, and nobody has looked at that yet. */
+                    val changed: Boolean = false)
 
 internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
     val snapshot = data.toString()
@@ -110,6 +119,15 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             approved == fingerprint, warning, linked, blocker == null && approved != fingerprint)
     }
 
+    /** [before] is the device list used last, null the first time. What is [keep]t is used from now on. */
+    fun accept(me: Identity?, before: String?, changed: Boolean, keep: (String, Boolean) -> Unit): Security {
+        val now = security(me, before)
+        if (!now.canApprove) return now.copy(changed = changed)
+        val news = changed || before != null
+        keep(now.fingerprint, news)
+        return security(me, now.fingerprint).copy(changed = news)
+    }
+
     fun encrypt(me: Identity, approved: String?, text: String, media: MediaInfo? = null, card: MessageCard? = null, fx: MessageFx? = null,
                 forwarded: Boolean = false): JSONObject {
         requireApproved(me, approved)
@@ -148,13 +166,14 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
             payload.has("f") -> {
                 val file = payload.getJSONObject("f")
                 val attachment = row.getJSONObject("attachment")
-                require(attachment.getBoolean("encrypted"))
+                // Older servers stop saying "encrypted" once a view-once file is erased; its envelope was just verified.
+                require(attachment.optBoolean("encrypted") || attachment.optBoolean("viewOnce"))
                 val info = MediaInfo.parse(file, attachment.optBoolean("viewOnce"))
                 if (info.once) {
                     val own = row.getBoolean("isOwn")
                     val opened = attachment.optBoolean("opened") || attachment.optInt("openedCount") > 0
                     return Content(when {
-                        opened -> "Opened"
+                        opened -> if (info.video) "Opened · Video" else "Opened · Photo"
                         info.video -> "View once · Video"
                         else -> "View once · Photo"
                     }, readable = false, once = info.takeUnless { own || opened })

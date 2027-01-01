@@ -99,9 +99,39 @@ class EnvelopeTest {
             assertEquals("", content.text)
             assertTrue(content.readable)
         }
+        // A view-once photo before and after the server erased its file, also from a server that then stops calling it encrypted.
+        val once = MediaInfo.seal("p.jpg", "image/jpeg", byteArrayOf(1), once = true).first
+        val photo = JSONObject().put("isOwn", true).put("e2ee", dir.encrypt(me, approved, "", media = once))
+        fun seen(attachment: JSONObject) = dir.decrypt(photo.put("attachment", attachment), me, null).text
+        assertEquals("View once · Photo", seen(JSONObject().put("encrypted", true).put("viewOnce", true)))
+        assertEquals("Opened · Photo", seen(JSONObject().put("encrypted", true).put("viewOnce", true).put("openedCount", 1)))
+        assertEquals("Opened · Photo", seen(JSONObject().put("viewOnce", true).put("openedCount", 1)))
+        assertThrows(Exception::class.java) { seen(JSONObject().put("encrypted", true)) }
         val second = JSONObject(device.toString()).put("id","b".repeat(24))
         data.getJSONArray("devices").put(second)
         assertThrows(MessagingError::class.java) { directory().encrypt(me,approved,"hello") }
+        // The new device is taken without asking, and the chat is told once.
+        val kept = mutableListOf<Pair<String, Boolean>>()
+        fun accept(before: String?, changed: Boolean = false) = directory().accept(me, before, changed) { list, news -> kept += list to news }
+        val now = accept(approved)
+        assertTrue(now.approved && now.warning == null && now.changed)
+        assertEquals(listOf(now.fingerprint to true), kept)
+        assertNotEquals(approved, now.fingerprint)
+        directory().encrypt(me, now.fingerprint, "hello")
+        assertFalse("the first list is no change", accept(null).changed)
+        kept.clear()
+        assertTrue("until it's seen", accept(now.fingerprint, changed = true).changed)
+        assertFalse(accept(now.fingerprint).changed)
+        assertEquals("nothing new to keep", 0, kept.size)
+        // A phone that isn't linked accepts nothing.
+        assertFalse(directory().accept(null, approved, false) { _, _ -> fail() }.approved)
+        // What waited with the old list is sealed again for the new one.
+        val waiting = PendingText("id", chat.id, approved, dir.encrypt(me, approved, "later"), "7")
+        val fresh = waiting.sealedFor(directory(), me, now.fingerprint)
+        assertEquals(2, fresh.envelope.getJSONArray("k").length())
+        assertEquals("later", directory().decrypt(JSONObject().put("isOwn", true).put("e2ee", fresh.envelope), me, null).text)
+        assertEquals("7", fresh.reply)
+        assertSame(waiting, waiting.sealedFor(dir, me, approved))
         second.put("userId","stranger")
         assertThrows(IllegalArgumentException::class.java) { directory() }
     }

@@ -136,7 +136,7 @@ func (s *server) loadMessages(ctx context.Context, viewer, chat string, before, 
 					att["kind"] = attachmentKind
 				}
 			}
-			if viewOnce != 0 && attachmentMime == e2eeMime {
+			if viewOnce != 0 && (attachmentMime == e2eeMime || envelope != "") { // also once its file is erased
 				att = map[string]any{"name": "Encrypted file", "encrypted": true, "viewOnce": true, "opened": openedByMe}
 				if sender == u.ID {
 					att["openedCount"] = openedCount
