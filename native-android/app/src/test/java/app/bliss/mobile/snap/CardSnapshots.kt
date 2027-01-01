@@ -19,7 +19,9 @@ class CardSnapshots {
     @Test fun contactCard() = paparazzi.snapshot {
         BlissTheme(blissColors(false)) {
             Box(Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) {
-                CardBubble(MessageCard.Contact("Sirajudheen Mk", "", "person@example.com"), true, {}, "", SpanStyle())
+                androidx.compose.runtime.CompositionLocalProvider(LocalBubble provides bubbleTone(false, Look.redesignBubble)) {
+                    CardBubble(MessageCard.Contact("Sirajudheen Mk", "", "person@example.com"), true, {}, "", SpanStyle())
+                }
             }
         }
     }

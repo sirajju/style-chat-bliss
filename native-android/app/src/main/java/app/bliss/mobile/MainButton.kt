@@ -301,8 +301,7 @@ internal fun SendVoiceTo(clip: VoiceClip, s: Screen, model: BlissModel, back: ()
                 // Only describes the sound for the player (length and bars); the real one is sealed when it is sent.
                 val about = remember(clip) { MediaInfo.seal("voice-preview.m4a", "audio/mp4", ByteArray(1), duration = clip.duration, waveform = clip.waveform).first }
                 Box(Modifier.weight(1f)) {
-                    VoiceNote(about, if (heard) clip.bytes else null, true, accentInk, subtle, { heard = true },
-                        avatar = { Avatar(model, s.account?.name.orEmpty(), "", 44) })
+                    VoiceNote(about, if (heard) clip.bytes else null, true, accentInk, subtle, { heard = true })
                 }
                 Tool(R.drawable.ic_trash2, "Discard", size = 18, box = 44) { leaving = true }
             }

@@ -114,7 +114,7 @@ class N58Test {
         val day = MessageCard.Event("B", 1767182400 - 43200, allDay = true) // 2025-12-31 00:00 UTC
         assertFalse(eventEnded(day, 1767225599, utc))
         assertTrue(eventEnded(day, 1767225600, utc))
-        assertEquals("Sam: Going · 📅 Dinner", rsvpLine("Sam", MessageCard.Rsvp("1", "going"), "Dinner"))
+        assertEquals("Sam: Going · Dinner", rsvpLine("Sam", MessageCard.Rsvp("1", "going"), "Dinner"))
         assertEquals("Sam: Going", rsvpLine("Sam", MessageCard.Rsvp("1", "going"), null))
     }
 
