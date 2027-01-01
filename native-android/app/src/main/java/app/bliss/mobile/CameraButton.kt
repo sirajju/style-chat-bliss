@@ -35,10 +35,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -345,9 +347,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         if (!rig.recording || rig.front != back || !rig.bothSides) return@LaunchedEffect
         // A finger that changes its mind doesn't restart the camera twice.
         delay(90)
-        val effects = rig.hands != null
         if (holding && !rig.turn(toFront = !back)) context.say("Could not switch the camera.")
-        else if (effects && rig.hands == null) context.say("Hand effects are off for the rest of this video.")
     }
     // The back camera has a real light beside it; the front one gets the screen.
     val torch = light > 0 && shown && rig.ready && !rig.front
@@ -380,7 +380,9 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
             })
             RecordBubble(rig.recording, rig.millis, grow.value, glow, light, back) {
                 AndroidView({ context -> previewView(context).also { view = it } }, Modifier.fillMaxSize())
+                eyes?.onScreen?.let { HandEffectOver(it, Modifier.fillMaxSize()) }
             }
+            if (rig.finishing) HoldHint(R.drawable.ic_sparkles, "Adding your effects", Color.White, Modifier.requiredSize(210.dp, 36.dp).offset(y = (-100).dp).background(Color(0xB3000000), CircleShape))
         }
         PullTrail({ lifted.value }, Modifier.matchParentSize())
         CameraDisc(fill, if (red) androidx.compose.ui.graphics.SolidColor(Color.White) else Look.limeBrush, Modifier.requiredSize(66.dp)
@@ -578,6 +580,16 @@ private fun ScreenBrightness(glow: Float) {
     val step = (glow * 10).toInt() / 10f
     LaunchedEffect(on, step) { set(if (on) maxOf(usual, .5f + .5f * step).coerceAtMost(1f) else own) }
     DisposableEffect(window) { onDispose { set(own) } }
+}
+
+/** [moment] as it goes, over the live picture. */
+@Composable
+private fun HandEffectOver(moment: HandMoment, modifier: Modifier) {
+    var seconds by remember(moment) { mutableFloatStateOf(moment.seconds()) }
+    LaunchedEffect(moment) { while (seconds <= EFFECT_SECONDS) androidx.compose.runtime.withFrameNanos { seconds = moment.seconds() } }
+    Canvas(modifier.clipToBounds()) {
+        drawContext.canvas.nativeCanvas.drawHandEffect(moment.effect, seconds, size.width, size.height, moment.x, moment.y)
+    }
 }
 
 /**

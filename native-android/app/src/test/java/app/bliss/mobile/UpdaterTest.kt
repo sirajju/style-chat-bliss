@@ -47,12 +47,20 @@ class UpdaterTest {
             assertNull(noticeFor(other, inFront = true))
     }
 
-    @Test fun aSilentInstallOnlyWaitsWhatIsLeftOfTheTenMinutes() {
+    @Test fun aSilentInstallOnlyWaitsWhatIsLeftOfTheMinute() {
         assertEquals(600, quietWait(now = 5_000, left = 5_000, wait = 600))
         assertEquals(200, quietWait(now = 5_000, left = 4_600, wait = 600))
         assertEquals(0, quietWait(now = 5_000, left = 1_000, wait = 600))
         assertEquals(600, quietWait(now = 5_000, left = 0, wait = 600))      // never recorded
         assertEquals(600, quietWait(now = 5_000, left = 9_000, wait = 600))  // the clock was set back
+    }
+
+    @Test fun closingBlissInstallsAtOnceAndUsingItNever() {
+        assertEquals(0, installWait(foreground = false, closed = true, now = 5_000, left = 4_990, wait = 600))
+        assertEquals(0, installWait(foreground = false, closed = true, now = 5_000, left = 0, wait = 600))   // ended without a word
+        assertEquals(590, installWait(foreground = false, closed = false, now = 5_000, left = 4_990, wait = 600))
+        assertEquals(600, installWait(foreground = true, closed = false, now = 5_000, left = 1_000, wait = 600))
+        assertEquals(600, installWait(foreground = true, closed = true, now = 5_000, left = 1_000, wait = 600))
     }
 
     @Test fun anUpdatePushIsForThisPhonesAccountAndNotAMessage() {
