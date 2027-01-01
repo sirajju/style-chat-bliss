@@ -40,44 +40,29 @@ import java.util.concurrent.Executors
 private const val PLACES = 4
 
 /** Pinned chats first, as in the list, then the newest. */
-internal fun widgetChats(chats: List<Chat>) = chats.filter { !it.archived && !it.blocked && !it.official }
-    .sortedWith(compareByDescending<Chat> { it.pinned }.thenByDescending { it.timestamp }).take(PLACES)
+internal fun widgetChats(chats: List<Chat>, places: Int = PLACES) = chats.filter { !it.archived && !it.blocked && !it.official }
+    .sortedWith(compareByDescending<Chat> { it.pinned }.thenByDescending { it.timestamp }).take(places)
 
 /** Up to four chats on the home screen, standing in the app's style. With the app lock on it shows nobody. */
-class ChatsWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refresh(context, this)
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle?) = refresh(context, this)
-
-    companion object {
-        private val painter = Executors.newSingleThreadExecutor { Thread(it, "bliss-widget") }
-        private val asked = java.util.concurrent.atomic.AtomicBoolean()
-
-        /** Something it shows changed. Several calls in a row draw it once. */
-        internal fun refresh(context: Context, receiver: AppWidgetProvider? = null) {
-            val app = context.applicationContext ?: return
-            val manager = runCatching { AppWidgetManager.getInstance(app) }.getOrNull() ?: return
-            val ids = runCatching { manager.getAppWidgetIds(ComponentName(app, ChatsWidget::class.java)) }.getOrNull() ?: return
-            if (ids.isEmpty() || receiver == null && !asked.compareAndSet(false, true)) return
-            val done = receiver?.goAsync()
-            painter.execute {
-                try {
-                    if (receiver == null) { Thread.sleep(400); asked.set(false) }
-                    val content = WidgetContent.read(app)
-                    for (id in ids) manager.updateAppWidget(id, content.views(app, manager.getAppWidgetOptions(id)))
-                } catch (e: Exception) {
-                    android.util.Log.w("BlissWidget", "widget: ${e.javaClass.simpleName}")
-                } finally { done?.finish() }
-            }
-        }
-    }
+class ChatsWidget : BlissWidget() {
+    companion object { internal fun refresh(context: Context) = Widgets.refresh(context) }
 }
 
 internal class WidgetFace(val name: String, val unread: Int, val photo: Bitmap?, val action: String)
 
 /** What the widget shows, read from this phone's copy only: it never asks the server. */
-internal class WidgetContent(val style: AppStyle, val paint: AppPaint, val dark: Boolean, val faces: List<WidgetFace>, val note: String?) {
+internal class WidgetContent(val style: AppStyle, val paint: AppPaint, val dark: Boolean, val faces: List<WidgetFace>, val note: String?,
+                             /** By widget. */ val people: Map<Int, WidgetPerson> = emptyMap(), val reminder: WidgetReminder? = null,
+                             /** What the selfie button asks for; null while signed out. */ val film: String? = null) {
     companion object {
-        fun read(app: Context): WidgetContent {
+        /** Who is signed in, or null. */
+        private fun owner(app: Context): String? = runCatching {
+            val tag = backgroundSession(app)?.first?.sessionTag() ?: return null
+            val offline = OfflineCache(app, slotSpace(AccountStore(app).active))
+            try { offline.get(tag, "home", LocalHome::class.java)?.account?.id } finally { offline.close() }
+        }.getOrNull()
+
+        fun read(app: Context, chosen: Map<Int, String?> = emptyMap(), reminders: Boolean = false): WidgetContent {
             val prefs = app.getSharedPreferences("connection", 0)
             val dark = when (prefs.getString("theme", null)) {
                 ThemeMode.Dark.name -> true
@@ -87,17 +72,29 @@ internal class WidgetContent(val style: AppStyle, val paint: AppPaint, val dark:
             val style = AppStyle.named(prefs.getString("style", null))
             val paint = paints.find { it.name == prefs.getString("paint", null) } ?: paints.first()
             fun content(faces: List<WidgetFace>, note: String?) = WidgetContent(style, paint, dark, faces, note)
-            if (app.getSharedPreferences("app-lock", 0).getBoolean("enabled", false)) return content(emptyList(), "Bliss is locked. Tap to open.")
+            if (app.getSharedPreferences("app-lock", 0).getBoolean("enabled", false)) 
+                return WidgetContent(style, paint, dark, emptyList(), "Bliss is locked. Tap to open.", film = owner(app)?.let { SELFIE + selfieToken(it) })
             val tag = runCatching { backgroundSession(app)?.first?.sessionTag() }.getOrNull() ?: return content(emptyList(), "Tap to open Bliss")
             val offline = OfflineCache(app, slotSpace(AccountStore(app).active))
             try {
                 val home = offline.get(tag, "home", LocalHome::class.java) ?: return content(emptyList(), "Tap to open Bliss")
-                val faces = widgetChats(home.chats).map { chat ->
+                fun face(chat: Chat): WidgetFace {
                     val photo = chat.avatar.takeIf { it.isNotEmpty() }?.let { runCatching { offline.get(tag, "avatar:$it", ByteArray::class.java) }.getOrNull() }
                         ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    WidgetFace(if (chat.self) "You" else chat.name.trim().substringBefore(' '), chat.unread, photo, openAction(chatToken(home.account.id, chat.id)))
+                    return WidgetFace(if (chat.self) "You" else chat.name.trim().substringBefore(' '), chat.unread, photo, openAction(chatToken(home.account.id, chat.id)))
                 }
-                return content(faces, if (faces.isEmpty()) "Your chats show here" else null)
+                val faces = widgetChats(home.chats).map(::face)
+                val now = System.currentTimeMillis() / 1000
+                val people = chosen.mapNotNull { (id, token) -> favourite(home.chats, home.account.id, token)?.let { chat ->
+                    val last = offline.messages(tag, chat.id).lastOrNull { !it.system && !it.deleted && (it.expires == 0L || it.expires > now) }
+                    id to WidgetPerson(face(chat), last?.let { (if (it.own) "You: " else "") + alertText(it) } ?: "Say hello", VIDEO + chatToken(home.account.id, chat.id))
+                } }.toMap()
+                val next = if (!reminders) null else nextReminder(Reminders(app).all(), now)?.let { alarm ->
+                    val chat = home.chats.find { it.id == alarm.chat }
+                    val row = offline.messages(tag, alarm.chat, (alarm.message.toLong() + 1).toString()).find { it.id == alarm.message }?.takeIf { it.readable && !it.deleted }
+                    WidgetReminder(reminderTime(alarm.next ?: alarm.due, now), row?.let(::alertText) ?: "Tap to see the message.", chat?.name.orEmpty(), reminderAction(alarm.token))
+                }
+                return WidgetContent(style, paint, dark, faces, if (faces.isEmpty()) "Your chats show here" else null, people, next, SELFIE + selfieToken(home.account.id))
             } finally { offline.close() }
         }
     }
@@ -133,14 +130,14 @@ internal class WidgetContent(val style: AppStyle, val paint: AppPaint, val dark:
         }
     }
 
-    private fun picture(width: Int, height: Int, density: Float, draw: DrawScope.() -> Unit): Bitmap {
+    fun picture(width: Int, height: Int, density: Float, draw: DrawScope.() -> Unit): Bitmap {
         val image = ImageBitmap((width * density).toInt().coerceAtLeast(1), (height * density).toInt().coerceAtLeast(1))
         CanvasDrawScope().draw(Density(density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(image), Size(image.width.toFloat(), image.height.toFloat()), draw)
         return image.asAndroidBitmap()
     }
 
     /** The sky, and the scene standing on the bottom edge under the names. */
-    fun background(width: Int, height: Int, density: Float) = picture(width, height, density) {
+    fun background(width: Int, height: Int, density: Float, /** Kept free at the right, for buttons. */ free: Int = 0) = picture(width, height, density) {
         val card = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(26 * density))) }
         clipPath(card) {
             val sky = if (style == AppStyle.Classic) (if (dark) Night.canvas else paint.page) else style.sky(dark)
@@ -151,7 +148,7 @@ internal class WidgetContent(val style: AppStyle, val paint: AppPaint, val dark:
             else {
                 // The faces need the upper part: what is left below them decides how big the characters are.
                 val one = minOf(size.width / 346f, (height - 84).coerceAtLeast(20) * density / 76f)
-                var right = size.width
+                var right = size.width - free * density + if (free > 0) 346 * one else 0f
                 while (right > 0f) {
                     translate(right - 346 * one, size.height - 140 * one) { scale(one, one, Offset.Zero) {
                         clipPath(Path().apply { addRect(Rect(0f, 64f, 346.5f, 262f)) }) { drawArt(scene, top = false) }

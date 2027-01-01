@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
@@ -786,4 +787,68 @@ open class PageSnapshots {
         val model = paparazzi.model(s)
         paparazzi.screen { History(s, model) }
     }
+
+    /** Every character: at rest, its faces, its clothes, and one moment of each act. */
+    private fun buddies(names: List<String>) {
+        names.map(::BuddyLook).forEach { look ->
+            org.junit.Assert.assertTrue(look.name, listOf(look.body, look.cap, look.sun, look.toy).none { it == null } && Mood.entries.none { look.face(it) == null })
+            if (look.name.startsWith("Festival")) org.junit.Assert.assertTrue(look.name, look.body!!.marks.any { 'h' in it.moves })
+        }
+        paparazzi.screen { Buddies(names) }
+    }
+    @androidx.compose.runtime.Composable private fun Buddies(names: List<String>) {
+        androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) {
+            val one = .62f * density
+            val day = Stance()
+            names.forEachIndexed { row, name ->
+                val look = BuddyLook(name)
+                val shots = listOf<androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit>(
+                    { drawBuddy(look, day, Mood.Plain, Wear.None, 0f) },
+                    { drawBuddy(look, day, Mood.Happy, Wear.None, 0f, letter = true) },
+                    { drawBuddy(look, day, Mood.Sleepy, Wear.Cap, .9f) },
+                    { drawBuddy(look, day, Mood.Plain, Wear.Sun, 0f) },
+                    { drawBuddy(look, day, Mood.Happy, Wear.None, 0f, wave = .1f) },
+                    { val t = if (name == "Rainy") 1.05f else .9f; val pose = stance(Act.Trick, look, t); drawBuddy(look, pose, pose.mood ?: Mood.Plain, Wear.None, 0f); actProps(Act.Trick, look, t) },
+                    { val pose = stance(Act.Dance, look, .5f); drawBuddy(look, pose, Mood.Happy, Wear.None, 0f); actProps(Act.Dance, look, .5f) })
+                shots.forEachIndexed { i, draw ->
+                    val line = row * 2 + i / 4
+                    drawAt((i % 4 + .5f) * size.width / 4, (line + 1) * size.height / (names.size * 2f) - 6 * density, one, draw)
+                }
+            }
+        }
+    }
+    private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawAt(x: Float, y: Float, one: Float, draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
+        drawContext.canvas.save(); drawContext.transform.translate(x, y); drawContext.transform.scale(one, one, androidx.compose.ui.geometry.Offset.Zero); draw(); drawContext.canvas.restore()
+    }
+    @Test fun buddiesOne() = buddies(listOf("Garden", "Cats", "Rainy", "Space"))
+    @Test fun buddiesTwo() = buddies(listOf("Snacks", "Ocean", "Forest"))
+    @Test fun buddiesThree() = buddies(listOf("Festival", "FestivalSnow", "FestivalParty"))
+
+    private val waited = Countdown("7", "Weekend trip", java.time.LocalDate.now().plusDays(14).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toEpochSecond(), 0)
+    @Test fun countdowns() = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        listOf(0, 1, 2, 3, 4, 5, 6, 7).forEach { who -> CountdownCard(waited.copy(who = who, name = if (who == 3) "The long flight home to see everybody again" else waited.name), listOf(14L, 1, 0, 128)[who % 4], false, Modifier.fillMaxWidth()) {} }
+        CountdownCard(waited.copy(who = 1), 3, true, Modifier.fillMaxWidth()) {}
+    } }
+    @Test fun countdownForm() = paparazzi.screen { CountdownForm(chats.first { !it.self && !it.group }, null, {}) { _, _, _ -> } }
+    @Test fun widgetsMore() = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(Color(0xFF6E8CA8)).fillMaxSize().padding(14.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        listOf(AppStyle.Cats to (250 to 130), AppStyle.Classic to (180 to 130), AppStyle.Rainy to (330 to 130)).forEach { (style, size) ->
+            val widget = WidgetContent(style, paints.first { it.name == style.paint }, snapDark, emptyList(), null)
+            val ink = if (snapDark) -1 else 0xFF22282A.toInt()
+            fun android.view.View.say(id: Int, words: String) = findViewById<android.widget.TextView>(id).run { text = words; setTextColor(ink) }
+            fun android.view.View.show(id: Int, picture: android.graphics.Bitmap) = findViewById<android.widget.ImageView>(id).setImageBitmap(picture)
+            androidx.compose.ui.viewinterop.AndroidView({ context -> android.view.LayoutInflater.from(context).inflate(R.layout.favourite_widget, null).apply {
+                show(R.id.scene, widget.background(size.first, size.second, 2f, 112)); show(R.id.face, widget.face(WidgetFace("Maya", 2, null, ""), 2.75f))
+                show(R.id.write, widget.button(context, R.drawable.ic_messagecircle, 2.75f)); show(R.id.call, widget.button(context, R.drawable.ic_video, 2.75f))
+                say(R.id.name, "Maya"); say(R.id.text, "See you tomorrow, don't forget the umbrella")
+            } }, Modifier.size(size.first.dp, size.second.dp))
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                androidx.compose.ui.viewinterop.AndroidView({ context -> android.view.LayoutInflater.from(context).inflate(R.layout.reminder_widget, null).apply {
+                    show(R.id.scene, widget.background(230, 130, 2f)); say(R.id.time, "Mon 4 Jan, 9:00 am"); say(R.id.text, "Did you book the tickets?"); say(R.id.chat, "Maya")
+                } }, Modifier.size(230.dp, 130.dp))
+                androidx.compose.ui.viewinterop.AndroidView({ context -> android.view.LayoutInflater.from(context).inflate(R.layout.selfie_widget, null).apply {
+                    show(R.id.face, widget.selfie(context, 84, 2.5f))
+                } }, Modifier.size(90.dp, 110.dp))
+            }
+        }
+    } }
 }

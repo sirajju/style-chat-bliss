@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -206,7 +207,10 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     // How much of the screen above belongs to the clock; 0 while a bar of ours is in between.
     val clock = WindowInsets.statusBars.getTop(density)
     var above by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().background(sidebar).onGloballyPositioned { val y = it.positionInWindow().y.roundToInt(); above = if (y in 0..clock + 1) y else 0 }) {
+    Box(Modifier.fillMaxSize().background(sidebar).pointerInput(model) {
+        // Any touch wakes the character on the bar; the touch itself goes on to where it belongs.
+        awaitPointerEventScope { while (true) if (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).type == androidx.compose.ui.input.pointer.PointerEventType.Press) model.buddy.touch() }
+    }.onGloballyPositioned { val y = it.positionInWindow().y.roundToInt(); above = if (y in 0..clock + 1) y else 0 }) {
     if (scenery) {
         val live by model.screen.collectAsStateWithLifecycle()
         StyleBackdrop(style, { titleHeight }, fold, above, stack.isNotEmpty() || live.page !in listOf(Page.Chats, Page.Updates, Page.Calls)) {
@@ -381,9 +385,26 @@ internal fun ChatList(s: Screen, model: BlissModel) {
         // The friend needs the empty end of the list: it never sits on a chat.
         val resting by remember { derivedStateOf { pager.currentPage == 0 && abs(pager.currentPageOffsetFraction) < .1f &&
             chatScroll.layoutInfo.totalItemsCount > 0 && !chatScroll.canScrollForward } }
+        val selfie by model.selfie.collectAsStateWithLifecycle()
+        LaunchedEffect(selfie) { if (selfie) camera = false }
+        // A snapshot is one frame, before the list knows its length.
+        val nothingOver = stack.isEmpty() && !camera && shot == null && info == null && watching == null
+        // Read where it is drawn: scrolling and the keyboard must not draw the whole page again.
+        val day: @Composable () -> BuddyDay = {
+            val filming by model.filming.collectAsStateWithLifecycle()
+            val shownPage by model.screen.collectAsStateWithLifecycle()
+            val ime = WindowInsets.ime
+            val typing by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+            BuddyDay(listOf(0, 1, 3, 4)[pager.currentPage],
+                nothingOver && shownPage.page in listOf(Page.Chats, Page.Updates, Page.Calls),
+            if (stillMotion) visible.size < 8 else resting, chatScroll.isScrollInProgress, filming == true, filming != null, typing,
+                if (s.chats.isEmpty()) -1 else s.chats.sumOf { if (it.archived || it.self || it.muted(now)) 0 else it.unread }, s.account?.id.orEmpty())
+        }
+        val buddies = style != AppStyle.Classic && !wide
         HomeTabs(slotPos, s.account != null, s.chats.count { !it.archived && it.unread > 0 },
-            // A snapshot is one frame, before the list knows its length.
-            friend = if (style == AppStyle.Classic || wide) null else ({ middle -> StyleFriend(style, if (stillMotion) visible.size < 8 else resting, middle) }),
+            friend = if (!buddies) null else ({ cell -> BuddyLayer(model.buddy, style, day(), cell, false) {
+                s.chats.filter { !it.archived && !it.muted(now) && it.unread > 0 }.maxByOrNull { it.timestamp }?.let(model::open) } }),
+            over = if (!buddies) null else ({ cell -> BuddyLayer(model.buddy, style, day(), cell, true) }),
             camera = { place -> CameraButton(model, s.account != null, mic, place.onGloballyPositioned { button = it.boundsInRoot().center }, status = shownTab == "updates",
                 newChat = { if (!s.busy) open("New") }) { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
             when (next) {
@@ -424,7 +445,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
 /** The redesign's floating navigation: Chats, Updates, a raised camera button, Calls and You.
  *  [slotPos] is the live pager position in slot space (pages map to slots 0, 1 and 3), driving the dot. */
 @Composable
-internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, friend: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
+internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, friend: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null, over: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
                       camera: @Composable (Modifier) -> Unit, pick: (String) -> Unit) {
     val active = slotPos.roundToInt()
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)) {
@@ -449,6 +470,7 @@ internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, friend: (@C
         }
         // Drawn after the bar so the solid circle covers the bar's top edge — no seam across the button.
         camera(Modifier.align(Alignment.TopCenter).offset(y = (-26).dp))
+        if (over != null) BoxWithConstraints(Modifier.matchParentSize()) { over(maxWidth / 5) }
     }
 }
 

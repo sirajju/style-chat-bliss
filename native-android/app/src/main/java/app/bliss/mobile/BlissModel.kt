@@ -165,6 +165,66 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         s.copy(selected = s.selected?.updated(), chats = s.chats.map { it.updated() },
             notice = if (design == null) "Everyone has their own style again." else "Everyone here sees this style now.")
     }
+    /** By chat: what it counts down to, once its message has been read. */
+    internal val countdowns = MutableStateFlow<Map<String, Countdown>>(emptyMap())
+
+    /** Finds the name and date in the message: on screen, saved on this phone, or asked for once. */
+    internal suspend fun readCountdown(chat: Chat) = withContext(Dispatchers.IO) {
+        val service = api ?: return@withContext
+        val place = "countdown:${chat.id}"
+        val id = chat.countdown ?: return@withContext
+        val tag = runCatching { service.sessionTag() }.getOrNull() ?: return@withContext
+        if (id == "0") {
+            countdowns.update { it - chat.id }
+            runCatching { offline.remove(tag, place) }
+            return@withContext
+        }
+        val before = (id.toLongOrNull() ?: return@withContext).plus(1).toString()
+        fun List<Entry>.named() = find { it.id == id }?.countdown(chat.countdownWho)
+        val known = state.value.entries.named()
+            ?: runCatching { offline.get(tag, place, Countdown::class.java) }.getOrNull()?.takeIf { it.message == id }?.copy(who = chat.countdownWho)
+            ?: runCatching { offline.messages(tag, chat.id, before) }.getOrNull()?.named()
+            ?: runCatching {
+                val keys = deviceKeys()
+                val directory = service.directory(owner(), chat)
+                val identity = keys.linked()
+                val reader = recovery
+                service.history(chat, before) { directory.decrypt(it, identity, reader) }.named()
+            }.getOrNull() ?: return@withContext
+        if (api !== service) return@withContext
+        countdowns.update { it + (chat.id to known) }
+        runCatching { offline.put(tag, place, known) }
+    }
+
+    /** Null takes it away. A new name or date is a new message; another character isn't. */
+    internal fun setCountdown(chat: Chat, next: Countdown?) {
+        viewModelScope.launch {
+            val old = countdowns.value[chat.id]?.takeIf { it.message == chat.countdown }
+            val result = runCatching {
+                val service = api ?: throw MessagingError("Sign in again.")
+                val message = when {
+                    next == null -> "0"
+                    old != null && old.name == next.name && old.day() == next.day() -> old.message
+                    else -> postCard(chat.id, MessageCard.Event(next.name, next.start, allDay = true))
+                }
+                withContext(Dispatchers.IO) { service.countdown(chat, message, next?.who ?: 0) }
+                if (api !== service) return@launch
+                message
+            }
+            val message = result.getOrNull()
+            if (message == null) {
+                val error = result.exceptionOrNull()
+                if (error is CancellationException) throw error
+                state.update { it.copy(notice = (error as? MessagingError)?.detail ?: "The countdown was not changed. Check your connection.") }
+                return@launch
+            }
+            countdowns.update { if (next == null) it - chat.id else it + (chat.id to next.copy(message = message)) }
+            fun Chat.updated() = if (id == chat.id) copy(countdown = message, countdownWho = next?.who ?: 0) else this
+            state.update { s -> s.copy(selected = s.selected?.updated(), chats = s.chats.map { it.updated() }) }
+            state.first { !it.busy }
+            state.value.selected?.takeIf { it.id == chat.id }?.let { open -> runRequest { load(open) } }
+        }
+    }
     @Volatile private var recentDirectory: Directory? = null
 
     fun chatPreference(chat: Chat, key: String, value: Any) = runRequest {
@@ -2080,14 +2140,31 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** A chat or reminder opened from outside Bliss: a widget, a reminder's notification. */
     internal val pendingJump = MutableStateFlow<Jump?>(null)
+    /** The character on the tab bar, which stays itself while a chat is open. */
+    internal val buddy = Buddy()
+    /** The main button is filming right now: true while it is held, false hands-free, null when it isn't. */
+    internal val filming = MutableStateFlow<Boolean?>(null)
+
+    /** The selfie button on the home screen was tapped: the main button starts filming as soon as it is there. */
+    internal val selfie = MutableStateFlow(false)
 
     internal fun openJump(jump: Jump) {
         if (state.value.busy || !pendingJump.compareAndSet(jump, null)) return
         viewModelScope.launch {
             val owner = state.value.account?.id ?: return@launch
+            if (jump.selfie) {
+                if (jump.token != selfieToken(owner)) return@launch
+                if (state.value.page != Page.Chats) navigate(Page.Chats)
+                selfie.value = true
+                return@launch
+            }
             if (!jump.reminder) {
                 runCatching { withContext(Dispatchers.IO) { savedChats() } }
-                state.value.chats.find { chatToken(owner, it.id) == jump.token }?.let(::open)
+                state.value.chats.find { chatToken(owner, it.id) == jump.token }?.let { chat ->
+                    open(chat)
+                    // Asks before it calls.
+                    if (jump.video && !chat.group && !chat.self && !chat.blocked && !chat.official) requestCall(chat, true)
+                }
                 return@launch
             }
             val item = withContext(Dispatchers.IO) { runCatching { Reminders(getApplication<Application>()).find(jump.token)?.item }.getOrNull() }

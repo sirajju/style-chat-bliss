@@ -33,7 +33,9 @@ data class Chat(val id: String, val name: String, val preview: String, val times
                 /** The chat style everyone here sees, plus one; 0 when each has their own. */
                 val sharedStyle: Int = 0, val sharedStyleRev: Long = 0,
                 /** Whether this server can share one at all. */
-                val sharesStyle: Boolean = false)
+                val sharesStyle: Boolean = false,
+                /** The event message everyone here counts down to, "0" without one. Null on servers that can't, and in older saved copies. */
+                val countdown: String? = null, val countdownWho: Int = 0)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -64,7 +66,8 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
         it.optString("lastIncomingId").toLongOrNull() ?: 0L,
         if (it.has("lastOwn")) it.optBoolean("lastOwn") else null, it.optBoolean("official"),
-        it.optString("pendingDelivery").ifBlank { null }, it.optInt("sharedStyle"), it.optLong("sharedStyleRev"), it.has("sharedStyle"))
+        it.optString("pendingDelivery").ifBlank { null }, it.optInt("sharedStyle"), it.optLong("sharedStyleRev"), it.has("sharedStyle"),
+        if (it.has("countdown")) it.optString("countdown", "0") else null, it.optInt("countdownWho"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -352,6 +355,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     internal fun shareStyle(chat: Chat, style: Int): Long {
         require(style in 0..9999)
         return JSONObject(request("chats/${chat.id}/style", JSONObject().put("style", style), "PUT")).getLong("rev")
+    }
+
+    /** [message] is an event in this chat; "0" takes the countdown away. */
+    internal fun countdown(chat: Chat, message: String, who: Int) {
+        require(message.all(Char::isDigit) && who in 0..99)
+        request("chats/${chat.id}/countdown", JSONObject().put("message", message).put("who", who), "PUT")
     }
 
     internal fun schedule(chat: Chat, id: String, due: Long, revision: Long, envelope: JSONObject?) {

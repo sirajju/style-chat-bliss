@@ -283,6 +283,15 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
             }
         }
     }
+    val selfie by model.selfie.collectAsStateWithLifecycle()
+    LaunchedEffect(selfie, enabled) {
+        if (!selfie || !enabled) return@LaunchedEffect
+        // A screen that was open over the tabs lets go of the camera first.
+        delay(350)
+        model.selfie.value = false
+        // What was filmed before and not sent yet stays.
+        if (model.captured.value == null && model.statusShot.value == null) film()
+    }
     fun talk(handsFree: Boolean) {
         val need = missing(Manifest.permission.RECORD_AUDIO)
         when {
@@ -364,6 +373,8 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         owner.lifecycle.addObserver(watch)
         onDispose { owner.lifecycle.removeObserver(watch); rig.release() }
     }
+    LaunchedEffect(shown, free.on) { model.filming.value = if (shown) true else if (free.on) false else null }
+    DisposableEffect(model) { onDispose { model.filming.value = null } }
     val forVoice = now == HomeButton.Voice
     if (asking.isNotEmpty()) PermissionPrimer(now.icon, if (forVoice) "Allow microphone" else if (thenOpen) "Allow camera" else "Allow camera and microphone",
         if (forVoice) "So you can record voice messages." else if (thenOpen) "So you can take photos and videos in Bliss." else "So you can hold the button to record a video of yourself.",
