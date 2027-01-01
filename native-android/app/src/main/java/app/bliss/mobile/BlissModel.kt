@@ -257,7 +257,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val row = org.json.JSONObject().put("isOwn", true).put("e2ee", checkNotNull(item.envelope))
             val content = dir.decrypt(row, me, recovery)
             require(content.readable && content.card == null && content.media == null && content.once == null)
-            dir.encrypt(me, keys.approved(chat.id), content.text, fx = content.fx)
+            dir.encrypt(me, keys.settle(dir, me).fingerprint, content.text, fx = content.fx)
         }
         service.schedule(chat, item.id, due, item.revision, envelope)
         s.copy(scheduled = null, notice = if (due == 0L) "Schedule cancelled." else "Message rescheduled.")
@@ -274,14 +274,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         val directory = if (due == 0L) recentDirectory?.takeIf { it.chat.id == chat.id && it.owner == owner() }
             ?: throw MessagingError("Refresh the chat first.") else service.directory(owner(), chat)
-        val approved = keys.approved(chat.id)
+        val approved = keys.settle(directory, me).fingerprint
         val envelope = directory.encrypt(me, approved, text, fx = draft.fx)
         if (envelope.toString().toByteArray().size > 65000) throw MessagingError("Message too large.")
         val id = java.util.UUID.randomUUID().toString()
         if (due == 0L) {
             require(chat.encrypted && outboxEnabled.value)
             queue.restore(service.sessionTag())
-            val item = PendingText(id, chat.id, checkNotNull(approved), envelope, draft.reply)
+            val item = PendingText(id, chat.id, approved, envelope, draft.reply)
             queue.replace(item, item)
         } else {
             require(draft.reply == null && scheduledEnabled.value)
@@ -1327,7 +1327,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         try {
-            for (target in targets) forwardBatch(checkNotNull(api), owner(), me, keys.approved(target.id), source, target, rows,
+            for (target in targets) forwardBatch(checkNotNull(api), owner(), me, acceptDevices(checkNotNull(api), target, me), source, target, rows,
                 if (target.group) reviewed else emptyList()) {
                 forwarding.value = "Forwarding $it of ${rows.size} to ${target.name}"
             }
@@ -1375,7 +1375,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 val keys = deviceKeys()
                 val me = keys.linked() ?: throw MessagingError("Link this phone first.")
                 val directory = service.directory(owner(), chat)
-                service.edit(chat, row.id, directory.encrypt(me, keys.approved(chat.id), text))
+                service.edit(chat, row.id, directory.encrypt(me, keys.settle(directory, me).fingerprint, text))
                 recentRows.remove(chat.id)
                 row.copy(text = text, edited = true)
             }
@@ -1657,7 +1657,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal fun statusClient(): StatusClient {
         val keys = deviceKeys()
         val service = callApi()
-        return StatusClient(service, owner(), keys::linked, keys::approved, recovery) { id, bytes ->
+        return StatusClient(service, owner(), keys::linked, { id ->
+            // The devices as they are now: an update for someone whose phone is new shouldn't wait for a visit to their chat.
+            state.value.chats.find { it.id == id }?.let { keys.settle(service.directory(owner(), it), keys.linked()) }
+                ?.takeIf { it.approved }?.fingerprint ?: keys.approved(id)
+        }, recovery) { id, bytes ->
             val tag = service.sessionTag()
             if (bytes == null) offline.get(tag, "status-media:$id", ByteArray::class.java)
             else { offline.put(tag, "status-media:$id", bytes); rememberStatusMedia(tag, id); null }
@@ -1687,13 +1691,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         if (chat.encrypted && !chat.group)
             runCatching { offline.put(service.sessionTag(), "directory:${chat.id}", directory.snapshot) }
         val members = if (chat.group) service.members(chat).also(directory::checkMembers) else emptyList()
-        var security = directory.security(me, keys.approved(chat.id))
-        // Trust on first use, as on the web: the first device list seen for a chat is
-        // accepted without a prompt. Later changes still ask before the next send.
-        if (keys.approved(chat.id) == null && security.canApprove) {
-            keys.approve(chat.id, security.fingerprint)
-            security = directory.security(me, security.fingerprint)
-        }
+        // New devices are taken as they come; the chat mentions it once. What waited for that goes out now.
+        val security = keys.settle(directory, me)
+        if (chat.id in heldChats && security.approved && security.warning == null) retryFailed(chat.id)
         // Re-read the visible history window so older deletions and edits propagate.
         val same = current.selected?.id == chat.id
         val pages = if (same) maxOf(1, (current.entries.size + 99) / 100) else 1
@@ -2306,30 +2306,15 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         load(checkNotNull(state.value.selected)).copy(notice = "History unlocked for this session where the key matches.")
     }
 
-    /** After a device change: accept the current devices once, then send the waiting draft. */
-    internal fun approveAndSend(fingerprint: String) {
-        val chat = state.value.selected?.id ?: return
-        approve(fingerprint)
-        viewModelScope.launch {
-            state.first { !it.busy }
-            val now = state.value
-            if (now.selected?.id == chat && now.security?.approved == true && now.security.warning == null) send()
-        }
+    /** The mention of changed devices was read, or the chat left. */
+    internal fun devicesSeen(chat: String) {
+        if (state.value.account == null) return
+        deviceKeys().seen(chat)
+        knownSecurity.computeIfPresent(chat) { _, known -> known.copy(changed = false) }
+        state.update { if (it.selected?.id == chat && it.security?.changed == true) it.copy(security = it.security.copy(changed = false)) else it }
     }
 
-    fun approve(fingerprint: String) = runRequest {
-        val chat = checkNotNull(state.value.selected)
-        val keys = deviceKeys()
-        val directory = checkNotNull(api).directory(owner(), chat)
-        if (chat.group) directory.checkMembers(state.value.members)
-        val latest = directory.security(keys.linked(), fingerprint)
-        if (!latest.approved || latest.warning != null) throw MessagingError("Device list changed. Refresh and review again.")
-        keys.approve(chat.id, fingerprint)
-        retryFailed(chat.id)
-        state.value.copy(security = latest)
-    }
-
-    /** After the security code is reviewed, messages that waited on it go out by themselves. */
+    /** Messages that waited for the other side to have a device again go out by themselves. */
     private fun retryFailed(chat: String) {
         val held = heldChats.remove(chat)
         if (!held && offlineOps.value.none { it.chat == chat && it.failure != null }) return
@@ -2651,7 +2636,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: TransferStopped) {
                     finishOp(op); continue
                 } catch (e: SecurityHold) {
-                    // The chat's security code changed: its messages keep their clock until it's reviewed, then go by themselves.
+                    // Nobody there can read it yet, such as a contact without a linked device: its messages keep their clock until that changes.
                     heldChats += op.chat; continue
                 } catch (e: ApiFailure) {
                     if (e.status == 401) { state.value = expired(state.value); return@launch }
@@ -2686,12 +2671,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Trust on first use, as when a chat opens: the first device list seen for a chat is accepted. */
-    private fun trustFirstUse(service: BlissApi, chat: Chat, me: Identity) {
+    /** Takes the chat's devices as they are now, and says which those are. */
+    private fun acceptDevices(service: BlissApi, chat: Chat, me: Identity): String? {
         val keys = deviceKeys()
-        if (keys.approved(chat.id) != null || !chat.encrypted) return
-        val security = service.directory(owner(), chat).security(me, null)
-        if (security.canApprove) keys.approve(chat.id, security.fingerprint)
+        if (chat.encrypted) keys.settle(service.directory(owner(), chat), me)
+        return keys.approved(chat.id)
     }
 
     @Volatile private var lastSentId: String? = null
@@ -2704,7 +2688,6 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         when (op.kind) {
             "text", "card", "file" -> {
                 if (chat.blocked) throw MessagingError("Unblock this contact to send.")
-                trustFirstUse(service, chat, me)
                 val tag = service.sessionTag()
                 val bytes = op.file?.let { offline.blob(tag, op.id, it.key) ?: throw MessagingError("This file is no longer on the phone.") }
                 val draft = Draft(text = op.text.orEmpty(), reply = op.reply, fx = op.fx, hd = op.hd,
@@ -2723,10 +2706,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             "delete" -> service.delete(chat, op.ids.orEmpty(), op.value ?: "me")
             "remind" -> service.remind(Reminder(chat.id, checkNotNull(op.target), 0), op.due)
             "edit" -> {
-                trustFirstUse(service, chat, me)
                 val directory = service.directory(owner(), chat)
-                if (directory.security(me, keys.approved(chat.id)).let { it.warning != null || !it.approved }) throw SecurityHold()
-                service.edit(chat, checkNotNull(op.target), directory.encrypt(me, keys.approved(chat.id), op.text.orEmpty()))
+                val security = keys.settle(directory, me)
+                if (security.warning != null || !security.approved) throw SecurityHold()
+                service.edit(chat, checkNotNull(op.target), directory.encrypt(me, security.fingerprint, op.text.orEmpty()))
             }
             "forward" -> {
                 val wanted = op.ids.orEmpty().toSet()
@@ -2737,8 +2720,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 for (destination in op.destinations.orEmpty()) {
                     val target = state.value.chats.find { it.id == destination } ?: continue
                     if (target.group) throw MessagingError("Open the group to forward there.")
-                    trustFirstUse(service, target, me)
-                    forwardBatch(service, owner(), me, keys.approved(target.id), chat, target, rows, emptyList()) {}
+                    forwardBatch(service, owner(), me, acceptDevices(service, target, me), chat, target, rows, emptyList()) {}
                 }
             }
         }
@@ -2783,7 +2765,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     kotlinx.coroutines.withTimeoutOrNull(30_000) { state.first { !it.checking() } }
                 } finally { sendWaiting.set(false) }
                 val now = state.value
-                // A security code to review first: leave the message in the box; the next tap shows the review.
+                // Nobody there can read it yet: leave the message in the box.
                 val review = !chat.self && !workingOffline() && now.security?.let { it.linked && !it.approved } == true
                 if (now.selected?.id == chat.id && !now.checking() && !review) send()
             }
@@ -2817,8 +2799,6 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                         try {
                             val keys = deviceKeys()
                             val me = keys.linked() ?: throw MessagingError("Link this phone first.")
-                            val approved = keys.approved(chat.id)
-                            if (approved != security.fingerprint) throw MessagingError("Review encryption before sending.")
                             val queued = outbox.value.any { it.chat == chat.id }
                             val directory = try {
                                 if (queued || deliveryOffline.value) throw java.io.IOException()
@@ -2831,7 +2811,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                 return@withContext
                             }
                             if (chat.group) directory.checkMembers(screen.members)
-                            val envelope = directory.encrypt(me, approved, draft.text.trim(), fx = draft.fx)
+                            val devices = keys.settle(directory, me)
+                            state.update { if (it.selected?.id == chat.id && it.security != null) it.copy(security = devices) else it }
+                            val envelope = directory.encrypt(me, devices.fingerprint, draft.text.trim(), fx = draft.fx)
                             submitted = true
                             val id = service.send(chat, envelope, draft.reply)
                             require(id.toLong() > 0)
@@ -3020,7 +3002,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val directory = service.directory(owner(), chat)
         // Another chat may be open by the time this one's turn comes: its member list is not this group's.
         if (chat.group) directory.checkMembers(state.value.let { if (it.selected?.id == chat.id) it.members else service.members(chat) })
-        val latest = directory.security(me, keys.approved(chat.id))
+        val latest = keys.settle(directory, me)
         if (latest.warning != null || !latest.approved) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
@@ -3073,7 +3055,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
-        val envelope = recipients.encrypt(me, latest.fingerprint, text, upload?.first, draft.card, draft.fx)
+        val envelope = recipients.encrypt(me, keys.settle(recipients, me).fingerprint, text, upload?.first, draft.card, draft.fx)
         if (ticket?.finish() == false || ticket == null && stopBatch) throw TransferStopped()
         val serverId = try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first).also { if (ticket == null) lastSentId = it } }
         catch (e: Exception) {
@@ -3692,16 +3674,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val keys = DeviceKeys(getApplication(), state.value.server, account.id)
             val me = keys.linked() ?: throw MessagingError("Link this phone first.")
             val directory = service.directory(account.id, chat)
-            var approved = keys.approved(chat.id)
-            var security = directory.security(me, approved)
-            if (approved == null && security.canApprove) {
-                keys.approve(chat.id, security.fingerprint)
-                approved = security.fingerprint
-                security = directory.security(me, approved)
-            }
+            val security = keys.settle(directory, me)
             if (!security.linked || !security.approved || security.warning != null)
                 throw MessagingError(security.warning ?: "Open the chat and check encryption first.")
-            val envelope = directory.encrypt(me, approved, body, card = card)
+            val envelope = directory.encrypt(me, security.fingerprint, body, card = card)
             service.send(chat, envelope, null)
         }
     }

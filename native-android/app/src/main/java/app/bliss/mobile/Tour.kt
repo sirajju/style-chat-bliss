@@ -64,7 +64,7 @@ internal fun tourRoute(finished: Int): List<Int> = when (finished) { 0 -> tourWh
 /** [busy]: the finger is on the button, or the hands-free recording is running. */
 internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: Boolean = false): TourWords = when (step) {
     TOUR_HOLD -> when {
-        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light. Up to the lock, it goes on without your finger.")
+        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the other camera, right for more light. Down to the lock, it goes on without your finger.")
         done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away.", "Next")
         tapped -> TourWords("Hold to record yourself", "A tap opens the camera. This time, keep your finger on it.")
         else -> TourWords("Hold to record yourself", "Tap this button for the camera. Press and hold it for a quick selfie video. Try it now, nothing is sent.")

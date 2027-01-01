@@ -232,7 +232,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
     // The bubble is on screen from the hold until it has shrunk away; the finger decides [holding].
     var shown by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
-    // Slid all the way up: it goes on filming, in its bubble, without the finger.
+    // Slid down: it goes on filming, in its bubble, without the finger.
     var locked by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf<PreviewView?>(null) }
     val grow = remember { Animatable(0f) }
@@ -307,7 +307,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         }
     }
 
-    // Where the finger has been dragged: right for light, up for the back camera.
+    // Where the finger has been dragged: right for light, up for the other camera.
     var light by remember { mutableFloatStateOf(0f) }
     var back by remember { mutableStateOf(false) }
     fun close() {
@@ -351,9 +351,11 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
     LaunchedEffect(back, rig.recording) {
         // On a phone with one camera, dragging up or down does nothing.
         if (!rig.recording || rig.front != back || !rig.bothSides) return@LaunchedEffect
-        // A finger that changes its mind doesn't restart the camera twice, and one on its way up to the lock keeps the camera it has.
-        delay(200)
+        // A finger that changes its mind doesn't restart the camera twice.
+        delay(100)
+        val effects = rig.hands != null
         if (holding && !rig.turn(toFront = !back)) context.say("Could not switch the camera.")
+        else if (effects && rig.hands == null) context.say("Hand effects are off for the rest of this video.")
     }
     // The back camera has a real light beside it; the front one gets the screen.
     val torch = light > 0 && shown && rig.ready && !rig.front
@@ -431,12 +433,10 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
             }, drag = { hand ->
                 // Up means hands-free here: the finger can go.
                 if (mic.recording && !mic.free && hand.back) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); mic.letGo() }
-                if (holding && !locked && hand.up >= HoldDrag.LOCK_UP) {
+                if (holding && !locked && hand.down >= HoldDrag.LOCK_DOWN) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     locked = true
                     light = 0f
-                    // The camera that films now stays, though the finger passed the point that switches it.
-                    back = rig.recording && !rig.front
                 }
                 if (holding && !locked) {
                     if (hand.back != back || (hand.light > 0) != (light > 0) || (hand.light == 1f) != (light == 1f))
@@ -544,7 +544,7 @@ internal fun PracticeButton(step: Int, modifier: Modifier, holding: (Boolean) ->
                 glow(light)
                 if (back) moved("Back camera")
                 if (light > 0) moved("Light")
-                if (hand.up >= HoldDrag.LOCK_UP) { if (!reached) { reached = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }; moved("Lock") }
+                if (hand.down >= HoldDrag.LOCK_DOWN) { if (!reached) { reached = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }; moved("Lock") }
             }, pull = if (step == TOUR_UP && !free) ({ up ->
                 far = up
                 armed = isArmed(armed, up)
@@ -638,13 +638,15 @@ internal fun BoxScope.RecordBubble(recording: Boolean, millis: Long, grow: Float
             locked.light?.let { Side(if (back) R.drawable.ic_zap else R.drawable.ic_sun, if (light > 0) "Light off" else "Light on", 132, light > 0, it) }
             return
         }
-        // Where the finger has to go for it, over the video.
-        Box(Modifier.offset(y = -(HoldDrag.LOCK_UP * HELD_SCALE).dp).requiredSize(44.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_lock, "Up here locks the recording", 19, Color.White)
+        // Where the finger has to go for it, just under the button.
+        Box(Modifier.offset(y = (HoldDrag.LOCK_DOWN * HELD_SCALE).dp).requiredSize(30.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_lock, null, 15, Color.White)
         }
-        // Up or down, whichever the finger can do next.
-        HoldHint(if (back) R.drawable.ic_arrowdown else R.drawable.ic_arrowup, if (back) "Front camera" else "Back camera", ink,
-            Modifier.requiredWidth(180.dp).offset(y = -(size + 56.dp)))
+        // And above the video, where the hand doesn't cover it.
+        Row(Modifier.requiredWidth(300.dp).offset(y = -(size + 56.dp)), Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally)) {
+            HoldHint(R.drawable.ic_arrowup, if (back) "Front camera" else "Back camera", ink, Modifier)
+            HoldHint(R.drawable.ic_arrowdown, "Lock", ink, Modifier)
+        }
         val side = ((screen.screenWidthDp / 2 - 40) / 2).coerceIn(60, 90)
         HoldHint(R.drawable.ic_arrowleft, "Cancel", ink, Modifier.requiredWidth((side * 2 - 16).dp).offset(x = -(side + 34).dp))
         HoldHint(R.drawable.ic_sun, if (back) (if (light > 0) "Flash on" else "Flash") else if (light > 0) "${(light * 100).toInt()}%" else "Light", ink,
@@ -687,7 +689,7 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
         var pressed by remember { mutableStateOf(false) }
         // Recording is asked for but may still be starting: letting go then must still stop it.
         var filming by remember { mutableStateOf(false) }
-        // Slid up while holding: it goes on until the next tap.
+        // Slid down while holding: it goes on until the next tap.
         var locked by remember { mutableStateOf(false) }
         val shot by model.captured.collectAsStateWithLifecycle()
         val calling by model.callOnScreen.collectAsStateWithLifecycle()
@@ -754,7 +756,7 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
                 if (filming) ClipPill(rig.recording, rig.millis, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = blink.value }.background(Color.White))
             }
-            Text(when { locked -> "Locked. Tap the button to finish"; filming -> "Slide up to lock, left to cancel"; rig.ready && !rig.canRecord -> "Tap for a photo"; else -> "Tap for a photo, hold for a video" },
+            Text(when { locked -> "Locked. Tap the button to finish"; filming -> "Slide down to lock, left to cancel"; rig.ready && !rig.canRecord -> "Tap for a photo"; else -> "Tap for a photo, hold for a video" },
                 Modifier.fillMaxWidth().padding(top = 14.dp), color = Color.White.copy(alpha = .7f), style = webType.bodySmall,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Row(Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -790,7 +792,7 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
                             }
                         }
                     }, lift = { if (!locked) rig.stop() }, away = { if (filming && !locked) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); rig.cancel() } },
-                        drag = { if (filming && !locked && it.up >= HoldDrag.LOCK_UP_PAGE) { locked = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) } }),
+                        drag = { if (filming && !locked && it.down >= HoldDrag.LOCK_DOWN_PAGE) { locked = true; haptics.performHapticFeedback(HapticFeedbackType.LongPress) } }),
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(inner).background(tint.copy(alpha = if (able) 1f else .4f), RoundedCornerShape(round)), contentAlignment = Alignment.Center) {
                         if (taking) CircularProgressIndicator(Modifier.size(24.dp), color = Look.limeInk, strokeWidth = 2.5.dp)
