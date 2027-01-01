@@ -73,6 +73,13 @@ internal fun updateStep(silent: Boolean, foreground: Boolean, now: Boolean): Upd
 /** How long a silent install still has to wait, for a Bliss last used at [left]. Unknown, or a clock that was set back: the whole time. */
 internal fun quietWait(now: Long, left: Long, wait: Long): Long = if (left <= 0 || left > now) wait else (wait - (now - left)).coerceAtLeast(0)
 
+/**
+ * How long a silent install waits now. [closed]: Bliss was swiped away from the recent apps, so nobody is coming back to it in a moment.
+ * While it is [foreground] the whole time again: the job stays on, since Android may end Bliss without ever telling it was left.
+ */
+internal fun installWait(foreground: Boolean, closed: Boolean, now: Long, left: Long, wait: Long): Long =
+    if (foreground) wait else if (closed) 0 else quietWait(now, left, wait)
+
 /** Update files Bliss can delete: anything for this version or older, and partial downloads of other releases. */
 internal fun staleUpdateFiles(names: List<String>, installedCode: Int, keepPrefix: String?): List<String> = names.filter { name ->
     val code = Regex("^bliss-(\\d+)").find(name)?.groupValues?.get(1)?.toIntOrNull()
@@ -82,7 +89,7 @@ internal fun staleUpdateFiles(names: List<String>, installedCode: Int, keepPrefi
 /**
  * Keeps the app current, like a store would: each time Bliss comes to the front it asks its server for the latest
  * build, downloads a newer one (on Wi-Fi by itself, on mobile data when asked), checks it against the server's
- * SHA-256 and installs it. On Android 12 and newer that happens silently, some minutes after the person has left Bliss
+ * SHA-256 and installs it. On Android 12 and newer that happens silently, as soon as the person has closed Bliss, or a minute after they left it
  * ([QuietUpdateJob]); otherwise Android's dialog asks while Bliss is on screen. Android refuses an update not signed with the same key.
  * The download runs outside any screen, so leaving the app doesn't cancel it, and an interrupted download
  * resumes where it stopped. The server tells phones about a new release with a push ([told]), so it also comes while Bliss isn't used;
@@ -133,7 +140,9 @@ internal object AppUpdater {
     internal suspend fun checkQuietly(context: Context): Boolean {
         val app = context.applicationContext
         val origin = origin(app)
-        if (!BuildConfig.AUTO_UPDATE || foreground || !origin.startsWith("https://") || !silent(app) || job?.isActive == true) return true
+        if (!BuildConfig.AUTO_UPDATE || foreground || !origin.startsWith("https://") || !silent(app)) return true
+        // Begun while Bliss was open: stay until it's done, or Android may stop it halfway.
+        job?.takeIf { it.isActive }?.let { it.join(); return state.value !is UpdateState.Failed }
         var done = false
         val mine = scope.launch {
             clean(app, keepPrefix = null, everythingButLatest = true)
@@ -181,12 +190,10 @@ internal object AppUpdater {
             UpdateStep.NextOpen -> state.value = UpdateState.Idle
             UpdateStep.Wait -> {
                 state.value = UpdateState.Waiting(version)
-                if (!foreground) {
-                    // Left alone long enough already: now, while Android lets Bliss run. It could hold a later job back for hours.
-                    val wait = quietWait(System.currentTimeMillis(), notes(context).getLong("left", 0), QuietUpdateJob.WAIT)
-                    if (wait > 0) QuietUpdateJob.schedule(context, wait)
-                    else if (!installQuietly(context)) QuietUpdateJob.schedule(context)
-                }
+                // Left alone long enough already: now, while Android lets Bliss run. It could hold a later job back for hours.
+                val wait = installWait(context)
+                if (wait > 0) QuietUpdateJob.schedule(context, wait)
+                else if (!installQuietly(context)) QuietUpdateJob.schedule(context)
             }
         }
     }
@@ -209,21 +216,38 @@ internal object AppUpdater {
         state.value = UpdateState.Idle
     }
 
+    /** No longer among the recent apps. */
+    private fun closed(context: Context) =
+        runCatching { context.getSystemService(android.app.ActivityManager::class.java).appTasks.isEmpty() }.getOrDefault(false)
+
+    internal fun installWait(context: Context) =
+        installWait(foreground, closed(context), System.currentTimeMillis(), notes(context).getLong("left", 0), QuietUpdateJob.WAIT)
+
     fun opened(context: Context) {
         foreground = true
         UpdateNotice.follow(context.applicationContext, scope)
         UpdateCheckJob.schedule(context)
         QuietUpdateJob.cancel(context)
+        scope.launch { if (silent(context) && ready(context) != null) QuietUpdateJob.schedule(context) }
+    }
+
+    /** Bliss may be about to be closed: swiped away right from the recent apps, it hears nothing more than this. */
+    fun paused(context: Context) {
+        val app = context.applicationContext
+        if (BuildConfig.AUTO_UPDATE && silent(app) && ready(app) != null) QuietUpdateJob.soon(app)
     }
 
     fun left(context: Context) {
         foreground = false
         val app = context.applicationContext
         notes(app).edit().putLong("left", System.currentTimeMillis()).apply()
-        scope.launch { if (!foreground && silent(app) && ready(app) != null) QuietUpdateJob.schedule(app) }
+        if (!BuildConfig.AUTO_UPDATE || !silent(app)) return
+        if (ready(app) != null) { QuietUpdateJob.soon(app); QuietUpdateJob.schedule(app) }
+        // Closing Bliss would end the download with it; a job carries it on.
+        else if (state.value is UpdateState.Downloading) UpdateCheckJob.now(app)
     }
 
-    /** Runs a while after Bliss was left. False when something still needs it: try again later. */
+    /** Runs once Bliss was closed or left. False when something still needs it: try again later. */
     internal fun installQuietly(context: Context): Boolean {
         if (foreground || !silent(context)) return true
         val apk = ready(context) ?: return true
@@ -390,28 +414,41 @@ internal object AppUpdater {
 }
 
 /**
- * Installs a waiting update once Bliss has been left alone for ten minutes: long enough that picking a photo, reading a
- * code in another app or a quick reply elsewhere doesn't find Bliss restarted. A call, an upload or a draft puts it off.
+ * Installs a waiting update: within seconds once Bliss was closed from the recent apps, otherwise after a minute away, so that
+ * picking a photo or reading a code in another app doesn't find Bliss restarted. A call, an upload or a draft puts it off.
  */
 class QuietUpdateJob : android.app.job.JobService() {
     companion object {
         private const val ID = 1321
-        const val WAIT = 10 * 60_000L
+        private const val SOON = 1324
+        const val WAIT = 60_000L
 
-        fun schedule(context: Context, wait: Long = WAIT) {
+        fun schedule(context: Context, wait: Long = WAIT) = plan(context, ID, wait)
+
+        /** One early look whether Bliss was closed; if it wasn't, the other job does it later. */
+        fun soon(context: Context) = plan(context, SOON, 4_000)
+
+        private fun plan(context: Context, id: Int, wait: Long) {
             val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java) ?: return
-            val job = android.app.job.JobInfo.Builder(ID, android.content.ComponentName(context, QuietUpdateJob::class.java))
+            val job = android.app.job.JobInfo.Builder(id, android.content.ComponentName(context, QuietUpdateJob::class.java))
                 .setMinimumLatency(wait).setBackoffCriteria(WAIT, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).setPersisted(true).build()
             runCatching { scheduler.schedule(job) }
         }
 
-        fun cancel(context: Context) { context.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(ID) }
+        fun cancel(context: Context) { context.getSystemService(android.app.job.JobScheduler::class.java)?.run { cancel(SOON); cancel(ID) } }
     }
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     override fun onStartJob(params: android.app.job.JobParameters): Boolean {
-        scope.launch { jobFinished(params, !AppUpdater.installQuietly(applicationContext)) }
+        scope.launch {
+            val wait = AppUpdater.installWait(applicationContext)
+            if (wait <= 0) jobFinished(params, !AppUpdater.installQuietly(applicationContext))
+            else {
+                jobFinished(params, false)
+                if (params.jobId == ID) schedule(applicationContext, wait)
+            }
+        }
         return true
     }
 
@@ -591,7 +628,7 @@ internal fun updateDetail(state: UpdateState): String = "Bliss ${BuildConfig.VER
     UpdateState.UpToDate -> "You're up to date"
     is UpdateState.Downloading -> "Downloading ${state.version}… ${state.percent}%"
     is UpdateState.Ready -> "Installing ${state.version}"
-    is UpdateState.Waiting -> "${state.version} installs after you leave Bliss. Tap to install it now"
+    is UpdateState.Waiting -> "${state.version} installs when you close Bliss. Tap to install it now"
     is UpdateState.NeedsPermission -> "${state.version} is ready: allow Bliss to install updates"
     is UpdateState.Failed -> if (state.version.isEmpty()) "Couldn't reach the server. Tap to try again" else "Couldn't update to ${state.version}. Tap to try again"
     is UpdateState.Available -> "${state.version} is available (${state.megabytes} MB). Tap to download"

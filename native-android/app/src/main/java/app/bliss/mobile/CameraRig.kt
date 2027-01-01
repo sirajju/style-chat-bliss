@@ -50,6 +50,7 @@ internal fun clearOldShots(cache: File) {
 
 internal const val MAX_CLIP_MS = 60_000L
 internal const val MIN_CLIP_MS = 700L
+internal const val CLIP_BITRATE = 2_400_000
 /** Under the 25 MiB sending limit, with room for the end of the file. */
 private const val MAX_CLIP_BYTES = 24L * 1024 * 1024
 
@@ -138,6 +139,12 @@ internal class CameraRig(private val context: Context) {
     var millis by mutableLongStateOf(0L)
         private set
     val ready get() = camera != null
+    private var millisAt = 0L
+    /** Effects from after a camera switch: drawn into the video when it is finished. */
+    private val marks = mutableListOf<HandMark>()
+    /** The recording has ended and its last effects are being drawn in. */
+    var finishing by mutableStateOf(false)
+        private set
     /** Watches for hand shapes, when the camera was opened with that. */
     var hands by mutableStateOf<HandCamera?>(null)
         private set
@@ -173,12 +180,11 @@ internal class CameraRig(private val context: Context) {
             if (seeing == null) eyes?.close()
             this.front = bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT
             if (square) rebind = { side ->
-                // A running recording doesn't survive this with effects: CameraX stops writing at the switch. So they end here,
-                // and the clip goes on without them.
+                // A running recording doesn't survive this with effects: CameraX stops writing at the switch. So the camera goes on
+                // without them; the screen shows them from here and they are drawn into the finished video.
                 val next = if (seeing == null) group else {
                     cameras.unbindAll()
-                    hands?.close()
-                    hands = null
+                    seeing.detach { if (recording) marks += HandMark(it.effect, it.x, it.y, millis + android.os.SystemClock.elapsedRealtime() - millisAt) }
                     UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort) }.build()
                 }
                 runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, next) }
@@ -192,7 +198,7 @@ internal class CameraRig(private val context: Context) {
 
     private fun clip(rotation: Int): VideoCapture<Recorder> {
         // About 20 MB a minute: a full-length clip still fits the sending limit.
-        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(2_400_000)
+        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(CLIP_BITRATE)
             .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
         // A selfie video is saved the way you saw it, like in the preview.
         return VideoCapture.Builder(recorder).setTargetRotation(rotation).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
@@ -279,13 +285,15 @@ internal class CameraRig(private val context: Context) {
         val options = FileOutputOptions.Builder(file).setFileSizeLimit(MAX_CLIP_BYTES).setDurationLimitMillis(MAX_CLIP_MS).build()
         cancelled = false
         millis = 0
+        millisAt = android.os.SystemClock.elapsedRealtime()
+        marks.clear()
         val sound = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         active = clip.output.prepareRecording(context, options).apply { if (sound) withAudioEnabled() }
             .let { if (rebind != null) it.asPersistentRecording() else it }.start(context.mainExecutor) { event ->
             val length = event.recordingStats.recordedDurationNanos / 1_000_000
             when (event) {
                 is VideoRecordEvent.Start -> recording = true
-                is VideoRecordEvent.Status -> millis = length
+                is VideoRecordEvent.Status -> { millis = length; millisAt = android.os.SystemClock.elapsedRealtime() }
                 is VideoRecordEvent.Finalize -> {
                     active = null
                     recording = false
@@ -294,7 +302,21 @@ internal class CameraRig(private val context: Context) {
                     if (!keep && !cancelled) android.util.Log.w("BlissShot", "recording lost: error ${event.error} after $length ms, ${event.cause}")
                     tooShort = !keep && length < MIN_CLIP_MS
                     trouble = when { keep || cancelled -> null; length < MIN_CLIP_MS -> "Keep holding to record."; else -> "Could not record the video. Try again." }
-                    done(if (keep) Shot(file, null, true, ((length + 500) / 1000).toInt()) else null)
+                    val shot = if (keep) Shot(file, null, true, ((length + 500) / 1000).toInt()) else null
+                    val drawn = marks.toList()
+                    marks.clear()
+                    if (shot == null || drawn.isEmpty()) done(shot)
+                    else {
+                        // The camera is done; the phone needs its strength for the drawing.
+                        provider?.unbindAll()
+                        hands?.close()
+                        hands = null
+                        finishing = true
+                        thread(name = "hand-video") {
+                            stampVideo(context, file, drawn)
+                            context.mainExecutor.execute { finishing = false; done(shot) }
+                        }
+                    }
                 }
             }
         }
