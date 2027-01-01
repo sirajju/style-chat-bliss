@@ -73,8 +73,8 @@ private fun SecurityDialog(sec: Security, self: Boolean, members: List<Member>, 
                     !sec.linked -> Text("Link this phone as a new device. Your contacts may see a security code change. Your existing devices keep their keys.")
                     else -> {
                         sec.warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        Text(if (members.isNotEmpty()) "Check these members and compare the safety number before approving devices.\n" + members.joinToString { it.name } else if (self) "Only your account’s devices can receive these notes." else
-                            "Compare this safety number with your contact through another channel before approving the device list.")
+                        Text(if (members.isNotEmpty()) "To be sure nobody is in between, check these members and compare the safety number with them.\n" + members.joinToString { it.name } else if (self) "Only your account’s devices can receive these notes." else
+                            "To be sure nobody is in between, compare this number with your contact in person or on a call. It changes when one of you gets a new phone, reinstalls Bliss or links a browser.")
                         Text(sec.number.chunked(5).joinToString("  "), style = MaterialTheme.typography.titleMedium)
                         Text("${sec.count} active recipients, including any recovery keys.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -87,8 +87,6 @@ private fun SecurityDialog(sec: Security, self: Boolean, members: List<Member>, 
                 recovery -> Button({ close(); model.recover(code) }, enabled = code.isNotBlank()) { Text("Unlock") }
                 !supported -> Unit
                 !sec.linked -> Button({ close(); model.link() }) { Text("Link phone") }
-                sec.canApprove ->
-                    Button({ close(); model.approve(sec.fingerprint) }) { Text("Approve devices") }
                 else -> Unit
             }
         },
@@ -280,14 +278,9 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         selected = selection.map { it.id }.toSet()
     }
     val ready = !chat.blocked && sec?.linked == true && (sec.approved && sec.warning == null || sec.canApprove)
-    // Devices changed since the last send (a reinstall, a new phone): ask once at send time.
-    val needsApproval = ready && sec?.approved != true
-    var confirmDevices by remember(chat.id) { mutableStateOf(false) }
-    if (confirmDevices && sec != null) AlertDialog(onDismissRequest = { confirmDevices = false },
-        title = { Text("Security code changed") },
-        text = { Text("The devices in this chat changed, for example after a reinstall or a new phone. Send to the current devices?") },
-        confirmButton = { TextButton({ confirmDevices = false; model.approveAndSend(sec.fingerprint) }) { Text("Send") } },
-        dismissButton = { TextButton({ confirmDevices = false; review = true }) { Text("Review") } })
+    // Devices changed (a reinstall, a new phone): said once, for as long as this visit lasts. Nothing waits for it.
+    val devicesChanged = sec?.changed == true
+    if (devicesChanged) DisposableEffect(chat.id) { onDispose { model.devicesSeen(chat.id) } }
     val activity = rememberChatActivity(chat, model, !chat.blocked && viewing == null && viewer == null)
     val focus = LocalFocusManager.current
     val composer = remember(chat.id) { FocusRequester() }
@@ -1005,7 +998,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             activity.edited(false)
             picking = false
             selected = emptySet()
-            if (needsApproval && !model.deliveryOffline.value) confirmDevices = true else model.send()
+            model.send()
         } }
         if (ready) draft.card?.let { Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).island().padding(vertical = 8.dp)) {
             CardDraft(it, s.busy) { model.stageCard(chat.id, null) } } }
@@ -1037,11 +1030,11 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                 }
             }
             else -> Column {
-                Strip(needsApproval) { Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).island(RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp)).clickable(enabled = !s.busy) { review = true }.background(Color(0x1Ff59e0b)).padding(horizontal = 14.dp, vertical = 8.dp),
+                Strip(devicesChanged) { Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).island(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp)).clickable { model.devicesSeen(chat.id); review = true }.background(Color(0x1Ff59e0b)).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Glyph(R.drawable.ic_lock, size = 14, color = Color(0xfff59e0b))
-                    Text("Security code changed. Tap to review.", style = webType.bodySmall, color = colors.onSurfaceVariant)
+                    Text("Security code changed, for example by a new phone. Tap to check it.", style = webType.bodySmall, color = colors.onSurfaceVariant)
                 } }
                 if (draft.fx != null && draft.file == null && draft.card == null) {
                     Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).fillMaxWidth().island(RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1199,7 +1192,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                             picking = false
                             selected = emptySet()
                             if (editing != null) finishEdit(true, draft.text)
-                            else if (needsApproval && !model.deliveryOffline.value) confirmDevices = true else model.send()
+                            else model.send()
                         }
                     }
                 }
