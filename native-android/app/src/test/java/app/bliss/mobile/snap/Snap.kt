@@ -52,5 +52,5 @@ internal fun Paparazzi.screen(dark: Boolean = snapDark, after: Long = 0, content
     else snapshot(androidx.compose.ui.platform.ComposeView(context).apply { setContent(page) }, offsetMillis = after)
 }
 
-internal val me = Account("u1", "Sirajudheen Mk")
-internal val sample = Profile("Sirajudheen Mk", "person@example.com", "Nothing, just building", "+91 98765 43210", "Kerala", "")
+internal val me = Account("u1", "Alex Reed")
+internal val sample = Profile("Alex Reed", "person@example.com", "Nothing, just building", "+1 555 010 0199", "Lisbon", "")

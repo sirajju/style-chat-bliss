@@ -118,5 +118,15 @@ class HandEffectsTest {
         assertTrue(build.contains("transformClassesWith(SilentMediaPipe::class.java"))
         // The rewrite is made for this version's classes: look at them again before changing it.
         assertTrue(build.contains("com.google.mediapipe:tasks-vision:0.10.29"))
+        // 1.0.35 shipped without this, and there the recogniser never started.
+        assertTrue(File("proguard-rules.pro").readText().contains("-keep class com.google.common.flogger.** { *; }"))
+    }
+
+    @Test fun `pulling the main button up starts filming, a nudge doesn't`() {
+        assertTrue(startsFilming(PULL_FULL, 0f))
+        assertTrue("a quick flick", startsFilming(30f, 1200f))
+        assertFalse("pulled and brought back", startsFilming(15f, -300f))
+        assertFalse(startsFilming(40f, 100f))
+        assertFalse(startsFilming(12f, 2000f))
     }
 }
