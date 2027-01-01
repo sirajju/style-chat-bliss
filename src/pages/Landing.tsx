@@ -1,15 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
-import {
-  ArrowRight, BadgeCheck, Check, CheckCheck, ChevronDown, Download, EyeOff, FileArchive, Fingerprint, Globe, KeyRound,
-  Lock, Mic, Phone, Play, Server, ShieldCheck, Smartphone, Sparkles, Timer, UserCheck, Video,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Camera, CheckCheck, CircleDashed, Download, Globe, MessageCircle, Mic, MoreVertical, Phone, Play, Search, User } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { BlissLogo, BlissMark } from '@/components/BlissLogo';
 import { API_BASE } from '@/lib/api-base';
 import { androidOffer, type AndroidOffer } from '@/lib/platform-gate';
+import { Brand, Face, Friend, GuestPage, Scene } from '@/components/guest/Guest';
+import { guestLooks, pickLook, useGuestLook, type GuestLook } from '@/components/guest/looks';
 
 /** The Android app, when the owner has put one on this server. Null while loading or when there is none. */
 function useAndroidOffer() {
@@ -26,300 +23,288 @@ function useAndroidOffer() {
 }
 
 const offerLine = (offer: AndroidOffer) =>
-  [offer.version && `Version ${offer.version}`, offer.megabytes && `${offer.megabytes} MB`, 'Android 8+'].filter(Boolean).join(' · ');
+  [offer.version && `Version ${offer.version}`, offer.megabytes && `${offer.megabytes} MB`, 'Android 8 or newer'].filter(Boolean).join(', ');
 
-const rise = 'animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both duration-700 motion-reduce:animate-none';
+const DownloadButton = ({ offer, className = '' }: { offer: AndroidOffer; className?: string }) => (
+  <a href={offer.path} download="Bliss.apk" className={'g-btn ' + className}><Download className="h-5 w-5" aria-hidden="true" />Download for Android</a>
+);
 
-function DownloadButton({ offer, size = 'lg', className = '' }: { offer: AndroidOffer; size?: 'lg' | 'default'; className?: string }) {
+const chats = [
+  { letters: 'M', tone: '#e6dcea', name: 'Maya', text: 'See you tomorrow 👋', time: '1:20 pm', unread: 3 },
+  { letters: 'WT', tone: '#e3dbe9', name: 'Weekend trip', text: 'Sam: Train at 8', time: '12:22 pm' },
+  { letters: 'L', tone: '#dfe7c2', name: 'Leo', text: 'Voice message', time: '11:05 am', unread: 1 },
+  { letters: 'BC', tone: '#dbe2ea', name: 'Book club', text: 'Chapter four by Friday', time: 'Yesterday' },
+];
+
+/** The Android app's home page in the chosen look. */
+function Device({ look }: { look: GuestLook }) {
   return (
-    <a href={offer.path} download="Bliss.apk" className={className}>
-      <Button size={size} className="w-full gap-2 bg-emerald-600 text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-700">
-        <Download className="h-4 w-4" />Download for Android
-      </Button>
-    </a>
-  );
-}
-
-/** A phone showing a chat whose messages arrive one after another. */
-function PhonePreview() {
-  const bubble = 'max-w-[80%] rounded-2xl px-3 py-2 text-[13px] leading-5 shadow-sm';
-  return (
-    <div className="relative mx-auto w-full max-w-[19rem] sm:max-w-[21rem]" aria-hidden="true">
-      <div className="absolute -inset-10 -z-10 rounded-full bg-gradient-to-tr from-emerald-400/35 via-teal-300/20 to-sky-300/25 blur-3xl" />
-      <div className="rounded-[2.6rem] border border-black/10 bg-neutral-900 p-2.5 shadow-2xl shadow-emerald-900/20 dark:border-white/10">
-        <div className="overflow-hidden rounded-[2.1rem] bg-[#efeae2] dark:bg-[#0b141a]">
-          <div className="flex items-center gap-2.5 bg-emerald-700 px-4 pb-3 pt-5 text-white dark:bg-[#1f2c34]">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-amber-300 to-rose-400 text-xs font-bold text-white">AN</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Ananya</p>
-              <p className="text-[11px] text-white/75">typing…</p>
-            </div>
-            <Video className="h-4 w-4 text-white/85" /><Phone className="ml-3 h-4 w-4 text-white/85" />
+    <div className="g-device" aria-hidden="true">
+      <div className="g-screen">
+        <div className="relative h-[112px] overflow-hidden" style={{ background: 'var(--g-sky)' }}>
+          <Scene look={look} className="absolute bottom-0 left-0 w-full" />
+          <div className="relative flex items-center justify-between px-4 pt-4"><b className="text-[17px] tracking-tight">Bliss</b><MoreVertical className="h-4 w-4" /></div>
+        </div>
+        <div className="relative -mt-4 px-3">
+          <div className="g-island flex h-8 items-center gap-2 px-3" style={{ boxShadow: 'none' }}><Search className="g-muted h-3.5 w-3.5" /><span className="g-muted">Search</span></div>
+          <div className="mt-2.5 flex gap-1.5 font-semibold">
+            <span className="rounded-full px-3 py-1" style={{ background: 'var(--g-ink)', color: 'var(--g-onink)' }}>All</span>
+            {['Unread 2', 'Groups'].map(t => <span key={t} className="g-island g-muted px-3 py-1" style={{ boxShadow: 'none' }}>{t}</span>)}
           </div>
-          <div className="space-y-2 px-3 py-4">
-            <p className={`mx-auto w-fit rounded-lg bg-amber-50 px-2.5 py-1 text-center text-[10.5px] text-amber-900 dark:bg-[#182229] dark:text-amber-200/90 ${rise}`}>
-              <Lock className="mr-1 inline h-3 w-3 -translate-y-px" />Messages are end-to-end encrypted
-            </p>
-            <div className={`${bubble} rounded-tl-sm bg-white dark:bg-[#202c33] dark:text-neutral-100 ${rise} delay-300`}>
-              Are we still on for Sunday? ☀️<span className="ml-2 align-bottom text-[10px] text-neutral-500">9:41</span>
-            </div>
-            <div className={`${bubble} ml-auto rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b] dark:text-neutral-100 ${rise} delay-700`}>
-              Of course! I'll bring the cake 🎂
-              <span className="ml-2 inline-flex items-center gap-0.5 align-bottom text-[10px] text-neutral-500 dark:text-white/60">9:42<CheckCheck className="h-3.5 w-3.5 text-sky-500" /></span>
-            </div>
-            <div className={`${bubble} flex items-center gap-2 rounded-tl-sm bg-white dark:bg-[#202c33] ${rise} delay-1000`}>
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-emerald-600 text-white"><Play className="ml-0.5 h-3.5 w-3.5" /></span>
-              <span className="flex h-6 flex-1 items-center gap-[2px]">
-                {[5, 9, 14, 8, 18, 11, 6, 15, 20, 9, 13, 7, 16, 10, 5, 12, 8].map((h, i) => (
-                  <span key={i} className="w-[3px] rounded-full bg-emerald-600/70 dark:bg-emerald-400/70" style={{ height: h }} />
-                ))}
-              </span>
-              <span className="text-[10px] text-neutral-500">0:14</span>
-            </div>
-            <div className={`${bubble} ml-auto w-fit rounded-tr-sm bg-[#d9fdd3] dark:bg-[#005c4b] dark:text-neutral-100 ${rise} delay-[1300ms]`}>
-              See you there 💚
-            </div>
-          </div>
-          <div className="flex items-center gap-2 px-3 pb-4">
-            <div className="flex-1 rounded-full bg-white px-4 py-2 text-[12px] text-neutral-400 dark:bg-[#202c33]">Message</div>
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-600 text-white"><Mic className="h-4 w-4" /></span>
+          <div className="mt-3 space-y-2.5">
+            {chats.map(c => (
+              <div key={c.name} className="flex items-center gap-2.5 px-1">
+                <Face look={look} letters={c.letters} tone={c.tone} size={36} />
+                <div className="min-w-0 flex-1"><b className="block text-[12px]">{c.name}</b><span className="g-muted block truncate">{c.text}</span></div>
+                <div className="text-right"><span className="block text-[10px]" style={{ color: c.unread ? 'var(--g-link)' : 'var(--g-muted)' }}>{c.time}</span>
+                  {c.unread ? <b className="ml-auto mt-0.5 grid h-4 w-fit min-w-4 place-items-center rounded-full px-1 text-[9px]" style={{ background: 'var(--g-bright)', color: 'var(--g-on)' }}>{c.unread}</b> : <span className="block h-[18px]" />}</div>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
-      <div className={`absolute -left-6 top-24 hidden items-center gap-2 rounded-2xl border border-border/60 bg-background/90 px-3 py-2 text-xs font-medium shadow-xl backdrop-blur sm:flex ${rise} delay-500`}>
-        <span className="grid h-7 w-7 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300"><ShieldCheck className="h-4 w-4" /></span>
-        Keys stay on your phone
-      </div>
-      <div className={`absolute -right-5 bottom-28 hidden items-center gap-2 rounded-2xl border border-border/60 bg-background/90 px-3 py-2 text-xs font-medium shadow-xl backdrop-blur sm:flex ${rise} delay-[1500ms]`}>
-        <span className="grid h-7 w-7 place-items-center rounded-full bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300"><Video className="h-4 w-4" /></span>
-        Video calls
+        <div className="absolute inset-x-2.5 bottom-3">
+          <Friend look={look} className="absolute bottom-[calc(100%-3px)] left-1 h-14" />
+          <div className="g-island relative grid h-[52px] grid-cols-5 items-center rounded-[26px] text-center text-[8px] font-semibold">
+            {([[MessageCircle, 'Chats'], [CircleDashed, 'Updates'], null, [Phone, 'Calls'], [User, 'You']] as const).map((tab, i) => {
+              if (!tab) return <span key="camera" className="mx-auto -mt-7 grid h-12 w-12 place-items-center rounded-full border-2 text-white" style={{ background: '#15181a', borderColor: 'var(--g-card)', boxShadow: '0 0 0 2px var(--g-deep)' }}><Camera className="h-4 w-4" /></span>;
+              const [Icon, label] = tab;
+              return <span key={label} className={i ? 'g-muted' : ''}><Icon className="mx-auto mb-0.5 h-4 w-4" />{label}</span>;
+            })}
+          </div>
+        </div>
       </div>
     </div>
   );
 }
 
-const features = [
-  { icon: Lock, title: 'End-to-end encryption', body: 'Turn it on for any chat. Messages, photos and files are locked on your device; the server only ever holds noise.', wide: true },
-  { icon: Phone, title: 'Voice and video calls', body: 'Clear one-to-one calls, straight from the chat.' },
-  { icon: Mic, title: 'Voice notes', body: 'Hold to record, slide to cancel, send in a tap.' },
-  { icon: Sparkles, title: 'Status, stickers and GIFs', body: 'Share a moment for 24 hours. Bring your WhatsApp stickers along.' },
-  { icon: Timer, title: 'Disappearing messages', body: 'Clear new messages after 24 hours, 7 days or 90 days.' },
-  { icon: EyeOff, title: 'View once', body: 'Photos and videos that open one time and are gone.' },
-  { icon: Fingerprint, title: 'App lock and passkeys', body: 'Unlock with your fingerprint, sign in without a password.' },
-  { icon: FileArchive, title: 'Backups you own', body: 'Export any chat with its media, or everything, whenever you like.', wide: true },
-];
+/** Eight styles to try on. The whole page changes with the choice. */
+function LookPicker({ look }: { look: GuestLook }) {
+  return (
+    <fieldset className="g-island g-looks">
+      <legend className="sr-only">Try a style</legend>
+      {guestLooks.map(l => (
+        <label key={l.id} className="g-look" title={l.id}>
+          <input type="radio" name="look" value={l.id} aria-label={`${l.id}: ${l.about}`} checked={l.id === look.id} onChange={() => pickLook(l.id)} />
+          <span style={{ background: l.sky }}><Friend look={l} className="mx-auto mt-[14%] h-[86%] w-[86%]" /></span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
-const steps = [
-  { icon: Smartphone, title: 'Get Bliss', body: 'Install the Android app, or open Bliss in any browser.' },
-  { icon: UserCheck, title: 'Ask to join', body: 'Create your account. The owner of this server gets your request.' },
-  { icon: BadgeCheck, title: 'Start chatting', body: 'Once you are approved, Bliss tells you in-app and by email.' },
+/** Hold to film, let go to send: the app's camera button, with a character in front of the lens. */
+function HoldToFilm({ look }: { look: GuestLook }) {
+  const [held, setHeld] = useState(false);
+  const [note, setNote] = useState('Hold the button');
+  const since = useRef(0);
+  const start = () => { if (since.current) return; since.current = Date.now(); setHeld(true); setNote('Filming. Let go to send'); };
+  const stop = (send: boolean) => {
+    if (!since.current) return;
+    const seconds = (Date.now() - since.current) / 1000;
+    since.current = 0;
+    setHeld(false);
+    setNote(send && seconds >= 0.6 ? `Sent to Maya, ${Math.max(1, Math.round(seconds))} s` : 'Hold it a little longer');
+  };
+  return (
+    <div className="g-card flex flex-col items-center overflow-hidden px-6 pb-8 pt-7">
+      <div className="g-lens relative grid h-56 w-56 place-items-end overflow-hidden rounded-full" data-on={held} style={{ background: 'var(--g-sky)' }}>
+        <Friend look={look} mood={held ? 'Happy' : 'Sleepy'} wave={held} className="mx-auto h-44" />
+      </div>
+      <button type="button" className="g-hold mt-6" data-on={held} aria-label="Camera button: hold to try it"
+        onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); start(); }}
+        onPointerUp={() => stop(true)} onPointerCancel={() => stop(false)} onContextMenu={e => e.preventDefault()}
+        onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); start(); } }}
+        onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') stop(true); }} onBlur={() => stop(false)}>
+        <Camera className="h-7 w-7" aria-hidden="true" />
+      </button>
+      <p role="status" className="mt-4 text-[15px] font-semibold">{note}</p>
+    </div>
+  );
+}
+
+const ways = [
+  ['Tap', 'for the camera, with photos and video.'],
+  ['Hold', 'for a quick round video of yourself.'],
+  ['Swipe up', 'to keep filming with your hands free.'],
+  ['Turn sideways', 'for a voice message or a new chat.'],
 ];
 
 const faqs = [
-  { q: 'Why do accounts need approval?', a: 'Bliss runs on a private server. The person who runs it approves each new account, so only people they know can join, and there is no spam.' },
-  { q: 'Is the Android app safe to install?', a: 'It is signed with this server\'s own key and downloaded straight from it. Android may ask you to allow installs from your browser the first time.' },
-  { q: 'Can the server read my messages?', a: 'Not in encrypted chats. Keys are created on your devices, and the server only stores encrypted data. Save your recovery key to move to a new phone.' },
-  { q: 'Is there an iPhone app?', a: 'Not yet. On iPhone, open Bliss in Safari and add it to your Home Screen; it works like an app.' },
+  { q: 'Do I need a phone number?', a: 'No. You sign up with your name, an email address and a password.' },
+  { q: 'Why does my account need approval?', a: 'Bliss runs on a private server. The person who runs it approves each new account, so only people they know can join.' },
+  { q: 'Can the server read my messages?', a: 'Not in chats with encryption turned on: the keys are made on your devices. You turn it on for each chat from its menu. Chats without it are protected on the way, but the server can read them.' },
+  { q: 'Is the Android app safe to install?', a: "It is signed and comes straight from this server. Android may ask you to allow installs from your browser the first time." },
+  { q: 'Is there an iPhone app?', a: 'Not yet. Open Bliss in Safari and choose Add to Home Screen. It then opens like an app.' },
+  { q: 'What happens if I lose my phone?', a: 'Sign in on the new one. For encrypted chats you also need your recovery key, so save it somewhere safe.' },
 ];
+
+/** Questions as a chat: ask one and the answer comes back. */
+function Ask({ look }: { look: GuestLook }) {
+  const [asked, setAsked] = useState([0]);
+  const left = faqs.map((_, i) => i).filter(i => !asked.includes(i));
+  return (
+    <div>
+      <div className="space-y-2.5" aria-live="polite">
+        {asked.map(i => (
+          <div key={i} className="space-y-2.5">
+            <p className="g-bubble own">{faqs[i].q}<CheckCheck className="ml-2 inline h-4 w-4 text-[#1769b5] dark:text-[#6bb5f5]" aria-hidden="true" /></p>
+            <div className="flex items-end gap-2"><Face look={look} letters="B" tone="#dfe7c2" size={34} /><p className="g-bubble">{faqs[i].a}</p></div>
+          </div>
+        ))}
+      </div>
+      {left.length > 0 && <div className="mt-6 flex flex-wrap justify-end gap-2">
+        {left.map(i => <button key={i} type="button" className="g-btn plain small" onClick={() => setAsked(a => [...a, i])}>{faqs[i].q}</button>)}
+      </div>}
+    </div>
+  );
+}
+
+const wave = [7, 12, 18, 10, 24, 15, 8, 20, 27, 12, 17, 9, 22, 14, 7, 16, 11, 19, 25, 13, 8, 15, 10, 6];
+const wrap = 'mx-auto w-full max-w-6xl px-5 sm:px-8';
+const heading = 'text-[2rem] font-bold leading-[1.1] sm:text-[2.75rem]';
 
 const Landing = () => {
   const offer = useAndroidOffer();
+  const look = useGuestLook();
   const downloadUrl = offer && typeof window !== 'undefined' ? new URL(offer.path, window.location.origin).toString() : '';
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/50 bg-background/75 backdrop-blur-xl">
-        <nav className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link to="/" className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"><BlissLogo markClassName="h-9 w-9" /></Link>
-          <div className="hidden items-center gap-1 md:flex">
-            {[['#features', 'Features'], ['#privacy', 'Privacy'], ['#join', 'How it works'], ['#download', 'Download']].map(([href, label]) => (
-              <a key={href} href={href} className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">{label}</a>
-            ))}
-          </div>
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <ThemeToggle />
-            <Link to="/login"><Button variant="ghost" size="sm">Sign in</Button></Link>
-            <a href="#download"><Button size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700">Get Bliss</Button></a>
-          </div>
+    <GuestPage className="min-h-screen overflow-x-clip">
+      <header className="sticky top-3 z-40 h-0">
+        <nav aria-label="Main" className="g-island mx-auto flex h-[60px] w-[calc(100%-24px)] max-w-6xl items-center gap-1 pl-3 pr-2">
+          <Link to="/" className="mr-auto rounded-2xl"><Brand size={38} /></Link>
+          {[['#inside', 'What it does'], ['#join', 'How to join'], ['#questions', 'Questions']].map(([href, label]) => (
+            <a key={href} href={href} className="g-muted hidden rounded-full px-3.5 py-2.5 text-[15px] font-medium hover:underline lg:block">{label}</a>
+          ))}
+          <ThemeToggle />
+          <Link to="/login" className="g-btn small">Sign in</Link>
         </nav>
       </header>
 
       <main>
-        <section className="relative">
-          <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60rem_30rem_at_70%_-10%,rgba(16,185,129,0.16),transparent),radial-gradient(40rem_24rem_at_0%_20%,rgba(20,184,166,0.10),transparent)]" />
-          <div className="mx-auto grid max-w-6xl items-center gap-14 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:pb-24 lg:pt-20">
-            <div className="text-center lg:text-left">
-              <p className={`mb-5 inline-flex items-center gap-1.5 rounded-full border border-emerald-600/20 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 ${rise}`}>
-                <Lock className="h-3.5 w-3.5" />Private · Invite-only · End-to-end encrypted
+        <section className="g-hero">
+          <Scene look={look} wide />
+          <div className={wrap + ' g-stand relative pt-32 min-[1152px]:pt-44'}>
+            <div className="max-w-[34rem]">
+              <h1 className="text-[2.75rem] font-bold leading-[1.03] sm:text-[4rem]">A small messenger for your own people</h1>
+              <p className="mt-5 max-w-[30rem] text-lg leading-8" style={{ color: 'var(--g-soft)' }}>
+                Chats, calls, voice notes and updates, on a server run by someone you know. No ads, no trackers, no phone number.
               </p>
-              <h1 className={`text-[2.6rem] font-extrabold leading-[1.05] tracking-tight sm:text-6xl ${rise} delay-100`}>
-                Your people.<br />
-                <span className="bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 bg-clip-text text-transparent">Your server.</span><br />
-                Your messages.
-              </h1>
-              <p className={`mx-auto mt-6 max-w-xl text-base leading-7 text-muted-foreground sm:text-lg lg:mx-0 ${rise} delay-200`}>
-                Bliss is a calm, familiar messenger for the people you trust. Chats, voice notes, calls and status updates, on a server that answers to you, not to advertisers.
-              </p>
-              <div className={`mx-auto mt-8 flex max-w-md flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center lg:justify-start ${rise} delay-300`}>
-                {offer
-                  ? <DownloadButton offer={offer} />
-                  : <Link to="/register"><Button size="lg" className="w-full gap-2 bg-emerald-600 text-white shadow-lg shadow-emerald-600/25 hover:bg-emerald-700">Create your account<ArrowRight className="h-4 w-4" /></Button></Link>}
-                <Link to={offer ? '/register' : '/login'}>
-                  <Button size="lg" variant="outline" className="w-full gap-2"><Globe className="h-4 w-4" />{offer ? 'Use it in your browser' : 'Sign in'}</Button>
-                </Link>
+              <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+                {offer ? <DownloadButton offer={offer} /> : <Link to="/register" className="g-btn">Create your account</Link>}
+                <Link to={offer ? '/register' : '/login'} className="g-btn plain">{offer && <Globe className="h-5 w-5" aria-hidden="true" />}{offer ? 'Use it in your browser' : 'Sign in'}</Link>
               </div>
-              <p className={`mt-3 text-xs text-muted-foreground ${rise} delay-300`}>{offer ? offerLine(offer) : 'Works in any modern browser'}</p>
-              <ul className={`mt-8 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted-foreground lg:justify-start ${rise} delay-500`}>
-                {['No ads', 'No trackers', 'No phone number needed'].map(t => (
-                  <li key={t} className="inline-flex items-center gap-1.5"><Check className="h-4 w-4 text-emerald-600" />{t}</li>
+              {offer && <p className="mt-3 text-sm" style={{ color: 'var(--g-soft)' }}>{offerLine(offer)}</p>}
+            </div>
+            <div className="g-phone"><Device look={look} /></div>
+          </div>
+        </section>
+        <LookPicker look={look} />
+        <p className="g-muted mx-auto mt-4 max-w-md px-5 text-center text-[15px]">Pick a style. In the Android app it dresses your chats, and its character lives on your tab bar.</p>
+
+        <section id="inside" className={wrap + ' scroll-mt-20 pt-24 sm:pt-32'}>
+          <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-20">
+            <div>
+              <h2 className={heading}>One button for the camera and your voice</h2>
+              <dl className="mt-7">
+                {ways.map(([how, what]) => (
+                  <div key={how} className="flex gap-4 border-t py-3.5" style={{ borderColor: 'var(--g-hair)' }}>
+                    <dt className="w-32 shrink-0 font-semibold">{how}</dt><dd className="g-muted">{what}</dd>
+                  </div>
                 ))}
-              </ul>
+              </dl>
+              <p className="g-muted mt-4 text-[15px]">This button is part of the Android app.</p>
             </div>
-            <PhonePreview />
+            <HoldToFilm look={look} />
           </div>
         </section>
 
-        <section id="features" className="scroll-mt-20 border-y border-border/50 bg-muted/30 py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <p className="text-center text-sm font-semibold uppercase tracking-widest text-emerald-600">Features</p>
-            <h2 className="mt-2 text-center text-3xl font-bold tracking-tight sm:text-4xl">Everything you expect. Nothing you don't.</h2>
-            <p className="mx-auto mt-3 max-w-2xl text-center text-muted-foreground">The messenger you already know how to use, without handing your conversations to anyone.</p>
-            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {features.map(f => (
-                <div key={f.title} className={`group flex gap-4 rounded-2xl border border-border/60 bg-background p-5 shadow-sm sm:block sm:p-6 transition duration-300 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none ${f.wide ? 'lg:col-span-2' : ''}`}>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-600/20 transition-transform duration-300 group-hover:scale-105"><f.icon className="h-5 w-5" /></span>
-                  <div>
-                    <h3 className="font-semibold sm:mt-5">{f.title}</h3>
-                    <p className="mt-1 text-sm leading-6 text-muted-foreground sm:mt-1.5">{f.body}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="privacy" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-20 sm:px-6">
-          <div className="relative overflow-hidden rounded-[2rem] bg-neutral-950 p-8 text-white shadow-2xl sm:p-14">
-            <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-emerald-500/30 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-32 -left-16 h-72 w-72 rounded-full bg-sky-500/20 blur-3xl" />
-            <div className="relative grid gap-10 lg:grid-cols-[1.2fr_1fr] lg:items-center">
-              <div>
-                <p className="text-sm font-semibold uppercase tracking-widest text-emerald-400">Privacy</p>
-                <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Built so even the server can't snoop.</h2>
-                <p className="mt-4 leading-7 text-white/75">In an encrypted chat, keys are created on your phone and never leave it unprotected. The server stores and forwards scrambled data it cannot open. Save your recovery key, and a new phone picks up right where you left off.</p>
+        <section className={wrap + ' pt-24 sm:pt-32'}>
+          <h2 className={heading + ' max-w-2xl'}>The things you use every day, kept between you</h2>
+          <div className="mt-10 grid gap-4 lg:grid-cols-5">
+            <div className="g-card p-6 sm:p-8 lg:col-span-3">
+              <div className="space-y-2.5" aria-hidden="true">
+                <p className="g-bubble own">The spare key is under the blue pot</p>
+                <p className="g-bubble break-all font-mono !text-[13px]" style={{ color: 'var(--g-muted)' }}>q8Zr+1vXn0cT/7LmYw2eKd9</p>
               </div>
-              <ul className="space-y-3">
-                {[
-                  [KeyRound, 'Keys made on your device'],
-                  [Server, 'Runs on a server its owner controls'],
-                  [ShieldCheck, 'A recovery key for your next phone'],
-                  [EyeOff, 'No ads, analytics or data sales'],
-                ].map(([Icon, text]) => {
-                  const I = Icon as typeof Lock;
-                  return (
-                    <li key={text as string} className="flex items-center gap-3 rounded-2xl bg-white/[0.06] px-4 py-3 ring-1 ring-white/10">
-                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-500/15 text-emerald-300"><I className="h-[18px] w-[18px]" /></span>
-                      <span className="text-sm font-medium">{text as string}</span>
-                    </li>
-                  );
-                })}
+              <h3 className="mt-7 text-xl font-bold">What you write, and what the server sees</h3>
+              <p className="g-muted mt-2 leading-7">Turn on end-to-end encryption for a chat and its messages, photos and files are locked on your device. Only the people in the chat can open them.</p>
+            </div>
+            <div className="g-card flex flex-col p-6 sm:p-8 lg:col-span-2">
+              <div className="g-bubble own flex w-full max-w-[280px] items-center gap-3 !ml-0" aria-hidden="true">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-white" style={{ background: '#15181a' }}><Play className="ml-0.5 h-4 w-4" fill="currentColor" /></span>
+                <span className="flex h-7 flex-1 items-center gap-[3px]">{wave.map((h, i) => <span key={i} className="w-[3px] rounded-full" style={{ height: h, background: 'var(--g-deep)', opacity: i < 9 ? 1 : .45 }} />)}</span>
+              </div>
+              <h3 className="mt-7 text-xl font-bold">Voice notes and calls</h3>
+              <p className="g-muted mt-2 leading-7">Record a voice note, or start a voice or video call straight from the chat.</p>
+            </div>
+            <div className="g-card p-6 sm:p-8 lg:col-span-2">
+              <div className="flex items-center gap-3" aria-hidden="true">
+                <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed text-xl font-bold" style={{ borderColor: 'var(--g-deep)' }}>1</span><b>Photo</b>
+              </div>
+              <h3 className="mt-7 text-xl font-bold">Gone when you want it gone</h3>
+              <p className="g-muted mt-2 leading-7">Send a photo that opens once. Or let new messages clear after 24 hours, 7 days or 90 days.</p>
+            </div>
+            <div className="g-card p-6 sm:p-8 lg:col-span-3">
+              <h3 className="text-xl font-bold">And the rest</h3>
+              <ul className="g-muted mt-4 grid gap-x-8 gap-y-3 leading-6 sm:grid-cols-2">
+                {['Updates that last 24 hours', 'Stickers, GIFs and reactions', 'Groups', 'App lock, and sign-in with a passkey', 'Reminders and messages sent later', 'Countdowns you share in a chat', 'Chats you can export with their media', 'A dark look for the evening'].map(t => <li key={t}>{t}</li>)}
               </ul>
             </div>
           </div>
         </section>
 
-        <section id="join" className="scroll-mt-20 pb-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <p className="text-center text-sm font-semibold uppercase tracking-widest text-emerald-600">How it works</p>
-            <h2 className="mt-2 text-center text-3xl font-bold tracking-tight sm:text-4xl">Joining takes a minute</h2>
-            <ol className="mt-12 grid gap-4 md:grid-cols-3">
-              {steps.map((s, i) => (
-                <li key={s.title} className="relative flex gap-4 rounded-2xl border border-border/60 bg-background p-5 shadow-sm md:block md:p-6">
-                  <span className="absolute right-5 top-4 text-5xl font-black text-emerald-600/10">{i + 1}</span>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"><s.icon className="h-5 w-5" /></span>
-                  <div className="pr-8 md:pr-0">
-                    <h3 className="font-semibold md:mt-5">{s.title}</h3>
-                    <p className="mt-1 text-sm leading-6 text-muted-foreground md:mt-1.5">{s.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        <section id="download" className="scroll-mt-20 border-t border-border/50 bg-gradient-to-b from-emerald-50/70 to-background py-20 dark:from-emerald-950/20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="text-center">
-              <BlissMark className="mx-auto h-14 w-14" />
-              <h2 className="mt-5 text-3xl font-bold tracking-tight sm:text-4xl">Get Bliss</h2>
-              <p className="mx-auto mt-3 max-w-xl text-muted-foreground">On your phone, or right here in the browser. Same account, same chats.</p>
-            </div>
-            <div className="mx-auto mt-10 grid max-w-4xl gap-4 md:grid-cols-2">
-              <div className="flex flex-col rounded-3xl border border-border/60 bg-background p-7 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-600 text-white"><Smartphone className="h-5 w-5" /></span>
-                  <div>
-                    <h3 className="font-semibold">Android app</h3>
-                    <p className="text-xs text-muted-foreground">{offer ? offerLine(offer) : 'Not available on this server yet'}</p>
-                  </div>
-                </div>
-                {offer ? (
-                  <>
-                    <div className="mt-6 flex items-center gap-5">
-                      <div className="hidden rounded-2xl bg-white p-2.5 shadow-inner ring-1 ring-black/5 sm:block">
-                        <QRCodeSVG value={downloadUrl} size={112} level="M" fgColor="#065f46" />
-                      </div>
-                      <p className="text-sm leading-6 text-muted-foreground"><span className="hidden sm:inline">Scan with your phone's camera, or tap below on your phone. </span>Android may ask you to allow installs from your browser the first time.</p>
-                    </div>
-                    <DownloadButton offer={offer} className="mt-6" />
-                  </>
-                ) : (
-                  <p className="mt-6 text-sm leading-6 text-muted-foreground">Use Bliss in your browser for now: it works on every phone and computer.</p>
-                )}
-              </div>
-              <div className="flex flex-col rounded-3xl border border-border/60 bg-background p-7 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-600 text-white"><Globe className="h-5 w-5" /></span>
-                  <div>
-                    <h3 className="font-semibold">Web and iPhone</h3>
-                    <p className="text-xs text-muted-foreground">Chrome, Edge, Firefox, Safari</p>
-                  </div>
-                </div>
-                <p className="mt-6 flex-1 text-sm leading-6 text-muted-foreground">Open Bliss in your browser on any computer. On iPhone, open it in Safari and choose Add to Home Screen to use it like an app.</p>
-                <div className="mt-6 grid grid-cols-2 gap-3">
-                  <Link to="/register"><Button className="w-full bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200">Create account</Button></Link>
-                  <Link to="/login"><Button variant="outline" className="w-full">Sign in</Button></Link>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-3xl px-4 py-20 sm:px-6">
-          <h2 className="text-center text-3xl font-bold tracking-tight">Questions</h2>
-          <div className="mt-8 divide-y divide-border/60 rounded-2xl border border-border/60 bg-background">
-            {faqs.map(f => (
-              <details key={f.q} className="group px-5 py-4 [&_summary::-webkit-details-marker]:hidden">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium">
-                  {f.q}<ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-                </summary>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">{f.a}</p>
-              </details>
+        <section id="join" className={wrap + ' scroll-mt-20 pt-24 sm:pt-32'}>
+          <h2 className={heading}>How to join</h2>
+          <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-10">
+            {[['Create your account', 'In the app or in any browser. Your name, an email address and a password are enough.'],
+              ['Wait for a yes', 'The person who runs this server gets your request and approves it.'],
+              ['Say hello', 'Sign in and find the people you know. If email is set up here, you get a message when you are in.']].map(([title, body], i) => (
+              <li key={title}>
+                <span className="g-tile text-lg font-bold" aria-hidden="true">{i + 1}</span>
+                <h3 className="mt-4 text-xl font-bold">{title}</h3>
+                <p className="g-muted mt-1.5 leading-7">{body}</p>
+              </li>
             ))}
+          </ol>
+          <div id="download" className="mt-12 grid scroll-mt-24 gap-4 md:grid-cols-2">
+            <div className="g-card flex flex-col p-6 sm:p-8">
+              <h3 className="text-xl font-bold">Android</h3>
+              {offer ? <>
+                <div className="mt-3 flex flex-1 items-start gap-6">
+                  <p className="g-muted flex-1 leading-7"><span className="hidden sm:inline">Scan the code with your phone, or download the app here. </span>Android may ask you to allow installs from your browser the first time.</p>
+                  <div className="hidden rounded-[20px] border bg-white p-3 sm:block" style={{ borderColor: 'var(--g-hair)' }}><QRCodeSVG value={downloadUrl} size={108} level="M" fgColor="#15181a" title="Download link for the Android app" /></div>
+                </div>
+                <DownloadButton offer={offer} className="mt-6" />
+                <p className="g-muted mt-3 text-center text-sm">{offerLine(offer)}</p>
+              </> : <p className="g-muted mt-3 leading-7">This server doesn't offer the Android app yet. Bliss works in the browser on every phone and computer.</p>}
+            </div>
+            <div className="g-card flex flex-col p-6 sm:p-8">
+              <h3 className="text-xl font-bold">Computer and iPhone</h3>
+              <p className="g-muted mt-3 flex-1 leading-7">Bliss opens in Chrome, Edge, Firefox and Safari. On iPhone, open it in Safari and choose Add to Home Screen.</p>
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                <Link to="/register" className="g-btn flex-1">Create account</Link>
+                <Link to="/login" className="g-btn plain flex-1">Sign in</Link>
+              </div>
+            </div>
           </div>
+        </section>
+
+        <section id="questions" className="mx-auto w-full max-w-2xl scroll-mt-20 px-5 pt-24 sm:pt-32">
+          <h2 className={heading + ' mb-8 text-center'}>Questions</h2>
+          <Ask look={look} />
         </section>
       </main>
 
-      <footer className="border-t border-border/50">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:px-6">
-          <div className="flex items-center gap-2"><BlissMark className="h-6 w-6" /><span>Bliss · Private messaging on a server you trust</span></div>
-          <div className="flex gap-5">
-            <Link to="/privacy" className="hover:text-foreground">Privacy</Link>
-            <Link to="/terms" className="hover:text-foreground">Terms</Link>
-            <Link to="/login" className="hover:text-foreground">Sign in</Link>
+      <footer className={wrap + ' mt-24'}>
+        <Friend look={look} className="h-20" />
+        <div className="flex flex-col gap-4 border-t py-7 sm:flex-row sm:items-center sm:justify-between" style={{ borderColor: 'var(--g-hair)' }}>
+          <p className="g-muted text-[15px]">Bliss runs on a server you trust.</p>
+          <div className="flex gap-6 text-[15px]">
+            <Link to="/privacy" className="g-link">Privacy</Link><Link to="/terms" className="g-link">Terms</Link><Link to="/login" className="g-link">Sign in</Link>
           </div>
         </div>
       </footer>
-    </div>
+    </GuestPage>
   );
 };
 

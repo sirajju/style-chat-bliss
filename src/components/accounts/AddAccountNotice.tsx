@@ -14,11 +14,11 @@ export function AddAccountNotice() {
     back = accounts.find(a => validSlot(saved) && a.slot === saved) ?? back;
   } catch { /* first account */ }
   return (
-    <div role="status" className="mb-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2.5 text-sm text-emerald-900 dark:border-border dark:bg-muted/60 dark:text-foreground">
+    <div role="status" className="mb-5 flex items-center gap-3 rounded-[18px] px-4 py-3 text-sm" style={{ background: "var(--g-chip)", color: "var(--g-onchip)" }}>
       <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">Adding another account. {accounts.length} signed in on this browser.</span>
       <button type="button" disabled={leaving} onClick={() => { setLeaving(true); switchToSlot(back.slot); }}
-        className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 font-medium text-emerald-700 hover:bg-emerald-100 disabled:opacity-60 dark:text-emerald-300 dark:hover:bg-accent">
+        className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1.5 font-semibold hover:underline disabled:opacity-60">
         {leaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />}
         <span className="max-w-[9rem] truncate">Back to {back.name || back.email}</span>
       </button>

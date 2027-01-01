@@ -1,4 +1,4 @@
-// Draws the app's cartoon styles and writes them as StyleMarks.kt: node scripts/native-styles.cjs
+// Draws the app's cartoon styles and writes them as StyleMarks.kt and guest-art.ts: node scripts/native-styles.cjs
 // Everything is plain SVG here; the app gets one line per shape, already moved into place.
 const fs = require("node:fs");
 const L='stroke="#22282a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
@@ -206,3 +206,7 @@ ${Object.keys(art).map(n => `        "${n}" -> ${n}`).join("\n")}
 ${Object.entries(art).map(([n, svg]) => `    private const val ${n} = """${marks(svg)}"""`).join("\n")}
 }
 `);
+/* The same drawings as plain SVG for the web's guest pages. */
+const web = {};
+for (const n of Object.keys(kinds)) for (const part of ["Day", "Night", "Friend", "Plain", "Happy", "Sleepy", "Wow", "Arm", "Under", "Over"]) if (art[n + part]) web[n + part] = art[n + part];
+fs.writeFileSync("src/components/guest/guest-art.ts", "/** Made by scripts/native-styles.cjs: change the drawings there. */\nexport const guestArt: Record<string, string> = " + JSON.stringify(web, null, 1) + ";\n");

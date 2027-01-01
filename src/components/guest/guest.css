@@ -1,0 +1,108 @@
+/* The pages seen before signing in, in the look of the Android app: a pale page, white rounded pieces,
+   near-black pills and one accent. Everything stays inside .guest, so the chat app keeps its own colours. */
+.guest {
+  --g-ink: #15181a; --g-soft: #3a4043; --g-muted: #5f686d; --g-hair: #e2e6e1; --g-card: #fff; --g-field: #fff;
+  --g-sky: var(--g-day); --g-canvas: var(--g-page); --g-link: var(--g-text); --g-chip: var(--g-tint); --g-onchip: var(--g-text);
+  --g-bubble: color-mix(in srgb, var(--g-bright) 46%, #fff); --g-press: #000; --g-onink: #fff; --g-bad: #b9323b;
+  --g-drop: 0 1px 2px rgb(21 24 26 / .05), 0 10px 28px -12px rgb(21 24 26 / .22);
+  background: var(--g-canvas); color: var(--g-ink); transition: background-color .45s;
+}
+.dark .guest {
+  --g-ink: #eff3ee; --g-soft: #c9d0ca; --g-muted: #a0a9a3; --g-hair: #2b312e; --g-card: #191d1b; --g-field: #232826;
+  --g-sky: var(--g-night); --g-canvas: #0f1211; --g-link: var(--g-bright); --g-chip: color-mix(in srgb, var(--g-deep) 26%, #191d1b); --g-onchip: color-mix(in srgb, var(--g-bright) 75%, #fff);
+  --g-bubble: color-mix(in srgb, var(--g-deep) 38%, #191d1b); --g-press: #fff; --g-onink: #15181a; --g-bad: #ff8a8f;
+  --g-drop: 0 1px 2px rgb(0 0 0 / .3), 0 10px 28px -12px rgb(0 0 0 / .6);
+}
+.guest h1, .guest h2 { letter-spacing: -.032em; text-wrap: balance; }
+.guest p { text-wrap: pretty; }
+.guest :is(a, button, input, summary):focus-visible { outline: 3px solid var(--g-deep); outline-offset: 2px; }
+.dark .guest :is(a, button, input, summary):focus-visible { outline-color: var(--g-bright); }
+
+.g-card { background: var(--g-card); border: 1px solid var(--g-hair); border-radius: 28px; }
+.g-island { background: var(--g-card); border: 1px solid var(--g-hair); box-shadow: var(--g-drop); border-radius: 999px; }
+.g-muted { color: var(--g-muted); }
+.g-link { color: var(--g-link); font-weight: 600; text-underline-offset: 3px; }
+.g-link:hover { text-decoration: underline; }
+.g-tile { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 15px; background: var(--g-chip); color: var(--g-onchip); }
+
+.g-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 26px; border-radius: 999px; border: 1px solid transparent;
+  background: var(--g-ink); color: var(--g-onink); font-weight: 600; text-align: center; transition: background-color .15s, transform .15s; }
+.g-btn:hover { background: var(--g-press); }
+.g-btn:active { transform: scale(.975); }
+.g-btn:disabled { background: var(--g-hair); color: var(--g-muted); cursor: not-allowed; transform: none; }
+.g-btn.plain { background: var(--g-card); color: var(--g-ink); border-color: var(--g-hair); }
+.g-btn.plain:hover { border-color: var(--g-muted); }
+.g-btn.small { min-height: 44px; padding: 0 18px; font-size: 15px; }
+
+.g-label { display: block; margin-bottom: 8px; font-size: 15px; font-weight: 600; color: var(--g-soft); }
+.g-input { display: block; width: 100%; height: 54px; padding: 0 16px; border-radius: 18px; border: 1px solid var(--g-hair); background: var(--g-field); color: var(--g-ink); font-size: 16px; }
+.g-input::placeholder { color: var(--g-muted); opacity: .8; }
+.guest .g-input:focus-visible { outline: 2px solid var(--g-deep); outline-offset: -1px; }
+.g-input:read-only { color: var(--g-muted); }
+.g-slot { flex: 1; min-width: 0; height: 56px !important; border: 1px solid var(--g-hair) !important; border-radius: 16px !important; background: var(--g-field); font-size: 20px !important; font-weight: 700; --tw-ring-color: var(--g-deep); }
+.g-error { padding: 11px 15px; border-radius: 16px; font-size: 14px; line-height: 1.45; color: var(--g-bad); background: color-mix(in srgb, var(--g-bad) 10%, var(--g-card)); }
+
+/* ---- drawings: they blink, wag and bob as on the phone, with long rests */
+.g-scene, .g-friend { display: block; overflow: visible; pointer-events: none; }
+.g-scene .top { display: none; }
+.g-scene :is(.wag, .bob, .eyes, .rain), .g-friend :is(.wag, .bob, .eyes, .wave) { transform-box: fill-box; }
+.guest .eyes { transform-origin: center; animation: g-blink 5.5s infinite; }
+.guest .wag { transform-origin: 0 100%; animation: g-wag 9s ease-in-out infinite; }
+.guest .bob { animation: g-bob 9s ease-in-out infinite; }
+.guest .rain { animation: g-rain 1.6s linear infinite; }
+.guest .wave { transform-origin: 100% 100%; animation: g-wave .55s ease-in-out infinite alternate; }
+@keyframes g-blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.1); } }
+@keyframes g-wag { 0%, 42%, 100% { transform: none; } 6%, 18%, 30% { transform: rotate(7deg); } 12%, 24%, 36% { transform: rotate(-5deg); } }
+@keyframes g-bob { 0%, 50%, 100% { transform: none; } 12%, 36% { transform: translateY(-4px); } 24% { transform: translateY(1px); } }
+@keyframes g-rain { from { transform: translate(2px, -7px); opacity: 0; } 30%, 70% { opacity: 1; } to { transform: translate(-3px, 9px); opacity: 0; } }
+@keyframes g-wave { from { transform: rotate(-10deg); } to { transform: rotate(24deg); } }
+
+/* ---- landing */
+.g-hero { position: relative; overflow: hidden; background: var(--g-sky); transition: background-color .45s; }
+.g-hero > .g-scene { position: absolute; right: -14vw; bottom: 0; width: 300vw; max-width: none; }
+.g-stand { padding-bottom: calc(60vw + 74px); }
+.g-phone { position: absolute; display: none; }
+@media (min-width: 1152px) {
+  .g-hero > .g-scene { right: 0; width: 140vw; }
+  .g-stand { padding-bottom: 0; min-height: clamp(740px, 52vw, 880px); }
+  .g-phone { display: block; left: 50.5%; bottom: clamp(24px, 3.6vw, 62px); }
+}
+.g-looks { position: relative; z-index: 2; display: flex; width: fit-content; max-width: calc(100vw - 24px); margin: -39px auto 0; padding: 8px 10px; gap: 2px; border-radius: 30px; }
+.g-look { position: relative; flex: 0 1 62px; min-width: 0; padding: 0 2px; border-radius: 22px; cursor: pointer; }
+.g-look > span { display: block; aspect-ratio: 1; border-radius: 50%; overflow: hidden; border: 2px solid transparent; transition: transform .35s cubic-bezier(.3, 1.9, .5, 1), box-shadow .2s; }
+.g-look:hover > span { transform: translateY(-3px); }
+.g-look:has(input:checked) > span { transform: translateY(-9px) scale(1.1); box-shadow: 0 0 0 3px var(--g-card), 0 0 0 6px var(--g-deep); }
+.g-look:has(input:focus-visible) { outline: 3px solid var(--g-ink); outline-offset: 2px; }
+.g-look input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+.g-device { width: 268px; padding: 7px; border-radius: 40px; background: #15181a; box-shadow: 0 30px 50px -24px rgb(21 24 26 / .5); }
+.g-screen { position: relative; overflow: hidden; height: 540px; border-radius: 33px; background: var(--g-canvas); font-size: 11px; line-height: 1.35; transition: background-color .45s; }
+
+.g-bubble { max-width: 82%; width: fit-content; padding: 10px 14px; border: 1px solid var(--g-hair); border-radius: 22px 22px 22px 7px; background: var(--g-card); font-size: 15px; line-height: 1.4; }
+.g-bubble.own { margin-left: auto; background: var(--g-bubble); border-color: transparent; border-radius: 22px 22px 7px 22px; }
+
+.g-hold { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; color: #fff; background: #15181a;
+  border: 3px solid var(--g-card); box-shadow: 0 0 0 4px var(--g-deep), var(--g-drop); cursor: pointer; transition: transform .25s cubic-bezier(.3, 1.9, .5, 1), background-color .2s; }
+.g-hold[data-on="true"] { transform: scale(1.14); background: #d1434b; }
+.g-lens { transform-origin: 50% 110%; transform: scale(.82); transition: transform .35s cubic-bezier(.3, 1.5, .5, 1); }
+.g-lens[data-on="true"] { transform: none; }
+
+/* ---- sign in and the other small pages */
+.g-auth { position: relative; display: flex; flex-direction: column; min-height: 100dvh; overflow: hidden; }
+.g-auth-sky { position: relative; height: 176px; flex: none; overflow: hidden; background: var(--g-sky); }
+/* A phone shows the right half only: the left belongs to the character on the sheet. */
+.g-auth-sky .g-scene { position: absolute; right: 0; bottom: 14px; width: 200%; }
+.g-sheet { position: relative; z-index: 1; flex: 1; width: 100%; margin: -28px auto 0; padding: 26px 20px 28px; background: var(--g-canvas); border-radius: 28px 28px 0 0; }
+.g-sitter { position: absolute; left: 22px; bottom: calc(100% - 3px); height: 74px; transition: transform .3s; }
+.g-sitter .g-friend { height: 100%; width: auto; }
+@media (min-width: 640px) {
+  .g-auth { justify-content: center; padding: 120px 24px 72px; background: var(--g-sky); }
+  .g-auth-sky { position: absolute; inset: 0; height: auto; }
+  .g-auth-sky .g-scene { bottom: 0; width: 140vw; max-width: none; }
+  .g-sheet { flex: none; margin: 0 auto; max-width: 452px; padding: 36px 40px 32px; background: var(--g-card); border-radius: 32px; box-shadow: 0 30px 70px -34px rgb(21 24 26 / .45); }
+  .g-sheet.wide { max-width: 720px; }
+  .g-sitter { left: 36px; height: 88px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guest *, .guest { animation: none !important; transition-duration: .01ms !important; }
+}
