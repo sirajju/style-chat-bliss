@@ -38,6 +38,19 @@ class BubbleWordsTest {
         assertEquals(null to "Hi", quoteWords(row("Hi")))
     }
 
+    @Test fun viewOnceCanBeNamedAndReactedTo() {
+        for (text in listOf("View once · Photo", "Opened · Photo", "Opened")) {
+            assertEquals("📷 View once photo", oncePreview(row(text, readable = false)))
+            assertEquals("📷 View once photo", alertText(row(text, readable = false)))
+            assertTrue(row(text, readable = false).canReact)
+        }
+        assertEquals("🎥 View once video", oncePreview(row("Opened · Video", readable = false)))
+        assertEquals("Video" to "Opened", onceWords(row("Opened · Video", readable = false)))
+        assertNull(oncePreview(row("Opened")))
+        assertFalse(row("Encrypted message · Not addressed to this phone", readable = false).canReact)
+        assertFalse(row("Opened · Photo", readable = false).copy(deleted = true).canReact)
+    }
+
     @Test fun viewOnceWordsAreOnlyForViewOnce() {
         assertEquals("Photo" to "View once", onceWords(row("View once · Photo", readable = false)))
         assertEquals("View once" to "Opened", onceWords(row("Opened", readable = false)))

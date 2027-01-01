@@ -442,6 +442,12 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         val name = if (outgoing) call?.calleeName.orEmpty() else call?.callerName.orEmpty()
         val media = session.media
         val video = call?.video == true
+        // Your own hand effects, when they are switched on: also if that happens during the call.
+        val wantsHands by model.handEffects.collectAsStateWithLifecycle()
+        val handFile by model.handModel.state.collectAsStateWithLifecycle()
+        LaunchedEffect(media, video, wantsHands, handFile) {
+            if (video) media?.hands(model.handModelNow()) { android.widget.Toast.makeText(context, "Hand effects couldn't start on this phone.", android.widget.Toast.LENGTH_SHORT).show() }
+        }
         // Counts from the first moment both sides are connected.
         var since by remember(call?.id) { mutableStateOf<Long?>(null) }
         val linked = session.status == "Connected"
