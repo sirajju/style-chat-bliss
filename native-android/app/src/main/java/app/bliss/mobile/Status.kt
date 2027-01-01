@@ -127,7 +127,7 @@ internal class StatusClient(val api: BlissApi, private val owner: String,
         require(validAudience(audience) && validStatusText(text) && (file != null || text.isNotBlank()))
         val me = linked() ?: throw MessagingError("Link this phone in a conversation first.")
         val approved = audience.associate { chat ->
-            chat.id to (approval(chat.id) ?: throw MessagingError("Review encryption in the chat with ${chat.name} first."))
+            chat.id to (approval(chat.id) ?: throw MessagingError("${chat.name} has no device that can receive this yet."))
         }
         val payload = JSONObject().put("t", text.trim())
         // Older clients ignore these and show the default look.

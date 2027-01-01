@@ -20,6 +20,14 @@ internal class PendingText(val id: String, val chat: String, val fingerprint: St
         .put("e2ee", envelope).put("reply", reply).put("status", status)
 }
 
+/** Encrypted again when the chat's devices changed while it waited, so the new ones can read it too. */
+internal fun PendingText.sealedFor(directory: Directory, me: Identity, devices: String): PendingText {
+    if (devices == fingerprint) return this
+    val content = directory.decrypt(JSONObject().put("isOwn", true).put("e2ee", envelope), me, null)
+    require(content.readable && content.card == null && content.media == null && content.once == null)
+    return PendingText(id, chat, devices, directory.encrypt(me, devices, content.text, fx = content.fx), reply, status)
+}
+
 internal fun decodeQueue(raw: String) = JSONArray(raw).rows {
     PendingText(it.getString("id"), it.getString("chat"), it.getString("fingerprint"),
         it.getJSONObject("e2ee"), it.optString("reply").ifBlank { null }, it.getString("status"))
@@ -111,12 +119,15 @@ internal class DeliveryQueue(private val app: Application) {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val chat = api.chats().singleOrNull { it.id == item.chat && it.encrypted && !it.group && !it.blocked }
             ?: throw MessagingError("Chat unavailable")
-        val security = api.directory(owner, chat).security(keys.linked(), keys.approved(chat.id))
-        if (!security.linked || !security.approved || security.warning != null || security.fingerprint != item.fingerprint)
+        val directory = api.directory(owner, chat)
+        val me = keys.linked() ?: throw MessagingError("Link this phone first.")
+        val security = keys.settle(directory, me)
+        if (!security.linked || !security.approved || security.warning != null)
             throw MessagingError("Device review required")
+        val current = item.sealedFor(directory, me, security.fingerprint)
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        replace(item, item.marked("Sending"))
+        replace(item, current.marked("Sending"))
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        return api.submit(owner, item, "POST")
+        return api.submit(owner, current, "POST")
     }
 }

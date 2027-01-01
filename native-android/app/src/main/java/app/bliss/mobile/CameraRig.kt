@@ -60,8 +60,8 @@ internal fun keepClip(error: Int, millis: Long, bytes: Long) = bytes > 0 && mill
 
 /**
  * What the finger asks for while it holds the camera button, from how far it has moved (in dp) since it went down:
- * left cancels, right turns the light up the further it goes (with the back camera: the flash, and only far to the right), up switches to the back camera and down to the front again.
- * All the way [up] ([LOCK_UP]) locks the recording, so the finger can go.
+ * left cancels, right turns the light up the further it goes (with the back camera: the flash, and only far to the right), up switches between front and back, and again each time it has come down a bit and goes up anew.
+ * [down], below where it began ([LOCK_DOWN]), locks the recording, so the finger can go. Nothing else is down there.
  */
 internal class HoldDrag {
     var cancelled = false
@@ -71,26 +71,27 @@ internal class HoldDrag {
         private set
     var back = false
         private set
-    /** The furthest point in the current direction: a turn counts from there, wherever the finger is by then. */
+    /** The lowest point since it may switch, or the highest since it did: the next one counts from there. */
     private var turn = 0f
+    private var ready = true
     /** The back camera's flash, and how far right it takes: further still when the finger was already there on switching. */
     private var flash = false
     private var flashFrom = FLASH_FROM
 
-    /** How far up the finger is now. */
-    var up = 0f
+    /** How far below where it began the finger is now. */
+    var down = 0f
         private set
 
     fun move(x: Float, y: Float) {
         if (cancelled) return
-        up = -y
+        down = y
         if (x < -CANCEL && -x > kotlin.math.abs(y)) { cancelled = true; light = 0f; return }
-        if (back) {
-            turn = minOf(turn, y)
-            if (y - turn > FLIP_DOWN) { back = false; turn = y }
-        } else {
+        if (ready) {
             turn = maxOf(turn, y)
-            if (turn - y > FLIP_UP) { back = true; turn = y; flash = false; flashFrom = maxOf(FLASH_FROM, x + FLASH_MORE).coerceAtMost(LIGHT_FULL) }
+            if (turn - y > FLIP_UP) { back = !back; ready = false; turn = y; flash = false; flashFrom = maxOf(FLASH_FROM, x + FLASH_MORE).coerceAtMost(LIGHT_FULL) }
+        } else {
+            turn = minOf(turn, y)
+            if (y - turn > FLIP_REST) { ready = true; turn = y }
         }
         if (back) {
             // On or off, and only for a clear move to the right: reaching up, a thumb drifts that way by itself.
@@ -109,11 +110,12 @@ internal class HoldDrag {
         /** A finger resting at the limit doesn't make it flicker. */
         const val FLASH_KEEP = 24f
         const val FLIP_UP = 90f
-        const val FLIP_DOWN = 60f
-        /** Well past the point that switches the camera. */
-        const val LOCK_UP = 190f
-        /** On the capture screen up means nothing else, so it's nearer. */
-        const val LOCK_UP_PAGE = 84f
+        /** This far down again, and up means the other camera once more. */
+        const val FLIP_REST = 45f
+        /** The button sits about 75 dp above the edge of the screen, and the finger may have begun on its lower half. */
+        const val LOCK_DOWN = 52f
+        /** The shutter of the capture screen sits lower. */
+        const val LOCK_DOWN_PAGE = 42f
     }
 }
 
