@@ -259,6 +259,32 @@ open class PageSnapshots {
     @Test fun styleRainy() = styled(AppStyle.Rainy) { styledList() }
     @Test fun styleSpace() = styled(AppStyle.Space) { styledList() }
     @Test fun styleSnacks() = styled(AppStyle.Snacks) { styledList() }
+    @Test fun styleOcean() = styled(AppStyle.Ocean) { styledList() }
+    @Test fun styleForest() = styled(AppStyle.Forest) { styledList() }
+    private fun festival(month: Int) { festiveMonth = month; try { styled(AppStyle.Festival) { styledList() } } finally { festiveMonth = null } }
+    @Test fun styleFestival() = festival(10)
+    @Test fun styleFestivalSnow() = festival(1)
+    @Test fun styleFestivalParty() = festival(6)
+    /** The home screen widget, drawn the way the launcher does: the layout with the pictures set on it. */
+    private fun widgets(vararg sizes: Pair<Int, Int>) = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.padding(14.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+        val faces = listOf("Maya" to 2, "Leo" to 0, "Book" to 14, "Sam" to 0).map { (name, unread) -> WidgetFace(name, unread, null, "") }
+        val styles = listOf(AppStyle.Ocean, AppStyle.Cats, AppStyle.Festival, AppStyle.Classic)
+        styles.zip(sizes.toList()).forEach { (style, size) ->
+            val widget = WidgetContent(style, paints.first { it.name == style.paint }, snapDark, faces, null)
+            androidx.compose.ui.viewinterop.AndroidView({ context ->
+                android.view.LayoutInflater.from(context).inflate(R.layout.chats_widget, null).apply {
+                    findViewById<android.widget.ImageView>(R.id.scene).setImageBitmap(widget.background(size.first, size.second, 2f))
+                    listOf(Triple(R.id.chat1, R.id.face1, R.id.name1), Triple(R.id.chat2, R.id.face2, R.id.name2), Triple(R.id.chat3, R.id.face3, R.id.name3), Triple(R.id.chat4, R.id.face4, R.id.name4))
+                        .forEachIndexed { i, (cell, face, name) ->
+                            findViewById<android.view.View>(cell).apply { visibility = if (i < (size.first - 16) / 62) android.view.View.VISIBLE else android.view.View.GONE; background = null }
+                            findViewById<android.widget.ImageView>(face).setImageBitmap(widget.face(faces[i], 2.75f))
+                            findViewById<android.widget.TextView>(name).apply { text = faces[i].name; setTextColor(if (snapDark) -1 else 0xFF22282A.toInt()) }
+                        }
+                }
+            }, Modifier.size(size.first.dp, size.second.dp))
+        }
+    } }
+    @Test fun widget() = widgets(360 to 130, 360 to 180, 250 to 110, 300 to 130)
     @Test fun styleLittle() = styled(AppStyle.Cats) { styledList(scenery = false) }
     /** Too many chats to fit: nobody sits on them. */
     @Test fun styleManyChats() = styled(AppStyle.Rainy) { styledList(List(14) { chats[it % 5].copy(id = "m$it") }) }
@@ -368,10 +394,17 @@ open class PageSnapshots {
         }
     }
 
-    @Test fun chatTheme() = paparazzi.screen { inline { ChatThemePage("Maya", 0, 30, {}) { _, _ -> } } }
-    @Test fun chatThemePicked() = paparazzi.screen { inline { ChatThemePage("Maya", 17 * 6 + 1, 30, {}) { _, _ -> } } }
+    @Test fun chatTheme() = paparazzi.screen { inline { ChatThemePage("Maya", 0, 30, {}) { _, _, _ -> } } }
+    /** The same page where a style can be shared, already shared and not. */
+    @Test fun chatThemeShared() = paparazzi.screen { inline { ChatThemePage("Maya", 36 * 6, 30, {}, share = StyleShare(true, false) {}) { _, _, _ -> } } }
+    @Test fun chatThemeShare() = paparazzi.screen { inline { ChatThemePage("Maya", 31 * 6, 30, {}, share = StyleShare(false, false) {}) { _, _, _ -> } } }
+    @Test fun sendLaterTimes() = paparazzi.screen { androidx.compose.foundation.layout.Box(Modifier.padding(20.dp)) {
+        val at = java.time.ZonedDateTime.of(2027, 1, 6, 10, 15, 0, 0, java.time.ZoneId.systemDefault())
+        TimeRows(at, at.plusHours(1), true, {}) {}
+    } }
+    @Test fun chatThemePicked() = paparazzi.screen { inline { ChatThemePage("Maya", 17 * 6 + 1, 30, {}) { _, _, _ -> } } }
 
-    @Test fun chatThemeEvening() = paparazzi.screen { inline { ChatThemePage("Maya", 5 * 6 + 2, 30, {}) { _, _ -> } } }
+    @Test fun chatThemeEvening() = paparazzi.screen { inline { ChatThemePage("Maya", 5 * 6 + 2, 30, {}) { _, _, _ -> } } }
 
     private val home get() = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, profile = sample, originalProfile = sample)
 
@@ -571,6 +604,13 @@ open class PageSnapshots {
         paparazzi.screen { androidx.compose.foundation.layout.Box {
             ChatList(home, model)
             CallCorner("Maya", true, { Avatar(model, "Maya", "", it) }, { Stand(androidx.compose.ui.graphics.Color(0xFFC9B8A4)) }) {}
+        } }
+    }
+    /** Android's small window over other apps: only the picture. */
+    @Test fun callFloating() {
+        val model = paparazzi.model(home)
+        paparazzi.screen { androidx.compose.foundation.layout.Box(Modifier.size(135.dp, 210.dp)) {
+            CallFloating(true, true, { Avatar(model, "Maya", "", it) }) { Stand(androidx.compose.ui.graphics.Color(0xFFC9B8A4)) }
         } }
     }
     private fun tour(step: Int) {

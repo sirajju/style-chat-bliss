@@ -10,7 +10,6 @@ import (
 )
 
 func TestScheduledMessages(t *testing.T) {
-	t.Setenv("BLISS_EXPERIMENTAL_SCHEDULED","1")
 	s:=fixture(t)
 	ctx:=context.Background()
 	da,db:=addDevice(t,s,"a",201),addDevice(t,s,"b",201)
@@ -64,7 +63,7 @@ func TestScheduledMessages(t *testing.T) {
 func TestScheduledCancellationAndDeliveryReview(t *testing.T){
 	for _,scenario:=range []string{"cancelled","blocked","new-device","revoked","missed"}{
 		t.Run(scenario,func(t *testing.T){
-			t.Setenv("BLISS_EXPERIMENTAL_SCHEDULED","1");s:=fixture(t);da,db:=addDevice(t,s,"a",201),addDevice(t,s,"b",201)
+			s:=fixture(t);da,db:=addDevice(t,s,"a",201),addDevice(t,s,"b",201)
 			id:="00000000-0000-4000-8000-000000000002";due:=time.Now().Unix()+3600;env:=fakeEnvelope(da,da,db)
 			path:="/chats/ab/scheduled";body:=fmt.Sprintf(`{"id":%q,"due":%d,"e2ee":%s}`,id,due,env)
 			request(t,s,"POST",path,"a",body,201)
@@ -84,10 +83,28 @@ func TestScheduledCancellationAndDeliveryReview(t *testing.T){
 	}
 }
 
-func TestScheduledDefaultDisabled(t *testing.T){
-	t.Setenv("BLISS_EXPERIMENTAL_SCHEDULED","")
+func TestScheduledCanBeSwitchedOff(t *testing.T){
+	t.Setenv("BLISS_SCHEDULED","0")
 	s:=fixture(t)
 	w:=request(t,s,"GET","/scheduled/capability","a","",200)
 	if !strings.Contains(w.Body.String(),`"enabled":false`){t.Fatal(w.Body.String())}
 	request(t,s,"GET","/chats/ab/scheduled","a","",404)
+	request(t,s,"GET","/scheduled","a","",404)
+}
+
+func TestScheduledWaiting(t *testing.T){
+	s:=fixture(t);da,db:=addDevice(t,s,"a",201),addDevice(t,s,"b",201)
+	id:="00000000-0000-4000-8000-000000000003";due:=time.Now().Unix()+3600
+	list:=func(uid string)string{t.Helper();return strings.TrimSpace(request(t,s,"GET","/scheduled",uid,"",200).Body.String())}
+	request(t,s,"GET","/scheduled","","",401)
+	request(t,s,"POST","/chats/ab/scheduled","a",fmt.Sprintf(`{"id":%q,"due":%d,"e2ee":%s}`,id,due,fakeEnvelope(da,da,db)),201)
+	if got:=list("a");!strings.Contains(got,`"chatId":"ab"`)||!strings.Contains(got,`"state":"pending"`)||!strings.Contains(got,`"e2ee"`){t.Fatal(got)}
+	if got:=list("b");got!="[]"{t.Fatalf("recipient saw it: %s",got)}
+	// The other person links a device: it waits for the sender's app, which seals it again.
+	dc:=addDevice(t,s,"b",201)
+	if err:=s.runScheduled(context.Background(),due);err!=nil{t.Fatal(err)}
+	if got:=list("a");!strings.Contains(got,`"reason":"DEVICE_REVIEW"`)||!strings.Contains(got,`"revision":2`){t.Fatal(got)}
+	request(t,s,"PUT","/chats/ab/scheduled/"+id,"a",fmt.Sprintf(`{"revision":2,"due":%d,"e2ee":%s}`,due+60,fakeEnvelope(da,da,db,dc)),200)
+	if err:=s.runScheduled(context.Background(),due+60);err!=nil{t.Fatal(err)}
+	if got:=list("a");got!="[]"{t.Fatalf("still waiting: %s",got)}
 }

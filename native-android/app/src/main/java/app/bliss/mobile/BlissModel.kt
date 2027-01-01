@@ -147,6 +147,24 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val reminders = MutableStateFlow<List<Reminder>>(emptyList())
     internal val outboxEnabled = MutableStateFlow(true) // queue texts while offline, like WhatsApp
     internal val scheduledEnabled = MutableStateFlow(false)
+    /** What is still to be sent later, in every chat. */
+    internal val waiting = MutableStateFlow<List<Scheduled>>(emptyList())
+    /** Two lists read at once must not land in the wrong order. */
+    private fun readWaiting(service: BlissApi, early: Boolean) = synchronized(waiting) {
+        val account = state.value.account ?: return@synchronized
+        val rows = sealAgain(service, account.id, deviceKeys(), state.value.chats, early)
+        if (state.value.account == account) waiting.value = rows
+    }
+    private fun keepReminders() { runCatching { Reminders(getApplication<Application>()).keep(reminders.value) } }
+
+    /** [design] as the chat theme page knows it, or null to stop sharing. */
+    internal fun shareStyle(chat: Chat, design: Int?) = runRequest {
+        val s = state.value
+        val rev = checkNotNull(api).shareStyle(chat, design?.plus(1) ?: 0)
+        fun Chat.updated() = if (id == chat.id) copy(sharedStyle = design?.plus(1) ?: 0, sharedStyleRev = rev) else this
+        s.copy(selected = s.selected?.updated(), chats = s.chats.map { it.updated() },
+            notice = if (design == null) "Everyone has their own style again." else "Everyone here sees this style now.")
+    }
     @Volatile private var recentDirectory: Directory? = null
 
     fun chatPreference(chat: Chat, key: String, value: Any) = runRequest {
@@ -227,6 +245,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             (rows.filterNot { it.message == item.message } +
                 listOfNotNull(item.copy(due = due).takeIf { due != 0L })).sortedBy { it.due }
         }
+        keepReminders()
         state.value.copy(notice = if (due == 0L) "Reminder removed." else "Reminder saved.")
     }
 
@@ -240,7 +259,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val preview = item.envelope?.let {
                 runCatching { dir.decrypt(org.json.JSONObject().put("isOwn", true).put("e2ee", it), identity, recovery).text }.getOrNull()
             }
-            Scheduled(item.id, item.due, item.revision, item.state, item.envelope, preview)
+            Scheduled(item.id, item.due, item.revision, item.state, item.envelope, preview, chat.id, item.reason)
         }
         s.copy(scheduled = rows)
     }
@@ -260,6 +279,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             dir.encrypt(me, keys.settle(dir, me).fingerprint, content.text, fx = content.fx)
         }
         service.schedule(chat, item.id, due, item.revision, envelope)
+        runCatching { readWaiting(service, early = false) }
         s.copy(scheduled = null, notice = if (due == 0L) "Schedule cancelled." else "Message rescheduled.")
     }
 
@@ -290,9 +310,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             catch (_: java.io.IOException) {
                 throw MessagingError("Schedule unconfirmed. Check Scheduled messages before trying again.")
             }
+            runCatching { readWaiting(service, early = false) }
         }
         drafts.update { it - chat.id }
-        s.copy(notice = if (due == 0L) "Queued for delivery while Bliss is open." else "Message scheduled.")
+        s.copy(notice = if (due == 0L) "Queued for delivery while Bliss is open." else "It goes out ${soonTime(due)}.")
     }
 
     internal fun updateQueue(item: PendingText, cancel: Boolean) = runRequest {
@@ -307,6 +328,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     suspend fun deliveryLoop(account: Account) = withContext(Dispatchers.IO) {
         val service = api ?: return@withContext
         var refreshAt = 0L
+        var rounds = 0
         val retries = DeliveryRetries()
         val network = getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)
         var previousNetwork = network?.activeNetwork
@@ -352,7 +374,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     val job = kotlinx.coroutines.currentCoroutineContext()
                     fun current() = job.isActive && api === service && state.value.account == account
                     val previous = reminders.value
-                    runCatching { client.reminders() }.onSuccess {
+                    // What was answered in a notification goes first, so it doesn't come back.
+                    runCatching { Reminders(getApplication<Application>()).sync(client) }.onSuccess {
                         if (current()) reminders.compareAndSet(previous, it)
                     }
                     job.ensureActive()
@@ -362,6 +385,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     } }
                     job.ensureActive()
                     runCatching { client.capability("scheduled") }.onSuccess { if (current()) scheduledEnabled.value = it }
+                    job.ensureActive()
+                    // Before its time only now and then: somebody's new phone is rare.
+                    if (scheduledEnabled.value) runCatching { readWaiting(client, early = rounds++ % 10 == 0) }
                 }
             }
             val waiting = retries.waits(outbox.value, now, changed)
@@ -1054,6 +1080,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal fun setPaint(choice: AppPaint) {
         Look.paint = choice
         prefs.edit().putString("paint", choice.name).apply()
+        ChatsWidget.refresh(getApplication<Application>())
     }
 
     /** A style brings its colour theme, which can be changed afterwards. Classic gives back the one from before. */
@@ -1104,6 +1131,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(choice: ThemeMode) {
         themeChoice.value = choice
         prefs.edit().putString("theme", choice.name).apply()
+        ChatsWidget.refresh(getApplication<Application>())
     }
 
     fun profile() {
@@ -2050,7 +2078,28 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         messageTag(checkNotNull(api).sessionTag(), chat.id)
     }.getOrNull()
 
+    /** A chat or reminder opened from outside Bliss: a widget, a reminder's notification. */
+    internal val pendingJump = MutableStateFlow<Jump?>(null)
+
+    internal fun openJump(jump: Jump) {
+        if (state.value.busy || !pendingJump.compareAndSet(jump, null)) return
+        viewModelScope.launch {
+            val owner = state.value.account?.id ?: return@launch
+            if (!jump.reminder) {
+                runCatching { withContext(Dispatchers.IO) { savedChats() } }
+                state.value.chats.find { chatToken(owner, it.id) == jump.token }?.let(::open)
+                return@launch
+            }
+            val item = withContext(Dispatchers.IO) { runCatching { Reminders(getApplication<Application>()).find(jump.token)?.item }.getOrNull() }
+                ?: reminders.value.find { Alarm(it.chat, it.message, it.due).token == jump.token }
+            val chat = item?.let { row -> state.value.chats.find { it.id == row.chat } }
+            if (item == null || chat == null || chat.group) state.update { it.copy(notice = "This reminder is no longer there.") }
+            else openReminder(chat, item)
+        }
+    }
+
     internal fun receiveAlert(action: String?) {
+        jumpTo(action)?.let { pendingJump.value = it; return }
         val route = alertRoute(action) ?: return
         if (MessageAlerts(getApplication<Application>()).known(route, System.currentTimeMillis() / 1000))
             pendingAlert.value = route
@@ -2487,6 +2536,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         reminders.update { rows ->
             (rows.filterNot { it.message == item.message } + listOfNotNull(item.copy(due = due).takeIf { due != 0L })).sortedBy { it.due }
         }
+        keepReminders()
         state.update { it.copy(notice = if (due == 0L) "Reminder removed." else "Reminder saved.") }
     }
 
@@ -3110,6 +3160,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val syncRequests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     internal val syncProgress = MutableStateFlow<SyncProgress?>(null)
     internal val syncEpoch = MutableStateFlow(0)
+    /** A video call that goes on in a small window when Bliss is left, and whether you are muted in it. */
+    internal val callFloats = MutableStateFlow<Pair<String, Boolean>?>(null)
+    /** Bliss is that small window right now. */
+    internal val floating = MutableStateFlow(false)
 
     private fun <T : Any> cachedRequest(service: BlissApi, name: String, type: Class<T>,
                                         immutable: Boolean = false, request: () -> T): T {
@@ -3401,6 +3455,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         deliveryOffline.value = false
         recentDirectory = null
         reminders.value = emptyList()
+        runCatching { Reminders(getApplication<Application>()).clear() }
+        waiting.value = emptyList()
+        pendingJump.value = null
         scheduledEnabled.value = false
         outboxEnabled.value = true
         recovery = null

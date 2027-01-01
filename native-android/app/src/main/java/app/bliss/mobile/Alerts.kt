@@ -108,6 +108,7 @@ internal class Alerts(private val context: Context) {
             NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_DEFAULT),
             MessageAlerts.quietChannel(),
             ringChannel(),
+            Reminders.channel(),
             NotificationChannel("active-audio", "Ongoing calls", NotificationManager.IMPORTANCE_LOW)
         ))
         // The old silent "calls" channel is replaced by the ringing one (a channel's sound can't change once made).

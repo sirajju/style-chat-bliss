@@ -71,6 +71,10 @@ class IslandSnapshots {
         snapWall = wall
         try { shoot(entries = lines(7), dark = dark) } finally { snapStyle = null; Look.style = AppStyle.Classic; snapWall = StyleWall.Pattern; Look.wall = snapWall; Look.paint = paints.first() }
     }
+    @Test fun sendLater() = shoot { it.waiting.value = listOf(Scheduled("s1", java.time.ZonedDateTime.now().plusDays(1).withHour(9).withMinute(0).toEpochSecond(), 1, "pending", null, chat = "c1")) }
+    /** A style somebody shared wins over the app's own. */
+    @Test fun styleShared() = shoot(chat = maya.copy(sharedStyle = 36 * 6 + 1, sharedStyleRev = 9, sharesStyle = true), entries = lines(7))
+    @Test fun styleChatForest() = styled(AppStyle.Forest, StyleWall.Scene)
     @Test fun styleChat() = styled(AppStyle.Cats, StyleWall.Pattern)
     @Test fun styleChatScene() = styled(AppStyle.Cats, StyleWall.Scene)
     @Test fun styleChatRainy() = styled(AppStyle.Rainy, StyleWall.Scene)

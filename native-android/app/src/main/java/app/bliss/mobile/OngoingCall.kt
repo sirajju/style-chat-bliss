@@ -63,15 +63,22 @@ internal class OngoingCall : Service() {
             runCatching { manager?.notify(3, notification(context, id)) }
         }
 
+        private fun control(context: Context, id: String, action: String) = PendingIntent.getService(context, 3, Intent(context, OngoingCall::class.java)
+            .setAction(action).setData(android.net.Uri.fromParts("bliss", id, null)).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE)
+
+        /** The buttons of the small call window: Mute while the microphone is on, and End. */
+        fun floating(context: Context, id: String, muted: Boolean) = listOfNotNull(
+            Triple(R.drawable.ic_mic, "Mute", "mute").takeIf { !muted }, Triple(R.drawable.ic_phoneoff, "End call", "end")).map { (icon, label, action) ->
+            RemoteAction(android.graphics.drawable.Icon.createWithResource(context, icon), label, label, control(context, id, action))
+        }
+
         private fun notification(context: Context, id: String): Notification {
             val channel = "active-audio"
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(channel, "Ongoing calls", NotificationManager.IMPORTANCE_LOW))
             val open = PendingIntent.getActivity(context, 3, Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-            fun control(action: String) = PendingIntent.getService(context, 3, Intent(context, OngoingCall::class.java)
-                .setAction(action).setData(android.net.Uri.fromParts("bliss", id, null)).putExtra("id", id),
-                PendingIntent.FLAG_IMMUTABLE)
+            fun control(action: String) = control(context, id, action)
             val builder = Notification.Builder(context, channel).setSmallIcon(R.drawable.alert)
                 .setContentTitle(if (reconnecting) "Bliss call reconnecting…" else "Bliss call in progress").setOngoing(true).setContentIntent(open)
                 .setContentText(if (muted) "Microphone muted · Open Bliss to unmute" else "Microphone on")
