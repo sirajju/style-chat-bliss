@@ -47,13 +47,18 @@ class CameraRigTest {
         assertEquals(.5f, drag(88 to 0).light, .01f)
     }
 
-    @Test fun theLockIsWellPastTheCameraSwitch() {
-        val up = drag(0 to -100)
-        assertTrue(up.back)
-        assertTrue(up.up < HoldDrag.LOCK_UP)
-        up.move(0f, -190f); assertTrue(up.up >= HoldDrag.LOCK_UP)
-        assertFalse(up.cancelled)
-        assertEquals(0f, drag(0 to -150, 10 to 0).up, .01f)
+    @Test fun theLockIsDownwardsAndKeepsTheCamera() {
+        val front = drag(0 to 30)
+        assertTrue(front.down < HoldDrag.LOCK_DOWN)
+        front.move(0f, 55f); assertTrue(front.down >= HoldDrag.LOCK_DOWN)
+        assertFalse(front.back)
+        // Switched to the back camera first: all the way down to the lock it stays that one.
+        val back = drag(0 to -100, 0 to -150, 0 to -60, 0 to 0, 5 to 55)
+        assertTrue(back.back)
+        assertTrue(back.down >= HoldDrag.LOCK_DOWN)
+        assertFalse(back.cancelled)
+        // However far up, that is never the lock.
+        assertTrue(drag(0 to -400).down < 0)
     }
 
     /** At the limit a slow finger moves back and forth by a hair. */
@@ -79,15 +84,17 @@ class CameraRigTest {
         hand.move(0f, 0f); assertEquals(0f, hand.light)
     }
 
-    @Test fun upAndDownSwitchTheCameraEveryTime() {
+    @Test fun goingUpSwitchesTheCameraEachTime() {
         val hand = drag(0 to -60)
         assertFalse(hand.back)
         hand.move(0f, -95f); assertTrue(hand.back)
-        // Resting or trembling there changes nothing.
-        hand.move(0f, -60f); assertTrue(hand.back)
-        // Down again counts from the highest point, so it works from far up too.
-        hand.move(0f, -300f); hand.move(0f, -235f); assertFalse(hand.back)
-        hand.move(0f, -330f); assertTrue(hand.back)
+        // Going on up, resting or trembling there changes nothing.
+        hand.move(0f, -300f); hand.move(0f, -270f); hand.move(0f, -300f); assertTrue(hand.back)
+        // Down a bit and up again is the other one.
+        hand.move(0f, -240f); assertTrue(hand.back)
+        hand.move(0f, -335f); assertFalse(hand.back)
+        hand.move(0f, 0f); assertFalse(hand.back)
+        hand.move(0f, -95f); assertTrue(hand.back)
     }
 
     @Test fun lightAndBackCameraWorkTogether() {

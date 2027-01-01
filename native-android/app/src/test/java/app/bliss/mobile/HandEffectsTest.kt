@@ -64,27 +64,51 @@ class HandEffectsTest {
         assertNull(seen())
     }
 
+    /** Feeds a look every 110 ms, as the camera does, and says when something began. */
+    private fun HandGate.watch(from: Long, vararg looks: HandEffect?): List<Pair<Int, HandEffect>> =
+        looks.mapIndexedNotNull { i, look -> see(look, from + i * 110L)?.let { i to it } }
+    private fun <T> times(n: Int, what: T) = List(n) { what }
+
     @Test fun `a shape is held, works once, and effects keep their distance`() {
         val gate = HandGate()
-        assertNull(gate.see(HandEffect.Like, 0))
-        assertNull("too short", gate.see(HandEffect.Like, 300))
-        assertNull("one missed look", gate.see(null, 400))
-        assertEquals(HandEffect.Like, gate.see(HandEffect.Like, 500))
-        for (at in 600L..9000L step 110) assertNull("still held", gate.see(HandEffect.Like, at))
-        assertNull(gate.see(null, 9500))
-        assertNull(gate.see(HandEffect.Like, 9600))
-        assertEquals("again after letting go", HandEffect.Like, gate.see(HandEffect.Like, 10_100))
-        assertNull(gate.see(HandEffect.Rain, 10_200))
-        assertNull("too soon after the last", gate.see(HandEffect.Rain, 11_000))
-        assertEquals("held on until it may", HandEffect.Rain, gate.see(HandEffect.Rain, 13_700))
+        assertEquals("held, then once", listOf(4 to HandEffect.Like), gate.watch(0, *times(80, HandEffect.Like).toTypedArray()))
+        assertEquals(emptyList<Any>(), gate.watch(8_800, *times(6, null).toTypedArray()))
+        assertEquals("again after letting go", listOf(4 to HandEffect.Like), gate.watch(9_500, *times(5, HandEffect.Like).toTypedArray()))
+        val next = gate.watch(10_050, *times(40, HandEffect.Rain).toTypedArray())
+        assertEquals("held on until it may", HandEffect.Rain, next.single().second)
+        assertTrue(10_050 + next.single().first * 110 >= 9_940 + HandGate.QUIET_MS)
+        assertEquals("only in passing", emptyList<Any>(), HandGate().watch(0, HandEffect.Like, HandEffect.Like, null, null, null, null, HandEffect.Like, null))
+    }
+
+    @Test fun `looks that miss the hand don't start it over`() {
+        val like = HandEffect.Like
+        assertEquals(like, HandGate().watch(0, like, null, like, null, like, like).single().second)
+        // A slow phone looks three times a second and misses one.
+        val slow = HandGate()
+        assertNull(slow.see(like, 0)); assertNull(slow.see(null, 330))
+        assertEquals(like, slow.see(like, 660))
     }
 
     @Test fun `a second thumb in time means fireworks, not a like`() {
-        val gate = HandGate()
-        gate.see(HandEffect.Like, 0)
-        assertNull(gate.see(HandEffect.Fireworks, 300))
-        assertNull(gate.see(HandEffect.Fireworks, 600))
-        assertEquals(HandEffect.Fireworks, gate.see(HandEffect.Fireworks, 760))
+        val (one, two) = HandEffect.Like to HandEffect.Fireworks
+        assertEquals(listOf(two), HandGate().watch(0, one, one, two, two, two, two, two, two).map { it.second })
+        assertEquals("one hand is missed now and then", listOf(two), HandGate().watch(0, one, two, one, two, two, two, two, two).map { it.second })
+    }
+
+    // Tilted hands the recogniser found in photos but couldn't name, and three that are no shape of ours.
+    private val tiltedUp = hand("77 169,90 164,101 156,107 148,113 139,92 155,105 172,101 171,96 164,82 159,96 177,92 174,89 168,75 164,87 181,85 178,82 173,69 170,78 183,77 180,74 175")
+    private val tiltedDown = hand("139 201,122 267,116 332,102 383,84 425,238 359,187 366,159 330,172 317,265 324,202 324,169 289,186 288,275 281,218 284,186 260,200 260,278 239,237 240,210 230,217 229")
+    private val tiltedPeace = hand("154 272,167 260,169 248,159 255,145 262,141 214,133 184,127 165,120 148,124 224,98 202,81 189,65 177,115 240,103 239,122 255,135 264,113 258,109 260,125 270,137 275")
+
+    @Test fun `tilted hands count too`() {
+        assertEquals(HandEffect.Like, effectOf(listOf(tiltedUp)))
+        assertEquals(HandEffect.Dislike, effectOf(listOf(tiltedDown)))
+        assertEquals(HandEffect.Balloons, effectOf(listOf(tiltedPeace)))
+        for (none in listOf("174 187,179 170,177 156,176 145,179 138,157 152,161 149,165 153,167 158,150 159,155 157,160 160,161 164,147 169,148 165,153 166,155 170,145 177,137 174,132 172,127 171",
+            "53 270,56 263,63 260,71 260,78 261,64 272,75 273,80 271,83 270,67 281,83 284,92 281,96 276,70 286,85 291,94 287,99 283,73 289,84 294,91 293,96 290",
+            "82 102,73 99,67 93,63 88,61 83,69 82,63 83,61 89,62 94,73 82,65 84,64 91,65 96,77 82,69 85,68 92,69 97,80 84,73 86,72 91,73 95"))
+            assertNull(effectOf(listOf(hand(none))))
+        hearts.flatMap { listOf(it.first, it.second) }.forEach { assertNull("half a heart", effectOf(listOf(it))) }
     }
 
     @Test fun `only the expected recogniser file is kept`() {
