@@ -139,6 +139,23 @@ func TestStickers(t *testing.T) {
 		t.Fatalf("served %q", w.Header().Get("Content-Type"))
 	}
 	request(t, s, "GET", "/stickers/"+id, "b", "", 404)
+	// Moving one to the top reorders the owner's list, and only theirs.
+	second := idOf(t, request(t, s, "POST", "/stickers", "a", pngOf(t, 120, 128), 201))
+	first := func() string {
+		var ids []string
+		if err := json.Unmarshal(request(t, s, "GET", "/stickers", "a", "", 200).Body.Bytes(), &ids); err != nil || len(ids) < 2 {
+			t.Fatal(ids, err)
+		}
+		return ids[0]
+	}
+	if first() != second {
+		t.Fatal("the newest sticker should come first")
+	}
+	request(t, s, "POST", "/stickers/"+id+"/top", "b", "", 404)
+	request(t, s, "POST", "/stickers/"+id+"/top", "a", "", 204)
+	if first() != id {
+		t.Fatal("sticker did not move to the top")
+	}
 	if list := request(t, s, "GET", "/stickers", "a", "", 200).Body.String(); !strings.Contains(list, id) {
 		t.Fatalf("list %s", list)
 	}

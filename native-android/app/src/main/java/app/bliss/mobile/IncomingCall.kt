@@ -107,7 +107,7 @@ class IncomingCallService : Service() {
             if (remaining > 0) builder.setTimeoutAfter(remaining.coerceAtMost(90_000))
             if (Build.VERSION.SDK_INT >= 31) {
                 val person = Person.Builder().setName(call.name).setImportant(true)
-                    .setIcon(Icon.createWithResource(context, R.drawable.bliss)).build()
+                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher)).build()
                 builder.setStyle(Notification.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(call.video))
             } else {
                 builder.addAction(Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_phoneoff), "Decline", decline).build())

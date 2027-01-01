@@ -73,6 +73,14 @@ internal fun settleTurn(from: Int, turn: Float, speed: Float): Int {
     return if (reach > .3f) from + 1 else if (reach < -.3f) from - 1 else from
 }
 
+/**
+ * The dial coming to rest. A hard swipe used to hand over all its speed: the dial ran most of a button too far and sprang
+ * back, which looked like a flicker of two icons. Firm enough, and never faster than [DIAL_SPEED], it just arrives.
+ */
+internal val dialSpring = spring<Float>(dampingRatio = .86f, stiffness = 190f)
+/** In buttons a second. */
+internal const val DIAL_SPEED = 6f
+
 /** The icons inside the button: they roll past along a circle while the button itself stays where it is. */
 @Composable
 internal fun BoxScope.DialIcons(turn: () -> Float, color: Color) =
