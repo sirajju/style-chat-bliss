@@ -17,6 +17,9 @@ import android.view.TextureView
 import androidx.camera.core.CameraEffect
 import androidx.camera.effects.OverlayEffect
 import androidx.camera.view.PreviewView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
@@ -368,6 +371,9 @@ internal fun stampPhoto(file: File, moment: HandMoment, seconds: Float): Boolean
     check(next.renameTo(file))
 }.onFailure { Log.w("BlissHands", "photo kept plain: ${it.message}") }.isSuccess
 
+/** An effect still to be drawn into a video: what, where, and when it begins, in milliseconds. */
+internal class HandMark(val effect: HandEffect, val x: Float, val y: Float, val at: Long)
+
 /** Draws for every camera in turn. It stays: CameraX still hands work to it for a while after a camera is let go. */
 private val drawing by lazy { HandlerThread("hand-effects").apply { start() } }
 
@@ -378,6 +384,12 @@ internal class HandCamera(private val context: Context, private val model: File)
         private set
     private var marked = false
     private var recognizer: GestureRecognizer? = null
+    private var closed = false
+    /** Hears each effect once the camera no longer draws them into the video itself ([detach]). */
+    private var later: ((HandMoment) -> Unit)? = null
+    /** The effect the screen has to draw over the picture, after [detach]. */
+    var onScreen by mutableStateOf<HandMoment?>(null)
+        private set
     private val gate = HandGate()
 
     val overlay: CameraEffect = OverlayEffect(CameraEffect.PREVIEW or CameraEffect.VIDEO_CAPTURE, 0, Handler(drawing.looper)) {
@@ -440,7 +452,9 @@ internal class HandCamera(private val context: Context, private val model: File)
             val all = hands.flatMap { it.points }
             val at = floatArrayOf(all.map { it.first }.average().toFloat() / picture.width * live.width, all.map { it.second }.average().toFloat() / picture.height * live.height)
             live.matrix.mapPoints(at)
-            moment = HandMoment(effect, ((at[0] + live.left) / view.width).coerceIn(0f, 1f), ((at[1] + live.top) / view.height).coerceIn(0f, 1f))
+            val begun = HandMoment(effect, ((at[0] + live.left) / view.width).coerceIn(0f, 1f), ((at[1] + live.top) / view.height).coerceIn(0f, 1f))
+            val marking = later
+            if (marking == null) moment = begun else { onScreen = begun; marking(begun) }
             began(effect)
         }
     }
@@ -453,8 +467,19 @@ internal class HandCamera(private val context: Context, private val model: File)
         }
     }.onFailure { Log.w("BlissHands", "look failed: ${it.message}") }.getOrDefault(emptyList())
 
-    fun close() {
+    /** The camera let go of [overlay] for good, but the looking goes on: from here the screen shows the effects and [mark] hears them. */
+    fun detach(mark: (HandMoment) -> Unit) {
+        if (later != null) return
+        later = mark
+        moment = null
         (overlay as OverlayEffect).close()
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        onScreen = null
+        if (later == null) (overlay as OverlayEffect).close()
         looking.execute { recognizer?.close(); recognizer = null }
         looking.shutdown()
     }

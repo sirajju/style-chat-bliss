@@ -153,4 +153,14 @@ class HandEffectsTest {
         assertFalse(startsFilming(40f, 100f))
         assertFalse(startsFilming(12f, 2000f))
     }
+
+    @Test fun effectsAfterACameraSwitchAreDrawnWhereTheyBegan() {
+        val marks = listOf(HandMark(HandEffect.Like, .5f, .5f, 2_000), HandMark(HandEffect.Hearts, .2f, .8f, 4_000))
+        assertNull(markAt(marks, 1_999))
+        assertEquals(HandEffect.Like, markAt(marks, 2_000)!!.first.effect)
+        assertEquals(1.5f, markAt(marks, 3_500)!!.second, .001f)
+        // The next one takes over, and it ends by itself.
+        assertEquals(HandEffect.Hearts, markAt(marks, 4_500)!!.first.effect)
+        assertNull(markAt(marks, 8_000))
+    }
 }
