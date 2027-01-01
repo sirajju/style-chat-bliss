@@ -436,6 +436,63 @@ open class PageSnapshots {
     }
     @Test fun voiceHeld() = voice(false)
     @Test fun voiceHandsFree() = voice(true)
+    /** A made-up evening: sky, sun and hills, [tall] like a phone holds it. */
+    private fun scene(hue: Int = 0, w: Int = 540, h: Int = 800) = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also {
+        val c = android.graphics.Canvas(it)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h * .8f, 0xFF5B7FB8.toInt() + hue, 0xFFF2B880.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+        p.shader = null
+        p.color = 0xFFFFE6B0.toInt(); c.drawCircle(w * (.3f + hue % 5 * .1f), h * .5f, w * .12f, p)
+        p.color = 0xFF476A52.toInt(); c.drawOval(-w * .4f, h * .62f, w * .9f, h * 1.4f, p)
+        p.color = 0xFF2F4B3C.toInt(); c.drawOval(w * .2f, h * .7f, w * 1.5f, h * 1.5f, p)
+    }
+
+    private fun mediaSend(draft: Draft, to: Chat = chats[0]) {
+        val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = chats, selected = to)
+        val model = paparazzi.model(s)
+        served(Film(List(8) { scene(it) }, true, 14_600)) { ChatMediaSend(to, draft, false, model, null, true, 24.dp, 16.dp, {}, {}) }
+    }
+    private val clipFile = Document(null, "clip.mp4", "video/mp4", 9_400_000)
+    @Test fun sendPhoto() = mediaSend(Draft("Look at this sky", file = Document(null, "a.jpg", "image/jpeg", 900_000, photo = true)))
+    @Test fun sendVideo() = mediaSend(Draft(file = clipFile))
+    @Test fun sendVideoTrimmed() = mediaSend(Draft(file = clipFile.edited(Cut(2_300, 9_800, true), false)))
+    @Test fun sendOnce() = mediaSend(Draft(file = clipFile.edited(null, true)))
+    @Test fun sendSeveral() = mediaSend(Draft(file = Document(null, "a.jpg", "image/jpeg", 900_000, photo = true),
+        remaining = List(3) { PendingAttachment(if (it == 1) clipFile else Document(null, "b$it.jpg", "image/jpeg", 800_000, photo = true)) }), chats[1])
+    @Test fun sendStatus() {
+        val model = paparazzi.model(home)
+        served(Film(List(8) { scene(it) }, true, 14_600)) {
+            StatusMediaSend(StatusDraft("video/mp4", ByteArray(9_400_000)), Cut(0, 11_000), {}, "", {}, 4, {}, false, "", "", null, false, 24.dp, 16.dp,
+                { Avatar(model, "Sirajudheen Mk", "", 38, own = true) }, true, {}, {})
+        }
+    }
+
+    /** The switches on the send page: view once drops the caption, and is never possible for one of several. */
+    @Test fun sendSwitches() {
+        val model = paparazzi.model(Screen(page = Page.History, account = me, chats = chats, selected = chats[0]))
+        val id = chats[0].id
+        @Suppress("UNCHECKED_CAST")
+        val drafts = BlissModel::class.java.getDeclaredField("drafts").apply { isAccessible = true }
+            .get(model) as kotlinx.coroutines.flow.MutableStateFlow<Map<String, Draft>>
+        fun now() = drafts.value.getValue(id)
+        drafts.value = mapOf(id to Draft("Hi", file = clipFile))
+        model.changeFile(id, clipFile, clipFile.edited(Cut(1_000, 4_000), true))
+        org.junit.Assert.assertTrue(now().file!!.once)
+        org.junit.Assert.assertEquals(Cut(1_000, 4_000), now().file!!.cut)
+        org.junit.Assert.assertEquals("", now().text)
+        model.changeFile(id, now().file!!, now().file!!.edited(now().file!!.cut, false), "Hi")
+        org.junit.Assert.assertEquals("Hi", now().text)
+        org.junit.Assert.assertEquals(Cut(1_000, 4_000), now().file!!.cut)
+        val several = Draft(file = clipFile, remaining = listOf(PendingAttachment(Document(null, "b.jpg", "image/jpeg", 5))))
+        drafts.value = mapOf(id to several)
+        model.changeFile(id, clipFile, clipFile.edited(null, true))
+        org.junit.Assert.assertEquals(several, now())
+        model.changeFile(id, clipFile, clipFile.edited(Cut(mute = true), false))
+        org.junit.Assert.assertTrue(now().file!!.cut!!.mute)
+        org.junit.Assert.assertEquals(1, now().remaining.size)
+    }
+
     @Test fun sendVoice() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats)
         val model = paparazzi.model(s)

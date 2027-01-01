@@ -51,8 +51,8 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 76
-        versionName = "1.0.32"
+        versionCode = 77
+        versionName = "1.0.33"
         manifestPlaceholders["appLabel"] = if (production) "Bliss" else "Bliss Dev"
         // Only the public app updates itself; dev copies are installed by hand.
         buildConfigField("boolean", "AUTO_UPDATE", production.toString())
@@ -101,6 +101,9 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-video:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    // Trimming and silencing videos before they are sent, exact to the frame (MediaEdit.kt).
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.crypto.tink:tink-android:1.18.0")
     implementation("com.google.code.gson:gson:2.13.2")

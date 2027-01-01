@@ -187,7 +187,7 @@ func serve(start func(*http.Server,*server) error){
  go s.adminServe()
  if scheduledEnabled(){go s.scheduledWorker()}
  go s.pushWorker()
- if fcm!=nil{go s.androidPushWorker()}
+ if fcm!=nil{go s.androidPushWorker();go s.androidUpdateWatcher()}
  go func(){t:=time.NewTicker(time.Hour);defer t.Stop();for range t.C{_,_=db.Exec("DELETE FROM call_history WHERE started<unixepoch()-7776000;DELETE FROM challenges WHERE expires<=unixepoch();DELETE FROM auth_limits WHERE expires<=unixepoch();DELETE FROM passkey_challenges WHERE expires<=unixepoch();DELETE FROM android_challenges WHERE expires<=unixepoch();DELETE FROM android_session_proof_challenges WHERE expires<=unixepoch();DELETE FROM android_pairing_challenges WHERE expires<=unixepoch()");_,_=db.Exec("DELETE FROM sessions WHERE expires<=?",time.Now().Unix())}}()
  addr:=os.Getenv("BLISS_ADDR");if addr==""{addr="127.0.0.1:8090"};log.Printf("bliss listening on %s",addr);if err:=start(&http.Server{Addr:addr,Handler:s.routes(),ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10},s);err!=nil{log.Fatal(err)}
 }
