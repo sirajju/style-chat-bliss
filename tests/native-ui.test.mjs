@@ -9,11 +9,11 @@ const root = "native-android/app/src/main/";
 const drawables = root + "res/drawable/";
 const kotlin = root + "java/app/bliss/mobile/";
 
-test("Native Bliss mark uses both original web paths", () => {
-  const reference = read("src/components/BlissLogo.tsx");
-  const paths = [...reference.matchAll(/<path d="([^"]+)"/g)];
-  assert.equal(paths.length, 2);
-  for (const [, path] of paths) assert.ok(read(kotlin + "WebUi.kt").includes('"' + path + '"'));
+test("The native logo is the same in the app, the launcher and notifications", () => {
+  const [left, right] = [...read(drawables + "logo_front.xml").matchAll(/<path [^>]*android:pathData="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(left && right && left !== right);
+  for (const path of [left, right]) assert.ok(read(kotlin + "WebUi.kt").includes('"' + path + '"'));
+  for (const file of ["logo_mono.xml", "alert.xml"]) assert.ok(read(drawables + file).includes('"' + left + " " + right + '"'), file);
 });
 
 test("Native Lucide vectors preserve individual SVG strokes and path origins", () => {

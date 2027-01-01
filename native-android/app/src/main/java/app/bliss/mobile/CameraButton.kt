@@ -219,7 +219,8 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
     var turning by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     val near by remember { derivedStateOf { buttonAt(turn.value) } }
-    LaunchedEffect(now) { if (buttonAt(goal.toFloat()) != now) { goal = -now.ordinal; turn.snapTo(goal.toFloat()) } }
+    // Asks the model, not [now]: after two quick swipes that still holds the button before, and the dial would jump back to it.
+    LaunchedEffect(now) { if (buttonAt(goal.toFloat()) != model.buttonNow.value) { goal = -model.buttonNow.value.ordinal; turn.snapTo(goal.toFloat()) } }
     LaunchedEffect(near) { if (turning) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     LaunchedEffect(turning, now) { if (turning) naming = true else { delay(900); naming = false } }
     fun rest(at: Int, speed: Float = 0f) {
@@ -227,7 +228,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         goal = at
         if (buttonAt(at.toFloat()) != now) naming = true
         model.buttonNow.value = buttonAt(at.toFloat())
-        scope.launch { turn.animateTo(at.toFloat(), spring(dampingRatio = .74f, stiffness = 190f), speed) }
+        scope.launch { turn.animateTo(at.toFloat(), dialSpring, speed.coerceIn(-DIAL_SPEED, DIAL_SPEED)) }
     }
     fun talk(handsFree: Boolean) {
         val need = missing(Manifest.permission.RECORD_AUDIO)
@@ -274,9 +275,11 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         if (rig.recording) rig.stop() else { rig.cancel(); context.say("Keep holding to record."); close() }
     }
     val bubble = view
+    val eyes = rig.hands
+    LaunchedEffect(eyes, bubble) { if (eyes != null && bubble != null) eyes.watch(bubble) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
     LaunchedEffect(bubble) {
         val target = bubble ?: return@LaunchedEffect
-        if (!rig.bind(owner, target, front = !back, square = true)) { context.say("Could not open the camera."); close(); return@LaunchedEffect }
+        if (!rig.bind(owner, target, front = !back, square = true, handModel = model.handModelNow())) { context.say("Could not open the camera."); close(); return@LaunchedEffect }
         if (holding) rig.record(::finished) else rig.release()
     }
     LaunchedEffect(back, rig.recording) {
@@ -367,7 +370,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
                 }
             }, swipe = { far, began ->
                 if (began) { turnFrom = turn.value; turning = true }
-                turnTo = (turnFrom + far / DIAL_STEP).coerceIn(goal - 1.15f, goal + 1.15f)
+                turnTo = (turnFrom + far / DIAL_STEP).coerceIn(goal - 1f, goal + 1f)
                 val to = turnTo
                 scope.launch { turn.snapTo(to) }
             }, swiped = { speed ->
@@ -509,9 +512,10 @@ internal fun ClipPill(recording: Boolean, millis: Long, modifier: Modifier = Mod
     }
 }
 
-/** The capture screen: tap the shutter for a photo, hold it for a video, or pick one from the gallery. */
+/** The capture screen: tap the shutter for a photo, hold it for a video, or pick one from the gallery.
+ *  [effects] offers hand effects; only the main button's camera has them. */
 @Composable
-internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> Unit)? = null, close: () -> Unit) {
+internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> Unit)? = null, effects: Boolean = false, close: () -> Unit) {
     val (top, bottom) = systemBarSpace()
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         FullScreenWindow(darkIcons = false)
@@ -544,12 +548,18 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
         val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             context.say(if (it) "Ready. Hold the button to record." else "Allow the microphone for Bliss in Android settings.")
         }
+        val wantsHands by model.handEffects.collectAsStateWithLifecycle()
+        val handModel by model.handModel.state.collectAsStateWithLifecycle()
+        val handsOn = effects && wantsHands && handModel == HandModel.Ready
+        var choosing by remember { mutableStateOf(false) }
         // The camera is off while you choose who gets it, and back on if you return to take another.
         val finder = view
-        LaunchedEffect(finder, front, shot == null, calling) {
+        val eyes = rig.hands
+        LaunchedEffect(eyes, finder) { if (eyes != null && finder != null) eyes.watch(finder) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
+        LaunchedEffect(finder, front, shot == null, calling, handsOn) {
             val target = finder ?: return@LaunchedEffect
             if (shot != null || calling) { rig.release(); return@LaunchedEffect }
-            problem = !rig.bind(owner, target, front, square = false)
+            problem = !rig.bind(owner, target, front, square = false, handModel = model.handModel.file.takeIf { handsOn })
             rig.flash(flash)
         }
         DisposableEffect(owner) {
@@ -557,6 +567,7 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
             owner.lifecycle.addObserver(watch)
             onDispose { owner.lifecycle.removeObserver(watch); rig.release() }
         }
+        if (choosing) HandEffectsSheet(model) { choosing = false }
         val blink = remember { Animatable(0f) }
         val scope = rememberCoroutineScope()
         Column(Modifier.fillMaxSize().background(viewerInk).padding(top = top, bottom = bottom)) {
@@ -564,6 +575,8 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
                 RoundTool(R.drawable.ic_x, "Close camera", click = close)
                 Text(title, Modifier.weight(1f).padding(start = 12.dp), color = Color.White, style = webType.titleMedium.webLine(),
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (effects) Tool(R.drawable.ic_sparkles, if (wantsHands) "Hand effects, on" else "Hand effects, off", !filming && !taking, 20, 44,
+                    if (wantsHands) Look.limeInk else Color.White, Modifier.padding(end = 8.dp).clip(CircleShape).background(if (wantsHands) Look.lime1 else Color.White.copy(alpha = .1f))) { choosing = true }
                 if (rig.hasFlash) Tool(R.drawable.ic_zap, if (flash) "Turn flash off" else "Turn flash on", !filming, 20, 44,
                     if (flash) Look.limeInk else Color.White, Modifier.clip(CircleShape).background(if (flash) Look.lime1 else Color.White.copy(alpha = .1f))) {
                     flash = !flash

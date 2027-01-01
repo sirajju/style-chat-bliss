@@ -446,6 +446,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return JSONObject(String(binary(url, png, 4096))).getString("id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
     }
 
+    /** Puts a saved sticker first, on all your devices. */
+    internal fun stickerToTop(id: String) {
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        request("stickers/$id/top", method = "POST")
+    }
+
     internal fun removeSticker(id: String) {
         require(id.matches(Regex("[a-f0-9]{32}")))
         request("stickers/$id", method = "DELETE")

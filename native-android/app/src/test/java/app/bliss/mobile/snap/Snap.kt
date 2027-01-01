@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import app.bliss.mobile.*
 import app.cash.paparazzi.Paparazzi
 
+/** A colour theme for the next picture; a new model otherwise starts with the stored one. */
+internal var snapPaint: String? = null
+
 /** A BlissModel with no server, for rendering screens in Paparazzi. */
 internal fun Paparazzi.model(screen: Screen): BlissModel {
     val root = java.nio.file.Files.createTempDirectory("bliss-snap").toFile()
@@ -23,7 +26,7 @@ internal fun Paparazzi.model(screen: Screen): BlissModel {
     val app = Application()
     ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }
         .invoke(app, base)
-    return BlissModel(app).also { it.preview(screen) }
+    return BlissModel(app).also { model -> model.preview(screen); snapPaint?.let { name -> Look.paint = paints.first { it.name == name } } }
 }
 
 private val registry = object : androidx.activity.result.ActivityResultRegistryOwner {

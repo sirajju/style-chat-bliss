@@ -34,6 +34,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.LifecycleOwner
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -115,11 +116,15 @@ internal class CameraRig(private val context: Context) {
     var millis by mutableLongStateOf(0L)
         private set
     val ready get() = camera != null
+    /** Watches for hand shapes, when the camera was opened with that. */
+    var hands by mutableStateOf<HandCamera?>(null)
+        private set
     val canRecord get() = video != null
     val hasFlash get() = camera?.cameraInfo?.hasFlashUnit() == true
 
-    /** Opens the camera into [view]. [square] is the bubble: selfie video only, cropped to what the circle shows. */
-    suspend fun bind(owner: LifecycleOwner, view: PreviewView, front: Boolean, square: Boolean): Boolean {
+    /** With [handModel] it also looks for hand shapes and draws their effects; without it nothing about the camera changes.
+     *  Opens the camera into [view]. [square] is the bubble: selfie video only, cropped to what the circle shows. */
+    suspend fun bind(owner: LifecycleOwner, view: PreviewView, front: Boolean, square: Boolean, handModel: File? = null): Boolean {
         release()
         val cameras = start()?.also { provider = it } ?: return false
         while (view.width == 0 || view.display == null) withFrameNanos { }
@@ -137,20 +142,33 @@ internal class CameraRig(private val context: Context) {
         val frame = if (square) ViewPort.Builder(Rational(1, 1), rotation).build() else view.viewPort
         // Some phones can't run photo and video together: then the capture screen takes photos only.
         val sets: List<List<UseCase>> = if (square) listOf(listOf(preview, clip)) else listOf(listOf(preview, still, clip), listOf(preview, still))
-        for (cases in sets) {
-            val group = UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort) }.build()
+        val eyes = handModel?.let { file -> runCatching { HandCamera(context, file) }.getOrNull() }
+        // Should a phone refuse a set with effects, they go first: filming matters more.
+        for ((cases, seeing) in sets.flatMap { if (eyes != null) listOf(it to eyes, it to null) else listOf(it to null) }) {
+            val group = UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort); seeing?.let { addEffect(it.overlay) } }.build()
             val bound = runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, selector, group) }
                 .onFailure { android.util.Log.w("BlissShot", "camera setup failed: ${it.message}") }.getOrNull() ?: continue
             image = still.takeIf { it in cases }
             video = clip.takeIf { it in cases }
             camera = bound
+            hands = seeing
+            if (seeing == null) eyes?.close()
             this.front = bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT
             if (square) rebind = { side ->
-                runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, group) }
+                // A running recording doesn't survive this with effects: CameraX stops writing at the switch. So they end here,
+                // and the clip goes on without them.
+                val next = if (seeing == null) group else {
+                    cameras.unbindAll()
+                    hands?.close()
+                    hands = null
+                    UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort) }.build()
+                }
+                runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, next) }
                     .onFailure { android.util.Log.w("BlissShot", "camera switch failed: ${it.message}") }.getOrNull()
             }
             return true
         }
+        eyes?.close()
         return false
     }
 
@@ -195,10 +213,16 @@ internal class CameraRig(private val context: Context) {
     fun photo(selfie: Boolean, done: (Shot?) -> Unit) {
         val still = image ?: return done(null)
         val file = captureFile(".jpg")
+        // An effect on screen belongs in the photo too, as it stood when the shutter was pressed.
+        val moment = hands?.moment
+        val seconds = moment?.seconds() ?: 0f
         val options = ImageCapture.OutputFileOptions.Builder(file)
             .setMetadata(ImageCapture.Metadata().apply { isReversedHorizontal = selfie }).build()
         still.takePicture(options, context.mainExecutor, object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(saved: ImageCapture.OutputFileResults) = done(Shot(file, null, false))
+            override fun onImageSaved(saved: ImageCapture.OutputFileResults) {
+                if (moment == null || seconds > EFFECT_SECONDS) return done(Shot(file, null, false))
+                thread(name = "hand-photo") { stampPhoto(file, moment, seconds); context.mainExecutor.execute { done(Shot(file, null, false)) } }
+            }
             override fun onError(error: ImageCaptureException) { file.delete(); done(null) }
         })
     }
@@ -225,6 +249,7 @@ internal class CameraRig(private val context: Context) {
                     recording = false
                     val keep = !cancelled && keepClip(event.error, length, file.length())
                     if (!keep) file.delete()
+                    if (!keep && !cancelled) android.util.Log.w("BlissShot", "recording lost: error ${event.error} after $length ms, ${event.cause}")
                     trouble = when { keep || cancelled -> null; length < MIN_CLIP_MS -> "Keep holding to record."; else -> "Could not record the video. Try again." }
                     done(if (keep) Shot(file, null, true, ((length + 500) / 1000).toInt()) else null)
                 }
@@ -243,6 +268,8 @@ internal class CameraRig(private val context: Context) {
     fun release() {
         active?.stop()
         provider?.unbindAll()
+        hands?.close()
+        hands = null
         rebind = null
         camera = null
         image = null

@@ -185,7 +185,8 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
-    // Long-press a saved sticker to remove it, like WhatsApp's "Remove from favourites".
+    // Hold a favourite for its sheet: move it to the top, or remove it.
+    var held by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
     val account = model.screen.collectAsStateWithLifecycle().value.account
     LaunchedEffect(account?.id) { account?.let { model.stickerUsage.load(it.id) } }
@@ -199,9 +200,13 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
             confirming = null; send(choice)
         }
     }
+    held?.let { id ->
+        StickerSheet(model, "saved:$id", null, { model.stickerBytes(id) }, send = { _, _ -> send(StickerChoice("sticker", id, "Sticker")) }, sendLabel = "Send",
+            close = { held = null; saved = model.savedStickers.value })
+    }
     removing?.let { id ->
         AlertDialog({ removing = null }, title = { Text("Remove this sticker?") },
-            text = { Text("It is removed from your saved stickers. Chats that have it keep it.") },
+            text = { Text("It is removed from your favourites. Chats that have it keep it.") },
             confirmButton = { androidx.compose.material3.TextButton({
                 removing = null
                 scope.launch {
@@ -259,7 +264,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Send $symbol sticker") {
                     pick(StickerChoice("sticker", symbol, symbol, emoji = true))
                 }, contentAlignment = Alignment.Center) { Text(symbol, fontSize = 46.sp) }
-            } else LibraryTile(key, "Sticker", { model.stickerBytes(key) }, { removing = key }) {
+            } else LibraryTile(key, "Sticker", { model.stickerBytes(key) }, { held = key }) {
                 pick(StickerChoice("sticker", key, "Sticker", fetch = { model.stickerBytes(key) }))
             }
         }
@@ -272,7 +277,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
             items(frequent, key = { "frequent:$it" }) { Tile(it) }
         }
         if (list.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Saved") }
+            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Favourites") }
             items(list, key = { "saved:$it" }) { Tile(it) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Emoji stickers") }
