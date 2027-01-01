@@ -5,17 +5,9 @@ import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from "@/components/ui/input-otp";
-import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield, KeyRound } from "lucide-react";
+import { CodeField, Field, FormError, PasswordField } from "@/components/guest/fields";
+import { KeyRound, Loader2 } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
-import LoadingButton from "@/components/LoadingButton";
 import { useAxios } from "@/hooks/use-axios";
 import { useLoader } from "@/contexts/LoaderContext";
 import { ServerAddressField } from "@/components/android/ServerAddressField";
@@ -35,7 +27,7 @@ const Login = () => {
   const [isResending, setIsResending] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [canResend, setCanResend] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+  const [typingPassword, setTypingPassword] = useState(false);
   const { fetch, loading } = useAxios();
   const { setLoading } = useLoader();
   const [error, setError] = useState("");
@@ -238,195 +230,51 @@ const Login = () => {
 
   if (step === "otp") {
     return (
-      <AuthLayout
-        title="Two-Factor Authentication"
-        subtitle="Enter the 6-digit code sent to your email"
-      >
-        <div className="space-y-6">
-          <div className="text-center space-y-2">
-            <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mx-auto">
-              <Shield className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <p className="text-sm text-muted-foreground">
-              We've sent a verification code to:
-            </p>
-            <p className="font-medium text-foreground">{email}</p>
-          </div>
-
-          <form onSubmit={handleOTPSubmit} className="space-y-6">
-            <div className="space-y-4">
-              <div className="flex justify-center">
-                <InputOTP
-                  value={otp}
-                  onChange={(value) => setOtp(value)}
-                  maxLength={6}
-                  containerClassName="w-full max-w-[18rem]"
-                >
-                  <InputOTPGroup className="w-full">
-                    {Array.from({ length: 6 }).map((_, index) => (
-                      <InputOTPSlot
-                        key={index}
-                        index={index}
-                        className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background"
-                      />
-                    ))}
-                  </InputOTPGroup>
-                </InputOTP>
-              </div>
-
-              <div className="text-center">
-                {!canResend ? (
-                  <p className="text-sm text-muted-foreground">
-                    Resend code in {formatTime(timeLeft)}
-                  </p>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={handleResend}
-                    disabled={isResending}
-                    className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-                  >
-                    {isResending ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                        Resending...
-                      </>
-                    ) : (
-                      "Resend Code"
-                    )}
-                  </Button>
-                )}
-              </div>
-              {error && (
-                <div className="text-red-500 text-sm text-center">{error}</div>
-              )}
-            </div>
-
-            <Button
-              type="submit"
-              disabled={loading || otp.length !== 6}
-              className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200 disabled:opacity-50"
-            >
-              {loading ? "Verifying..." : "Complete Sign In"}
-            </Button>
-
-            <div className="text-center space-y-4">
-              <button
-                type="button"
-                onClick={handleBackToCredentials}
-                className="inline-flex items-center space-x-2 text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-              >
-                <ArrowLeft size={16} />
-                <span>Back to login</span>
+      <AuthLayout title="Check your email" subtitle="Enter the 6-digit code we emailed you">
+        <form onSubmit={handleOTPSubmit} className="space-y-5">
+          <p className="break-words text-center font-semibold">{email}</p>
+          <CodeField value={otp} onChange={setOtp} />
+          <div className="text-center">
+            {!canResend ? (
+              <p className="g-muted text-[15px]">Send a new code in {formatTime(timeLeft)}</p>
+            ) : (
+              <button type="button" onClick={handleResend} disabled={isResending} className="g-link min-h-11 px-3">
+                {isResending ? "Sending…" : "Send a new code"}
               </button>
-            </div>
-          </form>
-        </div>
+            )}
+          </div>
+          <FormError>{error}</FormError>
+          <button type="submit" disabled={loading || otp.length !== 6} className="g-btn w-full">{loading ? "Checking…" : "Sign in"}</button>
+          <button type="button" onClick={handleBackToCredentials} className="g-link mx-auto block min-h-11 px-3">Back to sign in</button>
+        </form>
       </AuthLayout>
     );
   }
 
   return (
-    <AuthLayout title="Welcome back" subtitle="Sign in to pick up your conversations">
+    <AuthLayout title="Welcome back" subtitle="Sign in to pick up your conversations" mood={typingPassword ? "Sleepy" : "Plain"}>
       <AddAccountNotice />
-      <form onSubmit={handleCredentialsSubmit} className="space-y-6">
-        <div className="space-y-2">
-          <Label
-            htmlFor="email"
-            className="text-gray-700 dark:text-gray-300 font-medium"
-          >
-            Email Address
-          </Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="username webauthn"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Enter your email"
-            className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
-            required
-          />
+      <form onSubmit={handleCredentialsSubmit} className="space-y-5">
+        <Field id="email" label="Email address" type="email" autoComplete="username webauthn" required
+          value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Enter your email" />
+        <div>
+          <PasswordField id="password" label="Password" autoComplete="current-password" required
+            value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password"
+            onFocus={() => setTypingPassword(true)} onBlur={() => setTypingPassword(false)} />
+          <div className="mt-3 text-right"><Link to="/forgot-password" className="g-link text-[15px]">Forgot password?</Link></div>
         </div>
-
-        <div className="space-y-2">
-          <Label
-            htmlFor="password"
-            className="text-gray-700 dark:text-gray-300 font-medium"
-          >
-            Password
-          </Label>
-          <div className="relative">
-            <Input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400 pr-10"
-              required
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-            >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
+        <FormError>{error}</FormError>
+        <div className="space-y-3">
+          <button type="submit" className="g-btn w-full" disabled={loading || passkeyBusy}>
+            {loading && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}{loading ? "Signing in…" : "Sign in"}
+          </button>
+          {passkeySupported && (
+            <button type="button" className="g-btn plain w-full" disabled={loading || passkeyBusy} onClick={() => void handlePasskeySignIn(false)}>
+              <KeyRound className="h-5 w-5" aria-hidden="true" />{passkeyBusy ? "Checking passkey…" : "Sign in with a passkey"}
             </button>
-          </div>
-        </div>
-        <div className="flex justify-between">
-          {!!error && (
-            // @ts-ignore
-            <div className="flex items-center text-red-500">{error}</div>
           )}
-          <Link
-            to="/forgot-password"
-            className="text-sm self-end text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-          >
-            Forgot password?
-          </Link>
         </div>
-
-        <LoadingButton
-          className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200"
-          disabled={loading || passkeyBusy}
-          loading={loading}
-          loadingText=""
-          type="submit"
-        >
-          Sign In
-        </LoadingButton>
-
-        {passkeySupported && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={loading || passkeyBusy}
-            onClick={() => void handlePasskeySignIn(false)}
-            className="w-full h-12 gap-2 rounded-xl border-border font-medium"
-          >
-            <KeyRound className="h-4 w-4" aria-hidden="true" />
-            {passkeyBusy ? "Checking passkey…" : "Sign in with passkey"}
-          </Button>
-        )}
-
-        <div className="text-center pt-4">
-          <span className="text-gray-600 dark:text-gray-400">
-            Don't have an account?{" "}
-          </span>
-          <Link
-            to="/register"
-            className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-          >
-            Sign up
-          </Link>
-        </div>
+        <p className="g-muted pt-1 text-center">Don't have an account? <Link to="/register" className="g-link">Sign up</Link></p>
       </form>
       <ServerAddressField />
     </AuthLayout>
