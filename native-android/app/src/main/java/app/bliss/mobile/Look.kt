@@ -2,6 +2,9 @@ package app.bliss.mobile
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
@@ -13,43 +16,55 @@ import androidx.compose.ui.graphics.Color
  * "ink" is near-black (text, the camera FAB, controls); teal is retired. Dark gets its own pass later.
  */
 internal object Look {
-    val canvas = Color(0xFFF4F6F4)     // app background
+    /** The chosen colour theme. Everything below that depends on it is read live, so a change shows at once on every screen. */
+    private val chosen = mutableStateOf<AppPaint?>(null)
+    var paint: AppPaint
+        get() = chosen.value ?: paints.first()
+        set(value) { chosen.value = value }
+    /** In the dark look: a black page, for screens that switch black pixels off. */
+    var pureBlack by mutableStateOf(false)
+
+    val canvas get() = paint.page          // app background
     val surface = Color(0xFFFFFFFF)    // cards, bars, bubbles (incoming)
     val ink = Color(0xFF15181A)        // primary text / black actions
     val inkSoft = Color(0xFF3A4043)
     val muted = Color(0xFF8B9298)      // secondary text
     val faint = Color(0xFFAEB4B8)      // tertiary / timestamps
-    val hair = Color(0xFFE7EAE6)       // hairline borders / dividers
+    val hair get() = paint.light(Color(0xFFE7EAE6)) // hairline borders / dividers
 
-    val lime1 = Color(0xFFCFE14F)      // accent gradient top
-    val lime2 = Color(0xFF8BA033)      // accent gradient bottom
-    val limeText = Color(0xFF5F7016)   // accent-coloured words on white or canvas
-    val limeInk = Color(0xFF2F3A10)    // text/icon on lime
-    val limeTint = Color(0xFFEDF3C9)   // faint lime fill (badges-at-rest, chips)
+    val lime1 get() = paint.bright // accent gradient top
+    val lime2 get() = paint.deep // accent gradient bottom
+    val limeText get() = paint.text // accent-coloured words on white or canvas
+    val limeInk get() = paint.onAccent // text/icon on lime
+    val limeTint get() = paint.tint // faint lime fill (badges-at-rest, chips)
 
     val presence = Color(0xFF38C172)   // online dot (distinct from the accent)
     val read = Color(0xFF3B9BE8)       // blue read ticks
     val danger = Color(0xFFD1434B)
 
     /** The single accent gradient. Top-start → bottom-end so round controls read as lit from above. */
-    val limeBrush = Brush.linearGradient(listOf(lime1, lime2))
+    val limeBrush get() = Brush.linearGradient(listOf(lime1, lime2))
 
     /** The redesign's outgoing (own) chat bubble: pale lime, ink text, blue read ticks.
      *  Incoming bubbles stay white-on-ink via the Material surface, so only "own" needs an explicit palette. */
-    val redesignBubble = app.bliss.prototype.design.BlissTokens.BubblePalette(
-        bg = 0xFFE4EFB4L, fg = 0xFF15181AL, muted = 0xFF5B6445L,
-        border = 0xFFD3E198L, wave = 0xFF8BA033L, receipt = 0xFF5B6445L, read = 0xFF1769B5L,
-    )
+    val redesignBubble get() = paint.bubble
 
-    /** The bubble colours you can pick for a chat, in stored order; the first is the app's own lime. */
-    val bubbles = listOf(redesignBubble,
+    /** The bubble colours you can pick for a chat, in stored order; the first is the app's theme (see [own]). */
+    val bubbles = listOf(tint(0xFFE4EFB4L, 0xFFD3E198L, 0xFF5B6445L, 0xFF8BA033L), // Theme: replaced by [own]
         tint(0xFFDCEBFBL, 0xFFC4DAF2L, 0xFF52657AL, 0xFF3B7DC4L),  // Sky
         tint(0xFFE9E1F8L, 0xFFD6CAEEL, 0xFF625975L, 0xFF7E5BC4L),  // Lilac
         tint(0xFFFBE0E6L, 0xFFF0C8D2L, 0xFF735860L, 0xFFC4486AL),  // Blush
         tint(0xFFFBEBC8L, 0xFFEBD7A4L, 0xFF6B5F40L, 0xFFB57A12L),  // Honey
         tint(0xFFE4E9ECL, 0xFFD0D8DCL, 0xFF566268L, 0xFF55646DL))  // Mist
 
-    private fun tint(bg: Long, border: Long, muted: Long, wave: Long) = app.bliss.prototype.design.BlissTokens.BubblePalette(
+    /** The palette behind a chat's stored bubble colour. */
+    fun own(tone: Int, dark: Boolean) = when {
+        tone == 0 -> if (dark) paint.nightBubble else paint.bubble
+        dark -> nightBubbles[tone]
+        else -> bubbles[tone]
+    }
+
+    fun tint(bg: Long, border: Long, muted: Long, wave: Long) = app.bliss.prototype.design.BlissTokens.BubblePalette(
         bg = bg, fg = 0xFF15181AL, muted = muted, border = border, wave = wave, receipt = muted, read = 0xFF1769B5L)
 
     /** The same six after dark: deep, quiet fills with soft light text. The first is the dark theme's own olive. */
@@ -60,9 +75,9 @@ internal object Look {
         dusk(0xFF502C38L, 0xFF643946L, 0xFFCFAEB8L, 0xFFF0A3B8L),  // Blush
         dusk(0xFF4B3A17L, 0xFF5E4A20L, 0xFFCBBB94L, 0xFFF0C766L),  // Honey
         dusk(0xFF2F383CL, 0xFF3C474CL, 0xFFABB6BAL, 0xFFBFD0D8L))  // Mist
-    val nightBubble = nightBubbles.first()
+    val nightBubble get() = paint.nightBubble
 
-    private fun dusk(bg: Long, border: Long, muted: Long, wave: Long) = app.bliss.prototype.design.BlissTokens.BubblePalette(
+    fun dusk(bg: Long, border: Long, muted: Long, wave: Long) = app.bliss.prototype.design.BlissTokens.BubblePalette(
         bg = bg, fg = 0xFFF3F5F0L, muted = muted, border = border, wave = wave, receipt = muted, read = 0xFF7CC4F5L)
 
     /** Muted, on-theme avatar tints keyed by a name's hash, so a list has quiet variety. */
@@ -86,18 +101,18 @@ internal object Look {
 
 /** The same look after dark: neutral near-black layers, off-white where light uses ink, the same lime accent. */
 internal object Night {
-    val canvas = Color(0xFF0F1211)     // app background
-    val surface = Color(0xFF191D1B)    // cards, bars, incoming bubbles
-    val raised = Color(0xFF232826)     // fields, menus, plain buttons
-    val high = Color(0xFF2D3330)
-    val hair = Color(0xFF2B312E)
+    val canvas get() = if (Look.pureBlack) Color.Black else Look.paint.dark(Color(0xFF0F1211))     // app background
+    val surface get() = Look.paint.dark(Color(0xFF191D1B))    // cards, bars, incoming bubbles
+    val raised get() = Look.paint.dark(Color(0xFF232826))     // fields, menus, plain buttons
+    val high get() = Look.paint.dark(Color(0xFF2D3330))
+    val hair get() = Look.paint.dark(Color(0xFF2B312E))
     val text = Color(0xFFEFF3EE)
     val soft = Color(0xFFC9D0CA)
     val muted = Color(0xFF97A09A)
-    val faint = Color(0xFF69726C)
-    val lime = Color(0xFFCFE14F)
-    val limeTint = Color(0xFF2B3316)
-    val onTint = Color(0xFFDDEB8A)
+    val faint get() = Look.paint.dark(Color(0xFF69726C))
+    val lime get() = Look.paint.bright
+    val limeTint get() = Look.paint.nightTint
+    val onTint get() = Look.paint.nightOnTint
     val danger = Color(0xFFFF8A8F)
 }
 
@@ -132,11 +147,11 @@ internal fun redesignLight(): ColorScheme = lightColorScheme(
     tertiaryContainer = Look.limeTint, onTertiaryContainer = Look.limeInk,
     background = Look.canvas, onBackground = Look.ink,
     surface = Look.surface, onSurface = Look.ink,
-    surfaceVariant = Color(0xFFEFF2EE), onSurfaceVariant = Look.muted,
+    surfaceVariant = Look.paint.light(Color(0xFFEFF2EE)), onSurfaceVariant = Look.muted,
     surfaceTint = Look.ink,
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F9F6),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color(0xFFECEFEA),
-    surfaceContainerHighest = Color(0xFFE6EAE3),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Look.paint.light(Color(0xFFF7F9F6)),
+    surfaceContainer = Color.White, surfaceContainerHigh = Look.paint.light(Color(0xFFECEFEA)),
+    surfaceContainerHighest = Look.paint.light(Color(0xFFE6EAE3)),
     outline = Look.faint, outlineVariant = Look.hair,
     error = Look.danger, onError = Color.White,
     inverseSurface = Look.ink, inverseOnSurface = Color.White,

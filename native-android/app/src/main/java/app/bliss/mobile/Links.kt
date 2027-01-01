@@ -118,7 +118,6 @@ internal fun LinkPreviewCard(model: BlissModel, chat: String, entry: Entry, outg
         preview = read
     }
     val shown = preview ?: return
-    val context = LocalContext.current
     val image by produceState<ImageBitmap?>(null, shown.image) {
         if (shown.image.isEmpty()) return@produceState
         value = withContext(Dispatchers.Default) {
@@ -128,21 +127,25 @@ internal fun LinkPreviewCard(model: BlissModel, chat: String, entry: Entry, outg
             }.getOrNull()
         }
     }
-    val ink = LocalContentColor.current
-    Row(Modifier.padding(bottom = 6.dp).widthIn(min = 180.dp, max = 300.dp).height(IntrinsicSize.Min)
-        .clip(RoundedCornerShape(8.dp)).background(if (night) Color.Black.copy(alpha = if (outgoing) .12f else .08f) else panel(outgoing))
-        .clickable(enabled = enabled, onClickLabel = "Open link") { openLink(context, shown.url) }) {
-        Box(Modifier.width(4.dp).fillMaxHeight().background(if (outgoing && night) ink.copy(alpha = .5f) else accentInk))
-        Column {
-            image?.let { Image(it, null, Modifier.fillMaxWidth().heightIn(max = 160.dp), contentScale = ContentScale.Crop) }
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                if (shown.site.isNotBlank()) Text(shown.site.uppercase(Locale.getDefault()), style = webType.labelSmall,
-                    color = ink.copy(alpha = .65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (shown.title.isNotBlank()) Text(shown.title, style = webType.bodyMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (shown.description.isNotBlank()) Text(shown.description, style = webType.bodySmall,
-                    color = ink.copy(alpha = .7f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
+    LinkCard(shown, image, enabled)
+}
+
+/** The page's picture along the bubble's edge with its title under it, or a small tile when it has none. */
+@Composable
+internal fun LinkCard(shown: LinkPreview, picture: ImageBitmap?, enabled: Boolean) {
+    val tone = LocalBubble.current
+    val context = LocalContext.current
+    val open = Modifier.clickable(enabled = enabled, onClickLabel = "Open link") { openLink(context, shown.url) }
+    @Composable fun Words(modifier: Modifier) = Column(modifier) {
+        if (shown.title.isNotBlank()) Text(shown.title, style = webType.bodyLarge.webLine(), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (shown.description.isNotBlank()) Text(shown.description, style = webType.bodySmall.webLine(), color = tone.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (shown.site.isNotBlank()) Text(shown.site, style = webType.bodySmall.webLine(), color = tone.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    if (picture != null) Column(Modifier.fillMaxWidth().then(open)) {
+        Image(picture, null, Modifier.pictureEdge(false).fillMaxWidth().aspectRatio(1.9f).clip(pictureShape(false)), contentScale = ContentScale.Crop)
+        Words(Modifier.padding(top = 9.dp, bottom = 5.dp))
+    } else Row(Modifier.fillMaxWidth().then(open).padding(bottom = 7.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CardTile { Glyph(R.drawable.ic_link2, size = 20, color = tone.accent) }
+        Words(Modifier.weight(1f))
     }
 }

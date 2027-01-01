@@ -324,7 +324,7 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
         if (row?.media != null && (row.media.image || row.media.video)) {
             MediaViewer(row, preview, galleryItems(chat.entries, System.currentTimeMillis() / 1000), s.busy,
                 { TransferBar(s, model) }, sender = if (row.own) "You" else row.author.ifBlank { chat.name },
-                actions = {}, download = { download(row) }, open = { model.openMedia(chat.id, it.id) },
+                actions = null, download = { download(row) }, open = { model.openMedia(chat.id, it.id) },
                 retry = { model.openMedia(chat.id, preview.id) }, close = model::closePreview)
         }
     }

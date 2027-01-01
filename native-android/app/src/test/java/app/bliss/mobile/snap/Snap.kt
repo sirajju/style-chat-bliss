@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import app.bliss.mobile.*
 import app.cash.paparazzi.Paparazzi
 
+/** A colour theme for the next picture; a new model otherwise starts with the stored one. */
+internal var snapPaint: String? = null
+
 /** A BlissModel with no server, for rendering screens in Paparazzi. */
 internal fun Paparazzi.model(screen: Screen): BlissModel {
     val root = java.nio.file.Files.createTempDirectory("bliss-snap").toFile()
@@ -23,7 +26,7 @@ internal fun Paparazzi.model(screen: Screen): BlissModel {
     val app = Application()
     ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }
         .invoke(app, base)
-    return BlissModel(app).also { it.preview(screen) }
+    return BlissModel(app).also { model -> model.preview(screen); snapPaint?.let { name -> Look.paint = paints.first { it.name == name } } }
 }
 
 private val registry = object : androidx.activity.result.ActivityResultRegistryOwner {
@@ -36,13 +39,18 @@ private val registry = object : androidx.activity.result.ActivityResultRegistryO
 /** Set by [DarkSnapshots], which draws every page again after dark. */
 internal var snapDark = false
 
-internal fun Paparazzi.screen(dark: Boolean = snapDark, content: @Composable () -> Unit) = snapshot {
+/** [after] draws the screen that many milliseconds in, once scrolling and entrances have settled. */
+internal fun Paparazzi.screen(dark: Boolean = snapDark, after: Long = 0, content: @Composable () -> Unit) {
     stillMotion = true
-    androidx.compose.runtime.CompositionLocalProvider(
-        androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {
-        BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize(), color = blissColors(dark).run { if (dark) background else surface }) { androidx.compose.foundation.layout.Column { content() } } }
+    val page: @Composable () -> Unit = {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {
+            BlissTheme(blissColors(dark)) { Surface(Modifier.fillMaxSize(), color = blissColors(dark).run { if (dark) background else surface }) { androidx.compose.foundation.layout.Column { content() } } }
+        }
     }
+    if (after == 0L) snapshot { page() }
+    else snapshot(androidx.compose.ui.platform.ComposeView(context).apply { setContent(page) }, offsetMillis = after)
 }
 
-internal val me = Account("u1", "Sirajudheen Mk")
-internal val sample = Profile("Sirajudheen Mk", "person@example.com", "Nothing, just building", "+91 98765 43210", "Kerala", "")
+internal val me = Account("u1", "Alex Reed")
+internal val sample = Profile("Alex Reed", "person@example.com", "Nothing, just building", "+1 555 010 0199", "Lisbon", "")

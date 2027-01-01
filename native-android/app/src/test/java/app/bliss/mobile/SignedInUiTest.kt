@@ -33,6 +33,16 @@ class SignedInUiTest {
         assertEquals(1, activePeerCount(rows, 86410))
     }
 
+    @Test fun aPhotoOpensTheContactsNewestLiveUpdate() {
+        fun row(chat: String, time: Long, own: Boolean = false) =
+            StatusRow("a", "A", chat, time, own, JSONObject().put("sig", "$time"), null)
+        val chat = Chat("a", "A", "", 0, 0, false, false, false)
+        val chats = listOf(chat, chat.copy(id = "b"), chat.copy(id = "blocked", blocked = true), chat.copy(id = "group", group = true))
+        val rows = listOf(row("a", 30), row("a", 20), row("b", 5), row("blocked", 30), row("group", 30), row("gone", 30), row("b", 30, true))
+        assertEquals(mapOf("a" to 30L), liveStatuses(rows, chats, 86410).mapValues { it.value.created })
+        assertEquals(emptyMap<String, StatusRow>(), liveStatuses(rows, chats, 86430))
+    }
+
     @Test fun contactLinksExcludeOtherMembersAndUnavailableMessages() {
         val link = Entry("id", "https://example.org", false, 10, false, authorId = "a")
         val rows = listOf(link, link.copy(authorId = "b"), link.copy(own = true, authorId = "me"),

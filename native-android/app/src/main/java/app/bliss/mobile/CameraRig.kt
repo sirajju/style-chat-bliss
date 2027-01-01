@@ -34,6 +34,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.LifecycleOwner
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -59,7 +60,8 @@ internal fun keepClip(error: Int, millis: Long, bytes: Long) = bytes > 0 && mill
 
 /**
  * What the finger asks for while it holds the camera button, from how far it has moved (in dp) since it went down:
- * left cancels, right turns the light up the further it goes, up switches to the back camera and down to the front again.
+ * left cancels, right turns the light up the further it goes (with the back camera: the flash, and only far to the right), up switches to the back camera and down to the front again.
+ * All the way [up] ([LOCK_UP]) locks the recording, so the finger can go.
  */
 internal class HoldDrag {
     var cancelled = false
@@ -71,18 +73,30 @@ internal class HoldDrag {
         private set
     /** The furthest point in the current direction: a turn counts from there, wherever the finger is by then. */
     private var turn = 0f
+    /** The back camera's flash, and how far right it takes: further still when the finger was already there on switching. */
+    private var flash = false
+    private var flashFrom = FLASH_FROM
+
+    /** How far up the finger is now. */
+    var up = 0f
+        private set
 
     fun move(x: Float, y: Float) {
         if (cancelled) return
+        up = -y
         if (x < -CANCEL && -x > kotlin.math.abs(y)) { cancelled = true; light = 0f; return }
-        light = ((x - LIGHT_FROM) / (LIGHT_FULL - LIGHT_FROM)).coerceIn(0f, 1f)
         if (back) {
             turn = minOf(turn, y)
             if (y - turn > FLIP_DOWN) { back = false; turn = y }
         } else {
             turn = maxOf(turn, y)
-            if (turn - y > FLIP_UP) { back = true; turn = y }
+            if (turn - y > FLIP_UP) { back = true; turn = y; flash = false; flashFrom = maxOf(FLASH_FROM, x + FLASH_MORE).coerceAtMost(LIGHT_FULL) }
         }
+        if (back) {
+            // On or off, and only for a clear move to the right: reaching up, a thumb drifts that way by itself.
+            flash = x >= if (flash) flashFrom - FLASH_KEEP else flashFrom
+            light = if (flash) 1f else 0f
+        } else light = ((x - LIGHT_FROM) / (LIGHT_FULL - LIGHT_FROM)).coerceIn(0f, 1f)
     }
 
     companion object {
@@ -90,8 +104,16 @@ internal class HoldDrag {
         const val LIGHT_FROM = 36f
         /** Reachable on a narrow phone: the button sits in the middle, about 160 dp from the edge. */
         const val LIGHT_FULL = 140f
+        const val FLASH_FROM = 110f
+        const val FLASH_MORE = 50f
+        /** A finger resting at the limit doesn't make it flicker. */
+        const val FLASH_KEEP = 24f
         const val FLIP_UP = 90f
         const val FLIP_DOWN = 60f
+        /** Well past the point that switches the camera. */
+        const val LOCK_UP = 190f
+        /** On the capture screen up means nothing else, so it's nearer. */
+        const val LOCK_UP_PAGE = 84f
     }
 }
 
@@ -110,16 +132,23 @@ internal class CameraRig(private val context: Context) {
     /** Why the last recording gave nothing, in words; null when it was cancelled on purpose. */
     var trouble: String? = null
         private set
+    /** The last recording was let go of before there was enough of it. */
+    var tooShort = false
+        private set
     var recording by mutableStateOf(false)
         private set
     var millis by mutableLongStateOf(0L)
         private set
     val ready get() = camera != null
+    /** Watches for hand shapes, when the camera was opened with that. */
+    var hands by mutableStateOf<HandCamera?>(null)
+        private set
     val canRecord get() = video != null
     val hasFlash get() = camera?.cameraInfo?.hasFlashUnit() == true
 
-    /** Opens the camera into [view]. [square] is the bubble: selfie video only, cropped to what the circle shows. */
-    suspend fun bind(owner: LifecycleOwner, view: PreviewView, front: Boolean, square: Boolean): Boolean {
+    /** With [handModel] it also looks for hand shapes and draws their effects; without it nothing about the camera changes.
+     *  Opens the camera into [view]. [square] is the bubble: selfie video only, cropped to what the circle shows. */
+    suspend fun bind(owner: LifecycleOwner, view: PreviewView, front: Boolean, square: Boolean, handModel: File? = null): Boolean {
         release()
         val cameras = start()?.also { provider = it } ?: return false
         while (view.width == 0 || view.display == null) withFrameNanos { }
@@ -128,31 +157,64 @@ internal class CameraRig(private val context: Context) {
             .firstOrNull { runCatching { cameras.hasCamera(it) }.getOrDefault(false) } ?: return false
         val rotation = view.display.rotation
         val preview = CameraPreview.Builder().setTargetRotation(rotation).build().also { it.surfaceProvider = view.surfaceProvider }
-        // About 20 MB a minute: a full-length clip still fits the sending limit.
-        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(2_400_000)
-            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
-        // A selfie video is saved the way you saw it, like in the preview.
-        val clip = VideoCapture.Builder(recorder).setTargetRotation(rotation).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+        val clip = clip(rotation)
         val still = ImageCapture.Builder().setTargetRotation(rotation).setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
         val frame = if (square) ViewPort.Builder(Rational(1, 1), rotation).build() else view.viewPort
         // Some phones can't run photo and video together: then the capture screen takes photos only.
         val sets: List<List<UseCase>> = if (square) listOf(listOf(preview, clip)) else listOf(listOf(preview, still, clip), listOf(preview, still))
-        for (cases in sets) {
-            val group = UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort) }.build()
+        val eyes = handModel?.let { file -> runCatching { HandCamera(context, file) }.getOrNull() }
+        // Should a phone refuse a set with effects, they go first: filming matters more.
+        for ((cases, seeing) in sets.flatMap { if (eyes != null) listOf(it to eyes, it to null) else listOf(it to null) }) {
+            val group = UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort); seeing?.let { addEffect(it.overlay) } }.build()
             val bound = runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, selector, group) }
                 .onFailure { android.util.Log.w("BlissShot", "camera setup failed: ${it.message}") }.getOrNull() ?: continue
             image = still.takeIf { it in cases }
             video = clip.takeIf { it in cases }
             camera = bound
+            hands = seeing
+            if (seeing == null) eyes?.close()
             this.front = bound.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT
             if (square) rebind = { side ->
-                runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, group) }
+                // A running recording doesn't survive this with effects: CameraX stops writing at the switch. So they end here,
+                // and the clip goes on without them.
+                val next = if (seeing == null) group else {
+                    cameras.unbindAll()
+                    hands?.close()
+                    hands = null
+                    UseCaseGroup.Builder().apply { cases.forEach(::addUseCase); frame?.let(::setViewPort) }.build()
+                }
+                runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, side, next) }
                     .onFailure { android.util.Log.w("BlissShot", "camera switch failed: ${it.message}") }.getOrNull()
             }
             return true
         }
+        eyes?.close()
         return false
     }
+
+    private fun clip(rotation: Int): VideoCapture<Recorder> {
+        // About 20 MB a minute: a full-length clip still fits the sending limit.
+        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(2_400_000)
+            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
+        // A selfie video is saved the way you saw it, like in the preview.
+        return VideoCapture.Builder(recorder).setTargetRotation(rotation).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+    }
+
+    /** The selfie camera for a video without a picture on screen ([FreeClip]). */
+    suspend fun bindUnseen(owner: LifecycleOwner, rotation: Int): Boolean {
+        release()
+        val cameras = start() ?: return false
+        val selector = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
+            .firstOrNull { runCatching { cameras.hasCamera(it) }.getOrDefault(false) } ?: return false
+        val clip = clip(rotation)
+        camera = runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, selector, clip) }
+            .onFailure { android.util.Log.w("BlissShot", "camera setup failed: ${it.message}") }.getOrNull() ?: return false
+        provider = cameras
+        video = clip
+        return true
+    }
+
+    val busy get() = active != null
 
     val bothSides get() = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
         .all { side -> runCatching { provider?.hasCamera(side) }.getOrNull() == true }
@@ -195,10 +257,16 @@ internal class CameraRig(private val context: Context) {
     fun photo(selfie: Boolean, done: (Shot?) -> Unit) {
         val still = image ?: return done(null)
         val file = captureFile(".jpg")
+        // An effect on screen belongs in the photo too, as it stood when the shutter was pressed.
+        val moment = hands?.moment
+        val seconds = moment?.seconds() ?: 0f
         val options = ImageCapture.OutputFileOptions.Builder(file)
             .setMetadata(ImageCapture.Metadata().apply { isReversedHorizontal = selfie }).build()
         still.takePicture(options, context.mainExecutor, object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(saved: ImageCapture.OutputFileResults) = done(Shot(file, null, false))
+            override fun onImageSaved(saved: ImageCapture.OutputFileResults) {
+                if (moment == null || seconds > EFFECT_SECONDS) return done(Shot(file, null, false))
+                thread(name = "hand-photo") { stampPhoto(file, moment, seconds); context.mainExecutor.execute { done(Shot(file, null, false)) } }
+            }
             override fun onError(error: ImageCaptureException) { file.delete(); done(null) }
         })
     }
@@ -225,6 +293,8 @@ internal class CameraRig(private val context: Context) {
                     recording = false
                     val keep = !cancelled && keepClip(event.error, length, file.length())
                     if (!keep) file.delete()
+                    if (!keep && !cancelled) android.util.Log.w("BlissShot", "recording lost: error ${event.error} after $length ms, ${event.cause}")
+                    tooShort = !keep && length < MIN_CLIP_MS
                     trouble = when { keep || cancelled -> null; length < MIN_CLIP_MS -> "Keep holding to record."; else -> "Could not record the video. Try again." }
                     done(if (keep) Shot(file, null, true, ((length + 500) / 1000).toInt()) else null)
                 }
@@ -243,6 +313,10 @@ internal class CameraRig(private val context: Context) {
     fun release() {
         active?.stop()
         provider?.unbindAll()
+        // Once only: by the time an old screen closes, the camera may belong to another rig.
+        provider = null
+        hands?.close()
+        hands = null
         rebind = null
         camera = null
         image = null

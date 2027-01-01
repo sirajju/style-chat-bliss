@@ -51,8 +51,8 @@ android {
         (project.findProperty("blissIdSuffix") as String?)?.let { applicationIdSuffix = it }
         minSdk = 26
         targetSdk = 35
-        versionCode = 71
-        versionName = "1.0.27"
+        versionCode = 81
+        versionName = "1.0.37"
         manifestPlaceholders["appLabel"] = if (production) "Bliss" else "Bliss Dev"
         // Only the public app updates itself; dev copies are installed by hand.
         buildConfigField("boolean", "AUTO_UPDATE", production.toString())
@@ -88,6 +88,32 @@ android {
     sourceSets["test"].resources.srcDir("../../shared/protocol/crypto-test-vectors")
 }
 
+// The hand recogniser (MediaPipe) reports usage statistics to Google by itself. Bliss doesn't: the factory behind them
+// is rewritten here to hand out the library's own logger that does nothing, so the one that reports is never made.
+abstract class SilentMediaPipe : com.android.build.api.instrumentation.AsmClassVisitorFactory<com.android.build.api.instrumentation.InstrumentationParameters.None> {
+    override fun isInstrumentable(classData: com.android.build.api.instrumentation.ClassData) =
+        classData.className == "com.google.mediapipe.tasks.core.logging.TasksStatsLoggerFactory"
+    override fun createClassVisitor(classContext: com.android.build.api.instrumentation.ClassContext, nextClassVisitor: org.objectweb.asm.ClassVisitor) =
+        object : org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, nextClassVisitor) {
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): org.objectweb.asm.MethodVisitor =
+                object : org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9, super.visitMethod(access, name, descriptor, signature, exceptions)) {
+                    override fun visitMethodInsn(opcode: Int, owner: String, method: String, type: String, isInterface: Boolean) {
+                        val quiet = "com/google/mediapipe/tasks/core/logging/TasksStatsDummyLogger"
+                        if (name == "create" && method == "create") super.visitMethodInsn(opcode, quiet, method, type.substringBeforeLast(")") + ")L$quiet;", isInterface)
+                        else super.visitMethodInsn(opcode, owner, method, type, isInterface)
+                    }
+                }
+        }
+}
+androidComponents.onVariants { variant ->
+    // -PblissEmulator keeps it for the emulator too: the only way to try the shrunk app without a phone.
+    // Released only for 64-bit phones, where it adds 10 MB; on others the effects aren't offered (handsAble in HandEffects.kt).
+    if (variant.buildType == "release") listOfNotNull("armeabi-v7a", "x86", "x86_64".takeUnless { project.hasProperty("blissEmulator") }).forEach {
+        variant.packaging.jniLibs.excludes.add("lib/$it/libmediapipe_tasks_vision_jni.so")
+    }
+    variant.instrumentation.transformClassesWith(SilentMediaPipe::class.java, com.android.build.api.instrumentation.InstrumentationScope.ALL) {}
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -101,6 +127,13 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-video:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    // Hand effects (HandEffects.kt): drawing into the recorded video, and recognising hand shapes on the phone.
+    implementation("androidx.camera:camera-effects:1.4.2")
+    // 0.10.29 on purpose: from 1.0 on it brings a second engine Bliss doesn't use, 25 MB more for every processor.
+    implementation("com.google.mediapipe:tasks-vision:0.10.29")
+    // Trimming and silencing videos before they are sent, exact to the frame (MediaEdit.kt).
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-common:1.4.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.crypto.tink:tink-android:1.18.0")
     implementation("com.google.code.gson:gson:2.13.2")

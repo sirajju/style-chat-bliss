@@ -30,9 +30,14 @@ class Document(val uri: Uri?, val name: String, val mime: String, val size: Long
                     val once: Boolean = false, val kind: String? = null, val recording: Boolean = false,
                     val duration: Int? = null, val waveform: String? = null,
                     /** Picked from the gallery or the camera: re-encoded at the photo quality before sending (N58). */
-                    val photo: Boolean = false) {
+                    val photo: Boolean = false,
+                    /** Trimmed or silenced in the send page; done to the video when it is sent. */
+                    val cut: Cut? = null) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
+/** The same file with other choices from the send page. */
+internal fun Document.edited(cut: Cut?, once: Boolean) = Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo,
+    cut?.takeIf { it.changes && mime.startsWith("video/") })
 internal fun Document.forViewOnce(chat: Chat, text: String): Document {
     if (chat.group || chat.self || !visual || kind != null || text.isNotBlank())
         throw MessagingError("Choose a supported photo or video without a caption in a direct chat.")
@@ -91,8 +96,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val callOnScreen = MutableStateFlow(false)
     /** Taken with the camera button and waiting for a chat. */
     internal val captured = MutableStateFlow<Shot?>(null)
+    /** Recorded with the main button and waiting for its chats. */
+    internal val voiceTaken = MutableStateFlow<VoiceClip?>(null)
     /** Taken for My status and waiting for the Updates screen to open it. */
     internal val statusShot = MutableStateFlow<Shot?>(null)
+    /** Filming without holding the button; it goes on from screen to screen. */
+    internal val freeClip = FreeClip(app) { shot, status -> if (status) statusShot.value = shot else captured.value = shot }
     internal fun requestCall(chat: Chat, video: Boolean? = null) {
         callTarget.value = CallRequest(chat, video)
     }
@@ -440,7 +449,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     /** Stickers and GIFs being sent: each shows in the chat at once, like a message, with its own X. Sent in order. */
     internal data class PendingSticker(val key: Long, val chat: String, val kind: String, val id: String, val emoji: Boolean,
-                                       val preview: Bitmap? = null) { val gif get() = kind == "gif" }
+                                       val preview: Bitmap? = null,
+                                       /** The sticker itself when it is sent on from a chat; [id] is then empty unless it is a saved one. */
+                                       val data: ByteArray? = null) { val gif get() = kind == "gif" }
     internal val pendingStickers = MutableStateFlow<List<PendingSticker>>(emptyList())
     private val stickerKeys = java.util.concurrent.atomic.AtomicLong()
     private val stickerWorker = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -490,6 +501,39 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         savedStickers.value?.let { ids -> savedStickers.value = ids - id }
     }
 
+    /** Which saved sticker this picture is, as far as this phone knows; null when it isn't one. */
+    internal fun savedSticker(plain: ByteArray): String? = savedStickers.value.orEmpty().firstOrNull { id ->
+        stickerMemory.get(id)?.contentEquals(plain) ?: java.io.File(stickerDir, id).let { it.length() == plain.size.toLong() && runCatching { it.readBytes().contentEquals(plain) }.getOrDefault(false) }
+    }
+
+    /** Keeps a sticker from a chat. New ones go first; one you already have keeps its place. */
+    internal fun saveSticker(plain: ByteArray): String {
+        val service = checkNotNull(api)
+        val id = try { service.addSticker(plain) }
+        catch (e: ApiFailure) { service.addSticker(if (e.status == 400) stickerPng(plain) ?: throw e else throw e) }
+        stickerMemory.put(id, plain.copyOf())
+        runCatching { stickerDir.mkdirs(); java.io.File(stickerDir, "$id.part").apply { writeBytes(plain); renameTo(java.io.File(stickerDir, id)) } }
+        orderStickers { ids -> if (id in ids) ids else listOf(id) + ids }
+        return id
+    }
+
+    internal fun stickerToTop(id: String) {
+        checkNotNull(api).stickerToTop(id)
+        orderStickers { ids -> listOf(id) + (ids - id) }
+    }
+
+    internal fun dropSticker(id: String) {
+        checkNotNull(api).removeSticker(id)
+        stickerUsage.forget(id)
+        forgetSticker(id)
+        orderStickers { it - id }
+    }
+
+    private fun orderStickers(change: (List<String>) -> List<String>) {
+        val account = state.value.account?.id ?: return
+        rememberStickerIds(account, change(cachedStickerIds(account).orEmpty()))
+    }
+
     /** This account's sticker cache only; other signed-in accounts keep theirs. */
     private fun clearStickerCache() {
         stickerMemory.evictAll()
@@ -498,10 +542,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         runCatching { stickerDir.deleteRecursively() }
     }
 
-    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null) {
+    fun attachLibrary(chat: Chat, kind: String, id: String, emoji: Boolean = false, preview: Bitmap? = null, data: ByteArray? = null) {
         if (kind !in setOf("sticker", "gif")) return
         // The bubble appears before anything is downloaded; tapping again queues another, like sending messages quickly.
-        pendingStickers.update { it + PendingSticker(stickerKeys.incrementAndGet(), chat.id, kind, id, emoji, preview) }
+        pendingStickers.update { it + PendingSticker(stickerKeys.incrementAndGet(), chat.id, kind, id, emoji, preview, data) }
         drainStickers()
     }
 
@@ -553,7 +597,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val gif = item.gif
         if (drafts.value[chat.id]?.file != null) throw MessagingError("Finish your existing attachment first.")
         if (chat.blocked) throw MessagingError("Unblock this contact first.")
-        val data = if (item.emoji) emojiSticker(item.id) else if (gif) checkNotNull(api).libraryFile(item.id, true) else stickerBytes(item.id)
+        val data = item.data?.copyOf() ?: if (item.emoji) emojiSticker(item.id) else if (gif) checkNotNull(api).libraryFile(item.id, true) else stickerBytes(item.id)
         if (stopBatch) throw TransferStopped()
         if (!gif && item.preview == null) {
             val still = runCatching { scaledPhoto(data, 240) }.getOrNull()
@@ -565,7 +609,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         // Typed text stays in the box.
         val typed = drafts.value[chat.id]
         sendOne(chat, Draft(reply = typed?.reply, file = doc))?.let { return it }
-        if (!gif) state.value.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (item.emoji) "e:${item.id}" else item.id) }
+        if (!gif && item.id.isNotEmpty()) state.value.account?.let { stickerUsage.load(it.id); stickerUsage.record(if (item.emoji) "e:${item.id}" else item.id) }
         drafts.update { if (typed == null || typed.text.isBlank()) it - chat.id else it + (chat.id to typed.copy(reply = null)) }
         val service = checkNotNull(api)
         return try {
@@ -581,6 +625,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal val sentThumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    /** How long the videos seen since the app started are, in milliseconds, for the label on them. */
+    internal val clipLengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** Decrypted GIFs that are playing or were just on screen; small, and cleared on sign-out. */
     internal val gifCache = object : android.util.LruCache<String, ByteArray>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray) = value.size
@@ -599,8 +645,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val transfers = TransferControl()
     internal val retry = MutableStateFlow<TransferRetry?>(null)
 
+    /** What a restart would lose: a call, something being sent, words or photos not sent yet, a half-finished sign-up. */
+    private val holding: () -> Boolean = {
+        state.value.busy || callOnScreen.value || sendingMedia.value || uploads.value.isNotEmpty() || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
+            pendingTexts.value.isNotEmpty() || freeClip.on || captured.value != null || statusShot.value != null || voiceTaken.value != null || pending != null || challenge.isNotEmpty() ||
+            drafts.value.values.any { it.text.isNotBlank() || it.file != null || it.card != null }
+    }
+
     override fun onCleared() {
+        if (AppUpdater.busy === holding) AppUpdater.busy = null
         transfers.active.value?.cancel()
+        uploads.value.forEach { it.job.cancel() }
         offline.close()
         super.onCleared()
     }
@@ -645,6 +700,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     private val deliveredSent = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     init {
+        AppUpdater.busy = holding
         viewModelScope.launch(Dispatchers.IO) { if (captured.value == null && statusShot.value == null) clearOldShots(app.cacheDir) }
         ChatText.load(app)
         val saved = prefs.getString("server", null)
@@ -983,6 +1039,45 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** What the main button shows when Bliss opens (Settings › Main button). */
+    internal val mainButton = MutableStateFlow(HomeButton.named(prefs.getString("main-button", null)))
+    /** What it shows now: a swipe changes it until Bliss is closed. */
+    internal val buttonNow = MutableStateFlow(mainButton.value)
+    internal fun setMainButton(choice: HomeButton) {
+        mainButton.value = choice
+        buttonNow.value = choice
+        prefs.edit().putString("main-button", choice.name).apply()
+    }
+
+    /** The app's colour theme; [Look] hands it to every screen. */
+    internal fun setPaint(choice: AppPaint) {
+        Look.paint = choice
+        prefs.edit().putString("paint", choice.name).apply()
+    }
+
+    internal fun setPureBlack(on: Boolean) {
+        Look.pureBlack = on
+        prefs.edit().putBoolean("pure-black", on).apply()
+    }
+
+    /** Hand effects in the main button's camera: off until switched on, here or in the camera itself. */
+    internal val handModel = HandModelStore(app.noBackupFilesDir)
+    internal val handEffects = MutableStateFlow(prefs.getBoolean("hand-effects", false))
+    /** The recogniser's file when the effects are on and it is here; null means a plain camera. */
+    internal fun handModelNow() = handModel.file.takeIf { handsAble && handEffects.value && handModel.state.value == HandModel.Ready }
+    internal fun setHandEffects(on: Boolean) {
+        handEffects.value = on
+        prefs.edit().putBoolean("hand-effects", on).apply()
+        if (on) viewModelScope.launch(Dispatchers.IO) { handModel.fetch() }
+    }
+
+    init {
+        // Closed while the recogniser was still coming: carry on.
+        if (handEffects.value && handModel.state.value != HandModel.Ready) setHandEffects(true)
+        Look.paint = paints.find { it.name == prefs.getString("paint", null) } ?: paints.first()
+        Look.pureBlack = prefs.getBoolean("pure-black", false)
+    }
+
     private val themeChoice = MutableStateFlow(ThemeMode.entries.find {
         it.name == prefs.getString("theme", null)
     } ?: ThemeMode.System)
@@ -1115,12 +1210,21 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun sendVoice(chatId: String, clip: VoiceClip) {
         val screen = state.value
         val chat = screen.selected?.takeIf { it.id == chatId } ?: return
-        if (chat.blocked) return
+        sendVoice(chat, clip, drafts.value[chatId])
+    }
+
+    /** Recorded with the main button: the same voice note to each chat, leaving what is written there alone. */
+    internal fun sendVoiceTo(chats: List<String>, clip: VoiceClip) =
+        chats.forEach { id -> state.value.chats.find { it.id == id }?.let { sendVoice(it, clip, null) } }
+
+    private fun sendVoice(chat: Chat, clip: VoiceClip, written: Draft?) {
+        val screen = state.value
+        val chatId = chat.id
+        if (chat.blocked || chat.official) return
         val name = "voice-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".m4a"
         val voice = Document(null, name, "audio/mp4", clip.bytes.size.toLong(), clip.bytes, recording = true,
             duration = clip.duration, waveform = clip.waveform)
         // It takes the reply it was recorded for; anything else in the composer stays there.
-        val written = drafts.value[chatId]
         val draft = Draft(file = voice, reply = written?.reply, fx = written?.fx.takeIf { written?.text.isNullOrBlank() })
         if (written != null) drafts.update { map ->
             val left = written.copy(reply = null, fx = if (written.text.isBlank()) null else written.fx)
@@ -1144,7 +1248,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     sendOne(chat, draft, bubbleKey = item.id, ticket = ticket)?.let { stop ->
                         // The security code needs a review: it waits in the outbox and goes out after that.
                         queueDraft(chat, draft, composer = false)
-                        state.update { if (it.selected?.id == chatId) it.copy(security = stop.security, notice = stop.notice) else it }
+                        state.update { if (it.selected?.id == chatId) it.copy(security = stop.security, notice = stop.notice)
+                            else it.copy(notice = "Your voice message to ${chat.namedFor(account).name} is waiting. Open the chat and check its encryption.") }
                         return@withLock
                     }
                     state.update { current -> current.copy(chats = current.chats.map { row ->
@@ -1330,15 +1435,69 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** The last settings read this session, so the page opens at once. Also saved in the offline cache. */
     @Volatile private var warmPreferences: Preferences? = null
     /** The last status list read this session, so Updates opens without a loader. */
-    @Volatile internal var statusRows: List<StatusRow>? = null
+    internal val statusFeed = MutableStateFlow<List<StatusRow>?>(null)
+    internal var statusRows: List<StatusRow>?
+        get() = statusFeed.value
         set(value) {
-            field = value
+            statusFeed.value = value
             // Keep the list on the phone too, so Updates opens without a connection.
             val service = api
+            if (value != null && service != null) syncWatched(service, value)
             if (value != null && service != null) viewModelScope.launch(Dispatchers.IO) {
                 runCatching { offline.put(service.sessionTag(), "statuses", value.map(SavedStatus::of).toTypedArray()) }
             }
         }
+
+    /** Updates already watched on this phone, by account: their photos lose the ring. */
+    internal val watchedStatuses = MutableStateFlow<Set<String>>(emptySet())
+    private var watchedOwner = ""
+    private val reportingViews = kotlinx.coroutines.sync.Mutex()
+
+    /** Reads what this account has watched, forgets updates that ended, and sends views that couldn't be sent yet. */
+    private fun syncWatched(service: BlissApi, rows: List<StatusRow>) {
+        val user = state.value.account?.id ?: return
+        val now = System.currentTimeMillis() / 1000
+        if (watchedOwner != user) {
+            watchedOwner = user
+            watchedStatuses.value = prefs.getStringSet("watched.$user", null)?.toSet().orEmpty()
+        }
+        val kept = keepWatched(watchedStatuses.value, rows, now)
+        if (kept != watchedStatuses.value) {
+            watchedStatuses.value = kept
+            prefs.edit().putStringSet("watched.$user", kept).apply()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            reportingViews.withLock {
+                val sent = prefs.getStringSet("watched.sent.$user", null)?.toSet().orEmpty()
+                val told = rows.filter { it.watchKey in kept && it.watchKey !in sent && it.active(now) }.filter { row ->
+                    // Gone or not shared any more counts as told; no connection, or an older server, tries again later.
+                    try { service.viewedStatus(row.author, row.created); true }
+                    catch (e: ApiFailure) { e.reason.contains("STATUS_NOT_FOUND") }
+                    catch (_: Exception) { false }
+                }.map { it.watchKey }
+                val next = (sent + told).filterTo(mutableSetOf()) { it in kept }
+                if (next != sent) prefs.edit().putStringSet("watched.sent.$user", next).apply()
+            }
+        }
+    }
+
+    internal fun watched(row: StatusRow) {
+        val service = api ?: return
+        val user = state.value.account?.id ?: return
+        if (row.own || row.watchKey in watchedStatuses.value) return
+        watchedStatuses.update { it + row.watchKey }
+        prefs.edit().putStringSet("watched.$user", watchedStatuses.value).apply()
+        syncWatched(service, statusFeed.value.orEmpty().ifEmpty { listOf(row) })
+    }
+
+    /** The short tour of Bliss: once on this phone (only what is new after an older one), and again from Settings. */
+    internal val tour = MutableStateFlow(prefs.getInt("tour", 0) < 2)
+    internal var tourSteps = tourRoute(prefs.getInt("tour", 0)).ifEmpty { tourWhole }
+    internal fun tourDone() {
+        tour.value = false
+        tourSteps = tourWhole
+        prefs.edit().putInt("tour", 2).apply()
+    }
 
     private data class SavedStatus(val author: String, val name: String, val chat: String, val created: Long,
                                    val own: Boolean, val envelope: String, val mediaId: String?, val id: String?) {
@@ -1429,7 +1588,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             if (statusRows == null) savedStatuses(tag)?.let { rows -> if (api === service && statusRows == null) statusRows = rows }
             warmChats(service, tag)
             delay(1200)
-            repeat(20) { if (state.value.busy || sendingMedia.value) delay(500) }
+            repeat(20) { if (state.value.busy || sendingMedia.value || uploads.value.isNotEmpty()) delay(500) }
             if (api !== service || state.value.account == null || deliveryOffline.value) { preloaded = null; return@launch }
             runCatching { readPreferences(service) }.getOrNull()?.let {
                 warmPreferences = it
@@ -1637,6 +1796,19 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         drafts.update { map ->
             val draft = map[chat] ?: return@update map
             map + (chat to draft.withCaption(file, value))
+        }
+    }
+
+    /** Trim, sound or view once changed for one staged file. View once goes without a caption, so [caption] can be given with it. */
+    internal fun changeFile(chat: String, file: Document, next: Document, caption: String? = null) {
+        if (state.value.busy || state.value.selected?.id != chat) return
+        retry.value = null
+        drafts.update { map ->
+            val draft = map[chat] ?: return@update map
+            if (draft.unconfirmed === file || draft.attachments.none { it.file === file } || next.once && draft.attachments.size > 1) return@update map
+            map + (chat to draft.withAttachments(draft.attachments.map {
+                if (it.file === file) PendingAttachment(next, if (next.once) "" else caption ?: it.caption) else it
+            }))
         }
     }
 
@@ -1969,6 +2141,37 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
      * Opens a chat from the phone, like WhatsApp: its messages and composer show at once and nothing waits for the
      * server. The refresh runs behind it and only touches what actually changed.
      */
+    /** Something to show once a chat opens, asked for from its contact page in the chat list. */
+    internal class ChatIntent(val chat: String, val what: String, val value: String = "")
+    internal val chatIntent = MutableStateFlow<ChatIntent?>(null)
+
+    internal fun openAt(chat: Chat, what: String, value: String = "") {
+        if (state.value.busy || api == null) return
+        chatIntent.value = ChatIntent(chat.id, what, value)
+        open(chat)
+    }
+
+    /** The messages this phone has for a chat, read without opening it (so nothing is marked as read). */
+    internal suspend fun savedRows(chat: Chat): List<Entry> = withContext(Dispatchers.IO) {
+        runCatching { localRows(checkNotNull(api).sessionTag(), chat.id) }.getOrDefault(emptyList())
+    }
+
+    private fun savedMembers(client: BlissApi, chat: String): List<Member> =
+        runCatching { offline.get(client.sessionTag(), "members:$chat", LocalMembers::class.java) }.getOrNull()?.members.orEmpty()
+
+    /** A group's members without opening it: the saved list first, then the server's. False when neither could be read. */
+    internal suspend fun peekMembers(chat: Chat, show: (List<Member>) -> Unit): Boolean {
+        val client = runCatching { callApi() }.getOrNull() ?: return false
+        val saved = withContext(Dispatchers.IO) { savedMembers(client, chat.id) }
+        if (saved.isNotEmpty()) show(saved)
+        val fresh = try { withContext(Dispatchers.IO) { client.members(chat) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { return saved.isNotEmpty() }
+        show(fresh)
+        withContext(Dispatchers.IO) { runCatching { offline.put(client.sessionTag(), "members:${chat.id}", LocalMembers(fresh)) } }
+        return true
+    }
+
     fun open(chat: Chat) {
         val previous = state.value
         val service = api ?: return
@@ -2053,10 +2256,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
               target: String = "") = runRequest {
         val s = state.value
         val service = checkNotNull(api)
-        require(s.selected?.id == chat?.id)
+        // Leaving also works from the chat list, where the group isn't open: its members are read first.
+        val peek = chat != null && s.selected == null && action == "leave"
+        require(peek || s.selected?.id == chat?.id)
         if (chat != null) {
             val allowed = when (action) {
-                "leave" -> canLeaveGroup(s.members)
+                "leave" -> canLeaveGroup(if (peek) service.members(chat) else s.members)
                 "rename", "add" -> s.members.singleOrNull { it.self }?.admin == true
                 else -> canManage(s.members, s.members.singleOrNull { it.id == target }, action)
             }
@@ -2156,10 +2361,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A sticker or GIF is going out. Attachments have their own [uploads]. */
     internal val sendingMedia = MutableStateFlow(false)
-    /** The attachment batch currently uploading, per chat — kept apart from the editable composer draft so a
-     *  new message can be written while media sends. The SendingBubble reads this; the composer reads [drafts]. */
-    internal val sendingDrafts = MutableStateFlow<Map<String, Draft>>(emptyMap())
     @Volatile private var stopBatch = false
 
     internal fun stopSending() {
@@ -2371,6 +2574,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             enqueue(OfflineOp(newOpId(), "text", chat.id, now, text = text, reply = draft.reply, fx = draft.fx))
             return
         }
+        // Out of the box at once: trimming takes a moment, and a second tap would queue it twice.
+        if (composer) drafts.update { it - chat.id }
+        fun back() { if (composer) restoreUnsent(chat.id, draft) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val tag = service.sessionTag()
@@ -2381,23 +2587,31 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 }
                 draft.attachments.forEachIndexed { index, item ->
                     val doc = item.file
-                    val bytes = doc.bytes?.clone() ?: doc.uri?.let { uri -> resolver.openInputStream(uri)?.use { readDocument(it, doc.size) } }
+                    var bytes = doc.bytes?.clone() ?: doc.uri?.let { uri -> resolver.openInputStream(uri)?.use { readDocument(it, doc.size) } }
                         ?: throw MessagingError("Choose the attachment again.")
+                    val cut = doc.cut?.takeIf { it.changes }
+                    if (cut != null) {
+                        val whole = bytes
+                        bytes = try { synchronized(editing) { editClip(getApplication(), whole, cut) } } finally { whole.fill(0) }
+                    }
                     val id = newOpId()
                     if (!doc.once && doc.mime.startsWith("image/")) runCatching { if (doc.kind == null) bubblePhoto(bytes) else scaledPhoto(bytes, 480) }.getOrNull()?.let { queuedPreviews.put(id, it) }
+                    val length = bytes.size.toLong()
                     val key = try { offline.putBlob(tag, id, bytes) } finally { bytes.fill(0) }
                         ?: throw MessagingError("Couldn't keep this file on the phone. Check storage.")
                     queued += OfflineOp(id, "file", chat.id, now, text = item.caption.trim(), reply = if (index == 0) draft.reply else null,
-                        hd = draft.hd, file = QueuedFile(doc.name, doc.mime, doc.size ?: 0L, doc.once, doc.kind, doc.recording,
+                        hd = draft.hd, file = QueuedFile(if (cut != null) editedName(doc.name) else doc.name, if (cut != null) "video/mp4" else doc.mime,
+                            if (cut != null) length else doc.size ?: 0L, doc.once, doc.kind, doc.recording,
                             doc.duration, doc.waveform, doc.photo, key))
                 }
-                if (composer) drafts.update { it - chat.id }
                 offlineOps.update { it + queued }
                 persistOps()
                 if (!deliveryOffline.value) replayOps()
             } catch (e: MessagingError) {
+                back()
                 state.update { it.copy(notice = e.detail) }
             } catch (e: Exception) {
+                back()
                 state.update { it.copy(notice = "Couldn't keep this on the phone. Check storage.") }
             }
         }
@@ -2668,18 +2882,21 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Serializes media batches against each other so two uploads never interleave; see [sendAttachment]. */
-    private val mediaOrder = Mutex()
+    /** Attachments being sent, oldest first, in every chat. The composer is free again the moment one joins. */
+    internal val uploads = MutableStateFlow<List<Upload>>(emptyList())
+    private val uploadSlots = kotlinx.coroutines.sync.Semaphore(UPLOADS_AT_ONCE)
+    /** Shrinking and encrypting a file needs several times its size in memory, so that part is done one file at a time. */
+    private val sealing = Any()
+    /** One video is trimmed at a time. Not under [sealing]: other files go out meanwhile. */
+    private val editing = Any()
 
     /**
      * Upload and send the chat's attachment draft in the background.
      *
-     * Unlike [runRequest] this never raises the modal [Screen.busy] flag and never holds [access]
-     * across the upload, so a slow file no longer freezes the composer: text (and further media) can
-     * be sent while it is still uploading. Progress is surfaced through [sendingMedia] alone. Media
-     * batches serialize against one another through [mediaOrder]; ordering against text is relaxed on
-     * purpose, so a quick text isn't stuck behind a large video. Dropping [access] is safe because
-     * every shared write [sendOne] makes is already atomic (state/drafts flows) or synchronized
+     * Unlike [runRequest] this never raises the modal [Screen.busy] flag and never holds [access], so text, voice
+     * notes and further attachments go out while it uploads. Each send is its own [Outgoing] with its own progress
+     * and X; up to [UPLOADS_AT_ONCE] run side by side and the files of one album keep their order. Dropping [access]
+     * is safe because every shared write [sendOne] makes is already atomic (state/drafts flows) or synchronized
      * (the offline cache and the Lru/Concurrent caches).
      */
     private fun sendAttachment(chat: Chat) {
@@ -2687,58 +2904,83 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val account = state.value.account ?: return
         if (chat.blocked) { state.update { it.copy(notice = "Unblock this contact first.") }; return }
         val staged = drafts.value[chat.id] ?: return
+        if (staged.file == null && staged.card == null) return
         if (!staged.readyToUpload) { state.update { it.copy(notice = "Review the remaining attachments before sending.") }; return }
-        stopBatch = false
+        // The batch leaves the composer at once: the next message or attachment can be written and sent right away.
+        val job = Outgoing(newOpId(), chat.id)
+        uploads.update { it + Upload(job, staged) }
+        drafts.update { it - chat.id }
+        fun gone() = service !== api || account.id != state.value.account?.id
         viewModelScope.launch(Dispatchers.IO) {
-            mediaOrder.withLock {
-                if (service !== api || account.id != state.value.account?.id) return@withLock
-                var draft = drafts.value[chat.id] ?: return@withLock
-                if (draft.file == null && draft.card == null) return@withLock
-                // Commit the batch: move it out of the editable composer into the in-flight slot and clear the
-                // composer, so a new message can be typed and sent while this uploads. The composer draft and the
-                // uploading batch no longer share `text`, so typing no longer edits the caption being sent.
-                sendingDrafts.update { it + (chat.id to draft) }
-                drafts.update { it - chat.id }
-                sendingMedia.value = true
-                try {
+            var draft = staged
+            try {
+                uploadSlots.withPermit {
                     while (true) {
-                        if (stopBatch) { restoreUnsent(chat.id, draft); state.update { it.copy(notice = "Sending stopped. Unsent files are still here.") }; return@withLock }
-                        sendOne(chat, draft)?.let { stop -> restoreUnsent(chat.id, draft); state.update { it.copy(security = stop.security, notice = stop.notice) }; return@withLock }
-                        // Advance the in-flight bubble to the next file once this one is acknowledged.
-                        val next = draft.afterAcknowledgement()
-                        sendingDrafts.update { if (next == null) it - chat.id else it + (chat.id to next) }
-                        draft = next ?: break
+                        if (gone()) return@launch
+                        val stop = sendOne(chat, draft, ticket = job.next()) { _, percent -> job.percent.value = percent }
+                        if (stop != null) {
+                            // The security code needs a review first. Never lose the files: back in the box, or in the outbox.
+                            if (!restoreUnsent(chat.id, draft)) queueDraft(chat, draft, composer = false)
+                            state.update { if (it.selected?.id == chat.id) it.copy(security = stop.security, notice = stop.notice) else it }
+                            return@launch
+                        }
+                        // Advance the bubble to the next file once this one is acknowledged.
+                        val next = draft.afterAcknowledgement() ?: break
+                        uploads.update { list -> list.map { if (it.job === job) it.copy(draft = next) else it } }
+                        draft = next
                     }
-                    // Refresh ordering and reload the open conversation so freshly sent cards and
-                    // view-once media (which aren't mirrored into the open history locally) appear.
-                    // load() reads server truth, so texts sent concurrently during the upload are kept.
-                    runCatching {
-                        val refreshed = service.chats()
-                        val reloaded = if (state.value.selected?.id == chat.id)
-                            load(refreshed.find { it.id == chat.id } ?: chat, state.value.copy(chats = refreshed)) else null
-                        state.update { if (it.selected?.id == chat.id && reloaded != null) reloaded else it.copy(chats = refreshed) }
-                    }.onFailure { e ->
-                        if (e is ApiFailure && e.status == 401) state.update { expired(it) }
-                        else state.update { it.copy(notice = "Sent. Refresh to see the latest messages.") }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    restoreUnsent(chat.id, draft)
-                    state.update { sendFailure(it, e) }
-                } finally {
-                    sendingDrafts.update { it - chat.id }
-                    sendingMedia.value = false
                 }
+                uploads.update { list -> list.filterNot { it.job === job } }
+                // Refresh ordering and reload the open conversation so freshly sent cards and view-once media
+                // (which aren't mirrored into the open history locally) appear. With more still uploading to this
+                // chat the last one does it.
+                runCatching {
+                    val refreshed = service.chats()
+                    val open = state.value
+                    val reloaded = if (open.selected?.id == chat.id && uploads.value.none { it.job.chat == chat.id })
+                        load(refreshed.find { it.id == chat.id } ?: chat, open.copy(chats = refreshed)) else null
+                    if (gone()) return@launch
+                    state.update { if (reloaded != null && it.selected?.id == chat.id) it.reloaded(reloaded) else it.copy(chats = refreshed) }
+                }.onFailure { e ->
+                    if (gone()) return@launch
+                    if (e is ApiFailure && e.status == 401) state.update { expired(it) }
+                    else state.update { it.copy(notice = "Sent. Refresh to see the latest messages.") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (gone()) return@launch
+                unsent(chat, draft, job.stopped, e)
+            } finally {
+                uploads.update { list -> list.filterNot { it.job === job } }
             }
         }
     }
 
+    /** An attachment didn't go out: back in the box to try again, or in the outbox when something else is being written there. */
+    private fun unsent(chat: Chat, draft: Draft, stopped: Boolean, e: Exception) {
+        val restored = restoreUnsent(chat.id, draft)
+        if (!restored && !stopped) {
+            // The first file may have arrived already: only what comes after it is sent by itself.
+            val left = if (e is MessagingError && e.unconfirmed) draft.afterAcknowledgement() else draft
+            if (left != null) queueDraft(chat, left, composer = false)
+        }
+        if (e is ApiFailure && e.status == 401) { state.update { expired(it) }; return }
+        if (stopped || e is java.io.IOException && e.canRetryTransfer()) {
+            if (restored) retry.value = TransferRetry(chat.id, draft = draft)
+            state.update { it.copy(notice = if (stopped) "Upload cancelled." else "Upload interrupted.") }
+        } else state.update { sendFailure(it, e) }
+    }
+
     /** Put the still-unsent attachments back in the composer so they can be retried — unless the user has
-     *  started a new message there meanwhile (don't clobber what they are writing). */
-    private fun restoreUnsent(chat: String, draft: Draft) {
-        if (draft.file == null && draft.card == null && draft.remaining.isEmpty()) return
-        drafts.update { if ((it[chat] ?: Draft()) == Draft()) it + (chat to draft) else it }
+     *  started a new message there meanwhile (don't clobber what they are writing). False when they don't fit there. */
+    private fun restoreUnsent(chat: String, draft: Draft): Boolean {
+        if (draft.file == null && draft.card == null && draft.remaining.isEmpty()) return true
+        while (true) {
+            val map = drafts.value
+            if ((map[chat] ?: Draft()) != Draft()) return false
+            if (drafts.compareAndSet(map, map + (chat to draft))) return true
+        }
     }
 
     /** Maps a send/upload failure to a user-facing notice, mirroring [tryRequest]'s handling for the send paths. */
@@ -2761,7 +3003,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         else -> start.copy(notice = "Could not complete the request. Check your connection and try again.")
     }
 
-    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null, /** A send beside the main batch. */ ticket: TransferTicket? = null): Screen? {
+    private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null, /** A send beside the main transfer. */ ticket: TransferTicket? = null,
+                        report: ((String, Int) -> Unit)? = null): Screen? {
         fun stopped() = ticket?.cancelled ?: stopBatch
         val text = draft.text.trim()
         val file = draft.file
@@ -2775,21 +3018,35 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
         val directory = service.directory(owner(), chat)
-        if (chat.group) directory.checkMembers(state.value.members)
+        // Another chat may be open by the time this one's turn comes: its member list is not this group's.
+        if (chat.group) directory.checkMembers(state.value.let { if (it.selected?.id == chat.id) it.members else service.members(chat) })
         val latest = directory.security(me, keys.approved(chat.id))
         if (latest.warning != null || !latest.approved) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
         var localThumb: Bitmap? = null
+        var localLength: Long? = null
         var sentGif: ByteArray? = null
         var sealed: ByteArray? = null
         val upload = file?.let {
-            var plain = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
-                ?: throw MessagingError("Choose the attachment again.")
+          fun read() = it.bytes?.clone() ?: resolver.openInputStream(checkNotNull(it.uri))?.use { stream -> readDocument(stream, it.size) }
+              ?: throw MessagingError("Choose the attachment again.")
+          val piece = it.cut?.takeIf { cut -> cut.changes }?.let { cut -> synchronized(editing) {
+              if (stopped()) throw TransferStopped()
+              val whole = read()
+              try { editClip(getApplication(), whole, cut, ::stopped) } finally { whole.fill(0) }
+          } }
+          val (info, bytes) = synchronized(sealing) {
+            if (stopped()) throw TransferStopped()
+            var plain = piece ?: read()
             // N58: photos go at Standard or HD quality, EXIF stripped. GIFs, stickers and documents are never touched.
             val quality = if (draft.hd ?: photoHd.value) PhotoQuality.HD else PhotoQuality.Standard
             var name = it.name
             var mime = it.mime
+            if (piece != null) {
+                mime = "video/mp4"
+                name = editedName(it.name)
+            }
             if (recompressible(it.mime, it.kind, it.photo)) recompressPhoto(plain, it.mime, quality)?.let { jpeg ->
                 plain.fill(0)
                 plain = jpeg
@@ -2803,14 +3060,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(MemorySource(plain))
+                    localLength = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720)
                 } finally { retriever.release() }
             }.getOrNull()
             if (!it.once && it.kind == "gif") sentGif = plain.clone()
-            val (info, bytes) = try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd) } finally { plain.fill(0) }
+            try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd) } finally { plain.fill(0) }
+          }
             if (stopped()) throw TransferStopped()
             sealed = bytes
-            info to if (ticket != null) service.upload(chat, bytes, ticket) else retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
+            info to if (ticket != null) service.upload(chat, bytes, ticket, report) else retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
         val recipients = if (upload == null) directory else service.directory(owner(), chat)
@@ -2820,10 +3079,10 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         catch (e: Exception) {
             if (e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
             if (file != null && file.visual && file.kind == null) {
-                drafts.update { it + (chat.id to draft.copy(unconfirmed = file)) }
-                throw MessagingError("Delivery unconfirmed. Check the chat before sending again.")
+                restoreUnsent(chat.id, draft.copy(unconfirmed = file))
+                throw MessagingError("Delivery unconfirmed. Check the chat before sending again.", unconfirmed = true)
             }
-            throw MessagingError("Send unconfirmed. Refresh before retrying.")
+            throw MessagingError("Send unconfirmed. Refresh before retrying.", unconfirmed = true)
         }
         if (upload != null && !upload.first.once && serverId.toLongOrNull() != null) {
             val timestamp = System.currentTimeMillis() / 1000
@@ -2831,6 +3090,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 media = upload.first, encrypted = true, reply = draft.reply,
                 expires = if (chat.timer > 0) timestamp + chat.timer else 0L)
             localThumb?.let { sentThumbs[serverId] = it }
+            localLength?.let { clipLengths[serverId] = it }
             sentGif?.let { gifCache.put(serverId, it) }
             // Keep what was uploaded as this phone's saved copy, so the bubble never downloads its own file back.
             // The row goes into this phone's history first: a file is only kept next to a saved message.
@@ -2890,7 +3150,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     } catch (e: ApiFailure) {
         // Not found (yourself, or details hidden): still show who it is instead of an error.
         if (e.status != 404) throw e
-        val member = state.value.members.find { it.id == user }
+        val member = memberOf(client, chat, user)
         ContactDetails(user.orEmpty(), member?.name ?: chat.name, if (user == null) chat.avatar else "", "", "", "", "",
             hidden = true, blocked = chat.blocked, direct = "", groups = emptyList())
     }
@@ -2899,12 +3159,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     phone = "", location = "", about = "")
             }
 
+    /** From the open chat, or from the saved list when the group isn't open. */
+    private fun memberOf(client: BlissApi, chat: Chat, user: String?): Member? = if (user == null) null
+        else state.value.members.find { it.id == user } ?: savedMembers(client, chat.id).find { it.id == user }
+
     /** What this phone already knows about a contact, shown while [contactDetails] asks the server. */
     internal fun localContact(client: BlissApi, chat: Chat, user: String?): ContactDetails? {
         val saved = if (chat.blocked) null else offline.get(client.sessionTag(),
             if (user == null) "contact:${chat.id}" else "member:${chat.id}:$user", ContactDetails::class.java)
         if (saved != null) return saved
-        val member = state.value.members.find { it.id == user }
+        val member = memberOf(client, chat, user)
         val name = (if (user == null) chat.name else member?.name) ?: return null
         return ContactDetails(user.orEmpty(), name, if (chat.blocked) "" else if (user == null) chat.avatar else member?.avatar.orEmpty(),
             "", "", "", "", hidden = false, blocked = chat.blocked, direct = "", groups = emptyList())
@@ -3113,6 +3377,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         preloaded = null
         previews.clear()
         pendingAlert.value = null
+        voiceTaken.value = null
+        uploads.value.forEach { it.job.cancel() }
+        uploads.value = emptyList()
         pendingTexts.value = emptyList()
         offlineOps.value = emptyList()
         heldChats.clear()
@@ -3120,6 +3387,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         recentRows.evictAll()
         recentThumbnails.evictAll()
         sentThumbs.clear()
+        clipLengths.clear()
         gifCache.evictAll()
         stillStickers.clear()
         stickerUsage.unload()

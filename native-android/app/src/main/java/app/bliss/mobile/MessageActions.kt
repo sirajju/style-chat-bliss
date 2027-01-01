@@ -81,7 +81,7 @@ internal fun displayRows(rows: List<Entry>, largest: Boolean) =
 
 @Composable
 internal fun PinnedBar(count: Int, search: () -> Unit, close: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(webCard).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).island().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Glyph(R.drawable.ic_pin, size = 18)
         Text(if (count == 1) "1 pinned message" else "$count pinned messages", Modifier.weight(1f).padding(start = 12.dp), style = webType.titleSmall)
@@ -143,7 +143,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(24.dp))
                         .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
                         androidx.compose.foundation.text.BasicTextField(field, { field = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                            maxLines = 6, textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            maxLines = 6, keyboardOptions = sentenceKeys, textStyle = webType.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(teal))
                     }
                     Spacer(Modifier.width(8.dp))
@@ -166,7 +166,7 @@ internal fun MessageDialog(action: String, row: Entry, busy: Boolean, close: () 
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             when (action) {
-                "edit" -> OutlinedTextField(value, { value = it }, label = { Text("Message") },
+                "edit" -> OutlinedTextField(value, { value = it }, label = { Text("Message") }, keyboardOptions = sentenceKeys,
                     isError = !validEdit(value), supportingText = { Text("${value.toByteArray().size} / 16,000 bytes") })
                 "report" -> {
                     Text("This sends the following text in plain text to the server operator with your reason. Group admins can also see reports in their group. Attachments stay private.")

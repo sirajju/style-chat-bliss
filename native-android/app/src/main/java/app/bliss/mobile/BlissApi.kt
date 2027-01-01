@@ -446,6 +446,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return JSONObject(String(binary(url, png, 4096))).getString("id").also { require(it.matches(Regex("[a-f0-9]{32}"))) }
     }
 
+    /** Puts a saved sticker first, on all your devices. */
+    internal fun stickerToTop(id: String) {
+        require(id.matches(Regex("[a-f0-9]{32}")))
+        request("stickers/$id/top", method = "POST")
+    }
+
     internal fun removeSticker(id: String) {
         require(id.matches(Regex("[a-f0-9]{32}")))
         request("stickers/$id", method = "DELETE")
@@ -681,6 +687,13 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
 
     internal fun statuses() = JSONArray(request("updates", expected = 200)).rows(::statusRow)
 
+    /** Tells the server this update was opened. With read receipts off, the server keeps nothing. */
+    internal fun viewedStatus(author: String, created: Long) {
+        request("updates/views", JSONObject().put("author", author).put("created", created), expected = 200)
+    }
+
+    internal fun statusViews(): StatusViews = statusViews(JSONObject(request("updates/views", expected = 200)))
+
     internal fun publishStatus(body: JSONObject) {
         request("updates", body, expected = 201)
     }
@@ -706,9 +719,10 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     /** With its own [ticket] an upload runs beside the main transfer, without touching its slot or progress. */
-    internal fun upload(chat: Chat, bytes: ByteArray, ticket: TransferTicket? = null): String {
+    internal fun upload(chat: Chat, bytes: ByteArray, ticket: TransferTicket? = null,
+                        report: ((String, Int) -> Unit)? = null): String {
         require(bytes.size in 17..(MEDIA_LIMIT + 16))
-        val response = if (ticket != null) transfer(chat, "blobs", bytes, 4096, ticket, report = null)
+        val response = if (ticket != null) transfer(chat, "blobs", bytes, 4096, ticket, report)
             else controlled { transfer(chat, "blobs", bytes, 4096, it) }
         val id = JSONObject(String(response)).getString("id")
         require(id.matches(Regex("[a-f0-9]{32}")))

@@ -52,14 +52,14 @@ internal val emojiCategories: List<Pair<String, List<String>>> = listOf(
 
 private const val RECENT_KEY = "recent"
 
-private fun recentEmoji(context: Context): List<String> =
+internal fun recentEmoji(context: Context): List<String> =
     context.getSharedPreferences("bliss-emoji", Context.MODE_PRIVATE).getString(RECENT_KEY, "").orEmpty()
         .split(' ').filter { it.isNotBlank() }
 
 internal fun forgetRecentEmoji(context: Context) =
     context.getSharedPreferences("bliss-emoji", Context.MODE_PRIVATE).edit().remove(RECENT_KEY).apply()
 
-private fun rememberEmoji(context: Context, symbol: String) {
+internal fun rememberEmoji(context: Context, symbol: String) {
     val next = (listOf(symbol) + recentEmoji(context).filter { it != symbol }).take(32)
     context.getSharedPreferences("bliss-emoji", Context.MODE_PRIVATE).edit().putString(RECENT_KEY, next.joinToString(" ")).apply()
 }
@@ -85,8 +85,7 @@ internal fun ExpressionPanel(chat: Chat, model: BlissModel, tab: Int, height: an
     val context = LocalContext.current
     val api = remember { runCatching { model.callApi() }.getOrNull() }
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().height(height).background(colors.surfaceContainerLow)) {
-        HorizontalDivider(color = edge)
+    Column(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(colors.surfaceContainerLow)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 0 -> EmojiGrid(context, insert)
@@ -186,7 +185,8 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
-    // Long-press a saved sticker to remove it, like WhatsApp's "Remove from favourites".
+    // Hold a favourite for its sheet: move it to the top, or remove it.
+    var held by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
     val account = model.screen.collectAsStateWithLifecycle().value.account
     LaunchedEffect(account?.id) { account?.let { model.stickerUsage.load(it.id) } }
@@ -200,9 +200,13 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
             confirming = null; send(choice)
         }
     }
+    held?.let { id ->
+        StickerSheet(model, "saved:$id", null, { model.stickerBytes(id) }, send = { _, _ -> send(StickerChoice("sticker", id, "Sticker")) }, sendLabel = "Send",
+            close = { held = null; saved = model.savedStickers.value })
+    }
     removing?.let { id ->
         AlertDialog({ removing = null }, title = { Text("Remove this sticker?") },
-            text = { Text("It is removed from your saved stickers. Chats that have it keep it.") },
+            text = { Text("It is removed from your favourites. Chats that have it keep it.") },
             confirmButton = { androidx.compose.material3.TextButton({
                 removing = null
                 scope.launch {
@@ -260,7 +264,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Send $symbol sticker") {
                     pick(StickerChoice("sticker", symbol, symbol, emoji = true))
                 }, contentAlignment = Alignment.Center) { Text(symbol, fontSize = 46.sp) }
-            } else LibraryTile(key, "Sticker", { model.stickerBytes(key) }, { removing = key }) {
+            } else LibraryTile(key, "Sticker", { model.stickerBytes(key) }, { held = key }) {
                 pick(StickerChoice("sticker", key, "Sticker", fetch = { model.stickerBytes(key) }))
             }
         }
@@ -273,7 +277,7 @@ private fun StickerGrid(chat: Chat, model: BlissModel, api: BlissApi, attached: 
             items(frequent, key = { "frequent:$it" }) { Tile(it) }
         }
         if (list.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Saved") }
+            item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Favourites") }
             items(list, key = { "saved:$it" }) { Tile(it) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { PanelHeading("Emoji stickers") }

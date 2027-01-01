@@ -55,8 +55,8 @@ import kotlinx.coroutines.delay
 class VoiceClip(val bytes: ByteArray, val duration: Int, val waveform: String?)
 
 internal const val VOICE_LIMIT_MS = 15 * 60 * 1000
-private const val VOICE_MIN_MS = 700
-private val recordGreen = Look.lime2
+internal const val VOICE_MIN_MS = 700
+private val recordGreen get() = Look.lime2
 private val recordRed = Color(0xffef4444)
 
 internal fun voiceClock(ms: Long): String {
@@ -221,7 +221,7 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
         DisposableEffect(Unit) { onDispose { if (capture != null && !locked) cancel() } }
         // The mic sits where the system's back swipe starts on many phones; keep that gesture off it.
         // As tall as the message box, so the mic lines up with the emoji button inside it.
-        Box(Modifier.size(width = 40.dp, height = 44.dp).systemGestureExclusion().semantics {
+        Box(Modifier.size(52.dp).systemGestureExclusion().semantics {
             contentDescription = "Record voice message"
             role = Role.Button
             onClick("Record voice message") { hint = true; true }
@@ -273,7 +273,7 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
                 translationX = dragX; translationY = dragY.coerceAtLeast(-lockPx)
             }.clip(CircleShape).background(if (holding) recordGreen else Color.Transparent),
                 contentAlignment = Alignment.Center) {
-                Glyph(R.drawable.ic_mic, size = if (holding) 11 else 16,
+                Glyph(R.drawable.ic_mic, size = if (holding) 11 else 18,
                     color = if (holding) Color.White else MaterialTheme.colorScheme.onSurface)
             }
         }
@@ -285,7 +285,8 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
             paused = active.paused
         }, { finish() })
         else {
-            if (holding) HeldStrip(elapsed, (-dragX / cancelPx).coerceIn(0f, 1f), dragX, Modifier.matchParentSize())
+            if (holding) HeldStrip(elapsed, (-dragX / cancelPx).coerceIn(0f, 1f), dragX,
+                Modifier.matchParentSize().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).island())
             content(mic, holding)
         }
         if (hint) Popup(Alignment.TopEnd, IntOffset(with(density) { -12.dp.roundToPx() }, with(density) { -44.dp.roundToPx() })) {
@@ -310,9 +311,8 @@ private fun BlinkingMic() {
 
 /** The strip under a held recording: blinking mic, timer and "Slide to cancel" that follows the finger. */
 @Composable
-private fun HeldStrip(elapsed: Long, progress: Float, dragX: Float, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Row(modifier.background(colors.surface).padding(start = 20.dp, end = 72.dp),
+internal fun HeldStrip(elapsed: Long, progress: Float, dragX: Float, modifier: Modifier) {
+    Row(modifier.padding(start = 20.dp, end = 72.dp),
         verticalAlignment = Alignment.CenterVertically) {
         BlinkingMic()
         Text(voiceClock(elapsed), Modifier.padding(start = 12.dp).widthIn(min = 44.dp), style = webType.bodyLarge)
@@ -344,10 +344,10 @@ private fun LockHint(progress: Float, modifier: Modifier) {
 
 /** Hands-free recording after sliding up: live waveform, discard, pause or resume, send. */
 @Composable
-private fun LockedRecording(elapsed: Long, levels: SnapshotStateList<Float>, paused: Boolean,
+internal fun LockedRecording(elapsed: Long, levels: SnapshotStateList<Float>, paused: Boolean,
                             discard: () -> Unit, toggle: () -> Unit, send: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).island().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().height(44.dp).background(colors.surfaceContainerHigh, RoundedCornerShape(22.dp))
             .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(voiceClock(elapsed), Modifier.widthIn(min = 44.dp), style = webType.bodyLarge)
@@ -367,7 +367,7 @@ private fun LockedRecording(elapsed: Long, levels: SnapshotStateList<Float>, pau
 
 /** The last few seconds of loudness, scrolling in from the right like WhatsApp's recorder. */
 @Composable
-private fun LiveWave(levels: SnapshotStateList<Float>, modifier: Modifier, color: Color) {
+internal fun LiveWave(levels: SnapshotStateList<Float>, modifier: Modifier, color: Color) {
     Canvas(modifier) {
         val bar = 3.dp.toPx()
         val gap = 2.dp.toPx()

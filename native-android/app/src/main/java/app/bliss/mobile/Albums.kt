@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -91,21 +89,25 @@ internal fun AlbumBubble(items: List<Entry>, model: BlissModel, chat: Chat, cach
     val own = last.own
     val shown = items.take(4)
     val extra = items.size - shown.size
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 1.dp), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
-        Surface(shape = RoundedCornerShape(12.dp), color = if (own) Color(palette.bg) else webCard,
+    val named = !own && chat.group && last.author.isNotBlank()
+    Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 2.dp), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
+        Surface(shape = bubbleShape(own, false), color = if (own) Color(palette.bg) else webCard,
             border = androidx.compose.foundation.BorderStroke(1.dp, if (own) Color(palette.border) else edge)) {
-            Column(Modifier.width(264.dp).padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (!own && chat.group && last.author.isNotBlank())
-                    Text(last.author, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), color = accentInk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                val rows = if (shown.size == 3) listOf(shown.take(1), shown.drop(1)) else shown.chunked(2)
-                rows.forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        row.forEach { entry ->
-                            val index = shown.indexOf(entry)
-                            val wide = row.size == 1
-                            AlbumTile(entry, model, chat, cache, automatic, Modifier.weight(1f).aspectRatio(if (wide) 1.6f else 1f), interactive,
-                                plus = if (index == 3 && extra > 0) extra else 0, stamp = if (index == shown.lastIndex) last else null,
-                                open = { open(entry) }, select = { select(entry) })
+            androidx.compose.runtime.CompositionLocalProvider(LocalBubble provides bubbleTone(own, palette, headed = named)) {
+                Column(Modifier.width(PICTURE_BUBBLE).padding(4.dp)) {
+                    if (named) Text(last.author, Modifier.padding(start = 11.dp, top = 4.dp, bottom = 5.dp), color = accentInk, style = webType.labelMedium.webLine(), fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.clip(pictureShape(true)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val rows = if (shown.size == 3) listOf(shown.take(1), shown.drop(1)) else shown.chunked(2)
+                        rows.forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                row.forEach { entry ->
+                                    val index = shown.indexOf(entry)
+                                    val wide = row.size == 1
+                                    AlbumTile(entry, model, chat, cache, automatic, Modifier.weight(1f).aspectRatio(if (wide) 1.6f else 1f), interactive,
+                                        plus = if (index == 3 && extra > 0) extra else 0, stamp = if (index == shown.lastIndex) last else null,
+                                        open = { open(entry) }, select = { select(entry) })
+                                }
+                            }
                         }
                     }
                 }
@@ -141,30 +143,23 @@ private fun AlbumTile(entry: Entry, model: BlissModel, chat: Chat, cache: ChatTh
             }
         }?.also { cache.put(entry.id, it) }
     }
-    Box(modifier.clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .12f))
+    Box(modifier.background(LocalBubble.current.tile)
         .combinedClickable(enabled = interactive, onClickLabel = if (file.video) "Play video" else "View photo",
             onClick = { if (image == null && !wanted) wanted = true else open() },
             onLongClickLabel = "Select message", onLongClick = select), contentAlignment = Alignment.Center) {
         val bitmap = image
         if (bitmap != null) Image(bitmap.asImageBitmap(), if (file.video) "Video" else "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else if (wanted) CircularProgressIndicator(Modifier.size(24.dp), color = emerald, strokeWidth = 2.5.dp)
-        else Glyph(R.drawable.ic_download, "Load photo", 22, Color.White)
-        if (file.video && bitmap != null) Box(Modifier.size(38.dp).background(Color.Black.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
-            Text("▶", color = Color.White, fontSize = 16.sp)
+        else if (plus == 0) PictureDisc(44.dp) {
+            if (wanted) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
+            else Glyph(R.drawable.ic_download, "Load photo", 20, Color.White)
         }
-        if (plus > 0) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), contentAlignment = Alignment.Center) {
-            Text("+$plus", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        if (file.video && bitmap != null && plus == 0) PictureDisc(44.dp) { Glyph(R.drawable.ic_play, size = 20, color = Color.White) }
+        if (plus > 0) Box(Modifier.fillMaxSize().background(Color(0x8C0F1211)), contentAlignment = Alignment.Center) {
+            Text("+$plus", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         }
         if (stamp != null) {
             val time = remember(stamp.timestamp) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(stamp.timestamp * 1000)) }
-            val ticks = when {
-                !stamp.own -> ""
-                stamp.status == "sent" -> " ✓"
-                stamp.status == "delivered" || stamp.status == "read" -> " ✓✓"
-                else -> ""
-            }
-            Text(time + ticks, Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0x99000000), RoundedCornerShape(9.dp))
-                .padding(horizontal = 6.dp, vertical = 1.dp), color = if (stamp.status == "read") Look.read else Color.White, fontSize = 11.sp)
+            StampChip(Stamp(time, if (stamp.own) stamp.status else ""), Modifier.align(Alignment.BottomEnd))
         }
     }
 }

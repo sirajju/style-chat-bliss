@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS android_push_jobs(
  PRIMARY KEY(session,kind)
 );
 CREATE INDEX IF NOT EXISTS android_push_due ON android_push_jobs(retry,expires);
+CREATE TABLE IF NOT EXISTS android_update_jobs(
+ session TEXT PRIMARY KEY REFERENCES android_push_devices(session) ON DELETE CASCADE,
+ code INTEGER NOT NULL, expires INTEGER NOT NULL, retry INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0
+);
 `
 
 var (
@@ -164,8 +168,55 @@ ON CONFLICT(session,kind) DO UPDATE SET generation=excluded.generation,chat=excl
 
 func(s *server) androidPushWorker(){
 	for {
-		if !s.sendNextAndroidPush(){time.Sleep(2*time.Second)}
+		// Messages and calls first: an update can wait for them.
+		if !s.sendNextAndroidPush() && !s.sendNextAndroidUpdate(){time.Sleep(2*time.Second)}
 	}
+}
+
+// A release puts the new APK in place after this server has started, so the file is watched.
+func(s *server) androidUpdateWatcher(){
+	for {
+		s.announceAndroidUpdate()
+		time.Sleep(15*time.Second)
+	}
+}
+
+// announceAndroidUpdate queues one "update" push per phone when a newer APK is offered.
+// The push only says "look now"; the app asks GET /platform what there is.
+func(s *server) announceAndroidUpdate(){
+	offer:=androidDownload()
+	code,_:=offer["code"].(int);if code<=0{return}
+	ctx:=context.Background()
+	known:=s.platformValue(ctx,"android_announced")
+	last,_:=strconv.Atoi(known);if code<=last{return}
+	// The first time there is nothing to compare with: what is offered now isn't news.
+	if known!=""{
+		if _,err:=s.db.ExecContext(ctx,`INSERT INTO android_update_jobs(session,code,expires)
+SELECT d.session,?,unixepoch()+259200 FROM android_push_devices d JOIN sessions s ON s.hash=d.session WHERE s.expires>unixepoch()
+ON CONFLICT(session) DO UPDATE SET code=excluded.code,expires=excluded.expires,retry=0,attempts=0`,code);err!=nil{
+			log.Printf("android update %d: not queued: %v",code,err);return
+		}
+	}
+	if err:=s.setPlatformValue(ctx,"android_announced",strconv.Itoa(code));err!=nil{log.Printf("android update %d: %v",code,err)}
+}
+
+func(s *server) sendNextAndroidUpdate()bool{
+	if s.fcm==nil{return false}
+	_,_=s.db.Exec("DELETE FROM android_update_jobs WHERE expires<=unixepoch() OR attempts>=6")
+	var session,registration,binding string
+	var code int
+	var expires int64
+	if s.db.QueryRow(`SELECT j.session,j.code,j.expires,d.token,d.binding FROM android_update_jobs j
+JOIN android_push_devices d ON d.session=j.session JOIN sessions s ON s.hash=j.session
+WHERE j.retry<=unixepoch() AND s.expires>unixepoch() ORDER BY j.retry LIMIT 1`).Scan(&session,&code,&expires,&registration,&binding)!=nil{return false}
+	if _,err:=s.db.Exec("UPDATE android_update_jobs SET attempts=attempts+1,retry=unixepoch()+60*(attempts+1) WHERE session=? AND code=?",session,code);err!=nil{return false}
+	ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+	status,invalid:=s.fcm.deliver(ctx,registration,binding,"update",expires)
+	log.Printf("android push update %d: FCM status %d",code,status)
+	if invalid{_,_=s.db.Exec("DELETE FROM android_push_devices WHERE session=? AND token=? AND binding=?",session,registration,binding)}else if status>=200&&status<300{
+		_,_=s.db.Exec("DELETE FROM android_update_jobs WHERE session=? AND code=?",session,code)
+	}
+	return true
 }
 
 func(s *server) sendNextAndroidPush()bool{

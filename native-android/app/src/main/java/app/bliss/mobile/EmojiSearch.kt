@@ -10,15 +10,16 @@ internal fun parseEmojiNames(tsv: String): List<EmojiName> = tsv.lineSequence().
     if (parts.size < 2 || parts[0].isBlank()) null else EmojiName(parts[0], parts[1], parts.getOrElse(2) { "" })
 }.toList()
 
-/** The ":word" being typed right before the caret (WhatsApp's emoji search): at least 2 letters, after a space or the start. */
+/** The ":word" being typed right before the caret (WhatsApp's emoji search): at least 2 letters. */
 internal data class ColonQuery(val start: Int, val term: String)
 
-private val colonPattern = Regex("""(?:^|\s):([\p{L}\p{N}_+-]{2,30})$""")
+/** Right behind a word or another emoji it works too, but then it has to begin with a letter, so a time like 12:30 stays a time. */
+private val colonPattern = Regex("""(?:(?:^|\s):[\p{L}\p{N}_+-]|[^\s:]:\p{L})[\p{L}\p{N}_+-]{1,29}$""")
 
 internal fun colonQuery(text: String, caret: Int): ColonQuery? {
     if (caret < 0 || caret > text.length) return null
     val match = colonPattern.find(text.substring(0, caret)) ?: return null
-    val term = match.groupValues[1]
+    val term = match.value.substringAfterLast(':')
     return ColonQuery(caret - term.length - 1, term)
 }
 

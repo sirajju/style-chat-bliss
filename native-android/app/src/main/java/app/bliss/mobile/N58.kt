@@ -105,6 +105,28 @@ internal fun eventWhen(start: Long, end: Long?, allDay: Boolean, locale: Locale 
         else "$day · $from – ${date.format(Date(end * 1000))} ${time.format(Date(end * 1000))}"
 }
 
+/** The day on an event's tile: a short month and the number. */
+internal fun eventDay(start: Long, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault()): Pair<String, String> {
+    fun part(pattern: String) = java.text.SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(start * 1000))
+    return part("MMM").removeSuffix(".") to part("d")
+}
+
+/** The time next to that tile, which already says the date: "Fri, 1:00 – 2:00 PM". In full when it runs over days or is in another year. */
+internal fun eventTime(start: Long, end: Long?, allDay: Boolean, now: Long = System.currentTimeMillis() / 1000, locale: Locale = Locale.getDefault(),
+                       zone: TimeZone = TimeZone.getDefault()): String {
+    fun part(pattern: String, at: Long) = java.text.SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(at * 1000))
+    if (part("yyyy", start) != part("yyyy", now) || end != null && !allDay && part("yyyyDDD", start) != part("yyyyDDD", end)) return eventWhen(start, end, allDay, locale, zone)
+    val day = part("EEEE", start)
+    if (allDay) return "$day, all day"
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = zone }
+    val from = time.format(Date(start * 1000))
+    val to = end?.let { time.format(Date(it * 1000)) } ?: return "${part("EEE", start)}, $from"
+    // "1:00 – 2:00 PM": the half of the day is said once when both share it.
+    val half = Regex("[\\s\\u00a0\\u202f]\\D+$")
+    val shared = half.find(from)?.value?.let { it == half.find(to)?.value } == true
+    return "${part("EEE", start)}, ${if (shared) from.replace(half, "") else from} – $to"
+}
+
 /** Ended (as on the web): after the end; with no end, at the start for timed events and at the end of the local day when all day. */
 internal fun eventEnded(card: MessageCard.Event, now: Long, zone: TimeZone = TimeZone.getDefault()) = now >= when {
     card.end != null -> card.end
@@ -154,4 +176,4 @@ internal fun rsvpPreview(name: String, card: MessageCard.Rsvp) = "$name: ${rsvpL
 
 /** The centred timeline line for an RSVP: "Sam: Going · 📅 Dinner" (the title when the event is loaded). */
 internal fun rsvpLine(name: String, card: MessageCard.Rsvp, event: String?) =
-    rsvpPreview(name, card) + (event?.let { " · 📅 $it" } ?: "")
+    rsvpPreview(name, card) + (event?.let { " · $it" } ?: "")

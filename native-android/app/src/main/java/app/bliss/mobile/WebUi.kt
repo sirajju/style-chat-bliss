@@ -57,19 +57,18 @@ internal val webType = Typography(
     labelMedium = webText(12,16,FontWeight.Medium), labelSmall = webText(11,16,FontWeight.Medium)
 )
 
-// Original 32-unit paths from src/components/BlissLogo.tsx.
+/** The logo: two voices, and the lighter part is where they meet. The launcher icon has the same paths (drawable/logo_front.xml). */
 @Composable
 internal fun BlissMark(size: Int) {
-    val start = teal
-    val end = soft
-    val ink = MaterialTheme.colorScheme.onPrimary
-    val bubble = remember { PathParser().parsePathString("M16 7.5c-5.1 0-9 3.4-9 7.8 0 2.3 1.1 4.3 2.9 5.7l-.8 3.4 3.8-1.9c1 .3 2 .5 3.1.5 5.1 0 9-3.4 9-7.7S21.1 7.5 16 7.5Z").toPath() }
-    val spark = remember { PathParser().parsePathString("M16 11.2l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1Z").toPath() }
-    Canvas(Modifier.size(size.dp).clip(RoundedCornerShape(28)).background(Brush.linearGradient(listOf(start,end)))) {
+    val left = remember { PathParser().parsePathString("M40 27a19 19 0 1 1 0 38c-2 0-4-.3-5.8-.9l-9 3.6c-1.3.5-2.6-.7-2.2-2l2.1-7.3A19 19 0 0 1 40 27Z").toPath() }
+    val right = remember { PathParser().parsePathString("M60 35a19 19 0 0 1 14.9 30.8l2.1 7.3c.4 1.3-.9 2.5-2.2 2l-9-3.6A19 19 0 1 1 60 35Z").toPath() }
+    val both = remember { androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Intersect, left, right) }
+    Canvas(Modifier.size(size.dp).clip(RoundedCornerShape(28)).background(Brush.linearGradient(listOf(Color(0xFF2A2F32), Color(0xFF111416))))) {
         drawContext.canvas.save()
-        drawContext.canvas.scale(this.size.width / 32f, this.size.height / 32f)
-        drawPath(bubble, ink)
-        drawPath(spark, Look.lime2)
+        drawContext.canvas.scale(this.size.width / 100f, this.size.height / 100f)
+        drawPath(left, Color(0xFF8BA033))
+        drawPath(right, Color(0xFFCFE14F))
+        drawPath(both, Color(0xFFF3F9C4))
         drawContext.canvas.restore()
     }
 }
@@ -105,11 +104,17 @@ internal fun BackButton(enabled: Boolean = true, back: () -> Unit) = Tool(R.draw
     MaterialTheme.colorScheme.onSurface, Modifier.clip(androidx.compose.foundation.shape.CircleShape)
         .background(MaterialTheme.colorScheme.surface).border(1.dp, edge, androidx.compose.foundation.shape.CircleShape), back)
 
+/** The keyboard opens with its shift on for the first letter of each sentence. What is typed is never changed. */
+internal val sentenceKeys = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+
+/** The same for the first letter of each word, for people's names. */
+internal val nameKeys = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+
 @Composable
 internal fun WebInput(value: String, placeholder: String, modifier: Modifier = Modifier,
                       enabled: Boolean = true, type: KeyboardType = KeyboardType.Text, height: Int = 44,
                       icon: Int? = null, radius: Int = 16, font: Int = 15,
-                      search: (() -> Unit)? = null, change: (String) -> Unit) {
+                      search: (() -> Unit)? = null, caps: KeyboardCapitalization = KeyboardCapitalization.None, change: (String) -> Unit) {
     val password = type == KeyboardType.Password
     var reveal by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(radius.dp)
@@ -122,7 +127,7 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
         val style = webText(font, if (font >= 15) 22 else 20)
         BasicTextField(value, change, Modifier.weight(1f).padding(vertical = if (height == 40) 8.dp else 10.dp), enabled = enabled,
             singleLine = true, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-            keyboardOptions = KeyboardOptions(keyboardType = type,
+            keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = type,
                 imeAction = if (search != null) ImeAction.Search else ImeAction.Default),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search?.invoke() }),
             visualTransformation = if (password && !reveal) PasswordVisualTransformation() else VisualTransformation.None,

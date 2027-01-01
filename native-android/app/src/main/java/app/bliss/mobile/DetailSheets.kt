@@ -194,7 +194,9 @@ private fun ContactNotifications(model: BlissModel, chat: Chat, enabled: Boolean
 @Composable
 internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel, thumbnails: ChatThumbnails,
                          autoPhotos: Boolean, verify: () -> Unit, timer: () -> Unit, block: () -> Unit,
-                         gallery: () -> Unit, search: (() -> Unit)? = null, close: () -> Unit) = key(chat.id, user) {
+                         gallery: () -> Unit, search: (() -> Unit)? = null,
+                         /** Opens one photo or video when the chat isn't open behind this page. */
+                         show: ((Entry) -> Unit)? = null, close: () -> Unit) = key(chat.id, user) {
     // Your own name in a group opens your profile, like WhatsApp.
     if (user != null && user == s.account?.id) LaunchedEffect(Unit) { close(); model.profile() }
     else DetailSheet("Contact info", model, close, { model.contactDetails(it, chat, user) }, full = true, local = { model.localContact(it, chat, user) }) { person ->
@@ -270,8 +272,9 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                         .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         shared.visuals.take(12).forEach { entry ->
                             Box(Modifier.size(84.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                                mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
-                                    { model.openMedia(chat.id, entry.id) }, { close(); model.jumpTo(entry.id) }, tile = true)
+                                mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, null, !s.busy,
+                                    { if (show != null) show(entry) else model.openMedia(chat.id, entry.id) },
+                                    { if (show != null) show(entry) else { close(); model.jumpTo(entry.id) } }, tile = true)
                             }
                         }
                     }

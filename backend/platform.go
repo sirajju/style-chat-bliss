@@ -487,6 +487,8 @@ func serveAndroidApp(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The server's usual 15 seconds cut the app off on anything but a fast connection.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Minute))
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 	w.Header().Set("Content-Disposition", `attachment; filename="Bliss.apk"`)
 	w.Header().Set("Cache-Control", "no-store")

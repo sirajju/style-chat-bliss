@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -152,7 +153,7 @@ internal fun LocationPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             if (locating) LinearProgressIndicator(Modifier.fillMaxWidth())
             fix?.let { Text(it.details) }
-            OutlinedTextField(label, { label = it.take(200) }, singleLine = true, label = { Text("Place name (optional)") })
+            OutlinedTextField(label, { label = it.take(200) }, singleLine = true, keyboardOptions = sentenceKeys, label = { Text("Place name (optional)") })
         }
     }, confirmButton = {
         Button({
@@ -173,66 +174,50 @@ internal fun CardBubble(card: MessageCard, enabled: Boolean, message: (String) -
                         query: String, matchStyle: androidx.compose.ui.text.SpanStyle, own: Boolean = false) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    if (card is MessageCard.Contact) {
-        // WhatsApp's contact card: avatar and name, then full-width actions under a divider.
-        Column(Modifier.widthIn(min = 230.dp)) {
-            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val tone = LocalBubble.current
+    fun copy(value: String) {
+        clipboard.setText(AnnotatedString(value))
+        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    }
+    when (card) {
+        is MessageCard.Contact -> Column(Modifier.width(CARD_WIDTH), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 val (avatarBg, avatarInk) = Look.avatarTint(card.name, night)
-                Box(Modifier.size(44.dp).background(if (own) panel(true) else avatarBg, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(46.dp).background(if (own) tone.tile else avatarBg, CircleShape), contentAlignment = Alignment.Center) {
                     Text(card.name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" },
-                        color = avatarInk, style = MaterialTheme.typography.titleMedium)
+                        color = if (own) tone.accent else avatarInk, style = MaterialTheme.typography.titleMedium)
                 }
                 Column(Modifier.padding(start = 12.dp)) {
-                    Text(highlighted(card.name, query, matchStyle), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(highlighted(card.details, query, matchStyle), style = MaterialTheme.typography.bodySmall,
-                        color = LocalContentColor.current.copy(alpha = .9f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(highlighted(card.name, query, matchStyle), style = webType.bodyLarge.webLine(), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(highlighted(card.details, query, matchStyle), style = webType.bodySmall.webLine(), color = tone.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            HorizontalDivider(color = LocalContentColor.current.copy(alpha = .18f))
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                val ink = accentInk
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fun copyAll() = copy(card.name + "\n" + card.details)
                 if (card.email.isNotEmpty()) {
-                    Box(Modifier.weight(1f).clickable(enabled = enabled) { message(card.email) }.padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center) { Text("Message", color = ink, style = MaterialTheme.typography.labelLarge) }
-                    VerticalDivider(color = LocalContentColor.current.copy(alpha = .18f))
-                }
-                Box(Modifier.weight(1f).clickable(enabled = enabled) {
-                    clipboard.setText(AnnotatedString(card.name + "\n" + card.details))
-                    if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-                }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) { Text("Copy", color = ink, style = MaterialTheme.typography.labelLarge) }
+                    CardButton("Message", Modifier.weight(1f), enabled) { message(card.email) }
+                    CardRound("Copy contact", enabled, click = { copyAll() }) { Glyph(R.drawable.ic_copy, size = 18, color = it) }
+                } else CardButton("Copy", Modifier.weight(1f), enabled) { copyAll() }
             }
         }
-        return
-    }
-    Column(Modifier.background(if (night) LocalContentColor.current.copy(alpha = .08f) else panel(own), RoundedCornerShape(12.dp)).padding(10.dp)) {
-        if (card is MessageCard.Place) LocationTile()
-        Text(highlighted(card.title, query, matchStyle), style = MaterialTheme.typography.titleMedium)
-        Text(highlighted(card.details, query, matchStyle), style = MaterialTheme.typography.bodyMedium)
-        val actions = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            when (card) {
-                is MessageCard.Contact -> if (card.email.isNotEmpty())
-                    TextButton({ message(card.email) }, enabled = enabled, colors = actions) { Text("Message") }
-                is MessageCard.Place -> TextButton({
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.mapsUrl)))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        Toast.makeText(context, "No browser available.", Toast.LENGTH_SHORT).show()
-                    }
-                }, enabled = enabled, colors = actions) { Text("Open in Maps") }
-                else -> Unit
+        is MessageCard.Place -> Column(Modifier.fillMaxWidth()) {
+            fun maps() = try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(card.mapsUrl)))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, "No browser available.", Toast.LENGTH_SHORT).show()
             }
-            TextButton({
-                val value = when (card) {
-                    is MessageCard.Contact -> card.name + "\n" + card.details
-                    is MessageCard.Place -> card.coordinates
-                    else -> card.title + "\n" + card.details
-                }
-                clipboard.setText(AnnotatedString(value))
-                if (android.os.Build.VERSION.SDK_INT < 33)
-                    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-            }, enabled = enabled, colors = actions) { Text("Copy") }
+            MapPicture(Modifier.pictureEdge(false).fillMaxWidth().aspectRatio(1.84f).clip(pictureShape(false))
+                .clickable(enabled = enabled, onClickLabel = "Open in Maps") { maps() })
+            Text(highlighted(card.label.ifBlank { "Location" }, query, matchStyle), Modifier.padding(top = 9.dp), style = webType.bodyLarge.webLine(),
+                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(highlighted(card.coordinates + if (card.acc > 0) " · within ${kotlin.math.ceil(card.acc).toInt()} m" else "", query, matchStyle),
+                style = webType.bodySmall.webLine(), color = tone.muted)
+            Row(Modifier.padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardButton("Open in Maps", Modifier.weight(1f), enabled) { maps() }
+                CardRound("Copy place", enabled, click = { copy(card.coordinates) }) { Glyph(R.drawable.ic_copy, size = 18, color = it) }
+            }
         }
+        else -> Unit // events, answers and statuses have cards of their own
     }
 }
 
@@ -247,36 +232,32 @@ internal fun CardDraft(card: MessageCard, busy: Boolean, remove: () -> Unit) {
     }
 }
 
-// Decorative only, matching the web tile without fetching map imagery.
+/** A drawn map, not the real one: fetching map pictures would tell a stranger's server where you are talking about. */
 @Composable
-private fun LocationTile() {
-    val ink = LocalContentColor.current
-    Canvas(Modifier.width(240.dp).height(100.dp)) {
-        val grid = ink.copy(alpha = .12f)
-        val step = 24.dp.toPx()
-        for (x in 0..(size.width / step).toInt())
-            drawLine(grid, Offset(x * step, 0f), Offset(x * step, size.height))
-        for (y in 0..(size.height / step).toInt())
-            drawLine(grid, Offset(0f, y * step), Offset(size.width, y * step))
-        val w = size.width
-        val h = size.height
-        val roads = Path().apply {
-            moveTo(0f, h * .74f)
-            cubicTo(w * .35f, h * .42f, w * .5f, h, w, h * .4f)
-            moveTo(w * .37f, 0f)
-            cubicTo(w * .46f, h * .5f, w * .3f, h * .6f, w * .48f, h)
+private fun MapPicture(modifier: Modifier) {
+    val dark = night
+    val road = if (dark) Color(0xFF3D4641) else Color.White
+    val rim = MaterialTheme.colorScheme.surface
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            drawRect(if (dark) Color(0xFF262C29) else Color(0xFFE9EDE6))
+            drawPath(Path().apply { moveTo(0f, h * .69f); quadraticTo(w * .22f, h * .56f, w * .35f, h * .75f); quadraticTo(w * .5f, h * .96f, w * .69f, h); lineTo(0f, h); close() },
+                if (dark) Color(0xFF2F3E2C) else Color(0xFFCFDFC0))
+            drawPath(Path().apply { moveTo(w * .75f, 0f); quadraticTo(w * .71f, h * .33f, w * .86f, h * .5f); quadraticTo(w * .94f, h * .58f, w, h * .67f); lineTo(w, 0f); close() },
+                if (dark) Color(0xFF223640) else Color(0xFFC5DDE6))
+            val wide = Path().apply { moveTo(-8f, h * .4f); cubicTo(w * .25f, h * .58f, w * .4f, h * .46f, w * .54f, h * .41f); cubicTo(w * .76f, h * .34f, w * .88f, h * .64f, w + 8f, h * .85f) }
+            drawPath(wide, road, style = Stroke(10.dp.toPx()))
+            val thin = Path().apply {
+                moveTo(w * .38f, -8f); quadraticTo(w * .33f, h * .4f, w * .51f, h + 8f)
+                moveTo(w * .11f, -8f); lineTo(w * .17f, h + 8f)
+                moveTo(w * .69f, h + 8f); lineTo(w * .64f, -8f)
+            }
+            drawPath(thin, road, style = Stroke(5.dp.toPx()))
         }
-        drawPath(roads, ink.copy(alpha = .18f), style = Stroke(6.dp.toPx()))
-        val r = 15.dp.toPx()
-        val x = center.x
-        val y = center.y - r * .5f
-        val pin = Path().apply {
-            moveTo(x, y + 1.7f * r)
-            cubicTo(x - 2*r, y - .5f*r, x - .5f*r, y - r, x, y - r)
-            cubicTo(x + .5f*r, y - r, x + 2*r, y - .5f*r, x, y + 1.7f*r)
+        Box(Modifier.size(48.dp).background(rim, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(teal, CircleShape), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_mappin, size = 20, color = onTeal) }
         }
-        drawPath(pin, Color(0xFFEF4444))
-        drawPath(pin, Color.White, style = Stroke(2.dp.toPx()))
-        drawCircle(Color.White, r / 3, Offset(x, y))
     }
 }
