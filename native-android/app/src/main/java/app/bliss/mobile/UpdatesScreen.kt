@@ -394,7 +394,7 @@ internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> 
                 if (file != null) StatusPreview(file) {}
                 else BasicTextField(text, edit, Modifier.fillMaxWidth().padding(28.dp)
                     .then(Modifier.focusRequester(focus)), enabled = !busy,
-                    textStyle = statusStyle(font),
+                    textStyle = statusStyle(font), keyboardOptions = sentenceKeys,
                     cursorBrush = SolidColor(Color.White), decorationBox = { inner ->
                         Box(contentAlignment = Alignment.Center) {
                             if (text.isEmpty()) Text("Type a status", style = statusStyle(font).copy(color = Color.White.copy(alpha = .6f)),
@@ -405,7 +405,7 @@ internal fun StatusComposer(file: StatusDraft?, text: String, edit: (String) -> 
             }
             if (file != null) BasicTextField(text, edit, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
                 .clip(RoundedCornerShape(26.dp)).background(viewerField).padding(horizontal = 18.dp, vertical = 14.dp),
-                enabled = !busy, maxLines = 4, textStyle = webType.bodyLarge.copy(color = Color.White), cursorBrush = SolidColor(Color.White),
+                enabled = !busy, maxLines = 4, keyboardOptions = sentenceKeys, textStyle = webType.bodyLarge.copy(color = Color.White), cursorBrush = SolidColor(Color.White),
                 decorationBox = { inner -> Box { if (text.isEmpty()) Text("Add a caption…", style = webType.bodyLarge, color = Color.White.copy(alpha = .6f)); inner() } })
             if (notice.isNotEmpty()) Text(notice, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.White, style = webType.bodyMedium)
             if (busy) {
@@ -596,7 +596,7 @@ internal fun StatusViewer(row: StatusRow, chat: Chat?, load: suspend ((String) -
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicTextField(reply, { reply = it.take(1000) }, Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
                         .background(Color.White.copy(alpha = .16f)).padding(horizontal = 18.dp, vertical = 13.dp)
-                        .onFocusChanged { typing = it.isFocused }, enabled = sending == null, maxLines = 4,
+                        .onFocusChanged { typing = it.isFocused }, enabled = sending == null, maxLines = 4, keyboardOptions = sentenceKeys,
                         textStyle = webType.bodyLarge.copy(color = Color.White), cursorBrush = SolidColor(Color.White),
                         decorationBox = { field ->
                             if (reply.isEmpty()) Text("Reply", style = webType.bodyLarge, color = Color.White.copy(alpha = .7f))

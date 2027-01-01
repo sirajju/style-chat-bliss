@@ -16,6 +16,13 @@ class EmojiSearchTest {
         assertNull(colonQuery("12:30", 5))
         assertNull(colonQuery("see http://x", 12))
         assertNull(colonQuery("hi :smile there", 15))
+        // No space needed: right behind a word or another emoji.
+        assertEquals(ColonQuery(5, "smi"), colonQuery("hello:smi", 9))
+        assertEquals(ColonQuery(2, "heart"), colonQuery("😂:heart", 8))
+        assertEquals(ColonQuery(0, "+1"), colonQuery(":+1", 3))
+        assertNull(colonQuery("at 9:30pm", 9))
+        assertNull(colonQuery("localhost:8080", 14))
+        assertNull(colonQuery("std::vector", 11))
     }
 
     @Test fun suggestionsRankLikeTheWeb() {

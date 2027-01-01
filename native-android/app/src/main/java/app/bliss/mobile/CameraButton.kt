@@ -47,13 +47,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -70,33 +74,77 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-private fun Context.say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+internal fun Context.say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 private fun clipClock(millis: Long) = "${millis / 60_000}:${(millis / 1000 % 60).toString().padStart(2, '0')}"
 
 /**
  * One press, two meanings: a tap, or a hold that lasts until the finger lifts or slides [away] to the left.
- * [drag] hears where the finger is meanwhile.
+ * [drag] hears where the finger is meanwhile. With [swipe], a quick move sideways before the hold begins is a third one:
+ * it hears how far the finger went in dp (and whether it just began), then [swiped] how fast it was going when it let go.
  */
 @Composable
 private fun Modifier.tapOrHold(enabled: Boolean, press: (Boolean) -> Unit, tap: () -> Unit, hold: () -> Unit,
-                               lift: () -> Unit, away: () -> Unit, drag: (HoldDrag) -> Unit = {}): Modifier {
+                               lift: () -> Unit, away: () -> Unit, drag: (HoldDrag) -> Unit = {},
+                               swipe: ((Float, Boolean) -> Unit)? = null, swiped: (Float) -> Unit = {}): Modifier {
     val onPress by rememberUpdatedState(press)
     val onTap by rememberUpdatedState(tap)
     val onHold by rememberUpdatedState(hold)
     val onLift by rememberUpdatedState(lift)
     val onAway by rememberUpdatedState(away)
     val onDrag by rememberUpdatedState(drag)
+    val onSwipe by rememberUpdatedState(swipe)
+    val onSwiped by rememberUpdatedState(swiped)
     return if (!enabled) this else pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown().also { it.consume() }
             onPress(true)
             try {
                 var held = false
-                val up = try { withTimeout(320) { waitForUpOrCancellation() } }
+                // The moment the finger had clearly gone sideways. On a busy phone that can be the lift itself.
+                var sideways: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                val up = try { withTimeout(320) {
+                    if (onSwipe == null) waitForUpOrCancellation()
+                    else {
+                        var end: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
+                            val x = abs(change.position.x - down.position.x).toDp()
+                            if (x > SWIPE_FROM && x > abs(change.position.y - down.position.y).toDp()) { sideways = change; break }
+                            if (!change.pressed) { end = change; break }
+                            if (change.isOutOfBounds(size, extendedTouchPadding)) break
+                        }
+                        end
+                    }
+                } }
                 catch (_: PointerEventTimeoutCancellationException) { held = true; null }
-                if (up != null) { up.consume(); onTap() }
+                val begun = sideways
+                if (begun != null) {
+                    onPress(false)
+                    val speed = VelocityTracker()
+                    speed.addPosition(down.uptimeMillis, down.position)
+                    val from = down.position.x + if (begun.position.x > down.position.x) SWIPE_FROM.toPx() else -SWIPE_FROM.toPx()
+                    var change: androidx.compose.ui.input.pointer.PointerInputChange = begun
+                    var first = true
+                    var lifted = false
+                    while (true) {
+                        // A lift taken over by a system gesture is no swipe: it goes back to where it was.
+                        if (!change.pressed) lifted = !change.isConsumed
+                        if (change.pressed || first) {
+                            speed.addPosition(change.uptimeMillis, change.position)
+                            onSwipe?.invoke((change.position.x - from).toDp().value, first)
+                            first = false
+                        }
+                        change.consume()
+                        if (!change.pressed) break
+                        change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    }
+                    onSwiped(if (lifted) speed.calculateVelocity().x.toDp().value else Float.NaN)
+                }
+                else if (up != null) { up.consume(); onTap() }
                 else if (held) {
                     onHold()
                     val hand = HoldDrag()
@@ -127,9 +175,18 @@ private fun previewView(context: Context) = PreviewView(context).apply {
     keepScreenOn = true
 }
 
-/** The raised centre button: tap for the camera, hold to record a selfie video that shows live behind it. */
+/** A finger that went this far sideways is swiping, not pressing. */
+private val SWIPE_FROM = 10.dp
+
+/** How far the finger goes, in dp, to turn the dial by one button. */
+private const val DIAL_STEP = 112f
+
+/**
+ * The raised centre button. As the camera: tap to open it, hold to record a selfie video that shows live behind it.
+ * A quick swipe turns it, like a dial, into Voice ([mic], drawn by [VoiceOverlay]) or New chat ([newChat]).
+ */
 @Composable
-internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifier = Modifier, status: Boolean = false, openCamera: () -> Unit) {
+internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modifier: Modifier = Modifier, status: Boolean = false, newChat: () -> Unit, openCamera: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
@@ -151,6 +208,46 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
         else context.say("Allow the ${if (answers[Manifest.permission.CAMERA] == false) "camera" else "microphone"} for Bliss in Android settings.")
     }
     fun missing(vararg names: String) = names.filterNot(context::has)
+
+    // The dial. [now] is the button in front; it stays there until Bliss is closed, then Settings decides again.
+    val now by model.buttonNow.collectAsStateWithLifecycle()
+    val turn = remember { Animatable(-now.ordinal.toFloat()) }
+    var goal by remember { mutableIntStateOf(-now.ordinal) }
+    var turnFrom by remember { mutableFloatStateOf(0f) }
+    // Where the finger has it: the dial itself follows a frame later.
+    var turnTo by remember { mutableFloatStateOf(0f) }
+    var turning by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    val near by remember { derivedStateOf { buttonAt(turn.value) } }
+    LaunchedEffect(now) { if (buttonAt(goal.toFloat()) != now) { goal = -now.ordinal; turn.snapTo(goal.toFloat()) } }
+    LaunchedEffect(near) { if (turning) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    LaunchedEffect(turning, now) { if (turning) naming = true else { delay(900); naming = false } }
+    fun rest(at: Int, speed: Float = 0f) {
+        turning = false
+        goal = at
+        if (buttonAt(at.toFloat()) != now) naming = true
+        model.buttonNow.value = buttonAt(at.toFloat())
+        scope.launch { turn.animateTo(at.toFloat(), spring(dampingRatio = .74f, stiffness = 190f), speed) }
+    }
+    fun talk(handsFree: Boolean) {
+        val need = missing(Manifest.permission.RECORD_AUDIO)
+        when {
+            mic.recording || shown -> Unit
+            model.callOnScreen.value -> context.say("Finish your call first.")
+            need.isNotEmpty() -> { thenOpen = false; asking = need }
+            mic.start(handsFree) -> haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    fun tapped() {
+        when {
+            shown || mic.recording -> Unit
+            now == HomeButton.New -> newChat()
+            now == HomeButton.Voice -> talk(true)
+            model.callOnScreen.value -> context.say("Finish your call first.")
+            missing(Manifest.permission.CAMERA).isEmpty() -> openCamera()
+            else -> { thenOpen = true; asking = missing(Manifest.permission.CAMERA) }
+        }
+    }
 
     // Where the finger has been dragged: right for light, up for the back camera.
     var light by remember { mutableFloatStateOf(0f) }
@@ -196,14 +293,16 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
     LaunchedEffect(rig.recording) { if (rig.recording) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     // Leaving Bliss or an incoming call ends the recording; what was filmed is kept.
     val calling by model.callOnScreen.collectAsStateWithLifecycle()
-    LaunchedEffect(calling) { if (calling) lift() }
+    LaunchedEffect(calling) { if (calling) { lift(); mic.end(true, quiet = true) } }
+    LaunchedEffect(enabled) { if (!enabled) mic.end(false) }
     DisposableEffect(owner) {
-        val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) lift() }
+        val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) { lift(); mic.end(true, quiet = true) } }
         owner.lifecycle.addObserver(watch)
         onDispose { owner.lifecycle.removeObserver(watch); rig.release() }
     }
-    if (asking.isNotEmpty()) PermissionPrimer(R.drawable.ic_camera, if (thenOpen) "Allow camera" else "Allow camera and microphone",
-        if (thenOpen) "So you can take photos and videos in Bliss." else "So you can hold the button to record a video of yourself.",
+    val forVoice = now == HomeButton.Voice
+    if (asking.isNotEmpty()) PermissionPrimer(now.icon, if (forVoice) "Allow microphone" else if (thenOpen) "Allow camera" else "Allow camera and microphone",
+        if (forVoice) "So you can record voice messages." else if (thenOpen) "So you can take photos and videos in Bliss." else "So you can hold the button to record a video of yourself.",
         onContinue = { val names = asking.toTypedArray(); asking = emptyList(); permission.launch(names) }, onLater = { asking = emptyList() })
 
     val scale by animateFloatAsState(if (shown) 1.12f else if (pressed) .9f else 1f, spring(dampingRatio = .45f, stiffness = 650f), label = "camfab")
@@ -221,17 +320,19 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
         CameraDisc(fill, if (shown) androidx.compose.ui.graphics.SolidColor(Color.White) else Look.limeBrush, Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .semantics {
                 role = Role.Button
-                contentDescription = if (status) "Camera for my status" else "Camera"
-                onClick("Open camera") { if (enabled) openCamera(); enabled }
-            }
-            .tapOrHold(enabled, press = { pressed = it; if (it) rig.warm() }, tap = {
-                when {
-                    shown -> Unit
-                    model.callOnScreen.value -> context.say("Finish your call first.")
-                    missing(Manifest.permission.CAMERA).isEmpty() -> openCamera()
-                    else -> { thenOpen = true; asking = missing(Manifest.permission.CAMERA) }
+                contentDescription = when (now) {
+                    HomeButton.Camera -> if (status) "Camera for my status" else "Camera"
+                    HomeButton.Voice -> "Record a voice message"
+                    HomeButton.New -> "New chat"
                 }
-            }, hold = {
+                onClick(if (now == HomeButton.Camera) "Open camera" else null) { if (enabled) tapped(); enabled }
+                if (enabled) customActions = HomeButton.entries.filter { it != now }.map { other ->
+                    CustomAccessibilityAction("Switch to ${other.label}") { rest(goal - stepsFrom(other.ordinal, goal.toFloat()).toInt()); true }
+                }
+            }
+            .tapOrHold(enabled, press = { pressed = it; if (it && now == HomeButton.Camera) rig.warm() }, tap = ::tapped, hold = hold@{
+                if (now == HomeButton.New) { newChat(); return@hold }
+                if (now == HomeButton.Voice) { talk(false); return@hold }
                 val need = missing(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
                 when {
                     shown -> Unit
@@ -247,7 +348,8 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
                         scope.launch { grow.snapTo(0f); grow.animateTo(1f, spring(dampingRatio = .72f, stiffness = 380f)) }
                     }
                 }
-            }, lift = ::lift, away = {
+            }, lift = { if (mic.recording) { if (!mic.free) mic.end(true) } else lift() }, away = {
+                if (mic.recording && !mic.free) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); mic.end(false) }
                 if (holding) {
                     holding = false
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -255,15 +357,29 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, modifier: Modifie
                     close()
                 }
             }, drag = { hand ->
+                // Up means hands-free here: the finger can go.
+                if (mic.recording && !mic.free && hand.back) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); mic.letGo() }
                 if (holding) {
                     if (hand.back != back || (hand.light > 0) != (light > 0) || (hand.light == 1f) != (light == 1f))
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     back = hand.back
                     light = hand.light
                 }
+            }, swipe = { far, began ->
+                if (began) { turnFrom = turn.value; turning = true }
+                turnTo = (turnFrom + far / DIAL_STEP).coerceIn(goal - 1.15f, goal + 1.15f)
+                val to = turnTo
+                scope.launch { turn.snapTo(to) }
+            }, swiped = { speed ->
+                val steps = if (speed.isNaN()) 0f else speed / DIAL_STEP
+                rest(if (speed.isNaN()) goal else settleTurn(goal, turnTo, steps), steps)
             })) {
             if (shown) Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(6.dp)))
-            else Glyph(R.drawable.ic_camera, null, 24, if (night) Look.ink else Color.White)
+            else DialIcons({ turn.value }, if (night) Look.ink else Color.White)
+        }
+        if (!shown) {
+            DialDots(near, Modifier.wrapContentSize(unbounded = true).offset(y = 47.dp))
+            DialName(naming && !mic.recording, near.label, Modifier.offset(y = (-66).dp))
         }
     }
 }
@@ -378,14 +494,14 @@ internal fun BoxScope.RecordBubble(recording: Boolean, millis: Long, grow: Float
 }
 
 @Composable
-private fun HoldHint(icon: Int, text: String, ink: Color, modifier: Modifier, on: Boolean = false) =
+internal fun HoldHint(icon: Int, text: String, ink: Color, modifier: Modifier, on: Boolean = false) =
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         Glyph(icon, size = 16, color = ink.copy(alpha = if (on) 1f else .85f))
         Text(text, color = ink.copy(alpha = if (on) 1f else .85f), style = webType.labelLarge.webLine(), maxLines = 1)
     }
 
 @Composable
-private fun ClipPill(recording: Boolean, millis: Long, modifier: Modifier = Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
+internal fun ClipPill(recording: Boolean, millis: Long, modifier: Modifier = Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
     Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(8.dp).background(if (recording) Look.danger else Color.White.copy(alpha = .4f), CircleShape))

@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
@@ -47,7 +48,7 @@ internal fun NewGroup(s: Screen, model: BlissModel, close: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             CardTitle("Name")
             Column(Modifier.padding(horizontal = 12.dp)) {
-                WebInput(name, "Group name", Modifier.fillMaxWidth(), !s.busy, height = 52) { name = it }
+                WebInput(name, "Group name", Modifier.fillMaxWidth(), !s.busy, height = 52, caps = KeyboardCapitalization.Sentences) { name = it }
             }
             if (!validGroupName(name) && name.isNotBlank()) NameLimit()
             CardTitle("People")
@@ -119,7 +120,7 @@ internal fun GroupInfo(chat: Chat, s: Screen, model: BlissModel, pickPhoto: () -
                 item {
                     CardTitle("Name")
                     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        WebInput(name, "Group name", Modifier.weight(1f), !s.busy, height = 48) { name = it }
+                        WebInput(name, "Group name", Modifier.weight(1f), !s.busy, height = 48, caps = KeyboardCapitalization.Sentences) { name = it }
                         Button({ model.group(chat, "rename", name) }, Modifier.height(48.dp),
                             enabled = !s.busy && validGroupName(name) && name.trim() != chat.name) { Text("Rename") }
                     }
