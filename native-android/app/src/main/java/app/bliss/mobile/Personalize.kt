@@ -152,6 +152,12 @@ internal fun usualDesign(style: AppStyle = Look.style, wall: StyleWall = Look.wa
     return if (place < 0 || wall == StyleWall.Off) 0 else (firstDrawn + place * 2 + (if (wall == StyleWall.Scene) 1 else 0)) * tones.size
 }
 
+/** The style shared in [chat], or null when there is none, this Bliss doesn't know it, or its owner picked their own after it ([ownRev]). */
+internal fun sharedDesign(chat: Chat, ownRev: Long): Int? = (chat.sharedStyle - 1).takeIf { it in 0..maxDesign && chat.sharedStyleRev > ownRev }
+
+/** What the theme page needs to offer one style for everybody: whether this one is shared, and how to stop. */
+internal class StyleShare(val on: Boolean, val group: Boolean, val stop: () -> Unit)
+
 @Composable
 internal fun bubble(tone: Int): BlissTokens.BubblePalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
@@ -234,11 +240,14 @@ internal fun Paper(style: Int, tint: Color, dim: Int = 30) {
 
 /** A chat's look: its bubble colour and background, tried live on a small chat before saving. */
 @Composable
-internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: () -> Unit, usual: Int = usualDesign(), save: (Int, Int) -> Unit) {
+internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: () -> Unit, usual: Int = usualDesign(), share: StyleShare? = null, save: (Int, Int, Boolean) -> Unit) {
     var tone by rememberSaveable { mutableIntStateOf(initial % 6) }
     var style by rememberSaveable { mutableIntStateOf(initial / 6) }
     var dim by rememberSaveable { mutableIntStateOf(initialDim) }
-    val changed = style * 6 + tone != initial || dim != initialDim
+    var everyone by rememberSaveable { mutableStateOf(share?.on == true) }
+    val changed = style * 6 + tone != initial || dim != initialDim || everyone != (share?.on == true)
+    val first = chat.trim().substringBefore(' ')
+    val seen = if (!everyone) "Only you see it, $first keeps their own" else if (share?.group == true) "Everyone here sees this one" else "We both see this one"
     val dark = night
     FullPage("Chat theme", close, actions = {
         if (style * 6 + tone != usual) TextButton({ style = usual / 6; tone = usual % 6; dim = 30 }) { Text("Reset", color = accentInk) }
@@ -272,22 +281,27 @@ internal fun ChatThemePage(chat: String, initial: Int, initialDim: Int, close: (
         // The preview stays put while the choices scroll: above them, or beside them on a phone held sideways.
         val screen = androidx.compose.ui.platform.LocalConfiguration.current
         if (screen.screenWidthDp > screen.screenHeightDp) Row(Modifier.weight(1f).fillMaxWidth()) {
-            ThemePreview(chat, style, tone, dim, screen.screenHeightDp < 480, Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 6.dp))
+            ThemePreview(seen, style, tone, dim, screen.screenHeightDp < 480, Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp, vertical = 6.dp))
             Choices(Modifier.weight(1f).fillMaxHeight())
         } else {
-            ThemePreview(chat, style, tone, dim, screen.screenHeightDp < 700, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            ThemePreview(seen, style, tone, dim, screen.screenHeightDp < 700, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                 .heightIn(min = if (screen.screenHeightDp < 700) 150.dp else 212.dp))
             Choices(Modifier.weight(1f).fillMaxWidth())
         }
         HorizontalDivider(color = edge)
-        Button({ save(style * 6 + tone, dim) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp), enabled = changed) {
-            Text("Save for this chat")
+        if (share != null) SettingSwitch(if (share.group) "Same style for everyone" else "Same style for both of you",
+            if (share.group) "All members see it in this chat" else "$first sees it too, in Bliss for Android", everyone, true) { everyone = it }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (share?.on == true) TextButton(share.stop) { Text("Stop sharing", color = accentInk) }
+            Button({ save(style * 6 + tone, dim, everyone) }, Modifier.weight(1f).height(52.dp), enabled = changed) {
+                Text(if (everyone) "Save for everyone" else "Save for this chat")
+            }
         }
     }
 }
 
 @Composable
-private fun ThemePreview(chat: String, style: Int, tone: Int, dim: Int, short: Boolean, modifier: Modifier) {
+private fun ThemePreview(seen: String, style: Int, tone: Int, dim: Int, short: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(22.dp)
     val palette = bubble(tone)
     val fade = androidx.compose.animation.core.tween<Color>(if (stillMotion) 0 else 220)
@@ -307,7 +321,7 @@ private fun ThemePreview(chat: String, style: Int, tone: Int, dim: Int, short: B
             }
             Sample("How does this look?", false, "9:40")
             Sample("Love it, keep this one", true, "9:41")
-            if (!short) Sample("Only you see it, ${chat.trim().substringBefore(' ')} keeps their own", true, "9:41")
+            if (!short) Sample(seen, true, "9:41")
         }
     }
 }

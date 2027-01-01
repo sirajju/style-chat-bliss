@@ -159,7 +159,10 @@ class HistorySyncJob : JobService() {
                 val chats = client.chats()
                 runCatching { client.deliver(chats) }
                 offline.home(tag, LocalHome(user, chats))
-                val me = DeviceKeys(context, server, user.id).linked()
+                val keys = DeviceKeys(context, server, user.id)
+                val me = keys.linked()
+                runCatching { Reminders(context).sync(client) }
+                runCatching { sealAgain(client, user.id, keys, chats, early = true) }
                 val identity = savedAs(me)
                 val pending = chats.filter {
                     val cursor = offline.get(tag, "cursor:${it.id}", SyncCursor::class.java)

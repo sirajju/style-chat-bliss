@@ -388,9 +388,13 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             lifecycle.removeObserver(observer)
             model.callTarget.value = null
             model.callOnScreen.value = false
+            model.callFloats.value = null
             session.stop()
         }
     }
+    val floating by model.floating.collectAsStateWithLifecycle()
+    val small = call?.takeIf { session.owned && it.video && session.media != null && !locked }?.id
+    SideEffect { model.callFloats.value = small?.let { it to session.muted } }
     if (locked) return
     val everyone by model.screen.collectAsStateWithLifecycle()
     // The caller's photo from the chat list. A call only carries a name, so two chats with the same name show initials.
@@ -415,7 +419,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
                 else TextButton({ model.callTarget.value = null }) { Text("Cancel") }
             })
     }
-    if (incoming != null && !session.busy) {
+    if (incoming != null && !session.busy && !floating) {
         DisposableEffect(incoming.id) {
             Alerts.ringing = true
             // This screen rings now: silence the notification's ringtone.
@@ -461,7 +465,8 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         val photo: @Composable (Int) -> Unit = { face(if (outgoing) call?.callee.orEmpty() else call?.caller.orEmpty(), name, it) }
         // Shrunk into a corner, so the chats behind can be used meanwhile.
         var corner by remember(call?.id) { mutableStateOf(false) }
-        if (corner && video && media != null) CallCorner(name, live, photo, { CallPicture(media, false, false) }) { corner = false }
+        if (floating) CallFloating(live, session.muted, photo) { media?.let { CallPicture(it, false, false) } }
+        else if (corner && video && media != null) CallCorner(name, live, photo, { CallPicture(media, false, false) }) { corner = false }
         else CallLayout(name, now, video, { session.finish() }, ringing = since == null, live = live, photo = photo,
             remote = media?.takeIf { video }?.let { engine -> { whole -> CallPicture(engine, false, whole) } },
             local = media?.takeIf { video }?.let { engine -> { whole -> CallPicture(engine, true, whole) } },
@@ -484,7 +489,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) { session.finish() }
         }
     }
-    session.error?.let { message ->
+    if (!floating) session.error?.let { message ->
         AlertDialog(onDismissRequest = { session.error = null }, text = { Text(message) },
             confirmButton = { TextButton({ session.error = null }) { Text("OK") } })
     }
@@ -711,6 +716,18 @@ internal fun CallCorner(name: String, live: Boolean, photo: @Composable (Int) ->
         CornerTile(116.dp, 172.dp, 0.dp, 0.dp, "Call with $name. Open", open) {
             if (live) picture()
             else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { photo(56) }
+        }
+    }
+}
+
+/** All there is in the small window over other apps: them, or their photo while there is no picture. Android adds the buttons. */
+@Composable
+internal fun CallFloating(live: Boolean, muted: Boolean, photo: @Composable (Int) -> Unit, picture: @Composable () -> Unit) {
+    KeepScreenOn()
+    Box(Modifier.zIndex(3f).fillMaxSize().background(if (live) Color.Black else MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+        if (live) picture() else photo(72)
+        if (muted) Box(Modifier.align(Alignment.BottomStart).padding(8.dp).size(26.dp).background(Color.Black.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_micoff, "You're muted", 14, Color.White)
         }
     }
 }
