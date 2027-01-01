@@ -18,7 +18,7 @@ import org.junit.Test
 class IslandSnapshots {
     @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, showSystemUi = false)
     private val now = System.currentTimeMillis() / 1000
-    private val ansiya = Chat("c1", "Ansiya", "See you", now - 60, 0, false, false, false, encrypted = true)
+    private val maya = Chat("c1", "Maya", "See you", now - 60, 0, false, false, false, encrypted = true)
     private val group = Chat("group-1", "Weekend football and dinner", "See you", now - 60, 0, false, false, false, group = true, encrypted = true)
     private val safe = Security("f", "1234", 1, true, null, true, true)
 
@@ -31,7 +31,7 @@ class IslandSnapshots {
         "One of us has to" to true, "Fair enough" to false, "Good night!" to false).takeLast(count)
         .mapIndexed { i, (text, own) -> Entry("${i + 1}", text, own, now - 3600 + i * 200, false, status = "read", pinned = pinned && i == 6) }
 
-    private fun shoot(chat: Chat = ansiya, entries: List<Entry> = lines(), security: Security? = safe, dark: Boolean = false, focus: String? = null, look: Int = 0, after: Long = 0,
+    private fun shoot(chat: Chat = maya, entries: List<Entry> = lines(), security: Security? = safe, dark: Boolean = false, focus: String? = null, look: Int = 0, after: Long = 0,
                       setup: (BlissModel) -> Unit = {}) {
         snapDark = dark
         val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
@@ -55,13 +55,13 @@ class IslandSnapshots {
     @Test fun shortChat() = shoot(entries = lines(2))
     @Test fun emptyChat() = shoot(entries = emptyList())
     @Test fun longGroup() = shoot(chat = group)
-    @Test fun notes() = shoot(chat = ansiya.copy(name = "Sirajudheen Mk", self = true))
-    @Test fun blocked() = shoot(chat = ansiya.copy(blocked = true))
-    @Test fun official() = shoot(chat = ansiya.copy(name = "Bliss", official = true))
+    @Test fun notes() = shoot(chat = maya.copy(name = "Alex Reed", self = true))
+    @Test fun blocked() = shoot(chat = maya.copy(blocked = true))
+    @Test fun official() = shoot(chat = maya.copy(name = "Bliss", official = true))
     @Test fun waiting() = shoot(security = null)
-    @Test fun notReady() = shoot(security = safe.copy(approved = false, warning = "Ansiya has no linked device yet."))
+    @Test fun notReady() = shoot(security = safe.copy(approved = false, warning = "Maya has no linked device yet."))
     @Test fun attachment() = shoot { stage(it, Draft(file = Document(null, "Tickets.pdf", "application/pdf", 48000, ByteArray(10)))) }
-    @Test fun card() = shoot { stage(it, Draft(card = MessageCard.Contact("Rahul Nair", "+91 98765 43210", "person@example.com"))) }
+    @Test fun card() = shoot { stage(it, Draft(card = MessageCard.Contact("Leo Park", "+1 555 010 0199", "person@example.com"))) }
     @Test fun searching() = shoot { it.chatIntent.value = BlissModel.ChatIntent("c1", "search") }
     @Test fun selecting() = shoot(focus = "10", after = 900)
     /** Scrolled up: messages fade behind the message box as well. */
@@ -71,12 +71,12 @@ class IslandSnapshots {
 
     @Test fun smallPhoneBigText() {
         paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_5.copy(screenWidth = 880, screenHeight = 1800, fontScale = 1.3f))
-        shoot(chat = ansiya.copy(name = "Muhammed Sirajudheen"), entries = lines(pinned = true))
+        shoot(chat = maya.copy(name = "Alexandra Montgomery"), entries = lines(pinned = true))
     }
 
     @Test fun commonPhone() {
         paparazzi.unsafeUpdateConfig(DeviceConfig.PIXEL_5.copy(screenWidth = 990, screenHeight = 2200))
-        shoot(chat = ansiya.copy(name = "Muhammed Sirajudheen"))
+        shoot(chat = maya.copy(name = "Alexandra Montgomery"))
     }
 
     @Test fun recording() = paparazzi.screen {

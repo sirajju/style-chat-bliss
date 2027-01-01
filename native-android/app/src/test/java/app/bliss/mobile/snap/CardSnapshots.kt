@@ -20,7 +20,7 @@ class CardSnapshots {
         BlissTheme(blissColors(false)) {
             Box(Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalBubble provides bubbleTone(false, Look.redesignBubble)) {
-                    CardBubble(MessageCard.Contact("Sirajudheen Mk", "", "person@example.com"), true, {}, "", SpanStyle())
+                    CardBubble(MessageCard.Contact("Alex Reed", "", "person@example.com"), true, {}, "", SpanStyle())
                 }
             }
         }

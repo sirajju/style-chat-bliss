@@ -707,6 +707,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                 download = { chooseMessage(row, "save") },
                 open = { model.openMedia(chat.id, it.id) },
                 retry = { model.openMedia(chat.id, shown.id) },
+                thumb = { thumbnails.get(it.id) ?: model.sentThumbs[it.id] },
                 close = {
                     if (s.busy) {
                         model.transfers.active.value?.cancel()
@@ -1126,6 +1127,9 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                     } })
                             }
                         }
+                        val emptyBox = draft.text.isBlank() && draft.fx == null && !fxOpen && editing == null
+                        // With large text on a small phone the camera stays in the attach menu only.
+                        val roomy = emptyBox && androidx.compose.ui.platform.LocalConfiguration.current.run { screenWidthDp / fontScale } >= 300
                         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
                             androidx.compose.foundation.text.BasicTextField(field, {
                                 field = it
@@ -1135,7 +1139,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                 }
                             }, Modifier.fillMaxWidth().align(Alignment.CenterStart).focusRequester(composer)
                                 .onFocusChanged { composerFocused = it.isFocused }
-                                .padding(start = 18.dp, end = if (plain) 82.dp else 16.dp, top = 10.dp, bottom = 10.dp),
+                                .padding(start = 18.dp, end = if (!plain) 16.dp else if (roomy) 118.dp else 82.dp, top = 10.dp, bottom = 10.dp),
                                 // Typing only changes the draft on the phone: never wait for the server (a new chat, a refresh).
                                 enabled = draft.file?.once != true, maxLines = 7, keyboardOptions = sentenceKeys,
                                 textStyle = chatStyle(webType.bodyLarge).copy(color = colors.onSurface),
@@ -1150,7 +1154,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                 })
                             if (plain) Row(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 4.dp)) {
                                 // One place, two tools: stickers and GIFs while the box is empty, text effects once there are words for them.
-                                if (draft.text.isBlank() && draft.fx == null && !fxOpen && editing == null)
+                                if (emptyBox)
                                     Tool(R.drawable.ic_sticker, "Stickers and GIFs", composing, 18, 36, colors.onSurface, Modifier.popIn()) {
                                         expressionTab = 1
                                         selected = emptySet()
@@ -1175,6 +1179,8 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                     keyboard?.hide()
                                     expressions = true
                                 }
+                                // Gone while there are words, like the sticker button: then the room is for them.
+                                if (roomy) Tool(R.drawable.ic_camera, "Camera", !s.busy, 18, 36, colors.onSurface, Modifier.popIn(), click = camera)
                             }
                         }
                         }

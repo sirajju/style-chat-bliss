@@ -60,7 +60,7 @@ internal fun keepClip(error: Int, millis: Long, bytes: Long) = bytes > 0 && mill
 
 /**
  * What the finger asks for while it holds the camera button, from how far it has moved (in dp) since it went down:
- * left cancels, right turns the light up the further it goes, up switches to the back camera and down to the front again.
+ * left cancels, right turns the light up the further it goes (with the back camera: the flash, and only far to the right), up switches to the back camera and down to the front again.
  */
 internal class HoldDrag {
     var cancelled = false
@@ -72,18 +72,25 @@ internal class HoldDrag {
         private set
     /** The furthest point in the current direction: a turn counts from there, wherever the finger is by then. */
     private var turn = 0f
+    /** The back camera's flash, and how far right it takes: further still when the finger was already there on switching. */
+    private var flash = false
+    private var flashFrom = FLASH_FROM
 
     fun move(x: Float, y: Float) {
         if (cancelled) return
         if (x < -CANCEL && -x > kotlin.math.abs(y)) { cancelled = true; light = 0f; return }
-        light = ((x - LIGHT_FROM) / (LIGHT_FULL - LIGHT_FROM)).coerceIn(0f, 1f)
         if (back) {
             turn = minOf(turn, y)
             if (y - turn > FLIP_DOWN) { back = false; turn = y }
         } else {
             turn = maxOf(turn, y)
-            if (turn - y > FLIP_UP) { back = true; turn = y }
+            if (turn - y > FLIP_UP) { back = true; turn = y; flash = false; flashFrom = maxOf(FLASH_FROM, x + FLASH_MORE).coerceAtMost(LIGHT_FULL) }
         }
+        if (back) {
+            // On or off, and only for a clear move to the right: reaching up, a thumb drifts that way by itself.
+            flash = x >= if (flash) flashFrom - FLASH_KEEP else flashFrom
+            light = if (flash) 1f else 0f
+        } else light = ((x - LIGHT_FROM) / (LIGHT_FULL - LIGHT_FROM)).coerceIn(0f, 1f)
     }
 
     companion object {
@@ -91,6 +98,10 @@ internal class HoldDrag {
         const val LIGHT_FROM = 36f
         /** Reachable on a narrow phone: the button sits in the middle, about 160 dp from the edge. */
         const val LIGHT_FULL = 140f
+        const val FLASH_FROM = 110f
+        const val FLASH_MORE = 50f
+        /** A finger resting at the limit doesn't make it flicker. */
+        const val FLASH_KEEP = 24f
         const val FLIP_UP = 90f
         const val FLIP_DOWN = 60f
     }
@@ -110,6 +121,9 @@ internal class CameraRig(private val context: Context) {
     private var cancelled = false
     /** Why the last recording gave nothing, in words; null when it was cancelled on purpose. */
     var trouble: String? = null
+        private set
+    /** The last recording was let go of before there was enough of it. */
+    var tooShort = false
         private set
     var recording by mutableStateOf(false)
         private set
@@ -133,11 +147,7 @@ internal class CameraRig(private val context: Context) {
             .firstOrNull { runCatching { cameras.hasCamera(it) }.getOrDefault(false) } ?: return false
         val rotation = view.display.rotation
         val preview = CameraPreview.Builder().setTargetRotation(rotation).build().also { it.surfaceProvider = view.surfaceProvider }
-        // About 20 MB a minute: a full-length clip still fits the sending limit.
-        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(2_400_000)
-            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
-        // A selfie video is saved the way you saw it, like in the preview.
-        val clip = VideoCapture.Builder(recorder).setTargetRotation(rotation).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+        val clip = clip(rotation)
         val still = ImageCapture.Builder().setTargetRotation(rotation).setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
         val frame = if (square) ViewPort.Builder(Rational(1, 1), rotation).build() else view.viewPort
         // Some phones can't run photo and video together: then the capture screen takes photos only.
@@ -171,6 +181,30 @@ internal class CameraRig(private val context: Context) {
         eyes?.close()
         return false
     }
+
+    private fun clip(rotation: Int): VideoCapture<Recorder> {
+        // About 20 MB a minute: a full-length clip still fits the sending limit.
+        val recorder = Recorder.Builder().setTargetVideoEncodingBitRate(2_400_000)
+            .setQualitySelector(QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD))).build()
+        // A selfie video is saved the way you saw it, like in the preview.
+        return VideoCapture.Builder(recorder).setTargetRotation(rotation).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+    }
+
+    /** The selfie camera for a video without a picture on screen ([FreeClip]). */
+    suspend fun bindUnseen(owner: LifecycleOwner, rotation: Int): Boolean {
+        release()
+        val cameras = start() ?: return false
+        val selector = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
+            .firstOrNull { runCatching { cameras.hasCamera(it) }.getOrDefault(false) } ?: return false
+        val clip = clip(rotation)
+        camera = runCatching { cameras.unbindAll(); cameras.bindToLifecycle(owner, selector, clip) }
+            .onFailure { android.util.Log.w("BlissShot", "camera setup failed: ${it.message}") }.getOrNull() ?: return false
+        provider = cameras
+        video = clip
+        return true
+    }
+
+    val busy get() = active != null
 
     val bothSides get() = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
         .all { side -> runCatching { provider?.hasCamera(side) }.getOrNull() == true }
@@ -250,6 +284,7 @@ internal class CameraRig(private val context: Context) {
                     val keep = !cancelled && keepClip(event.error, length, file.length())
                     if (!keep) file.delete()
                     if (!keep && !cancelled) android.util.Log.w("BlissShot", "recording lost: error ${event.error} after $length ms, ${event.cause}")
+                    tooShort = !keep && length < MIN_CLIP_MS
                     trouble = when { keep || cancelled -> null; length < MIN_CLIP_MS -> "Keep holding to record."; else -> "Could not record the video. Try again." }
                     done(if (keep) Shot(file, null, true, ((length + 500) / 1000).toInt()) else null)
                 }
@@ -268,6 +303,8 @@ internal class CameraRig(private val context: Context) {
     fun release() {
         active?.stop()
         provider?.unbindAll()
+        // Once only: by the time an old screen closes, the camera may belong to another rig.
+        provider = null
         hands?.close()
         hands = null
         rebind = null

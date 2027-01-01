@@ -100,6 +100,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val voiceTaken = MutableStateFlow<VoiceClip?>(null)
     /** Taken for My status and waiting for the Updates screen to open it. */
     internal val statusShot = MutableStateFlow<Shot?>(null)
+    /** Filming without holding the button; it goes on from screen to screen. */
+    internal val freeClip = FreeClip(app) { shot, status -> if (status) statusShot.value = shot else captured.value = shot }
     internal fun requestCall(chat: Chat, video: Boolean? = null) {
         callTarget.value = CallRequest(chat, video)
     }
@@ -646,7 +648,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** What a restart would lose: a call, something being sent, words or photos not sent yet, a half-finished sign-up. */
     private val holding: () -> Boolean = {
         state.value.busy || callOnScreen.value || sendingMedia.value || uploads.value.isNotEmpty() || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
-            pendingTexts.value.isNotEmpty() || captured.value != null || statusShot.value != null || voiceTaken.value != null || pending != null || challenge.isNotEmpty() ||
+            pendingTexts.value.isNotEmpty() || freeClip.on || captured.value != null || statusShot.value != null || voiceTaken.value != null || pending != null || challenge.isNotEmpty() ||
             drafts.value.values.any { it.text.isNotBlank() || it.file != null || it.card != null }
     }
 
@@ -1488,11 +1490,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         syncWatched(service, statusFeed.value.orEmpty().ifEmpty { listOf(row) })
     }
 
-    /** The short tour of Bliss: once on this phone, and again from Settings. */
-    internal val tour = MutableStateFlow(prefs.getInt("tour", 0) < 1)
+    /** The short tour of Bliss: once on this phone (only what is new after an older one), and again from Settings. */
+    internal val tour = MutableStateFlow(prefs.getInt("tour", 0) < 2)
+    internal var tourSteps = tourRoute(prefs.getInt("tour", 0)).ifEmpty { tourWhole }
     internal fun tourDone() {
         tour.value = false
-        prefs.edit().putInt("tour", 1).apply()
+        tourSteps = tourWhole
+        prefs.edit().putInt("tour", 2).apply()
     }
 
     private data class SavedStatus(val author: String, val name: String, val chat: String, val created: Long,

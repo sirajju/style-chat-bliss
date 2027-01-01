@@ -34,11 +34,19 @@ class WatchedTest {
     }
 
     @Test fun everyTourStepCanBeFinished() {
-        for (step in 0..2) {
+        for (step in tourWhole - TOUR_MORE) {
             assertNull(tourWords(step, done = false).next)
             assertNotNull(tourWords(step, done = true).next)
         }
         assertNotEquals(tourWords(0, false), tourWords(0, false, tapped = true))
+        assertNotEquals(tourWords(TOUR_UP, false), tourWords(TOUR_UP, false, busy = true))
+        assertNotNull(tourWords(TOUR_MORE, done = false).next)
+    }
+
+    @Test fun theTourShowsOnlyWhatIsNewTheSecondTime() {
+        assertEquals(tourWhole, tourRoute(0))
+        assertEquals(listOf(TOUR_UP, TOUR_SIDE, TOUR_MORE), tourRoute(1))
+        assertTrue(tourRoute(2).isEmpty())
     }
 
     @Test fun picturesSettleInCorners() {
