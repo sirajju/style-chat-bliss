@@ -11,7 +11,7 @@ internal val timers = linkedMapOf(0L to "Off", 86400L to "24 hours", 604800L to 
 data class Reminder(val chat: String, val message: String, val due: Long)
 data class Report(val id: String, val author: String, val reason: String, val text: String, val created: Long = 0)
 class Scheduled(val id: String, val due: Long, val revision: Long, val state: String, val envelope: JSONObject?,
-                val preview: String? = null)
+                val preview: String? = null, val chat: String = "", /** Why it waits for you: "DEVICE_REVIEW", "BLOCKED", "MISSED_WINDOW". */ val reason: String = "")
 
 internal class PendingText(val id: String, val chat: String, val fingerprint: String, val envelope: JSONObject,
                          val reply: String?, val status: String = "Queued") {

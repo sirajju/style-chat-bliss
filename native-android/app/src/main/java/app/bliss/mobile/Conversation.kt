@@ -120,7 +120,10 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
     // This chat's own choice, or -1: then the app's style decides, which is a plain canvas in Classic.
     var chosen by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, -1)) }
-    val design = (if (chosen < 0) usualDesign() else chosen).coerceIn(0, maxDesign)
+    // A style shared in this chat comes first, until one's own is picked after it.
+    var ownRev by remember(appearanceKey) { mutableLongStateOf(appearance.getLong("rev.$appearanceKey", 0)) }
+    val shared = sharedDesign(chat, ownRev)
+    val design = (shared ?: if (chosen < 0) usualDesign() else chosen).coerceIn(0, maxDesign)
     var dim by remember(appearanceKey) { mutableIntStateOf(appearance.getInt("dim.$appearanceKey", 30).coerceIn(0, 80)) }
     val palette = bubble(design % 6)
     var autoPhotos by remember(appearanceKey) {
@@ -454,7 +457,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                             if (canSchedule) model.scheduled() else planner = "disabled"
                         }
                         if (draft.file == null && draft.card == null && draft.text.isNotBlank() && ready) {
-                            if (draft.reply == null) MenuAction(R.drawable.ic_clock, "Schedule this message") {
+                            if (draft.reply == null) MenuAction(R.drawable.ic_clock, "Send later") {
                                 menu = false
                                 planner = if (canSchedule) "schedule" else "disabled"
                             }
@@ -568,7 +571,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         "mute" -> ChatControls(chat, model, false, muteOnly = true) { planner = "" }
         "manage" -> ChatControls(chat, model, false) { planner = "" }
         "timer" -> DeliveryPanel(s, model, planner) { planner = "" }
-        "schedule" -> TimeChoice("Schedule message", { planner = "" }) { model.deferText(it); planner = "" }
+        "schedule" -> TimeChoice("Send later", { planner = "" }) { model.deferText(it); planner = "" }
         "queue" -> AlertDialog(onDismissRequest = { planner = "" }, title = { Text("Queue encrypted text?") },
             text = { Text("Bliss will retry while open and unlocked. Signing out clears pending messages.") },
             confirmButton = { TextButton({ model.deferText(0); planner = "" }, enabled = !s.busy) { Text("Queue") } },
@@ -597,10 +600,24 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         if (!search.isNullOrBlank()) Text(results.size.toString(), style = webType.labelMedium, color = subtle)
         Tool(R.drawable.ic_x, "Close search") { search = null }
     }
-    if (customizing) ChatThemePage(chat.name, design, dim, { customizing = false }) { next, darkness ->
-        chosen = if (next == usualDesign()) -1 else next
+    if (customizing) ChatThemePage(chat.name, design, dim, { customizing = false },
+        share = if (chat.sharesStyle && !chat.self && !chat.official && !chat.blocked && (!chat.group || admin)) StyleShare(shared != null, chat.group) {
+            customizing = false
+            model.shareStyle(chat, null)
+        } else null) { next, darkness, everyone ->
         dim = darkness
-        appearance.edit().apply { if (chosen < 0) remove(appearanceKey) else putInt(appearanceKey, next) }.putInt("dim.$appearanceKey", darkness).apply()
+        val edit = appearance.edit().putInt("dim.$appearanceKey", darkness)
+        if (everyone) {
+            ownRev = 0
+            edit.remove("rev.$appearanceKey")
+            if (shared != next) model.shareStyle(chat, next)
+        } else {
+            chosen = if (next == usualDesign()) -1 else next
+            ownRev = chat.sharedStyleRev
+            if (chosen < 0) edit.remove(appearanceKey) else edit.putInt(appearanceKey, next)
+            edit.putLong("rev.$appearanceKey", ownRev)
+        }
+        edit.apply()
         customizing = false
     }
     // The expression panel replaces the keyboard (see the composer); Back closes it first.
@@ -1010,6 +1027,19 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             Text(if ('\u0000' in draft.text) "Remove invalid characters." else "$byteCount / $byteLimit bytes",
                 Modifier.padding(start = 16.dp, bottom = 6.dp).island(CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), color = if (invalid) colors.error else colors.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall)
+        val later by model.waiting.collectAsStateWithLifecycle()
+        val mine = later.filter { it.chat == chat.id }
+        Strip(mine.isNotEmpty() && filter.isEmpty()) {
+            val stuck = mine.any { it.state == "review" }
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).island(RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp))
+                .clickable(enabled = !s.busy, onClickLabel = "Scheduled messages") { model.scheduled() }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glyph(R.drawable.ic_clock, size = 15, color = if (stuck) colors.error else accentInk)
+                Text(if (stuck) "A message couldn't go out. Tap to pick a new time."
+                    else mine.firstOrNull()?.let { (if (mine.size == 1) "1 message goes out " else "${mine.size} messages, the next ") + soonTime(it.due) }.orEmpty(),
+                    style = webType.bodyMedium.webLine(), color = colors.onSurface, maxLines = 2)
+            }
+        }
         when {
             filter.isNotEmpty() -> BarNote { TextButton({ filter = ""; search = null }) { Text("Back to conversation") } }
             chat.blocked -> BarNote { TextButton({ blocking = true }) { Text("Unblock to send messages") } }
@@ -1187,7 +1217,12 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                         else Tool(if (editing != null) R.drawable.ic_check else R.drawable.ic_send, if (editing != null) "Save edit" else "Send", enabled = (!s.busy || editing == null) && (ready || chat.self || ((s.busy || s.opening) && sec == null)) && !invalid &&
                             (draft.text.isNotBlank() || !plain) && (draft.reply == null || reply != null),
                             size = 20, box = 52, color = Look.limeInk,
-                            modifier = Modifier.popIn().shadow(10.dp, CircleShape, clip = false).background(Look.limeBrush, CircleShape).clip(CircleShape)) {
+                            modifier = Modifier.popIn().shadow(10.dp, CircleShape, clip = false).background(Look.limeBrush, CircleShape).clip(CircleShape),
+                            hold = if (editing != null || !canSchedule || chat.group || chat.self) null else "Send later" to {
+                                sendHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                if (plain && draft.reply == null && draft.text.isNotBlank()) { keyboard?.hide(); planner = "schedule" }
+                                else android.widget.Toast.makeText(context, "Send later works for text on its own.", android.widget.Toast.LENGTH_SHORT).show()
+                            }) {
                             sendHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             activity.edited(false)
                             picking = false

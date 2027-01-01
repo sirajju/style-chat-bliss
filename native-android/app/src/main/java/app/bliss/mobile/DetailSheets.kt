@@ -112,8 +112,10 @@ internal val LocalSample = staticCompositionLocalOf<Any?> { null }
 internal fun systemBarSpace(): Pair<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val raw = remember(view) { androidx.core.view.ViewCompat.getRootWindowInsets(view)
-        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    // Read each time: the bars move when the phone is turned, and the screen isn't made anew for that.
+    androidx.compose.ui.platform.LocalConfiguration.current
+    val raw = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
     return with(density) {
         maxOf(WindowInsets.statusBars.getTop(this), raw?.top ?: 0).toDp() to
             maxOf(WindowInsets.navigationBars.getBottom(this), raw?.bottom ?: 0).toDp()
@@ -428,8 +430,10 @@ internal fun ForwardDialog(chat: Chat, selection: List<Entry>, s: Screen, model:
     LaunchedEffect(limitHit) { if (limitHit > 0) { kotlinx.coroutines.delay(2_500); limitHit = 0 } }
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val raw = remember(view) { androidx.core.view.ViewCompat.getRootWindowInsets(view)
-        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    // Read each time: the bars move when the phone is turned, and the screen isn't made anew for that.
+    androidx.compose.ui.platform.LocalConfiguration.current
+    val raw = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
     val bars = with(density) {
         maxOf(WindowInsets.statusBars.getTop(this), raw?.top ?: 0).toDp() to
             maxOf(WindowInsets.navigationBars.getBottom(this), raw?.bottom ?: 0).toDp()

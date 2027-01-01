@@ -195,6 +195,7 @@ internal class OfflineCache(private val context: Context, space: String = "") {
         android.database.sqlite.SQLiteDatabase.deleteDatabase(context.noBackupFilesDir.resolve("library$space.db"))
         SealedFile(context, "library-key$space", "bliss.library.v1$space", "").clear()
         store("").clear()
+        ChatsWidget.refresh(context)
     }
     @Synchronized fun disable() {
         prefs.edit().putBoolean("disabled", true).apply()
@@ -224,7 +225,7 @@ internal class OfflineCache(private val context: Context, space: String = "") {
         }
         val removed = previous?.chats.orEmpty().map { it.id }.toSet() - value.chats.map { it.id }.toSet()
         forget(tag, removed)
-        if (value != previous) db(tag).put("home", value)
+        if (value != previous) { db(tag).put("home", value); ChatsWidget.refresh(context) }
     }
     @Synchronized fun put(tag: String, name: String, value: Any) {
         if (enabled(tag)) db(tag).put(name, value)

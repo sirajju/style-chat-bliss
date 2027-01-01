@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.bliss.prototype.design.BlissTokens
 import kotlinx.coroutines.flow.first
@@ -88,6 +89,24 @@ class MainActivity : ComponentActivity() {
         receiveCall(intent)
         model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
+    }
+
+    private val canFloat by lazy { packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    /** The small window of [call]: upright like a phone, entered by itself when Bliss is left (Android 12 and newer). */
+    private fun window(call: Pair<String, Boolean>?) = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(9, 14))
+        .setActions(call?.let { OngoingCall.floating(this, it.first, it.second) }.orEmpty())
+        .apply { if (android.os.Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(call != null) }.build()
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val call = model.callFloats.value
+        if (canFloat && call != null && android.os.Build.VERSION.SDK_INT < 31) runCatching { enterPictureInPictureMode(window(call)) }
+    }
+
+    override fun onPictureInPictureModeChanged(floating: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(floating, config)
+        model.floating.value = floating
     }
 
     private var callOverLock: kotlinx.coroutines.Job? = null
@@ -154,6 +173,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         askAlerts
+        if (canFloat) {
+            lifecycleScope.launch { model.callFloats.collect { call -> runCatching { setPictureInPictureParams(window(call)) } } }
+            // The call ended in its small window: that closes, instead of showing the chats in it.
+            lifecycleScope.launch {
+                kotlinx.coroutines.flow.combine(model.floating, model.callOnScreen) { small, call -> small && !call }.collect { if (it) moveTaskToBack(true) }
+            }
+        }
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -182,6 +208,12 @@ class MainActivity : ComponentActivity() {
                 val pending = route ?: return@LaunchedEffect
                 if (screen.account == null || screen.busy || lock.locked) return@LaunchedEffect
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.openAlert(pending) }
+            }
+            val jump by model.pendingJump.collectAsStateWithLifecycle()
+            LaunchedEffect(jump, screen.account, screen.busy, screen.starting, lock.locked) {
+                val pending = jump ?: return@LaunchedEffect
+                if (screen.account == null || screen.busy || screen.starting || lock.locked) return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.openJump(pending) }
             }
             DisposableEffect(screen.selected?.id, screen.account, lock.locked) {
                 val alerts = MessageAlerts(this@MainActivity)
@@ -214,6 +246,8 @@ class MainActivity : ComponentActivity() {
             BlissTheme(palette) {
                 Surface(Modifier.fillMaxSize()) {
                     screen.account?.let { CallHost(it, model, lock) }
+                    val floating by model.floating.collectAsStateWithLifecycle()
+                    if (floating) Box(Modifier.zIndex(2f).fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) { BlissMark(48) }
                     if (screen.account != null && !lock.locked) RecoverySetupHost(model)
                     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     val gate by PlatformGate.state.collectAsStateWithLifecycle()

@@ -29,7 +29,11 @@ data class Chat(val id: String, val name: String, val preview: String, val times
                 /** The read-only chat with Bliss itself: notices, and for the owner, account requests. */
                 val official: Boolean = false,
                 /** The newest message not yet confirmed as delivered to this account (the sender's second tick). */
-                val pendingDelivery: String? = null)
+                val pendingDelivery: String? = null,
+                /** The chat style everyone here sees, plus one; 0 when each has their own. */
+                val sharedStyle: Int = 0, val sharedStyleRev: Long = 0,
+                /** Whether this server can share one at all. */
+                val sharesStyle: Boolean = false)
 data class BackupFile(val name: String, val mime: String, val size: Int, val caption: String)
 data class Entry(val id: String, val text: String, val own: Boolean, val timestamp: Long, val system: Boolean,
                  val status: String = "", val deleted: Boolean = false, val expires: Long = 0,
@@ -60,7 +64,7 @@ internal fun chatsFrom(json: String) = JSONArray(json).rows {
         it.optLong("disappearing"), it.optBoolean("encrypted"), it.optLong("mutedUntil"),
         it.optString("lastIncomingId").toLongOrNull() ?: 0L,
         if (it.has("lastOwn")) it.optBoolean("lastOwn") else null, it.optBoolean("official"),
-        it.optString("pendingDelivery").ifBlank { null })
+        it.optString("pendingDelivery").ifBlank { null }, it.optInt("sharedStyle"), it.optLong("sharedStyleRev"), it.has("sharedStyle"))
 }
 
 internal fun historyFrom(json: String, decrypt: ((JSONObject) -> Content)? = null) = JSONArray(json).rows {
@@ -336,7 +340,18 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
 
     internal fun scheduled(chat: Chat) = JSONArray(request("chats/${chat.id}/scheduled")).rows {
         Scheduled(it.getString("id"), it.getLong("due"), it.getLong("revision"), it.getString("state"),
-            it.optJSONObject("e2ee"))
+            it.optJSONObject("e2ee"), reason = it.optString("reason"))
+    }
+
+    /** Everything to be sent later, in every chat. */
+    internal fun waiting() = JSONArray(request("scheduled")).rows {
+        Scheduled(it.getString("id"), it.getLong("due"), it.getLong("revision"), it.getString("state"),
+            it.optJSONObject("e2ee"), chat = it.getString("chatId"), reason = it.optString("reason"))
+    }
+
+    internal fun shareStyle(chat: Chat, style: Int): Long {
+        require(style in 0..9999)
+        return JSONObject(request("chats/${chat.id}/style", JSONObject().put("style", style), "PUT")).getLong("rev")
     }
 
     internal fun schedule(chat: Chat, id: String, due: Long, revision: Long, envelope: JSONObject?) {
