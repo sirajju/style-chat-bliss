@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled in by HomeWidgets.kt: the next reminder over the style's scene. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/scene" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+    <LinearLayout android:id="@+id/words" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
+        android:orientation="vertical" android:paddingTop="10dp" android:paddingStart="16dp" android:paddingEnd="16dp">
+        <TextView android:id="@+id/time" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="17sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="14sp"/>
+        <TextView android:id="@+id/chat" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="12sp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
+        android:gravity="center" android:padding="16dp" android:textSize="14sp" android:textStyle="bold" android:visibility="gone"/>
+</FrameLayout>

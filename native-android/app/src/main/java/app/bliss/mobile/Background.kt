@@ -34,17 +34,17 @@ private const val CHAT = "app.bliss.mobile.CHAT."
 private const val REMIND = "app.bliss.mobile.REMIND."
 
 /** From the widget or a reminder. Like the message notifications it names nothing, only a digest the app recognises. */
-internal data class Jump(val token: String, val reminder: Boolean)
+internal data class Jump(val token: String, val reminder: Boolean, /** Call them as well. */ val video: Boolean = false, /** Film yourself. */ val selfie: Boolean = false)
 internal fun jumpTo(action: String?): Jump? {
-    val reminder = action?.startsWith(REMIND) == true
-    val token = when {
-        action == null -> return null
-        reminder -> action.removePrefix(REMIND)
-        action.startsWith(CHAT) -> action.removePrefix(CHAT)
-        else -> return null
-    }
-    return Jump(token, reminder).takeIf { token.matches(Regex("[A-Za-z0-9+/=_-]{20,100}")) }
+    val kind = listOf(REMIND, CHAT, VIDEO, SELFIE).find { action?.startsWith(it) == true } ?: return null
+    val token = checkNotNull(action).removePrefix(kind)
+    return Jump(token, kind == REMIND, kind == VIDEO, kind == SELFIE).takeIf { token.matches(Regex("[A-Za-z0-9+/=_-]{20,100}")) }
 }
+internal fun reminderAction(token: String) = REMIND + token
+/** Other apps can't start the camera with it: they don't know whose Bliss this is. */
+internal fun selfieToken(owner: String) = "$owner|selfie".digest()
+internal fun reminderTime(at: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String = if (at <= now) "Waiting for you" else
+    java.time.Instant.ofEpochSecond(at).atZone(zone).let { it.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) + ", " + it.format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)) }
 internal fun chatToken(owner: String, chat: String) = "$owner|$chat".digest()
 internal fun openAction(token: String) = CHAT + token
 
@@ -141,7 +141,7 @@ internal class Reminders(context: Context) {
     }
 
     fun all(): List<Alarm> = synchronized(monitor) { store.read()?.let { runCatching { decodeAlarms(it) }.getOrNull() }.orEmpty() }
-    private fun save(rows: List<Alarm>) { if (rows.isEmpty()) store.clear() else store.write(encodeAlarms(rows)) }
+    private fun save(rows: List<Alarm>) { if (rows.isEmpty()) store.clear() else store.write(encodeAlarms(rows)); Widgets.refresh(app) }
 
     /** The reminders as the server (or the app on screen) has them now. */
     fun keep(rows: List<Reminder>) = synchronized(monitor) {
@@ -156,6 +156,7 @@ internal class Reminders(context: Context) {
     fun clear() = synchronized(monitor) {
         all().forEach { notices.cancel(it.token, REMINDER_NOTICE) }
         store.clear()
+        Widgets.refresh(app)
         arm(emptyList())
     }
 

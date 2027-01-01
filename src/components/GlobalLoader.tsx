@@ -18,7 +18,7 @@ export default function GlobalLoader({ loadingText = "Preparing Bliss…", progr
   return (
     <div className="bliss-startup" data-bliss-startup="true" role="status" aria-live="polite">
       <div className="bliss-startup-inner">
-        <img className="bliss-startup-mark" src="/favicon.svg" alt="" width={64} height={64} />
+        <img className="bliss-startup-mark" src="/bliss-mark.svg" alt="" width={64} height={64} />
         {measured || children ? <p className="bliss-startup-label" style={{ fontSize: 17, color: "var(--bliss-start-fg)" }}>
           {loadingText}{measured && <span style={{ marginLeft: 8, fontVariantNumeric: "tabular-nums", color: "var(--bliss-start-muted)" }}>{percent}%</span>}
         </p> : <p className="bliss-startup-name">Bliss</p>}

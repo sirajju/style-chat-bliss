@@ -2,8 +2,7 @@ import { useAndroidBack } from "@/hooks/use-android-back";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AuthLayout } from "@/components/AuthLayout";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Field, FormError, PasswordField } from "@/components/guest/fields";
 import { useAxios } from "@/hooks/use-axios";
 
 export default function ForgotPassword() {
@@ -34,7 +33,7 @@ export default function ForgotPassword() {
     >
       {!done && (
         <form
-          className="space-y-4"
+          className="space-y-5"
           onSubmit={async (event) => {
             event.preventDefault();
             setError("");
@@ -72,74 +71,36 @@ export default function ForgotPassword() {
               );
           }}
         >
-          <label className="block">
-            Email
-            <Input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              readOnly={challenge !== null}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
+          <Field id="email" label="Email address" type="email" required autoComplete="email"
+            value={email} readOnly={challenge !== null} onChange={(e) => setEmail(e.target.value)} />
           {challenge !== null && (
             <>
-              <label className="block">
-                {challenge ? "Email code" : "Recovery code"}
-                <Input required name="code" autoComplete="one-time-code" />
-              </label>
-              <label className="block">
-                New password
-                <Input
-                  required
-                  type="password"
-                  name="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                />
-              </label>
-              <label className="block">
-                Confirm password
-                <Input
-                  required
-                  type="password"
-                  name="confirm"
-                  autoComplete="new-password"
-                  minLength={8}
-                />
-              </label>
-              <p className="text-sm text-muted-foreground">
-                Resetting signs you out everywhere and invalidates saved
-                recovery codes.
-              </p>
+              <Field id="code" name="code" label={challenge ? "Email code" : "Recovery code"} required autoComplete="one-time-code" />
+              <PasswordField id="password" name="password" label="New password" required autoComplete="new-password" minLength={8} />
+              <PasswordField id="confirm" name="confirm" label="Confirm password" required autoComplete="new-password" minLength={8}
+                hint="A new password signs you out everywhere and ends your saved recovery codes." />
             </>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <Button className="w-full" disabled={loading}>
-            {challenge === null ? "Email me a code" : "Reset password"}
-          </Button>
-          <Button
-            type="button"
-            className="w-full"
-            variant="outline"
-            disabled={loading}
-            onClick={() => {
-              setError("");
-              setChallenge(challenge === null ? "" : null);
-            }}
-          >
-            {challenge === null ? "Use a saved recovery code" : "Start over"}
-          </Button>
+          <FormError>{error}</FormError>
+          <div className="space-y-3">
+            <button type="submit" className="g-btn w-full" disabled={loading}>
+              {challenge === null ? "Email me a code" : "Reset password"}
+            </button>
+            <button
+              type="button"
+              className="g-btn plain w-full"
+              disabled={loading}
+              onClick={() => {
+                setError("");
+                setChallenge(challenge === null ? "" : null);
+              }}
+            >
+              {challenge === null ? "Use a saved recovery code" : "Start over"}
+            </button>
+          </div>
         </form>
       )}
-      <Link className="block mt-5 text-center underline" to="/login">
-        Back to sign in
-      </Link>
+      <Link className={done ? "g-btn w-full" : "g-link mx-auto mt-6 block w-fit"} to="/login">{done ? "Sign in" : "Back to sign in"}</Link>
     </AuthLayout>
   );
 }

@@ -74,6 +74,8 @@ class IslandSnapshots {
     @Test fun sendLater() = shoot { it.waiting.value = listOf(Scheduled("s1", java.time.ZonedDateTime.now().plusDays(1).withHour(9).withMinute(0).toEpochSecond(), 1, "pending", null, chat = "c1")) }
     /** A style somebody shared wins over the app's own. */
     @Test fun styleShared() = shoot(chat = maya.copy(sharedStyle = 36 * 6 + 1, sharedStyleRev = 9, sharesStyle = true), entries = lines(7))
+    @Test fun countdown() = shoot(chat = maya.copy(countdown = "3", countdownWho = 1), entries = lines(9)) { model ->
+        model.countdowns.value = mapOf("c1" to Countdown("3", "Weekend trip", java.time.ZonedDateTime.now().plusDays(14).withHour(12).toEpochSecond(), 1)) }
     @Test fun styleChatForest() = styled(AppStyle.Forest, StyleWall.Scene)
     @Test fun styleChat() = styled(AppStyle.Cats, StyleWall.Pattern)
     @Test fun styleChatScene() = styled(AppStyle.Cats, StyleWall.Scene)

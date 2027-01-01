@@ -1,4 +1,4 @@
-// Draws the app's cartoon styles and writes them as StyleMarks.kt: node scripts/native-styles.cjs
+// Draws the app's cartoon styles and writes them as StyleMarks.kt and guest-art.ts: node scripts/native-styles.cjs
 // Everything is plain SVG here; the app gets one line per shape, already moved into place.
 const fs = require("node:fs");
 const L='stroke="#22282a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
@@ -124,7 +124,7 @@ function outline(type, p) {
 }
 const round = (v, n) => String(+v.toFixed(n));
 const hex = c => !c || c === "none" ? "" : c.length === 4 ? c.slice(1).replace(/./g, "$&$&") : c.replace("#", "");
-const motion = {wag:"w", bob:"b", eyes:"e", rain:"r", top:"t"};
+const motion = {wag:"w", bob:"b", eyes:"e", rain:"r", top:"t", part:"h"};
 function marks(svg) {
   const lines = [], stack = [{m:[1,0,0,1,0,0], alpha:1, moves:""}];
   for (const [, close, type, attributes, single] of svg.matchAll(/<(\/?)(\w+)([^>]*?)(\/?)>/g)) {
@@ -140,15 +140,61 @@ function marks(svg) {
   }
   return lines.join("\n");
 }
-const friends = {Garden:C.sprout(), Cats:C.cat(), Rainy:C.frog(), Space:C.astro(), Snacks:C.chai(), Ocean:C.octopus(), Forest:C.fox(), Festival:C.lamp(), FestivalSnow:C.snowman(), FestivalParty:C.cupcake()};
+/* ---- The character on the home page's bar: its body, its faces, and what it puts on or plays with. */
+const ln = L + ' fill="none"';
+const pair = (left, right) => [left, right];
+const eyes = {
+ Plain: pair('<circle cx="0" cy="0" r="2.3" fill="#22282a" class="eyes"/>', '<circle cx="0" cy="0" r="2.3" fill="#22282a" class="eyes"/>'),
+ Happy: pair(`<path d="M-3 1.200q3-4.500 6 0" ${ln}/>`, `<path d="M-3 1.200q3-4.500 6 0" ${ln}/>`),
+ Sleepy: pair(`<path d="M-3 0q3 3.500 6 0" ${ln}/>`, `<path d="M-3 0q3 3.500 6 0" ${ln}/>`),
+ Wow: pair('<circle cx="0" cy="-1" r="3.600" fill="#22282a"/><circle cx="1.200" cy="-2.200" r="1.200" fill="#fff"/>', '<circle cx="0" cy="-1" r="3.600" fill="#22282a"/><circle cx="1.200" cy="-2.200" r="1.200" fill="#fff"/>')};
+const mouths = {
+ Plain: `<path d="M-3.5 4.5q3.5 4 7 0" ${ln}/>`,
+ Happy: `<path d="M-5 4.500h10q-1 6-5 6t-5-6z" fill="#8c3a40" ${L}/>`,
+ Sleepy: '<ellipse cx="0" cy="6.500" rx="1.800" ry="2.100" fill="#22282a"/>',
+ Wow: `<ellipse cx="0" cy="8" rx="2.800" ry="3.600" fill="#8c3a40" ${L}/>`};
+const cheeks = '<g fill="#f08a8a" opacity=".55"><ellipse cx="-12.500" cy="5" rx="3.400" ry="2.100"/><ellipse cx="12.500" cy="5" rx="3.400" ry="2.100"/></g>';
+const look = (m, x, y, s) => at(x, y, s, at(-7, 0, 1, eyes[m][0]) + at(7, 0, 1, eyes[m][1]) + mouths[m] + cheeks);
+/* The frog's eyes sit on top of its head. */
+const frogLook = m => at(-15, -37, m === "Plain" ? 1.3 : 1, eyes[m][0]) + at(9, -37, m === "Plain" ? 1.3 : 1, eyes[m][1]) +
+ (m === "Plain" ? `<path d="M-10-23q7 6 14 0" ${ln}/>` : at(-3, -28, 1, mouths[m])) + '<g fill="#f08a8a" opacity=".55"><ellipse cx="-19" cy="-24" rx="3.6" ry="2.1"/><ellipse cx="13" cy="-24" rx="3.6" ry="2.1"/></g>';
+const without = (svg, part, to = "") => { if (!svg.includes(part)) throw Error("not in the drawing: " + part); return svg.replace(part, to); };
+const group = (svg, pattern) => { if (!pattern.test(svg)) throw Error(pattern); return svg.replace(pattern, '<g class="part">$&</g>'); };
+/* f: where the face is and its size; cap: where the nightcap sits; arm: shoulder and colour; toy: what comes past, and its colour. */
+const friends = {
+ Garden: {art:C.sprout(), f:[0,-24,1], cap:-41, arm:[-22,-14,"#cfe14f"], toy:["snail","#f5c38a"]},
+ Cats: {art:C.cat(), f:[0,-38,1], cap:-52, arm:[-18,-13,"#f5b66b"], toy:["yarn","#f28b82"]},
+ Rainy: {art:C.frog(), f:[-3,-37,1], cap:-43, arm:[-25,-11,"#a8d878"], toy:["boat","#fff3d6"]},
+ Space: {art:C.astro(), f:[0,-48,.9], cap:-71, toy:["star","#ffd36b"]},
+ Snacks: {art:C.chai(), f:[0,-25,.92], cap:-51, arm:[-16,-16,"#d99a5f"], toy:["man","#ffc94d"]},
+ Ocean: {art:C.octopus(), f:[0,-24,1], cap:-39, arm:[-22,-12,"#f2a0b5"], toy:["fish","#ffd36b"]},
+ Forest: {art:C.fox(), f:[0,-41,.95], cap:-56, arm:[-17,-14,"#f0914f"], toy:["acorn","#d9a066"]},
+ Festival: {art:group(C.lamp(), /<path class="bob"[^>]*><path class="bob"[^>]*>/), f:[0,-12,.85], cap:-25, arm:[-28,-12,"#e07f4a"], toy:["star","#ffd36b"]},
+ FestivalSnow: {art:group(C.snowman(), /<path d="M-16-60h32[^>]*><path d="M-11-65h22[^>]*>/), f:[0,-49,.8], cap:-60, toy:["gift","#f28b82"]},
+ FestivalParty: {art:group(C.cupcake(), /<circle cx="2" cy="-58"[^>]*><path d="M3-63[^>]*>/), f:[0,-15,.85], cap:-50, arm:[-18,-13,"#f4b6c6"], toy:["gift","#8ecff6"]}};
+const props = {
+ Letter: `<path d="M-15-10h30v20h-30z" fill="#fff" ${L}/><path d="M-15-9L0 3 15-9" ${ln}/><circle cx="14" cy="-10" r="5.500" fill="#e5484d" ${L}/>`,
+ Heart: at(0, 0, 2.2, '<path d="M0 3.800C-6-.5-4.500-5.500-1.800-4.700-.6-4.300 0-3 0-3S.6-4.300 1.800-4.700C4.500-5.500 6-.5 0 3.800z" fill="#e5484d" stroke="#22282a" stroke-width=".8"/>'),
+ Bubble: '<circle r="8" fill="#bfe6f5" opacity=".9" stroke="#5b9fc0" stroke-width="2"/><path d="M-4-3q1-2 3-2.500" fill="none" stroke="#fff" stroke-width="2"/>',
+ Spark: '<path d="M0-9l2.500 6.500L9 0 2.500 2.500 0 9-2.500 2.500-9 0l6.500-2.500z" fill="#ffc94d" stroke="#22282a" stroke-width="1.500"/>',
+ Flower: [0,72,144,216,288].map(r => `<g transform="rotate(${r})"><ellipse cx="0" cy="-8" rx="5" ry="7.500" fill="#f4a3bd" ${L}/></g>`).join("") + `<circle r="5" fill="#ffd36b" ${L}/>`,
+ Fly: '<g fill="#dcebf0" stroke="#22282a" stroke-width="1.300"><ellipse cx="-4" cy="-5" rx="5" ry="3"/><ellipse cx="4" cy="-5" rx="5" ry="3"/></g><circle r="4" fill="#22282a"/>',
+ Zed: '<path d="M-4-4h8l-8 8h8" fill="none" stroke="*" stroke-width="2.600"/>'};
 const art = {};
 for (const n of Object.keys(kinds)) {
   art[n + "Day"] = scene(n, false);
   art[n + "Night"] = scene(n, true);
   art[n + "Tile"] = tile(n);
-  art[n + "Friend"] = friends[n];
+  const c = friends[n], [x, y, s] = c.f;
+  art[n + "Friend"] = n !== "Rainy" ? without(c.art, face(...(n === "Forest" || n === "Festival" || n === "FestivalSnow" || n === "FestivalParty" || n === "Snacks" || n === "Space" ? c.f : [x, y])))
+    : c.art.slice(0, c.art.indexOf('<g class="eyes"')) + '<path d="M20-14q8-1 10-7" fill="none" ' + L + '/>';
+  for (const m of Object.keys(eyes)) art[n + m] = n === "Rainy" ? frogLook(m) : look(m, x, y, s);
+  if (c.arm) art[n + "Arm"] = at(c.arm[0], c.arm[1], 1, `<g fill="none"><path d="M0 0Q-9-1-14-13" stroke="#22282a" stroke-width="12.400"/><path d="M0 0Q-9-1-14-13" stroke="${c.arm[2]}" stroke-width="8"/></g>`);
+  art[n + "Cap"] = at(n === "Rainy" ? -3 : 0, c.cap, 1, `<path d="M-15 0C-12-22 8-28 24-10c-6-2-8 1-9 10z" fill="#7f9fe0" ${L}/><path d="M-17-3q17-6 34 0v6q-17-6-34 0z" fill="#fff" ${L}/><circle cx="25" cy="-9" r="5" fill="#fff" ${L}/>`);
+  art[n + "Sun"] = at(x, y, s, `<path d="M-13-4h11v4q-1 5-5.500 5T-13 0zM2-4h11v4q-1 5-5.500 5T2 0z" fill="#22282a"/><path d="M-3-3h6M-13-3l-5-1M13-3l5-1" ${ln}/><path d="M-10.500-1.500l3-1M4.500-1.500l3-1" stroke="#fff" fill="none" stroke-width="1.400"/>`);
+  art[n + "Toy"] = `<g fill="${c.toy[1]}" stroke="#22282a" stroke-width="1.8">${M[c.toy[0]]}</g>`;
 }
-Object.assign(art, extras);
+Object.assign(art, extras, props);
 fs.writeFileSync("native-android/app/src/main/java/app/bliss/mobile/StyleMarks.kt", `package app.bliss.mobile
 
 /** Made by scripts/native-styles.cjs: change the drawings there. One shape a line, as [Art] reads them: outline, place, fill, line colour, line width, opacity, movement. */
@@ -160,3 +206,7 @@ ${Object.keys(art).map(n => `        "${n}" -> ${n}`).join("\n")}
 ${Object.entries(art).map(([n, svg]) => `    private const val ${n} = """${marks(svg)}"""`).join("\n")}
 }
 `);
+/* The same drawings as plain SVG for the web's guest pages. */
+const web = {};
+for (const n of Object.keys(kinds)) for (const part of ["Day", "Night", "Friend", "Plain", "Happy", "Sleepy", "Wow", "Arm", "Under", "Over"]) if (art[n + part]) web[n + part] = art[n + part];
+fs.writeFileSync("src/components/guest/guest-art.ts", "/** Made by scripts/native-styles.cjs: change the drawings there. */\nexport const guestArt: Record<string, string> = " + JSON.stringify(web, null, 1) + ";\n");

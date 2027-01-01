@@ -45,7 +45,7 @@ internal fun AppearancePage(model: BlissModel, textSize: () -> Unit) {
     if (Look.style != AppStyle.Classic) {
         SettingsCard {
             SettingSwitch("Drawings on the home page", "The scene over your chats", Look.scenery, true, change = model::setScenery)
-            SettingSwitch("Moving characters", "A little, every few seconds", Look.moving, true, change = model::setMoving)
+            SettingSwitch("Lively characters", "The one on the bar follows you, plays and brings new messages", Look.moving, true, change = model::setMoving)
         }
         SettingsCard("Chat wallpaper") {
             Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -62,6 +62,16 @@ internal fun AppearancePage(model: BlissModel, textSize: () -> Unit) {
         }
     }
     CardNote("Colours the whole app. A chat with its own bubble colour keeps it.")
+    val context = androidx.compose.ui.platform.LocalContext.current
+    if (remember { Widgets.canAdd(context) }) {
+        SettingsCard("Home screen widgets") {
+            listOf(Triple(ChatsWidget::class.java, "Chats", "Four chats in a row"), Triple(FavouriteWidget::class.java, "Favourite person", "The last message, and buttons to write or call"),
+                Triple(ReminderWidget::class.java, "Next reminder", "When, what and from whom"), Triple(SelfieWidget::class.java, "Selfie video", "One tap and you are filming")).forEach { (kind, name, what) ->
+                SettingLink(null, name, what, true) { if (!Widgets.add(context, kind)) context.say("Your home screen can't add widgets from here.") }
+            }
+        }
+        CardNote("With the app lock on they show no names and no messages. To pick the favourite person, use Add to home screen in the menu of their chat.")
+    }
     SettingsCard {
         SettingSwitch("Pure black", "A black page in the dark look", Look.pureBlack, true, change = model::setPureBlack)
         SettingLink(null, "Text size and font", "${chatText.size.label} · ${chatText.font.label}", true, onClick = textSize)

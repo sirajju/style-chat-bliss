@@ -48,7 +48,9 @@ A native client written in Kotlin and Jetpack Compose. The screens here and in t
 
 <img src="docs/images/app-dark.webp" width="100%" alt="The chat list, a conversation, the photo viewer and the settings in the dark look">
 
-**Close at hand.** Hold Send to pick a time for a message, get reminded of one even when Bliss is closed, answer straight from the notification, keep a video call in a small window over other apps, and put your chats on the home screen with a widget.
+**Close at hand.** Hold Send to pick a time for a message, get reminded of one even when Bliss is closed, answer straight from the notification, keep a video call in a small window over other apps, and put your chats, one favourite person, your next reminder or a selfie video button on the home screen.
+
+**Something to look forward to.** Pin a countdown to a chat: everyone there sees the days go by. And in every style but Classic, the character on the tab bar follows you from page to page, brings new messages, falls asleep, and does a trick when you tap it.
 
 A short tour shows the gestures the first time, and again from Settings. The server can offer the app to its own users: see the [server configuration](https://github.com/sirajju/style-chat-bliss/blob/development/backend/README.md) and the [Android build and testing instructions](native-android/README.md).
 

@@ -395,6 +395,8 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     // Both stay in the menu.
     val room = configuration.screenWidthDp / configuration.fontScale
     val callable = !chat.group && !chat.self && !chat.blocked && !chat.official
+    val canCount = chat.countdown != null && ready && !chat.blocked && !chat.official && (!chat.group || admin)
+    var counting by remember(chat.id) { mutableStateOf(false) }
     if (!selecting && !compactTyping) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tool(R.drawable.ic_arrowleft, "Back to chats", !s.busy || s.opening, 20, 52, colors.onSurface, Modifier.island(CircleShape).clip(CircleShape)) { model.navigate(Page.Chats) }
@@ -472,6 +474,12 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                     MenuHeading("Chat preferences")
                     MenuAction(R.drawable.ic_lock, "Encryption", if (chat.encrypted) "On" else "Pending") { menu = false; review = true }
                     MenuAction(R.drawable.ic_palette, "Chat theme") { menu = false; customizing = true }
+                    if (canCount) MenuAction(R.drawable.ic_calendarclock, "Countdown") { menu = false; counting = true }
+                    if (callable && Widgets.canAdd(context)) MenuAction(R.drawable.ic_plus, "Add to home screen") {
+                        menu = false
+                        val owner = s.account?.id
+                        if (owner == null || !Widgets.add(context, FavouriteWidget::class.java, chatToken(owner, chat.id))) context.say("Your home screen can't add widgets from here.")
+                    }
                     if (!chat.group || admin) MenuAction(R.drawable.ic_timer, "Disappearing messages", timers[chat.timer]) {
                         menu = false
                         planner = "timer"
@@ -524,6 +532,22 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             }
         }
         }
+    }
+    val waitingFor by model.countdowns.collectAsStateWithLifecycle()
+    val waited = waitingFor[chat.id]?.takeIf { it.message == chat.countdown }
+    LaunchedEffect(chat.id, chat.countdown, chat.countdownWho, if (waited == null && chat.countdown != "0") entries.size else 0) { model.readCountdown(chat) }
+    val daysLeft = waited?.left(rememberToday())
+    if (waited != null && daysLeft != null && !selecting && !browsing && !compactTyping) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        var options by remember(chat.id) { mutableStateOf(false) }
+        var little by remember(appearanceKey) { mutableStateOf(appearance.getBoolean("countdown-small.$appearanceKey", false)) }
+        // The keyboard needs the room.
+        CountdownCard(waited, daysLeft, little || imeBottom > 0, Modifier.riseIn().fillMaxWidth()) { options = true }
+        CountdownMenu(options, little, canCount, { options = false }, { little = !little; appearance.edit().putBoolean("countdown-small.$appearanceKey", little).apply() },
+            { model.jumpTo(waited.message) }, { counting = true }, { model.setCountdown(chat, null) })
+    }
+    if (counting) CountdownForm(chat, waited, { counting = false }) { name, start, who ->
+        counting = false
+        model.setCountdown(chat, Countdown("", name, start, who))
     }
     // WhatsApp's pinned banner: under the header, the latest pin; tap to jump to it.
     val pinnedRows = remember(entries) { entries.filter { it.pinned && !it.deleted && !it.system } }

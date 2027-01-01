@@ -4,11 +4,7 @@ import { useAndroidBack } from "@/hooks/use-android-back";
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthLayout } from '@/components/AuthLayout';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
-import { Mail, RefreshCw, ArrowLeft, Eye, EyeOff, Shield } from 'lucide-react';
+import { CodeField, Field, PasswordField } from '@/components/guest/fields';
 import { useAxios } from '@/hooks/use-axios';
 import { toast } from '@/hooks/use-toast';
 import { ServerAddressField } from '@/components/android/ServerAddressField';
@@ -33,8 +29,7 @@ const Register = () => {
   const [isResending, setIsResending] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
   const [canResend, setCanResend] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [typingPassword, setTypingPassword] = useState(false);
   // After a reload the code screen comes back; the password is never stored, so it is asked again there.
   const [needsPassword, setNeedsPassword] = useState(false);
   useEffect(() => {
@@ -129,249 +124,48 @@ const Register = () => {
 
   if (step === 'otp') {
     return (
-      <AuthLayout 
-        title="Verify Your Email" 
-        subtitle="Enter the 6-digit code sent to your email"
-      >
-        <div className="space-y-6">
-          <div className="text-center space-y-2">
-            <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-900/30 rounded-full flex items-center justify-center mx-auto">
-              <Mail className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <p className="text-sm text-muted-foreground">
-              We've sent a verification code to:
-            </p>
-            <p className="font-medium text-foreground">{formData.email}</p>
-          </div>
-
-          <form onSubmit={handleOTPSubmit} className="space-y-6">
-            {needsPassword && (
-              <div className="space-y-2">
-                <Label htmlFor="resume-password">Your password</Label>
-                <Input id="resume-password" type="password" autoComplete="new-password" value={formData.password}
-                  onChange={e => setFormData(f => ({ ...f, password: e.target.value, confirmPassword: e.target.value }))}
-                  placeholder="The password you chose" />
-                <p className="text-xs text-muted-foreground">You reloaded the page, so enter your password again with the code.</p>
-              </div>
-            )}
-            <div className="space-y-4">
-              <div className="flex justify-center">
-                <InputOTP
-                  value={otp}
-                  onChange={(value) => setOtp(value)}
-                  maxLength={6}
-                  containerClassName="w-full max-w-[18rem]"
-                >
-                  <InputOTPGroup className="w-full">
-                    <InputOTPSlot index={0} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={1} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={2} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={3} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={4} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                    <InputOTPSlot index={5} className="min-w-0 flex-1 h-12 text-lg font-semibold border-2 border-border focus:border-emerald-400 dark:focus:border-emerald-500 bg-background" />
-                  </InputOTPGroup>
-                </InputOTP>
-              </div>
-
-              <div className="text-center">
-                {!canResend ? (
-                  <p className="text-sm text-muted-foreground">
-                    Resend code in {formatTime(timeLeft)}
-                  </p>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={handleResend}
-                    disabled={isResending}
-                    className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-                  >
-                    {isResending ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                        Resending...
-                      </>
-                    ) : (
-                      'Resend Code'
-                    )}
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isLoading || otp.length !== 6}
-              className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200 disabled:opacity-50"
-            >
-              {isLoading ? 'Creating Account...' : 'Create Account'}
-            </Button>
-
-            <div className="text-center space-y-4">
-              <button
-                type="button"
-                onClick={handleBackToDetails}
-                className="inline-flex items-center space-x-2 text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-              >
-                <ArrowLeft size={16} />
-                <span>Back to details</span>
+      <AuthLayout title="Check your email" subtitle="Enter the 6-digit code we emailed you">
+        <form onSubmit={handleOTPSubmit} className="space-y-5">
+          <p className="break-words text-center font-semibold">{formData.email}</p>
+          {needsPassword && (
+            <PasswordField id="resume-password" label="Your password" autoComplete="new-password" value={formData.password}
+              onChange={e => setFormData(f => ({ ...f, password: e.target.value, confirmPassword: e.target.value }))}
+              placeholder="The password you chose" hint="You reloaded the page, so enter your password again with the code." />
+          )}
+          <CodeField value={otp} onChange={setOtp} />
+          <div className="text-center">
+            {!canResend ? (
+              <p className="g-muted text-[15px]">Send a new code in {formatTime(timeLeft)}</p>
+            ) : (
+              <button type="button" onClick={handleResend} disabled={isResending} className="g-link min-h-11 px-3">
+                {isResending ? "Sending…" : "Send a new code"}
               </button>
-            </div>
-          </form>
-        </div>
+            )}
+          </div>
+          <button type="submit" disabled={isLoading || otp.length !== 6} className="g-btn w-full">{isLoading ? "Creating your account…" : "Create account"}</button>
+          <button type="button" onClick={handleBackToDetails} className="g-link mx-auto block min-h-11 px-3">Change your details</button>
+        </form>
       </AuthLayout>
     );
   }
 
+  const eyes = { onFocus: () => setTypingPassword(true), onBlur: () => setTypingPassword(false) };
   return (
-    <AuthLayout 
-      title="Create Account" 
-      subtitle="It takes a minute. Your chats stay on this server."
-    >
-      <form onSubmit={handleDetailsSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor="firstName" className="text-gray-700 dark:text-gray-300 font-medium">
-              First Name
-            </Label>
-            <Input
-              id="firstName"
-              name="firstName"
-              type="text"
-              value={formData.firstName}
-              onChange={handleInputChange}
-              placeholder="John"
-              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="lastName" className="text-gray-700 dark:text-gray-300 font-medium">
-              Last Name
-            </Label>
-            <Input
-              id="lastName"
-              name="lastName"
-              type="text"
-              value={formData.lastName}
-              onChange={handleInputChange}
-              placeholder="Doe"
-              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
-              required
-            />
-          </div>
+    <AuthLayout title="Create account" subtitle="It takes a minute. Your chats stay on this server." mood={typingPassword ? 'Sleepy' : 'Plain'}>
+      <form onSubmit={handleDetailsSubmit} className="space-y-5">
+        <div className="grid grid-cols-1 gap-5 min-[360px]:grid-cols-2 min-[360px]:gap-3">
+          <Field id="firstName" name="firstName" label="First name" autoComplete="given-name" required value={formData.firstName} onChange={handleInputChange} />
+          <Field id="lastName" name="lastName" label="Last name" autoComplete="family-name" required value={formData.lastName} onChange={handleInputChange} />
         </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="email" className="text-gray-700 dark:text-gray-300 font-medium">
-            Email Address
-          </Label>
-          <Input
-            id="email"
-            name="email"
-            type="email"
-            value={formData.email}
-            onChange={handleInputChange}
-            placeholder="john.doe@example.com"
-            className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400"
-            required
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="password" className="text-gray-700 dark:text-gray-300 font-medium">
-            Password
-          </Label>
-          <div className="relative">
-            <Input
-              id="password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              value={formData.password}
-              onChange={handleInputChange}
-              placeholder="Create a strong password"
-              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400 pr-10"
-              required
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-            >
-              {showPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="confirmPassword" className="text-gray-700 dark:text-gray-300 font-medium">
-            Confirm Password
-          </Label>
-          <div className="relative">
-            <Input
-              id="confirmPassword"
-              name="confirmPassword"
-              type={showConfirmPassword ? "text" : "password"}
-              value={formData.confirmPassword}
-              onChange={handleInputChange}
-              placeholder="Confirm your password"
-              className="h-12 bg-white/50 dark:bg-muted/50 border-gray-200 dark:border-border focus:border-emerald-400 focus:ring-emerald-400 pr-10"
-              required
-            />
-            <button
-              type="button"
-              onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-            >
-              {showConfirmPassword ? (
-                <EyeOff className="h-4 w-4" />
-              ) : (
-                <Eye className="h-4 w-4" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex items-start space-x-2 pt-2">
-          <input 
-            type="checkbox" 
-            id="terms"
-            className="mt-1 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500" 
-            required
-          />
-          <label htmlFor="terms" className="text-sm text-gray-600 dark:text-gray-400">
-            I agree to the{' '}
-            <Link to="/terms" className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium">
-              Terms of Service
-            </Link>
-            {' '}and{' '}
-            <Link to="/privacy" className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium">
-              Privacy Policy
-            </Link>
-          </label>
-        </div>
-
-        <Button
-          type="submit"
-          disabled={isLoading}
-          className="w-full h-12 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-medium rounded-xl shadow-lg transition-all duration-200"
-        >
-          {isLoading ? 'Creating Account...' : 'Create Account'}
-        </Button>
-
-        <div className="text-center pt-4">
-          <span className="text-gray-600 dark:text-gray-400">Already have an account? </span>
-          <Link 
-            to="/login" 
-            className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 font-medium"
-          >
-            Sign in
-          </Link>
-        </div>
+        <Field id="email" name="email" label="Email address" type="email" autoComplete="email" required value={formData.email} onChange={handleInputChange} />
+        <PasswordField id="password" name="password" label="Password" autoComplete="new-password" required value={formData.password} onChange={handleInputChange} hint="At least 8 characters" {...eyes} />
+        <PasswordField id="confirmPassword" name="confirmPassword" label="Confirm password" autoComplete="new-password" required value={formData.confirmPassword} onChange={handleInputChange} {...eyes} />
+        <label htmlFor="terms" className="g-muted flex cursor-pointer items-start gap-3 text-[15px] leading-6">
+          <input type="checkbox" id="terms" required className="mt-0.5 h-5 w-5 shrink-0" style={{ accentColor: 'var(--g-deep)' }} />
+          <span>I agree to the <Link to="/terms" className="g-link">Terms</Link> and the <Link to="/privacy" className="g-link">Privacy policy</Link></span>
+        </label>
+        <button type="submit" disabled={isLoading} className="g-btn w-full">{isLoading ? 'Creating your account…' : 'Create account'}</button>
+        <p className="g-muted text-center">Already have an account? <Link to="/login" className="g-link">Sign in</Link></p>
       </form>
       <ServerAddressField />
     </AuthLayout>

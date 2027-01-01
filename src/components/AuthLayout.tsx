@@ -1,38 +1,36 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Lock } from 'lucide-react';
-import { BlissMark } from './BlissLogo';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { usesAppEntry } from '@/lib/platform';
+import { Brand, Friend, GuestPage, Scene, type Mood } from './guest/Guest';
+import { useGuestLook } from './guest/looks';
 
 interface AuthLayoutProps {
   children: React.ReactNode;
   title: string;
   subtitle?: string;
+  /** How the character on the card's edge looks: it shuts its eyes while a password is typed. */
+  mood?: Mood;
+  /** More room for reading. */
+  wide?: boolean;
 }
 
-export const AuthLayout = ({ children, title, subtitle }: AuthLayoutProps) => {
+export const AuthLayout = ({ children, title, subtitle, mood = 'Plain', wide = false }: AuthLayoutProps) => {
   const appEntry = usesAppEntry(useIsMobile());
-  const brand = <><BlissMark className="h-8 w-8" />Bliss</>;
-  const brandClass = "mx-auto mb-6 flex w-fit items-center gap-2 rounded-lg text-lg font-bold tracking-tight text-foreground";
+  const look = useGuestLook();
+  const brandClass = 'absolute left-5 top-5 z-10 rounded-2xl sm:left-1/2 sm:top-10 sm:-translate-x-1/2';
   return (
-    <div className={`min-h-[100dvh] flex flex-col items-center p-4 ${appEntry ? "bg-background py-6" : "justify-center bg-gradient-to-br from-emerald-50 via-teal-50 to-cyan-50 dark:from-background dark:via-background dark:to-card"}`}>
-      <div className="my-auto w-full min-w-0 max-w-md">
-        {appEntry ? <div className={brandClass}>{brand}</div> : <Link to="/" className={brandClass + " focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"}>{brand}</Link>}
-        <div className={appEntry ? "min-w-0 px-1 sm:px-6" : "bg-white/80 dark:bg-card backdrop-blur-md rounded-3xl shadow-xl border border-white/40 dark:border-border/60 p-6 sm:p-8"}>
-          <div className="text-center mb-7">
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-800 dark:text-foreground mb-2">{title}</h1>
-            {subtitle && (
-              <p className="text-gray-600 dark:text-muted-foreground text-sm">{subtitle}</p>
-            )}
-          </div>
-          {children}
+    <GuestPage className="g-auth">
+      {appEntry ? <div className={brandClass}><Brand /></div> : <Link to="/" aria-label="Bliss home" className={brandClass}><Brand /></Link>}
+      <div className="g-auth-sky"><Scene look={look} wide /></div>
+      <main className={'g-sheet' + (wide ? ' wide' : '')}>
+        <div className="g-sitter"><Friend look={look} mood={mood} /></div>
+        <div className="mb-7 text-center">
+          <h1 className="text-[1.75rem] font-bold leading-tight">{title}</h1>
+          {subtitle && <p className="g-muted mt-2">{subtitle}</p>}
         </div>
-        <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-          Private messaging on a server you trust.
-        </p>
-      </div>
-    </div>
+        {children}
+      </main>
+    </GuestPage>
   );
 };
