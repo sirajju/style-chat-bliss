@@ -18,25 +18,31 @@ Real-time conversations, calls, media and expressive messaging — in a native A
 
 <br><br>
 
+<a href="docs/video/bliss.mp4"><img src="docs/video/bliss-preview.webp" width="100%" alt="Play the Bliss film: the camera button, message effects, hand effects in a call and the cartoon styles"></a>
+
+**[Watch the film](docs/video/bliss.mp4)** (55 seconds, with sound and captions) · [Tall version for phones](docs/video/bliss-tall.mp4)
+
+<br>
+
 <img src="docs/images/app-chats.webp" width="100%" alt="The Android app: the chat list, a conversation, the photo viewer and a video call">
 
 </div>
 
 Bliss is a personal messaging platform for people who want to run their own chat server without managing a large application stack. The standalone Linux build embeds the frontend, handles its own HTTP API and persists data in SQLite. It can run on a home server or small Linux machine; Node.js is needed to **build** the frontend, not to **run** the compiled app.
 
-> **Development software.** The `development` branch contains the latest implementation; `main` retains the original design reference. Features are evolving, and some are experimental or disabled by default. This project is not an independently audited secure messaging product.
+> **Development software.** The `development` branch contains the latest implementation; `main` is brought up to date from it. Features are evolving, and some are experimental or disabled by default. This project is not an independently audited secure messaging product.
 
 ## The Android app
 
-A native client written in Kotlin and Jetpack Compose. The screens here are the real app, filled with made-up people and messages.
+A native client written in Kotlin and Jetpack Compose. The screens here and in the film are drawn by the app itself, filled with made-up people and messages; the film stages the gestures and the call.
 
 **One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Before sending you can trim a video, drop its sound or make it view once. With hand effects switched on, a heart or a thumbs up in front of the main camera or in a video call sets off an animation; the phone recognises the hands itself, without sending pictures anywhere.
 
 <img src="docs/images/app-create.webp" width="100%" alt="Trimming a video before sending it, the hand effects, swiping the button up to record, and the tour">
 
-**Your colours.** Eight themes for the whole app, and a colour, pattern or photo for each chat.
+**Your style.** Five cartoon styles with their own little characters (Garden, Cats, Rainy, Space and Snacks), eight colour themes for the whole app, and a wallpaper for each chat.
 
-<img src="docs/images/app-themes.webp" width="100%" alt="The Appearance settings, the chat list in Coral, a chat in blue and the chat theme picker">
+<img src="docs/images/app-themes.webp" width="100%" alt="The chat list in the Cats style, a chat in Rainy, the Appearance settings, and the chat list in Space after dark">
 
 **A dark look everywhere**, with an optional pure black.
 
