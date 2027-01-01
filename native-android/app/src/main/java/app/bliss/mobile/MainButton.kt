@@ -50,7 +50,7 @@ import kotlin.math.sin
 
 /** What the raised centre button does. They sit round a dial in this order: Voice comes in from the right, New chat from the left. */
 internal enum class HomeButton(val label: String, val icon: Int, val detail: String) {
-    Camera("Camera", R.drawable.ic_camera, "Tap for a photo, hold for a video"),
+    Camera("Camera", R.drawable.ic_camera, "Tap to open, hold or swipe up for a video"),
     Voice("Voice", R.drawable.ic_mic, "Hold to record, then choose who gets it"),
     New("New chat", R.drawable.ic_messagesquareplus, "Someone new, or someone you know");
 

@@ -60,8 +60,8 @@ internal fun MessageOptions(entry: Entry, chat: Chat, enabled: Boolean, reply: B
     val context = LocalContext.current
     fun pick(action: String) { expanded = false; choose(action) }
     Box {
-        Tool(R.drawable.ic_ellipsisvertical, "Message actions", enabled, 16, if (inViewer) 44 else 24,
-            color = if (inViewer) androidx.compose.ui.graphics.Color.White else subtle) { expanded = true }
+        Tool(R.drawable.ic_ellipsisvertical, "Message actions", enabled, if (inViewer) 20 else 16, if (inViewer) 52 else 24,
+            color = if (inViewer) MaterialTheme.colorScheme.onSurface else subtle) { expanded = true }
         if (expanded && enabled) ActionMenu({ expanded = false }, 236, 20) {
             MessageOption(R.drawable.ic_squarecheck, "Select message") { pick("select") }
             if (reply) MessageOption(R.drawable.ic_reply, "Reply") { pick("reply") }

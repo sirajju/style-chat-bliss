@@ -1,5 +1,27 @@
 package app.bliss.mobile
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.Animatable
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,117 +66,162 @@ internal fun swipeStep(x: Float, y: Float, threshold: Float): Int = when {
     else -> -1
 }
 
+/** Down, clearly and far enough: closes the viewer. */
+internal fun pulledAway(x: Float, y: Float, threshold: Float) = y > threshold && y > abs(x) * 1.5f
+
 // Observe on the initial pass so a pinch can consume its own gesture. Once a
 // second pointer participates, lifting either finger cannot turn it into a page flip.
-private fun Modifier.gallerySwipe(enabled: Boolean, move: (Int) -> Unit) = pointerInput(enabled, move) {
-    if (enabled) awaitEachGesture {
+private fun Modifier.gallerySwipe(enabled: () -> Boolean, drag: (Offset) -> Unit, end: (Offset) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
         val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val threshold = 72.dp.toPx()
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val point = event.changes.singleOrNull() ?: return@awaitEachGesture
-            if (point.id != first.id) return@awaitEachGesture
-            if (!point.pressed) {
-                val delta = point.position - first.position
-                val step = swipeStep(delta.x, delta.y, threshold)
-                if (step != 0) move(step)
-            }
-        } while (point.pressed)
+        if (!enabled()) return@awaitEachGesture
+        var delta = Offset.Zero
+        var whole = false
+        try {
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val point = event.changes.singleOrNull() ?: return@awaitEachGesture
+                if (point.id != first.id) return@awaitEachGesture
+                delta = point.position - first.position
+                if (!point.pressed) whole = true else if (delta.getDistance() > viewConfiguration.touchSlop) drag(delta)
+            } while (point.pressed)
+        } finally { end(if (whole) delta else Offset.Zero) }
+    }
+}
+
+/** Where the picture lies: between the floating pieces, or over the whole screen once they are gone. [full] is how far that is. */
+private class Stage(val size: Size, val top: Float, val bottom: Float, val side: Float, val full: Float) {
+    fun fit(ratio: Float): Size {
+        val w = size.width - 2 * side * (1 - full)
+        val h = (size.height - (top + bottom) * (1 - full)).coerceAtLeast(1f)
+        return if (w / h > ratio) Size(h * ratio, h) else Size(w, w / ratio)
+    }
+    val middle get() = (top - bottom) / 2 * (1 - full)
+}
+
+@Composable
+private fun StageCard(stage: Stage, ratio: Float, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val fit = stage.fit(ratio)
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.offset { IntOffset(0, stage.middle.toInt()) }.then(modifier).size(with(density) { fit.width.toDp() }, with(density) { fit.height.toDp() })
+            .clip(RoundedCornerShape(28.dp * (1 - stage.full))), contentAlignment = Alignment.Center, content = content)
     }
 }
 
 @Composable
-private fun ZoomPhoto(bitmap: Bitmap, name: String, move: (Int) -> Unit) = key(bitmap) {
+private fun ZoomPhoto(bitmap: Bitmap, name: String, stage: Stage, pull: () -> Offset, tap: () -> Unit, zoomed: (Boolean) -> Unit) = key(bitmap) {
     var scale by remember { mutableFloatStateOf(1f) }
     var translation by remember { mutableStateOf(Offset.Zero) }
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val width = constraints.maxWidth.toFloat()
-        val height = constraints.maxHeight.toFloat()
-        val fit = minOf(width / bitmap.width, height / bitmap.height)
-        fun transform(center: Offset, pan: Offset, factor: Float) {
-            val next = (scale * factor).coerceIn(1f, 5f)
-            val anchor = center - Offset(width / 2, height / 2)
-            val moved = anchor + (translation - anchor) * (next / scale) + pan
-            translation = Offset(boundPan(moved.x, bitmap.width * fit, width, next),
-                boundPan(moved.y, bitmap.height * fit, height, next))
-            scale = next
-        }
-        Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize().gallerySwipe(scale == 1f, move)
-            .pointerInput(width, height) {
-                detectTapGestures(onDoubleTap = { transform(it, Offset.Zero, if (scale > 1f) 1f / scale else 2.5f) })
-            }
-            .pointerInput(width, height) {
-                detectTransformGestures { center, pan, zoom, _ -> transform(center, pan, zoom) }
-            }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = translation.x
-                translationY = translation.y
-            })
-        if (scale > 1f) TextButton({ scale = 1f; translation = Offset.Zero },
-            Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(alpha = .66f), MaterialTheme.shapes.medium)) {
-            Text("Reset zoom", color = Color.White)
-        }
+    val ratio = bitmap.width.toFloat() / bitmap.height
+    val now by rememberUpdatedState(stage)
+    val onTap by rememberUpdatedState(tap)
+    val onZoom by rememberUpdatedState(zoomed)
+    fun transform(center: Offset, pan: Offset, factor: Float) {
+        val next = (scale * factor).coerceIn(1f, 5f)
+        val anchor = center - Offset(now.size.width / 2, now.size.height / 2 + now.middle)
+        val moved = anchor + (translation - anchor) * (next / scale) + pan
+        val fit = now.fit(ratio)
+        translation = Offset(boundPan(moved.x, fit.width, now.size.width, next), boundPan(moved.y, fit.height, now.size.height, next))
+        if ((next > 1f) != (scale > 1f)) onZoom(next > 1f)
+        scale = next
+    }
+    Box(Modifier.fillMaxSize()
+        .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }, onDoubleTap = { transform(it, Offset.Zero, if (scale > 1f) 1f / scale else 2.5f) }) }
+        .pointerInput(Unit) { detectTransformGestures { center, pan, zoom, _ -> if (scale > 1f || zoom != 1f) transform(center, pan, zoom) } }) {
+        StageCard(stage, ratio, Modifier.graphicsLayer {
+            val away = pull()
+            scaleX = scale
+            scaleY = scale
+            translationX = translation.x + away.x
+            translationY = translation.y + away.y
+        }) { Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 
 @Composable
 internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, busy: Boolean,
-                         feedback: @Composable () -> Unit, sender: String, actions: @Composable () -> Unit,
-                         download: () -> Unit, open: (Entry) -> Unit, retry: () -> Unit, close: () -> Unit) {
+                         feedback: @Composable () -> Unit, sender: String, actions: (@Composable () -> Unit)?,
+                         download: () -> Unit, open: (Entry) -> Unit, retry: () -> Unit,
+                         thumb: (Entry) -> Bitmap? = { null }, bare: Boolean = false, close: () -> Unit) {
     val index = gallery.indexOfFirst { it.id == entry.id }
-    val currentMove by rememberUpdatedState<(Int) -> Unit> { delta ->
-        if (!busy && index >= 0) gallery.getOrNull(index + delta)?.let(open)
-    }
-    val move = remember(entry.id) { { delta: Int -> currentMove(delta) } }
     val file = entry.media ?: return
     if (file.once || entry.once != null || entry.viewOnce || entry.deleted || !entry.readable) return
     val (top, bottom) = systemBarSpace()
     val inline = LocalPagesInline.current
+    // A tap takes everything but the picture away; zooming does too.
+    var alone by remember { mutableStateOf(bare) }
+    var zoomed by remember(entry.id) { mutableStateOf(false) }
+    val full by animateFloatAsState(if (alone || zoomed) 1f else 0f, if (stillMotion) snap() else tween(260), label = "alone")
     val body = @Composable {
-        // Photos stay on near-black so nothing competes with them; the controls are the app's own.
-        MaterialTheme(colorScheme = darkColorScheme(primary = Look.lime1, onPrimary = Look.limeInk, surface = Look.ink, background = Look.ink)) {
-            Surface(Modifier.fillMaxSize(), color = viewerInk, contentColor = Color.White) {
-                Column(Modifier.padding(top = top, bottom = bottom)) {
+        val density = LocalDensity.current
+        val scope = rememberCoroutineScope()
+        val pull = remember(entry.id) { Animatable(Offset.Zero, Offset.VectorConverter) }
+        var below by remember { mutableIntStateOf(0) }
+        val going by rememberUpdatedState<(Int) -> Boolean> { step ->
+            val next = if (busy || index < 0) null else gallery.getOrNull(index + step)
+            if (next != null) open(next)
+            next != null
+        }
+        val leave by rememberUpdatedState(close)
+        val free by rememberUpdatedState(!zoomed)
+        BoxWithConstraints(Modifier.fillMaxSize().background(lerp(MaterialTheme.colorScheme.background, viewerInk, full))) {
+            // Only the picture listens: a finger on the time line or the strip of pictures means those.
+            val swipes = Modifier.fillMaxSize().gallerySwipe({ free },
+            drag = { far -> scope.launch { pull.snapTo(if (abs(far.x) > abs(far.y)) Offset(far.x, 0f) else Offset(0f, far.y.coerceAtLeast(0f))) } },
+            end = { far ->
+                val step = swipeStep(far.x, far.y, 72.dp.value * density.density)
+                if (pulledAway(far.x, far.y, 110.dp.value * density.density)) leave()
+                else if (step == 0 || !going(step)) scope.launch { pull.animateTo(Offset.Zero, spring(dampingRatio = .8f, stiffness = 500f)) }
+            })
+            val stage = with(density) { Stage(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), (top + 76.dp).toPx(), below + 10.dp.toPx(), 14.dp.toPx(), full) }
+            val film = preview.playback?.takeIf { file.video && preview.bitmap == null }
+            val playing = film?.let { rememberPlaying(it) }
+            // Once it plays, the controls step aside by themselves.
+            LaunchedEffect(playing?.on, alone) { if (playing?.on == true && !alone) { delay(3200); alone = true } }
+            Box(swipes) { when {
+                preview.bitmap != null -> ZoomPhoto(preview.bitmap, file.name, stage, { pull.value }, { if (zoomed) Unit else alone = !alone }) { zoomed = it }
+                playing != null && !playing.failed -> Box(Modifier.fillMaxSize().pointerInput(playing) {
+                    detectTapGestures(onTap = { alone = !alone }, onDoubleTap = { playing.seek(playing.position + if (it.x < size.width / 2) -10_000 else 10_000) })
+                }) {
+                    StageCard(stage, playing.ratio, Modifier.graphicsLayer { translationX = pull.value.x; translationY = pull.value.y }) {
+                        Box(Modifier.fillMaxSize().background(viewerField))
+                        Picture(playing, Modifier.fillMaxSize())
+                        if (!playing.ready) CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
+                        else if (!playing.on) PlayMark(playing::toggle)
+                    }
+                }
+                playing?.failed == true || preview.error != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(preview.error ?: "Cannot play this format on this phone.", textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        style = webType.bodyLarge, color = if (full > .5f) Color.White else MaterialTheme.colorScheme.onBackground)
+                    if (preview.error != null) IslandTool(R.drawable.ic_refreshcw, "Retry", click = retry)
+                }
+                // Still downloading: show progress instead of leaving the viewer blank.
+                else -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Look.lime2, strokeWidth = 3.dp)
+            } }
+            if (full < 1f) {
+                Column(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = 1 - full; translationY = -40.dp.toPx() * full }.padding(top = top)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        RoundTool(R.drawable.ic_arrowleft, "Back", click = close)
-                        Column(Modifier.weight(1f)) {
-                            Text(sender, style = webType.titleMedium.webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(localTime(entry.timestamp), style = webType.bodySmall.webLine(),
-                                color = Color.White.copy(alpha = .65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IslandTool(R.drawable.ic_arrowleft, "Back", click = close)
+                        Column(Modifier.weight(1f).heightIn(min = 52.dp).island().padding(horizontal = 18.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
+                            Text(sender, style = webType.titleSmall.webLine(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(localTime(entry.timestamp) + if (index >= 0 && gallery.size > 1) " · ${index + 1} of ${gallery.size}" else "",
+                                style = webType.bodySmall.webLine(), color = subtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        // The menu over the photo is the same white menu as in the chat.
-                        MaterialTheme(colorScheme = redesignLight()) { actions() }
+                        if (actions != null) Box(Modifier.island(CircleShape).heightIn(min = 52.dp), contentAlignment = Alignment.Center) { actions() }
                     }
                     feedback()
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        when {
-                            preview.bitmap != null -> ZoomPhoto(preview.bitmap, file.name, move)
-                            preview.playback != null && file.video ->
-                                InlinePlayer(preview.playback, true, close, fullScreen = true,
-                                    modifier = Modifier.gallerySwipe(!busy, move))
-                            preview.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(preview.error, Modifier.padding(horizontal = 24.dp), color = Color.White)
-                                RoundTool(R.drawable.ic_refreshcw, "Retry", click = retry)
-                            }
-                            // Still downloading: show progress instead of leaving the viewer blank.
-                            else -> CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
-                        }
-                    }
-                    if (entry.text.isNotBlank()) Text(entry.text, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                }
+                Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { below = it.height }.graphicsLayer { alpha = 1 - full; translationY = 40.dp.toPx() * full }
+                    .padding(start = 12.dp, end = 12.dp, bottom = bottom + 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (entry.text.isNotBlank()) Text(entry.text, Modifier.island().padding(horizontal = 18.dp, vertical = 12.dp),
                         style = webType.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (index >= 0 && gallery.size > 1) {
-                            RoundTool(R.drawable.ic_arrowleft, "Previous", !busy && index > 0) { move(-1) }
-                            Text("${index + 1} of ${gallery.size}", style = webType.labelLarge.webLine(), color = Color.White.copy(alpha = .8f))
-                            RoundTool(R.drawable.ic_arrowright, "Next", !busy && index < gallery.lastIndex) { move(1) }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        RoundTool(R.drawable.ic_download, "Download", !busy, download)
+                    if (playing?.ready == true && !playing.failed) PlayerIsland(playing.on, playing.position, playing.duration, playing::toggle, playing::seek)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (index >= 0 && gallery.size > 1) PictureStrip(gallery, index, !busy, thumb, open, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                        IslandTool(R.drawable.ic_download, "Download", !busy, click = download)
                     }
                 }
             }
@@ -163,8 +229,39 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
     }
     if (inline) body() else Dialog(onDismissRequest = close, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FullScreenWindow(darkIcons = false)
+        FullScreenWindow(darkIcons = !night && full < .5f)
         body()
+    }
+}
+
+@Composable
+internal fun IslandTool(icon: Int, label: String, enabled: Boolean = true, click: () -> Unit) =
+    Tool(icon, label, enabled, 20, 52, MaterialTheme.colorScheme.onSurface, Modifier.island(CircleShape).clip(CircleShape), click = click)
+
+/** The round mark over a video that stands still. */
+@Composable
+private fun PlayMark(click: () -> Unit) = Box(Modifier.size(68.dp).clip(CircleShape).background(Color(0xB3261F1F)).clickable(onClick = click), contentAlignment = Alignment.Center) {
+    Glyph(R.drawable.ic_play, "Play", 28, Color.White)
+}
+
+/** The chat's photos and videos in a row; the one on screen has the lime ring. */
+@Composable
+private fun PictureStrip(gallery: List<Entry>, index: Int, enabled: Boolean, thumb: (Entry) -> Bitmap?, open: (Entry) -> Unit, modifier: Modifier) {
+    val list = rememberLazyListState((index - 2).coerceAtLeast(0))
+    LaunchedEffect(index) { if (!stillMotion) list.animateScrollToItem((index - 2).coerceAtLeast(0)) }
+    LazyRow(modifier.height(52.dp).island().clip(RoundedCornerShape(26.dp)), list, contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        itemsIndexed(gallery, key = { _, row -> row.id }) { i, row ->
+            val here = i == index
+            val picture = thumb(row)
+            val shape = RoundedCornerShape(if (i == 0 || i == gallery.lastIndex) 18.dp else 12.dp)
+            Box(Modifier.size(40.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .then(if (here) Modifier.border(3.dp, Look.lime1, shape) else Modifier)
+                .semantics { contentDescription = (if (row.media?.video == true) "Video " else "Photo ") + "${i + 1} of ${gallery.size}"; selected = here }
+                .clickable(enabled = enabled && !here) { open(row) }, contentAlignment = Alignment.Center) {
+                if (picture != null) Image(picture.asImageBitmap(), null, Modifier.fillMaxSize().padding(if (here) 3.dp else 0.dp).clip(shape), contentScale = ContentScale.Crop)
+                if (picture == null || row.media?.video == true) Glyph(if (row.media?.video == true) R.drawable.ic_play else R.drawable.ic_image, null, 14, if (picture == null) subtle else Color.White)
+            }
+        }
     }
 }
 
