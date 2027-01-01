@@ -577,12 +577,15 @@ open class PageSnapshots {
     @Test fun holdHalfLight() = holding(.45f, .45f, false)
     @Test fun holdBack() = holding(0f, 1f, true)
 
-    private fun holding(glow: Float, light: Float, back: Boolean) = paparazzi.screen {
+    @Test fun holdLocked() = holding(0f, 0f, false, true)
+    @Test fun holdLockedLight() = holding(1f, 1f, false, true)
+
+    private fun holding(glow: Float, light: Float, back: Boolean, locked: Boolean = false) = paparazzi.screen {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.lerp(
             androidx.compose.ui.graphics.Color(0xFF3A3D3E), androidx.compose.ui.graphics.Color.White, glow)),
             contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
             androidx.compose.foundation.layout.Box(Modifier.padding(bottom = 40.dp).size(58.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                RecordBubble(true, 14_000, 1f, glow, light, back) {}
+                RecordBubble(true, 14_000, 1f, glow, light, back, if (locked) LockedTools({}, {}, {}) else null) {}
                 CameraDisc(Look.danger, androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White)) {}
             }
         }
