@@ -43,6 +43,8 @@ import kotlinx.coroutines.launch
 
 /** How far up the main button has to be pulled, in dp, or how fast flicked (dp a second), to start filming. */
 internal const val PULL_FULL = 64f
+/** Far enough to start on letting go. Once there it stays so until the finger clearly came back: resting on the limit would make it flicker. */
+internal fun isArmed(was: Boolean, up: Float) = up >= if (was) PULL_FULL * .8f else PULL_FULL
 internal fun startsFilming(up: Float, speed: Float) = up >= PULL_FULL || up >= 20f && speed >= 700f
 
 /**

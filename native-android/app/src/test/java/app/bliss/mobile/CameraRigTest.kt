@@ -47,6 +47,23 @@ class CameraRigTest {
         assertEquals(.5f, drag(88 to 0).light, .01f)
     }
 
+    @Test fun theLockIsWellPastTheCameraSwitch() {
+        val up = drag(0 to -100)
+        assertTrue(up.back)
+        assertTrue(up.up < HoldDrag.LOCK_UP)
+        up.move(0f, -190f); assertTrue(up.up >= HoldDrag.LOCK_UP)
+        assertFalse(up.cancelled)
+        assertEquals(0f, drag(0 to -150, 10 to 0).up, .01f)
+    }
+
+    /** At the limit a slow finger moves back and forth by a hair. */
+    @Test fun thePulledButtonDoesNotFlickerAtItsLimit() {
+        assertFalse(isArmed(false, PULL_FULL - 1))
+        assertTrue(isArmed(false, PULL_FULL))
+        assertTrue(isArmed(true, PULL_FULL - 1))
+        assertFalse(isArmed(true, PULL_FULL * .7f))
+    }
+
     @Test fun reachingUpAtAnAngleIsNotACancel() {
         val up = drag(-60 to -120, -110 to -200)
         assertFalse(up.cancelled)

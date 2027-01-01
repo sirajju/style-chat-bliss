@@ -64,7 +64,7 @@ internal fun tourRoute(finished: Int): List<Int> = when (finished) { 0 -> tourWh
 /** [busy]: the finger is on the button, or the hands-free recording is running. */
 internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: Boolean = false): TourWords = when (step) {
     TOUR_HOLD -> when {
-        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light.")
+        busy -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light. Up to the lock, it goes on without your finger.")
         done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away.", "Next")
         tapped -> TourWords("Hold to record yourself", "A tap opens the camera. This time, keep your finger on it.")
         else -> TourWords("Hold to record yourself", "Tap this button for the camera. Press and hold it for a quick selfie video. Try it now, nothing is sent.")
@@ -173,8 +173,9 @@ internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, route: L
                 }
                 if (step == TOUR_HOLD && (holding && tall || done)) Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(6.dp)) {
                     TourChip(R.drawable.ic_arrowleft, "Cancel", "Cancel" in tried)
-                    TourChip(R.drawable.ic_arrowup, "Back camera", "Back camera" in tried)
+                    TourChip(R.drawable.ic_arrowup, "Back", "Back camera" in tried)
                     TourChip(R.drawable.ic_sun, "Light", "Light" in tried)
+                    TourChip(R.drawable.ic_lock, "Lock", "Lock" in tried)
                 }
                 if (!holding) Row(Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     repeat(route.size) { i ->
