@@ -31,7 +31,7 @@ class IslandSnapshots {
         "One of us has to" to true, "Fair enough" to false, "Good night!" to false).takeLast(count)
         .mapIndexed { i, (text, own) -> Entry("${i + 1}", text, own, now - 3600 + i * 200, false, status = "read", pinned = pinned && i == 6) }
 
-    private fun shoot(chat: Chat = maya, entries: List<Entry> = lines(), security: Security? = safe, dark: Boolean = false, focus: String? = null, look: Int = 0, after: Long = 0,
+    private fun shoot(chat: Chat = maya, entries: List<Entry> = lines(), security: Security? = safe, dark: Boolean = false, focus: String? = null, look: Int = -1, after: Long = 0,
                       setup: (BlissModel) -> Unit = {}) {
         snapDark = dark
         val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
@@ -66,6 +66,15 @@ class IslandSnapshots {
     @Test fun selecting() = shoot(focus = "10", after = 900)
     /** Scrolled up: messages fade behind the message box as well. */
     @Test fun scrolled() = shoot(focus = "11", dark = true, after = 900)
+    private fun styled(style: AppStyle, wall: StyleWall, dark: Boolean = false) {
+        snapStyle = style
+        snapWall = wall
+        try { shoot(entries = lines(7), dark = dark) } finally { snapStyle = null; Look.style = AppStyle.Classic; snapWall = StyleWall.Pattern; Look.wall = snapWall; Look.paint = paints.first() }
+    }
+    @Test fun styleChat() = styled(AppStyle.Cats, StyleWall.Pattern)
+    @Test fun styleChatScene() = styled(AppStyle.Cats, StyleWall.Scene)
+    @Test fun styleChatRainy() = styled(AppStyle.Rainy, StyleWall.Scene)
+    @Test fun styleChatNight() = styled(AppStyle.Space, StyleWall.Scene, dark = true)
     @Test fun wallpaper() = shoot(look = 4 * 6)
     @Test fun wallpaperDark() = shoot(dark = true, look = 8 * 6)
 
