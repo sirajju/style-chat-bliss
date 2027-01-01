@@ -118,8 +118,9 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     }
     val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
-    // Redesign default: a plain canvas (no doodle), matching the chat list and the reference.
-    var design by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, 0).coerceIn(0, maxDesign)) }
+    // This chat's own choice, or -1: then the app's style decides, which is a plain canvas in Classic.
+    var chosen by remember(appearanceKey) { mutableIntStateOf(appearance.getInt(appearanceKey, -1)) }
+    val design = (if (chosen < 0) usualDesign() else chosen).coerceIn(0, maxDesign)
     var dim by remember(appearanceKey) { mutableIntStateOf(appearance.getInt("dim.$appearanceKey", 30).coerceIn(0, 80)) }
     val palette = bubble(design % 6)
     var autoPhotos by remember(appearanceKey) {
@@ -597,9 +598,9 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         Tool(R.drawable.ic_x, "Close search") { search = null }
     }
     if (customizing) ChatThemePage(chat.name, design, dim, { customizing = false }) { next, darkness ->
-        design = next
+        chosen = if (next == usualDesign()) -1 else next
         dim = darkness
-        appearance.edit().putInt(appearanceKey, next).putInt("dim.$appearanceKey", darkness).apply()
+        appearance.edit().apply { if (chosen < 0) remove(appearanceKey) else putInt(appearanceKey, next) }.putInt("dim.$appearanceKey", darkness).apply()
         customizing = false
     }
     // The expression panel replaces the keyboard (see the composer); Back closes it first.

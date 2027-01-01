@@ -34,9 +34,9 @@ A native client written in Kotlin and Jetpack Compose. The screens here are the 
 
 <img src="docs/images/app-create.webp" width="100%" alt="Trimming a video before sending it, the hand effects, swiping the button up to record, and the tour">
 
-**Your colours.** Eight themes for the whole app, and a colour, pattern or photo for each chat.
+**Your style.** Five cartoon styles with their own little characters (Garden, Cats, Rainy, Space and Snacks), eight colour themes for the whole app, and a wallpaper for each chat.
 
-<img src="docs/images/app-themes.webp" width="100%" alt="The Appearance settings, the chat list in Coral, a chat in blue and the chat theme picker">
+<img src="docs/images/app-themes.webp" width="100%" alt="The chat list in the Cats style, a chat in Rainy, the Appearance settings, and the chat list in Space after dark">
 
 **A dark look everywhere**, with an optional pure black.
 

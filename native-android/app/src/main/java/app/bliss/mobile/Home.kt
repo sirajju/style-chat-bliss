@@ -28,6 +28,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import kotlin.math.abs
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
@@ -189,14 +193,32 @@ internal fun ChatList(s: Screen, model: BlissModel) {
             else -> open(name)
         }
     }
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(sidebar)) {
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = screen.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // The style's scene needs a tall phone; anywhere else the list keeps the room.
+    val style = Look.style
+    val scenery = style != AppStyle.Classic && Look.scenery && !wide && screen.screenWidthDp < 600 && screen.screenHeightDp >= 560
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val room = with(density) { sceneRoom.toPx() }
+    val fold = rememberSaveable(room, saver = androidx.compose.runtime.saveable.Saver({ it.gone }, { SceneFold(room, it) })) { SceneFold(room, 0f) }
+    fold.long = { chatScroll.canScrollForward }
+    var titleHeight by remember { mutableIntStateOf(with(density) { 56.dp.roundToPx() }) }
+    // How much of the screen above belongs to the clock; 0 while a bar of ours is in between.
+    val clock = WindowInsets.statusBars.getTop(density)
+    var above by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxSize().background(sidebar).onGloballyPositioned { val y = it.positionInWindow().y.roundToInt(); above = if (y in 0..clock + 1) y else 0 }) {
+    if (scenery) {
+        val live by model.screen.collectAsStateWithLifecycle()
+        StyleBackdrop(style, { titleHeight }, fold, above, stack.isNotEmpty() || live.page !in listOf(Page.Chats, Page.Updates, Page.Calls)) {
+            pager.currentPage + pager.currentPageOffsetFraction
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
         // WhatsApp's chat list: the app name with a menu, a rounded search bar and filter chips.
         // Landscape: search and filters sit in the title row, so the list keeps the height.
-        val wide = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val searchBar: @Composable (Modifier) -> Unit = { m ->
             Row(m.padding(horizontal = 16.dp, vertical = 6.dp).height(46.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(23.dp)).padding(horizontal = 16.dp),
+                .background(if (scenery) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(23.dp)).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Glyph(R.drawable.ic_search, size = 18, color = subtle)
                 androidx.compose.foundation.text.BasicTextField(query, { query = it }, Modifier.weight(1f).padding(start = 12.dp),
@@ -218,7 +240,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().onSizeChanged { titleHeight = it.height }.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(when (shownTab) { "updates" -> "Updates"; "calls" -> "Calls"; "you" -> "Settings"; else -> "Bliss" }, if (wide && shownTab == "chats") Modifier else Modifier.weight(1f),
                 style = webText(24, 32, FontWeight.Bold), color = if (shownTab == "chats") teal else MaterialTheme.colorScheme.onSurface)
             if (wide && shownTab == "chats") {
@@ -246,7 +268,11 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                 "updates" -> UpdatesScreen(s, model, inline = true, me = profile)
                 "calls" -> CallsScreen(s, model, inline = true)
                 "you" -> SettingsHome(s, model, profile, ::setting)
-                else -> Column(Modifier.fillMaxSize()) {
+                else -> Column(Modifier.fillMaxSize().then(if (scenery) Modifier.nestedScroll(fold) else Modifier)) {
+                    if (scenery) Spacer(Modifier.layout { measurable, limits ->
+                        val gap = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(0, fold.left.roundToInt()))
+                        layout(limits.minWidth, gap.height) { gap.place(0, 0) }
+                    })
                     if (!wide) {
                         searchBar(Modifier.fillMaxWidth())
                         filters(Modifier.fillMaxWidth())
@@ -352,7 +378,12 @@ internal fun ChatList(s: Screen, model: BlissModel) {
             else -> 3f + (pagerPos - 2f)
         }
         // Tabs stay tappable even while something loads — switching is never blocked.
+        // The friend needs the empty end of the list: it never sits on a chat.
+        val resting by remember { derivedStateOf { pager.currentPage == 0 && abs(pager.currentPageOffsetFraction) < .1f &&
+            chatScroll.layoutInfo.totalItemsCount > 0 && !chatScroll.canScrollForward } }
         HomeTabs(slotPos, s.account != null, s.chats.count { !it.archived && it.unread > 0 },
+            // A snapshot is one frame, before the list knows its length.
+            friend = if (style == AppStyle.Classic || wide) null else ({ middle -> StyleFriend(style, if (stillMotion) visible.size < 8 else resting, middle) }),
             camera = { place -> CameraButton(model, s.account != null, mic, place.onGloballyPositioned { button = it.boundsInRoot().center }, status = shownTab == "updates",
                 newChat = { if (!s.busy) open("New") }) { cameraStatus = shownTab == "updates"; camera = true } }) { next ->
             when (next) {
@@ -393,9 +424,12 @@ internal fun ChatList(s: Screen, model: BlissModel) {
 /** The redesign's floating navigation: Chats, Updates, a raised camera button, Calls and You.
  *  [slotPos] is the live pager position in slot space (pages map to slots 0, 1 and 3), driving the dot. */
 @Composable
-internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, camera: @Composable (Modifier) -> Unit, pick: (String) -> Unit) {
+internal fun HomeTabs(slotPos: Float, enabled: Boolean, unread: Int, friend: (@Composable (androidx.compose.ui.unit.Dp) -> Unit)? = null,
+                      camera: @Composable (Modifier) -> Unit, pick: (String) -> Unit) {
     val active = slotPos.roundToInt()
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)) {
+        // Before the bar, which hides it when it ducks.
+        if (friend != null) BoxWithConstraints(Modifier.matchParentSize()) { friend(maxWidth / 5) }
         BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)
             .shadow(18.dp, RoundedCornerShape(26.dp), clip = false,
                 ambientColor = Look.ink.copy(alpha = .20f), spotColor = Look.ink.copy(alpha = .20f))
@@ -739,7 +773,7 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
     }
     Box(contentAlignment = Alignment.Center) {
         // With an update to see: the camera button's lime ring. The photo shrinks a little, so rows stay lined up.
-        RingedAvatar(model, chat.name, chat.avatar, ring)
+        RingedAvatar(model, chat.name, chat.avatar, ring, if (connected == null) Look.style else AppStyle.Classic) // the chat's header has no room around it
         if ((connected ?: online) && !chat.blocked && !chat.group && !chat.self)
             Box(Modifier.align(Alignment.BottomEnd).offset(if (connected == null) 2.dp else 4.dp, if (connected == null) 2.dp else 4.dp)
                 .size(if (connected == null) 14.dp else 12.dp)
@@ -750,11 +784,12 @@ internal fun PresenceAvatar(model: BlissModel, chat: Chat, background: Color, co
 
 /** A photo in a list, with the lime ring that says there is a new update behind it. */
 @Composable
-internal fun RingedAvatar(model: BlissModel, name: String, avatar: String, ring: Boolean) =
+internal fun RingedAvatar(model: BlissModel, name: String, avatar: String, ring: Boolean, style: AppStyle = Look.style) = Box(Modifier.styled(style, Look.avatarTint(name, night).first)) {
     if (ring) Box(Modifier.size(44.dp).drawBehind {
         drawCircle(Look.limeBrush, 23.25.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
     }, contentAlignment = Alignment.Center) { Avatar(model, name, avatar, 40) }
     else Avatar(model, name, avatar, 44)
+}
 
 /** Contact or group details over the chat list. The chat itself stays closed, so looking never marks messages as read;
  *  only actions that need the chat (its media, encryption, timer, search) open it. */

@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** Settings, Appearance: light or dark, the colour of the whole app, and the text. The page itself changes as you pick. */
+/** Settings, Appearance: light or dark, the style and the colour of the whole app, and the text. The page itself changes as you pick. */
 @Composable
 internal fun AppearancePage(model: BlissModel, textSize: () -> Unit) {
     val mode by model.theme.collectAsStateWithLifecycle()
@@ -30,15 +30,29 @@ internal fun AppearancePage(model: BlissModel, textSize: () -> Unit) {
     ThemePreview()
     SettingsCard("Brightness") {
         Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ThemeMode.entries.forEach { option ->
-                val on = option == mode
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(13.dp)).background(if (on) teal else Color.Transparent)
-                    .selectable(on, role = Role.RadioButton) { model.setTheme(option) }, contentAlignment = Alignment.Center) {
-                    Text(if (option == ThemeMode.System) "Automatic" else option.name, style = webType.labelLarge.webLine(),
-                        color = if (on) MaterialTheme.colorScheme.onPrimary else subtle, maxLines = 1)
+            ThemeMode.entries.forEach { option -> Segment(if (option == ThemeMode.System) "Automatic" else option.name, option == mode) { model.setTheme(option) } }
+        }
+    }
+    SettingsCard("Style") {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppStyle.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { style -> StyleTile(style, style == Look.style, Modifier.weight(1f)) { model.setStyle(style) } }
                 }
             }
         }
+    }
+    if (Look.style != AppStyle.Classic) {
+        SettingsCard {
+            SettingSwitch("Drawings on the home page", "The scene over your chats", Look.scenery, true, change = model::setScenery)
+            SettingSwitch("Moving characters", "A little, every few seconds", Look.moving, true, change = model::setMoving)
+        }
+        SettingsCard("Chat wallpaper") {
+            Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StyleWall.entries.forEach { wall -> Segment(wall.label, wall == Look.wall) { model.setWall(wall) } }
+            }
+        }
+        CardNote("A chat with its own wallpaper keeps it.")
     }
     SettingsCard("Colour") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -53,6 +67,13 @@ internal fun AppearancePage(model: BlissModel, textSize: () -> Unit) {
         SettingLink(null, "Text size and font", "${chatText.size.label} · ${chatText.font.label}", true, onClick = textSize)
     }
 }
+
+@Composable
+private fun RowScope.Segment(label: String, on: Boolean, pick: () -> Unit) =
+    Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(13.dp)).background(if (on) teal else Color.Transparent)
+        .selectable(on, role = Role.RadioButton, onClick = pick), contentAlignment = Alignment.Center) {
+        Text(label, style = webType.labelLarge.webLine(), color = if (on) MaterialTheme.colorScheme.onPrimary else subtle, maxLines = 1)
+    }
 
 @Composable
 private fun Swatch(choice: AppPaint, on: Boolean, modifier: Modifier, pick: () -> Unit) {
@@ -73,8 +94,11 @@ private fun Swatch(choice: AppPaint, on: Boolean, modifier: Modifier, pick: () -
 internal fun ThemePreview() = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).clearAndSetSemantics {},
     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     val dark = night
-    @Composable fun Page(color: Color, content: @Composable ColumnScope.() -> Unit) =
-        Column(Modifier.weight(1f).height(212.dp).clip(RoundedCornerShape(22.dp)).background(color).border(1.dp, edge, RoundedCornerShape(22.dp)).padding(10.dp), content = content)
+    @Composable fun Page(color: Color, behind: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
+        Box(Modifier.weight(1f).height(212.dp).clip(RoundedCornerShape(22.dp)).background(color).border(1.dp, edge, RoundedCornerShape(22.dp))) {
+            if (behind != null) Box(Modifier.matchParentSize()) { behind() }
+            Column(Modifier.fillMaxSize().padding(10.dp), content = content)
+        }
     @Composable fun Line(width: Dp, color: Color, height: Dp = 6.dp) = Box(Modifier.size(width, height).background(color, CircleShape))
     Page(sidebar) {
         Text("Bliss", style = webText(15, 20, FontWeight.SemiBold).webLine(), color = MaterialTheme.colorScheme.onSurface)
@@ -85,7 +109,7 @@ internal fun ThemePreview() = Row(Modifier.fillMaxWidth().padding(horizontal = 1
         listOf("Maya", "Leo", "Work").forEachIndexed { i, name ->
             val (fill, ink) = Look.avatarTint(name, dark)
             Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(24.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) { Text(name.take(1), style = webText(11, 14, FontWeight.Bold).webLine(), color = ink) }
+                Box(Modifier.size(24.dp).styled(Look.style, fill).background(fill, CircleShape), contentAlignment = Alignment.Center) { Text(name.take(1), style = webText(11, 14, FontWeight.Bold).webLine(), color = ink) }
                 Column(Modifier.padding(start = 8.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Line(listOf(44, 36, 52)[i].dp, soft)
                     Line(listOf(66, 72, 48)[i].dp, faint.copy(alpha = .5f), 5.dp)
@@ -102,7 +126,8 @@ internal fun ThemePreview() = Row(Modifier.fillMaxWidth().padding(horizontal = 1
             Glyph(R.drawable.ic_phone, size = 13, color = faint)
         }
     }
-    Page(if (dark) Night.canvas else Color.White) {
+    val wall = usualDesign()
+    Page(if (dark) Night.canvas else Color.White, if (wall == 0) null else ({ Paper(wall / 6, Color.Transparent) })) {
         val own = Look.own(0, dark)
         @Composable fun Said(mine: Boolean, text: String) = Box(Modifier.fillMaxWidth().padding(bottom = 7.dp), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
             Text(text, Modifier.clip(RoundedCornerShape(13.dp)).background(if (mine) Color(own.bg) else webCard)
