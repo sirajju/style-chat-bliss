@@ -61,6 +61,7 @@ internal fun keepClip(error: Int, millis: Long, bytes: Long) = bytes > 0 && mill
 /**
  * What the finger asks for while it holds the camera button, from how far it has moved (in dp) since it went down:
  * left cancels, right turns the light up the further it goes (with the back camera: the flash, and only far to the right), up switches to the back camera and down to the front again.
+ * All the way [up] ([LOCK_UP]) locks the recording, so the finger can go.
  */
 internal class HoldDrag {
     var cancelled = false
@@ -76,8 +77,13 @@ internal class HoldDrag {
     private var flash = false
     private var flashFrom = FLASH_FROM
 
+    /** How far up the finger is now. */
+    var up = 0f
+        private set
+
     fun move(x: Float, y: Float) {
         if (cancelled) return
+        up = -y
         if (x < -CANCEL && -x > kotlin.math.abs(y)) { cancelled = true; light = 0f; return }
         if (back) {
             turn = minOf(turn, y)
@@ -104,6 +110,10 @@ internal class HoldDrag {
         const val FLASH_KEEP = 24f
         const val FLIP_UP = 90f
         const val FLIP_DOWN = 60f
+        /** Well past the point that switches the camera. */
+        const val LOCK_UP = 190f
+        /** On the capture screen up means nothing else, so it's nearer. */
+        const val LOCK_UP_PAGE = 84f
     }
 }
 

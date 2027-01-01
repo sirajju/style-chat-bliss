@@ -82,7 +82,7 @@ internal fun ThemePreview() = Row(Modifier.fillMaxWidth().padding(horizontal = 1
             Box(Modifier.size(34.dp, 16.dp).background(teal, CircleShape))
             repeat(2) { Box(Modifier.size(34.dp, 16.dp).background(webCard, CircleShape).border(1.dp, edge, CircleShape)) }
         }
-        listOf("Ansiya", "Rahul", "Work").forEachIndexed { i, name ->
+        listOf("Maya", "Leo", "Work").forEachIndexed { i, name ->
             val (fill, ink) = Look.avatarTint(name, dark)
             Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(24.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) { Text(name.take(1), style = webText(11, 14, FontWeight.Bold).webLine(), color = ink) }
