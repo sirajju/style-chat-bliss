@@ -272,7 +272,7 @@ internal fun ContactInfo(chat: Chat, user: String?, s: Screen, model: BlissModel
                         .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         shared.visuals.take(12).forEach { entry ->
                             Box(Modifier.size(84.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                                mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
+                                mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, null, !s.busy,
                                     { if (show != null) show(entry) else model.openMedia(chat.id, entry.id) },
                                     { if (show != null) show(entry) else { close(); model.jumpTo(entry.id) } }, tile = true)
                             }

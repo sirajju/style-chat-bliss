@@ -8,11 +8,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,13 +36,13 @@ private val speeds = listOf(1f, 1.5f, 2f)
 internal val MediaInfo.voiceNote get() = waveform != null || name.startsWith("voice-") || name == "Voice message.m4a"
 
 /**
- * A voice note like WhatsApp: play or pause, a waveform that fills as it plays and can be dragged
- * to seek, the length (or position while playing), and the sender's photo with a mic badge that
- * turns into a 1× / 1.5× / 2× speed pill while it plays. Shared audio files get a headphones badge.
+ * A voice note: one round button, a waveform that fills as it plays and can be dragged to seek, and the length
+ * (or the position while playing) on the line it shares with [trailing], the message's time. Once started, a small
+ * 1× / 1.5× / 2× pill joins that line. Shared audio files look the same, with their name on top.
  */
 @Composable
 internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, accent: Color, muted: Color,
-                       play: () -> Unit, trailing: (@Composable () -> Unit)? = null, avatar: (@Composable () -> Unit)? = null) {
+                       play: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var loading by remember { mutableStateOf(false) }
     var pendingSeek by remember { mutableStateOf<Float?>(null) }
@@ -138,19 +134,16 @@ internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, 
         length > 0 -> voiceClock(length.toLong())
         else -> android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.size.toLong())
     }
-    Column(Modifier.widthIn(min = 240.dp, max = 290.dp)) {
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = if (playing) "Pause" else "Play voice message") { toggle() },
-            contentAlignment = Alignment.Center) {
-            when {
-                loading && player == null || player != null && !ready && !failed ->
-                    CircularProgressIndicator(Modifier.size(22.dp), color = accent, strokeWidth = 2.dp)
-                playing -> PauseGlyph(muted.copy(alpha = 1f))
-                else -> Icon(Icons.Filled.PlayArrow, "Play voice message", tint = muted.copy(alpha = 1f), modifier = Modifier.size(34.dp))
-            }
+    Row(Modifier.width(CARD_WIDTH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CardRound(if (playing) "Pause" else if (voice) "Play voice message" else "Play audio", enabled, strong = true, { toggle() }) { ink ->
+            if (loading && player == null || player != null && !ready && !failed) CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
+            else Glyph(if (playing) R.drawable.ic_pause else R.drawable.ic_play, size = 18, color = ink)
         }
-        Column(Modifier.weight(1f).padding(start = 2.dp, end = 8.dp)) {
-            Canvas(Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = "Seek voice message" }
+        Column(Modifier.weight(1f)) {
+            if (!voice) Text(file.name, style = webType.bodyLarge.webLine(), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            // A shared song has no waveform of its own: its bar for seeking appears once it plays.
+            if (voice || started) Canvas(Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = "Seek voice message" }
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { seek(it.x / size.width) }
@@ -160,48 +153,27 @@ internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, 
                     detectHorizontalDragGestures { change, _ -> seek(change.position.x / size.width) }
                 }) {
                 val step = size.width / bars.size
-                val bar = (step * .55f).coerceAtLeast(2f)
+                val bar = (step * .6f).coerceAtLeast(2f)
                 bars.forEachIndexed { i, h ->
-                    val height = (size.height * .8f * h).coerceAtLeast(bar)
+                    val height = (size.height * .9f * h).coerceAtLeast(bar)
                     val done = (i + .5f) / bars.size <= progress && started
-                    drawRoundRect(if (done) accent else muted.copy(alpha = .55f), Offset(i * step + (step - bar) / 2, (size.height - height) / 2),
+                    drawRoundRect(if (done) accent else muted.copy(alpha = .45f), Offset(i * step + (step - bar) / 2, (size.height - height) / 2),
                         Size(bar, height), CornerRadius(bar / 2))
                 }
-                val dot = 6.dp.toPx()
-                drawCircle(accent, dot, Offset((progress * size.width).coerceIn(dot, size.width - dot), size.height / 2))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = muted, style = webType.bodySmall.webLine(), maxLines = 1)
+                if (started && player != null) Box(Modifier.padding(start = 8.dp).clip(CircleShape).background(muted.copy(alpha = .2f))
+                    .clickable(onClickLabel = "Playback speed") {
+                        speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+                        if (playing) applySpeed(player)
+                    }.padding(horizontal = 10.dp, vertical = 3.dp)) {
+                    Text(if (speed == 1f) "1×" else if (speed == 1.5f) "1.5×" else "2×", style = webType.labelMedium.webLine(), color = muted)
+                }
+                Spacer(Modifier.weight(1f))
+                trailing?.invoke()
             }
         }
-        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-            if (started && player != null) Box(Modifier.clip(RoundedCornerShape(12.dp)).background(muted.copy(alpha = .25f))
-                .clickable(onClickLabel = "Playback speed") {
-                    speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
-                    if (playing) applySpeed(player)
-                }.padding(horizontal = 9.dp, vertical = 4.dp)) {
-                Text(if (speed == 1f) "1×" else if (speed == 1.5f) "1.5×" else "2×", fontSize = 13.sp, color = muted.copy(alpha = 1f))
-            } else {
-                if (voice && avatar != null) avatar()
-                else Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xfff96533)), contentAlignment = Alignment.Center) {
-                    Glyph(if (voice) R.drawable.ic_mic else R.drawable.ic_headphones, size = 20, color = Color.White)
-                }
-                if (voice && avatar != null) Box(Modifier.align(Alignment.BottomStart).size(18.dp), contentAlignment = Alignment.Center) {
-                    Glyph(R.drawable.ic_mic, size = 15, color = accent)
-                }
-            }
-        }
-    }
-    Row(Modifier.fillMaxWidth().offset(y = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f).padding(start = 42.dp), color = muted, style = webType.labelSmall)
-        trailing?.invoke()
-    }
-    }
-}
-
-@Composable
-private fun PauseGlyph(color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val w = size.width * .28f
-        drawRoundRect(color, Offset(size.width * .14f, size.height * .1f), Size(w, size.height * .8f), CornerRadius(w / 3))
-        drawRoundRect(color, Offset(size.width * .58f, size.height * .1f), Size(w, size.height * .8f), CornerRadius(w / 3))
     }
 }
 

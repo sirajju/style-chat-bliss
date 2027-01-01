@@ -339,11 +339,11 @@ internal fun emojiSticker(symbol: String): ByteArray {
     return ByteArrayOutputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)); it.toByteArray() }
 }
 
-/** Pixels across a photo bubble (220 dp) on this screen. */
-internal val bubblePixels: Int get() = (220 * android.content.res.Resources.getSystem().displayMetrics.density).toInt().coerceIn(320, 900)
+/** Pixels across a photo bubble (268 dp) on this screen. */
+internal val bubblePixels: Int get() = (268 * android.content.res.Resources.getSystem().displayMetrics.density).toInt().coerceIn(320, 900)
 
 /**
- * A chat photo as its bubble shows it: the centre at 1.2:1, decoded just large enough to fill 220 dp on this
+ * A chat photo as its bubble shows it: the centre at 1.2:1, decoded just large enough to fill 268 dp on this
  * screen. Decoding the whole photo at a fixed small size left tall screenshots blocky once stretched to the bubble.
  */
 internal fun bubblePhoto(bytes: ByteArray, ratio: Float = 1.2f): Bitmap {
@@ -478,12 +478,15 @@ internal fun Entry.autoPreview(enabled: Boolean): Boolean {
     return category in listOf("Photos", "Videos") && (file.kind == "sticker" || file.kind == "gif" || own || enabled)
 }
 
+/** How a photo or video sits in its bubble: its corners, and the time on it when no words follow. */
+internal class PictureLook(val shape: androidx.compose.ui.graphics.Shape, val stamp: Stamp?)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: ChatThumbnails,
-                            automatic: Boolean, timestamp: String, interactive: Boolean,
+                            automatic: Boolean, look: PictureLook?, interactive: Boolean,
                             open: () -> Unit, select: () -> Unit,
-                            /** Fills its box (a square in a grid) instead of taking a bubble's size. */
+                            /** Fills its box (a square in a grid) instead of taking a bubble's size. [look] is only for bubbles. */
                             tile: Boolean = false): Boolean {
     val file = entry.media ?: return false
     if (entry.category !in listOf("Photos", "Videos") || file.video && android.os.Build.VERSION.SDK_INT < 27)
@@ -497,9 +500,19 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         TileNote(R.drawable.ic_download, if (file.video) "Load video preview" else "Load photo", interactive) { requested = true }
         return false
     }
+    val shape = look?.shape ?: androidx.compose.ui.graphics.RectangleShape
+    @Composable fun Waiting(size: String?, click: (() -> Unit)?, label: String, middle: @Composable BoxScope.() -> Unit) =
+        Box(Modifier.width(if (sticker) 132.dp else PICTURE_BUBBLE - 8.dp).aspectRatio(if (sticker) 1f else 1.2f).clip(shape).background(LocalBubble.current.tile)
+            .then(if (click != null && interactive) Modifier.combinedClickable(onClickLabel = label, onClick = click, onLongClickLabel = "Select message", onLongClick = select) else Modifier),
+            contentAlignment = Alignment.Center) {
+            PictureDisc(content = middle)
+            if (size != null) PictureChip(Modifier.align(Alignment.BottomStart)) { ChipText(size) }
+            look?.stamp?.let { StampChip(it, Modifier.align(Alignment.BottomEnd)) }
+        }
+    val size = android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.size.toLong())
     if (image == null && !requested) {
-        TextButton({ requested = true }, enabled = interactive) { Text("Load thumbnail") }
-        return false
+        Waiting(size, { requested = true }, if (file.video) "Load video preview" else "Load photo") { Glyph(R.drawable.ic_download, "Load", 22, Color.White) }
+        return true
     }
     val control = remember(chat.id, entry.id) { TransferControl() }
     val ticket by control.active.collectAsState()
@@ -517,9 +530,11 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
                         else {
                             val retriever = android.media.MediaMetadataRetriever()
+                            val side = if (file.kind == null) bubblePixels else 384
                             try {
                                 retriever.setDataSource(MemorySource(plain))
-                                retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 384)
+                                retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { model.clipLengths[entry.id] = it }
+                                retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, side, side)
                             } finally { retriever.release() }
                         }
                     } finally { plain.fill(0) }
@@ -556,7 +571,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             model.gifCache.get(key)?.let { animatedStickerDrawable(it, 384) }
         }
     }
-    val width = if (sticker) 132.dp else 220.dp
+    val width = if (sticker) 132.dp else PICTURE_BUBBLE - 8.dp
     val ratio = when {
         sticker -> 1f
         gif && bitmap != null && bitmap.height > 0 -> (bitmap.width.toFloat() / bitmap.height).coerceIn(.6f, 1.8f)
@@ -569,42 +584,37 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         return !failed
     }
     if (bitmap == null) {
-        if (failed) TextButton({ attempt++ }) { Text("Retry thumbnail") }
-        else Row(frame.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = .06f)), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center) {
-            CircularProgressIndicator(Modifier.size(28.dp), color = emerald, strokeWidth = 2.5.dp)
-            ticket?.let { active -> TextButton({ active.cancel(); requested = false }) { Text("Cancel") } }
+        if (failed) Waiting(size, { attempt++ }, "Try again") { Glyph(R.drawable.ic_refreshcw, "Try again", 22, Color.White) }
+        else Waiting(size, ticket?.let { active -> { active.cancel(); requested = false } }, "Cancel") {
+            ProgressRing(null, Color.White, 46.dp)
+            if (ticket != null) Glyph(R.drawable.ic_x, "Cancel", 18, Color.White)
         }
-        return !failed
+        return true
     }
     val gesture = if (interactive) Modifier.combinedClickable(
         onClickLabel = if (gif) "Open GIF" else if (file.video) "Play video" else "View photo", onClick = open,
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
-    Box(frame.then(gesture)) {
+    Box(frame.clip(if (sticker) androidx.compose.ui.graphics.RectangleShape else shape).then(gesture)) {
         val animation = moving
         if (animation != null) AnimatedStickerView(animation, "Sticker", Modifier.fillMaxSize())
         else Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
             contentScale = if (sticker) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop)
         loop?.let { GifLoop(it, Modifier.fillMaxSize()) }
         // Loading the animation: a spinner over the still frame; "GIF" only if it couldn't be loaded.
-        if (gif && loop == null) Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = .5f), CircleShape),
-            contentAlignment = Alignment.Center) {
+        if (gif && loop == null) PictureDisc(44.dp, Modifier.align(Alignment.Center)) {
             if (loopFailed) Text("GIF", color = Color.White, style = MaterialTheme.typography.labelLarge)
             else CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
         }
-        if (file.video && !gif) Box(Modifier.align(Alignment.Center).size(if (tile) 36.dp else 52.dp)
-            .background(Color.Black.copy(alpha = .55f), CircleShape), contentAlignment = Alignment.Center) {
-            Glyph(R.drawable.ic_play, size = if (tile) 16 else 22, color = Color.White)
+        if (file.video && !gif) PictureDisc(if (tile) 36.dp else 54.dp, Modifier.align(Alignment.Center)) { Glyph(R.drawable.ic_play, size = if (tile) 16 else 24, color = Color.White) }
+        if (look != null) {
+            if (file.hd && file.image) HdBadge(Modifier.align(Alignment.TopStart))
+            if (file.video && !gif) PictureChip(Modifier.align(Alignment.BottomStart)) {
+                Glyph(R.drawable.ic_video, size = 15, color = Color.White)
+                model.clipLengths[entry.id]?.let { ChipText(voiceClock(it)) }
+            }
+            look.stamp?.let { StampChip(it, Modifier.align(Alignment.BottomEnd)) }
         }
-        // Read ticks turn blue on the photo too; sent and delivered stay white.
-        val stamp = if (entry.status == "read" && timestamp.endsWith("✓✓")) androidx.compose.ui.text.buildAnnotatedString {
-            append(timestamp.dropLast(2))
-            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF53BDEB))); append("✓✓"); pop()
-        } else androidx.compose.ui.text.AnnotatedString(timestamp)
-        if (timestamp.isNotEmpty()) Text(stamp, Modifier.align(Alignment.BottomEnd)
-            .padding(4.dp).background(Color.Black.copy(alpha = .64f), CircleShape)
-            .padding(horizontal = 7.dp, vertical = 2.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
     return true
 }

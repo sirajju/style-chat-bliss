@@ -588,6 +588,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal val sentThumbs = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    /** How long the videos seen since the app started are, in milliseconds, for the label on them. */
+    internal val clipLengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** Decrypted GIFs that are playing or were just on screen; small, and cleared on sign-out. */
     internal val gifCache = object : android.util.LruCache<String, ByteArray>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray) = value.size
@@ -2955,6 +2957,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
         var localThumb: Bitmap? = null
+        var localLength: Long? = null
         var sentGif: ByteArray? = null
         var sealed: ByteArray? = null
         val upload = file?.let {
@@ -2989,6 +2992,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(MemorySource(plain))
+                    localLength = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720)
                 } finally { retriever.release() }
             }.getOrNull()
@@ -3018,6 +3022,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 media = upload.first, encrypted = true, reply = draft.reply,
                 expires = if (chat.timer > 0) timestamp + chat.timer else 0L)
             localThumb?.let { sentThumbs[serverId] = it }
+            localLength?.let { clipLengths[serverId] = it }
             sentGif?.let { gifCache.put(serverId, it) }
             // Keep what was uploaded as this phone's saved copy, so the bubble never downloads its own file back.
             // The row goes into this phone's history first: a file is only kept next to a saved message.
@@ -3314,6 +3319,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         recentRows.evictAll()
         recentThumbnails.evictAll()
         sentThumbs.clear()
+        clipLengths.clear()
         gifCache.evictAll()
         stillStickers.clear()
         stickerUsage.unload()

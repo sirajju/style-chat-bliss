@@ -75,7 +75,7 @@ internal fun SharedMediaPage(chat: Chat, member: String?, entries: List<Entry>, 
                         line.forEach { entry ->
                             key(entry.id) {
                                 Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(14.dp))) {
-                                    mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, "", !s.busy,
+                                    mediaThumbnail(model, chat, entry, thumbnails, autoPhotos && !chat.blocked, null, !s.busy,
                                         { model.openMedia(chat.id, entry.id) }, { show(entry) }, tile = true)
                                 }
                             }
