@@ -501,11 +501,11 @@ internal fun HoldHint(icon: Int, text: String, ink: Color, modifier: Modifier, o
     }
 
 @Composable
-internal fun ClipPill(recording: Boolean, millis: Long, modifier: Modifier = Modifier) = Box(modifier, contentAlignment = Alignment.Center) {
-    Row(Modifier.clip(CircleShape).background(Color(0xB3000000)).padding(horizontal = 14.dp, vertical = 7.dp),
+internal fun ClipPill(recording: Boolean, millis: Long, modifier: Modifier = Modifier, field: Color = Color(0xB3000000), ink: Color = Color.White) = Box(modifier, contentAlignment = Alignment.Center) {
+    Row(Modifier.clip(CircleShape).background(field).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(8.dp).background(if (recording) Look.danger else Color.White.copy(alpha = .4f), CircleShape))
-        Text(clipClock(millis), color = Color.White, style = webType.labelLarge.webLine())
+        Box(Modifier.size(8.dp).background(if (recording) Look.danger else ink.copy(alpha = .4f), CircleShape))
+        Text(clipClock(millis), color = ink, style = webType.labelLarge.webLine())
     }
 }
 
@@ -718,12 +718,12 @@ private fun shotThumb(context: Context, shot: Shot): android.graphics.Bitmap? {
     } finally { frames.release() }
 }
 
-/** The first picture of a video held in memory. */
-internal fun clipFrame(bytes: ByteArray, size: Int): android.graphics.Bitmap? {
+/** A picture of a video held in memory, [at] milliseconds in. */
+internal fun clipFrame(bytes: ByteArray, size: Int, at: Long = 0): android.graphics.Bitmap? {
     if (android.os.Build.VERSION.SDK_INT < 27) return null
     val frames = android.media.MediaMetadataRetriever()
     return try {
         frames.setDataSource(MemorySource(bytes))
-        frames.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, size, size)
+        frames.getScaledFrameAtTime(at * 1000, if (at > 0) android.media.MediaMetadataRetriever.OPTION_CLOSEST else android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, size, size)
     } finally { frames.release() }
 }

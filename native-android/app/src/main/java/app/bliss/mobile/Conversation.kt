@@ -1682,13 +1682,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                 val bytes = file.bytes ?: file.uri?.let { context.contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
                     ?: return@runCatching null
                 if (file.mime.startsWith("image/")) scaledPhoto(bytes, 480)
-                else if (android.os.Build.VERSION.SDK_INT >= 27) {
-                    val retriever = android.media.MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(MemorySource(bytes))
-                        retriever.getScaledFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
-                    } finally { retriever.release() }
-                } else null
+                else clipFrame(bytes, 480, file.cut?.start ?: 0)
             }.getOrNull()
         }
     }
