@@ -171,7 +171,11 @@ Keep databases, media, TLS keys, SMTP/TURN credentials and backups outside versi
 
 Bliss welcomes constructive bug reports and feature discussions through [Issues](https://github.com/sirajju/style-chat-bliss/issues). Include the commit, browser/OS, reproducible steps and sanitized screenshots. Keep messages, emails, keys and other private data out of reports.
 
-This repository is publicly viewable; no project-wide license is currently provided. Check the applicable third-party licenses before redistributing components.
+## License
+
+Bliss is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, host, change and share it for yourself, your family, a charity, a school or a public body, as long as the license and its notice go with it. Selling it, or using it in a business, needs permission first. The code is open to read, but this is a source-available license rather than an open source one.
+
+Emoji, icons and libraries made by others keep their own licenses: see [NOTICE.md](NOTICE.md).
 
 <div align="center">
 
