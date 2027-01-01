@@ -148,9 +148,40 @@ internal class MessageAlerts(context: Context) {
         chat
     }
 
-    private fun launch(action: String) = PendingIntent.getActivity(app, 0,
-        Intent(app, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE)
+    /** A reply typed in the notification uses up its ticket. Gives the chat's tag and the session it belongs to. */
+    fun claimReply(route: AlertRoute, now: Long): Pair<String, String>? = synchronized(monitor) {
+        val session = prefs.getString("session", null) ?: return null
+        val tag = prefs.all.keys.find { it.startsWith(MESSAGE_PREFIX) && ticket(it)?.let { t -> t.token == route.ticket && now < t.expires } == true } ?: return null
+        val old = checkNotNull(ticket(tag))
+        prefs.edit().putString(tag, MessageTicket("", old.version, old.expires).encode()).apply()
+        tag to session
+    }
+
+    /** The notification shows the reply and how it went; [state] null means sent, then it leaves by itself. */
+    fun replied(tag: String, text: String, state: String?) = synchronized(monitor) {
+        val shown = active().find { it.tag == tag }?.notification
+        if (shown == null && state?.startsWith("Not sent") != true) return@synchronized
+        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return@synchronized
+        val builder = if (shown != null) Notification.Builder.recoverBuilder(app, shown) else notice("messages", TTL).setContentText("New message")
+        builder.setRemoteInputHistory(arrayOf<CharSequence>(text)).setSubText(state ?: "Sent").setOnlyAlertOnce(true).setActions()
+            .setContentIntent(launch(Intent.ACTION_MAIN)).setTimeoutAfter(if (state == null) 2_500L else 86_400_000L)
+        manager.notify(tag, CHILD, builder.build())
+    }
+
+    private fun launch(action: String) = openBliss(app, action)
+
+    /** Typed in place. With the app lock on it opens Bliss instead, which asks for the lock first. */
+    private fun replyAction(token: String): Notification.Action {
+        val locked = app.getSharedPreferences("app-lock", 0).getBoolean("enabled", false)
+        val reply = if (locked) Notification.Action.Builder(null, "Reply", launch(REPLY + token))
+            else Notification.Action.Builder(null, "Reply", PendingIntent.getBroadcast(app, 0, Intent(app, ReplyReceiver::class.java).setAction(REPLY + token),
+                if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
+                .addRemoteInput(android.app.RemoteInput.Builder(REPLY_TEXT).setLabel("Message").build())
+        if (Build.VERSION.SDK_INT >= 28) reply.setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
+        if (Build.VERSION.SDK_INT >= 31) reply.setAuthenticationRequired(true)
+        return reply.build()
+    }
 
     private fun notice(channel: String, lifetime: Long) = Notification.Builder(app, channel)
         .setSmallIcon(R.drawable.alert).setContentTitle("Bliss")
@@ -194,11 +225,7 @@ internal class MessageAlerts(context: Context) {
                     android.app.Person.Builder().setName(if (chat.group) row.author.ifBlank { chat.name } else chat.name).build())
                 builder.setStyle(style).setContentTitle(chat.name).setContentText(alertText(rows.last()))
             }
-            if (!chat.group) {
-                val reply = Notification.Action.Builder(null, "Reply", launch(REPLY + ticket.token))
-                if (Build.VERSION.SDK_INT >= 31) reply.setAuthenticationRequired(true)
-                builder.addAction(reply.build())
-            }
+            if (!chat.group && !chat.official) builder.addAction(replyAction(ticket.token))
             prefs.edit().putString(key, ticket.encode()).apply()
             manager.notify(key, CHILD, builder.build())
             displayed.add(key)

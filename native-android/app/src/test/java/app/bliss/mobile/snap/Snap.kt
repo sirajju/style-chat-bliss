@@ -46,6 +46,7 @@ internal var snapDark = false
 /** [after] draws the screen that many milliseconds in, once scrolling and entrances have settled. */
 internal fun Paparazzi.screen(dark: Boolean = snapDark, after: Long = 0, content: @Composable () -> Unit) {
     stillMotion = true
+    if (festiveMonth == null) festiveMonth = 10
     val page: @Composable () -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.activity.compose.LocalActivityResultRegistryOwner provides registry) {

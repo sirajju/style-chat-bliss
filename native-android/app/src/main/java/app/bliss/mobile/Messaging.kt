@@ -92,6 +92,9 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
         require(devices.all { it.user in users && it.id.matches(Regex("[a-f0-9]{24}")) })
     }
 
+    /** Whether everyone's devices of now can read [envelope], and no other. */
+    fun covers(envelope: JSONObject) = envelope.getJSONArray("k").rows { it.getString("d") }.toSet() == active.map { it.id }.toSet()
+
     fun checkMembers(members: List<Member>) {
         if (members.size != users.size || members.map { it.id }.toSet() != users.toSet() ||
             members.singleOrNull { it.self }?.id != owner)

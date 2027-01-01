@@ -690,8 +690,13 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
         val finder = view
         val eyes = rig.hands
         LaunchedEffect(eyes, finder) { if (eyes != null && finder != null) eyes.watch(finder, { context.say("Hand effects couldn't start on this phone.") }) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
-        LaunchedEffect(finder, front, shot == null, calling, handsOn) {
+        // Turned on its side: the camera starts again for the new shape, but never in the middle of a video.
+        val side = androidx.compose.ui.platform.LocalConfiguration.current.orientation
+        var turned by remember { mutableIntStateOf(side) }
+        LaunchedEffect(side, rig.recording, filming) { if (!rig.recording && !filming) turned = side }
+        LaunchedEffect(finder, front, shot == null, calling, handsOn, turned) {
             val target = finder ?: return@LaunchedEffect
+            withFrameNanos { }
             if (shot != null || calling) { rig.release(); return@LaunchedEffect }
             problem = !rig.bind(owner, target, front, square = false, handModel = model.handModel.file.takeIf { handsOn })
             rig.flash(flash)
@@ -801,7 +806,7 @@ internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
 
 @Composable
 private fun CameraSide(icon: Int, label: String, enabled: Boolean, click: () -> Unit) = Tool(icon, label, enabled, 22, 52,
-    Color.White.copy(alpha = if (enabled) 1f else .35f), Modifier.clip(CircleShape).background(Color.White.copy(alpha = .1f)), click)
+    Color.White.copy(alpha = if (enabled) 1f else .35f), Modifier.clip(CircleShape).background(Color.White.copy(alpha = .1f)), click = click)
 
 /** After capturing: who gets it. Picking a chat opens it with the photo or video ready, to add a caption and send. */
 @Composable

@@ -13,9 +13,8 @@ import (
 	"time"
 )
 
-// Initial release is encrypted direct-chat text only. Enable only after the
-// integration suite and two-device acceptance checks pass.
-func scheduledEnabled() bool { return os.Getenv("BLISS_EXPERIMENTAL_SCHEDULED") == "1" }
+// Encrypted direct-chat text only. On unless the operator sets BLISS_SCHEDULED=0.
+func scheduledEnabled() bool { return os.Getenv("BLISS_SCHEDULED") != "0" }
 
 const scheduledSchema = `
 CREATE TABLE IF NOT EXISTS scheduled_messages(
@@ -100,6 +99,30 @@ func scheduleAllowed(ctx context.Context, tx *sql.Tx, chat, owner string, raw js
 
 func (s *server) scheduledCapability(w http.ResponseWriter, r *http.Request, u user) {
 	send(w, 200, map[string]bool{"enabled": scheduledEnabled()})
+}
+
+// Everything of yours that still has to go out, across chats: a client shows it and
+// seals a message again when somebody's devices changed since it was written.
+func (s *server) scheduledWaiting(w http.ResponseWriter, r *http.Request, u user) {
+	if !scheduledEnabled() { fail(w,404,"SCHEDULING_DISABLED"); return }
+	rows, err := s.db.QueryContext(r.Context(),"SELECT chat_id,"+scheduleColumns+" FROM scheduled_messages WHERE owner=? AND state IN ('pending','review') ORDER BY due,id LIMIT 100",u.ID)
+	if err != nil { fail(w,500,"SCHEDULE_FAILED"); return }
+	defer rows.Close()
+	type waiting struct {
+		Chat string `json:"chatId"`
+		scheduledItem
+	}
+	out := []waiting{}
+	for rows.Next() {
+		var m waiting
+		var env sql.NullString
+		var mid sql.NullInt64
+		if rows.Scan(&m.Chat,&m.ID,&m.Due,&m.State,&m.Reason,&m.Revision,&env,&mid) != nil { fail(w,500,"SCHEDULE_FAILED"); return }
+		if env.Valid { m.Envelope = json.RawMessage(env.String) }
+		out = append(out,m)
+	}
+	if rows.Err() != nil { fail(w,500,"SCHEDULE_FAILED"); return }
+	send(w,200,out)
 }
 
 func (s *server) scheduledMessages(w http.ResponseWriter, r *http.Request, u user) {

@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,27 @@ import java.time.format.FormatStyle
 
 internal fun localTime(seconds: Long): String = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
     .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+
+/** "today at 8:00 PM", "tomorrow at 9:00 AM", "on Monday, January 4 at 9:00 AM". */
+internal fun soonTime(seconds: Long, today: java.time.LocalDate = java.time.LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val at = Instant.ofEpochSecond(seconds).atZone(zone)
+    val day = when (at.toLocalDate()) {
+        today -> "today"
+        today.plusDays(1) -> "tomorrow"
+        else -> "on " + at.format(DateTimeFormatter.ofPattern(if (at.year == today.year) "EEEE, MMMM d" else "MMMM d, yyyy"))
+    }
+    return "$day at ${at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))}"
+}
+
+/** The times people mostly mean; one that is over or nearly so is left out. */
+internal fun quickTimes(now: ZonedDateTime): List<Pair<String, ZonedDateTime>> {
+    fun at(days: Long, hour: Int) = now.plusDays(days).withHour(hour).withMinute(0).withSecond(0).withNano(0)
+    val monday = (8L - now.dayOfWeek.value).let { if (it == 1L) 8L else it }
+    return listOfNotNull("In 1 hour" to now.plusHours(1).withSecond(0).withNano(0),
+        ("Tonight" to at(0, 20)).takeIf { now.hour < 19 },
+        "Tomorrow morning" to at(1, 9),
+        ("Next Monday morning" to at(monday, 9)))
+}
 
 @Composable
 internal fun TimeChoice(title: String, close: () -> Unit, confirm: (Long) -> Unit) {
@@ -48,23 +71,30 @@ internal fun TimeChoice(title: String, close: () -> Unit, confirm: (Long) -> Uni
     }
     val valid = time.toEpochSecond() - Instant.now().epochSecond in 60..31536000L
     AlertDialog(onDismissRequest = close, title = { Text(title) }, text = {
-        Column {
-            Text(localTime(time.toEpochSecond()), style = MaterialTheme.typography.titleMedium)
-            Text(time.zone.id, style = MaterialTheme.typography.bodySmall)
-            Row {
-                TextButton({ picker = "date" }) { Text("Change date") }
-                TextButton({ picker = "time" }) { Text("Change time") }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(15L to "15 min", 60L to "1 hour", 1440L to "24 hours").forEach { (minutes, label) ->
-                    Pill(label, false) { time = ZonedDateTime.now().plusMinutes(minutes).withSecond(0).withNano(0) }
-                }
-            }
-            if (!valid) Text("Choose a time between one minute and a year from now.")
-        }
-    }, confirmButton = { Button({ confirm(time.toEpochSecond()) }, enabled = valid) { Text("Save") } },
+        TimeRows(ZonedDateTime.now(), time, valid, { picker = it }, confirm)
+    }, confirmButton = { Button({ confirm(time.toEpochSecond()) }, enabled = valid) { Text("Set this time") } },
         dismissButton = { TextButton(close) { Text("Cancel") } })
 }
+
+/** One tap on a usual time is all it takes; below it any other. */
+@Composable
+internal fun TimeRows(now: ZonedDateTime, time: ZonedDateTime, valid: Boolean, change: (String) -> Unit, confirm: (Long) -> Unit) =
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        quickTimes(now).forEach { (label, at) ->
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { confirm(at.toEpochSecond()) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), style = webType.bodyLarge.webLine(), color = MaterialTheme.colorScheme.onSurface)
+                Text(chatTime(at.toEpochSecond()), style = webType.bodyMedium.webLine(), color = subtle)
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = edge)
+        Text(localTime(time.toEpochSecond()), Modifier.padding(start = 10.dp, top = 4.dp), style = webType.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Row {
+            TextButton({ change("date") }) { Text("Change date") }
+            TextButton({ change("time") }) { Text("Change time") }
+        }
+        if (!valid) Text("Choose a time between one minute and a year from now.")
+    }
 
 @Composable
 internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: () -> Unit) {
@@ -136,9 +166,13 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
                 }
                 "scheduled" -> {
                     val rows = s.scheduled.orEmpty()
-                    if (rows.isEmpty()) item { EmptyState(R.drawable.ic_clock, "No scheduled messages", modifier = Modifier.padding(top = 48.dp)) }
+                    if (rows.isEmpty()) item { EmptyState(R.drawable.ic_clock, "No scheduled messages", "Write a message and hold Send to pick a time.", modifier = Modifier.padding(top = 48.dp)) }
                     items(rows, key = { it.id }) { item ->
-                        Item(localTime(item.due), item.state.replaceFirstChar { it.uppercase() }, body = item.preview) {
+                        Item(localTime(item.due), when (item.state) {
+                            "pending" -> "Goes out by itself"
+                            "review" -> if (item.reason == "BLOCKED") "Not sent: this chat is blocked" else if (item.reason == "MISSED_WINDOW") "Not sent: the server was away at that time" else "Not sent: pick a new time"
+                            else -> item.state.replaceFirstChar { it.uppercase() }
+                        }, item.state == "review", body = item.preview) {
                             if (item.state in listOf("pending", "review")) {
                                 TextButton({ schedule = item }, enabled = !s.busy && item.preview != null) { Text("Reschedule") }
                                 TextButton({ model.changeSchedule(item, 0) }, enabled = !s.busy) { Text("Cancel send") }
@@ -148,7 +182,8 @@ internal fun DeliveryPanel(s: Screen, model: BlissModel, panel: String, close: (
                 }
                 else -> {
                     item { if (reminders.isEmpty()) EmptyState(R.drawable.ic_bell, "No reminders", "Select a message and tap Remind me.", Modifier.padding(top = 48.dp))
-                        else CardNote("Due reminders appear in Bliss while the app is open.") }
+                        else CardNote(if (Alerts.allowed(LocalContext.current)) "Bliss reminds you at the time, also when it is closed."
+                            else "Notifications are off for Bliss, so reminders only show here.") }
                     items(reminders, key = { it.message }) { item ->
                         val chat = s.chats.find { it.id == item.chat }
                         Item(name(item.chat), localTime(item.due), item.due <= Instant.now().epochSecond) {

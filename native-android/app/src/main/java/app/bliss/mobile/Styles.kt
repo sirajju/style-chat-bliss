@@ -50,20 +50,31 @@ internal enum class AppStyle(private val sky: Long, private val nightSky: Long, 
     Cats(0xFFFFE2BD, 0xFF3A2A1C, 0xFFFBEEDB, 0xFF1B150F, "Honey"),
     Rainy(0xFFB9D9E4, 0xFF1B333D, 0xFFE0EDF1, 0xFF10191D, "Ocean"),
     Space(0xFFCFC0F2, 0xFF241C42, 0xFFEBE5F6, 0xFF13101F, "Lilac"),
-    Snacks(0xFFFFD3C2, 0xFF3D241B, 0xFFFAE9DF, 0xFF1B1310, "Coral");
+    Snacks(0xFFFFD3C2, 0xFF3D241B, 0xFFFAE9DF, 0xFF1B1310, "Coral"),
+    Ocean(0xFFB5E2EA, 0xFF12323F, 0xFFDDF0F2, 0xFF0E181C, "Ocean"),
+    Forest(0xFFDCE9C9, 0xFF1A2C2A, 0xFFE7EFDF, 0xFF111813, "Mint"),
+    /** Lamps and lanterns in autumn, snow in winter, a party the rest of the year. */
+    Festival(0xFFF9D3DF, 0xFF33203A, 0xFFF9E8EE, 0xFF1A1219, "Rose");
 
     fun sky(dark: Boolean) = Color(if (dark) nightSky else sky)
     fun wall(dark: Boolean) = Color(if (dark) nightWall else wall)
-    fun scene(dark: Boolean) = art(name + if (dark) "Night" else "Day")
-    val tile get() = art(name + "Tile")
-    val friend get() = art(name + "Friend")
+    private val look get() = name + if (this == Festival) festivity(festiveMonth ?: java.time.LocalDate.now().monthValue) else ""
+    fun scene(dark: Boolean) = art(look + if (dark) "Night" else "Day")
+    val tile get() = art(look + "Tile")
+    val friend get() = art(look + "Friend")
 
     companion object {
         fun named(name: String?) = entries.find { it.name == name } ?: Classic
         /** Those with drawings, in the order their wallpapers are stored. Only ever append. */
-        val drawn = listOf(Garden, Cats, Rainy, Space, Snacks)
+        val drawn = listOf(Garden, Cats, Rainy, Space, Snacks, Ocean, Forest, Festival)
     }
 }
+
+/** Screenshot tests stay in one month. */
+internal var festiveMonth: Int? = null
+
+/** What Festival celebrates in a month of the year. */
+internal fun festivity(month: Int) = when (month) { 12, 1, 2 -> "Snow"; 9, 10, 11 -> ""; else -> "Party" }
 
 /** What the chats without a wallpaper of their own show while a style is on. */
 internal enum class StyleWall(val label: String) { Pattern("Pattern"), Scene("Scene"), Off("None") }
@@ -88,8 +99,7 @@ internal class Art(text: String) {
 }
 
 private val arts = HashMap<String, Art?>()
-/** Main thread only, like everything that draws. */
-internal fun art(name: String): Art? = arts.getOrPut(name) { StyleMarks.of(name)?.let(::Art) }
+internal fun art(name: String): Art? = synchronized(arts) { arts.getOrPut(name) { StyleMarks.of(name)?.let(::Art) } }
 
 /** How long the characters move before they rest, and the rest: a phone lying on the chat list isn't kept busy. */
 internal const val PLAY_SECONDS = 5.2f
