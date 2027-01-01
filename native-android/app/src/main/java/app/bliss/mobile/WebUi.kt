@@ -105,11 +105,17 @@ internal fun BackButton(enabled: Boolean = true, back: () -> Unit) = Tool(R.draw
     MaterialTheme.colorScheme.onSurface, Modifier.clip(androidx.compose.foundation.shape.CircleShape)
         .background(MaterialTheme.colorScheme.surface).border(1.dp, edge, androidx.compose.foundation.shape.CircleShape), back)
 
+/** The keyboard opens with its shift on for the first letter of each sentence. What is typed is never changed. */
+internal val sentenceKeys = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)
+
+/** The same for the first letter of each word, for people's names. */
+internal val nameKeys = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+
 @Composable
 internal fun WebInput(value: String, placeholder: String, modifier: Modifier = Modifier,
                       enabled: Boolean = true, type: KeyboardType = KeyboardType.Text, height: Int = 44,
                       icon: Int? = null, radius: Int = 16, font: Int = 15,
-                      search: (() -> Unit)? = null, change: (String) -> Unit) {
+                      search: (() -> Unit)? = null, caps: KeyboardCapitalization = KeyboardCapitalization.None, change: (String) -> Unit) {
     val password = type == KeyboardType.Password
     var reveal by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(radius.dp)
@@ -122,7 +128,7 @@ internal fun WebInput(value: String, placeholder: String, modifier: Modifier = M
         val style = webText(font, if (font >= 15) 22 else 20)
         BasicTextField(value, change, Modifier.weight(1f).padding(vertical = if (height == 40) 8.dp else 10.dp), enabled = enabled,
             singleLine = true, textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-            keyboardOptions = KeyboardOptions(keyboardType = type,
+            keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = type,
                 imeAction = if (search != null) ImeAction.Search else ImeAction.Default),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search?.invoke() }),
             visualTransformation = if (password && !reveal) PasswordVisualTransformation() else VisualTransformation.None,

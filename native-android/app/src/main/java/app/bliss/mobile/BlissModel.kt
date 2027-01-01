@@ -91,6 +91,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     internal val callOnScreen = MutableStateFlow(false)
     /** Taken with the camera button and waiting for a chat. */
     internal val captured = MutableStateFlow<Shot?>(null)
+    /** Recorded with the main button and waiting for its chats. */
+    internal val voiceTaken = MutableStateFlow<VoiceClip?>(null)
     /** Taken for My status and waiting for the Updates screen to open it. */
     internal val statusShot = MutableStateFlow<Shot?>(null)
     internal fun requestCall(chat: Chat, video: Boolean? = null) {
@@ -602,7 +604,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** What a restart would lose: a call, something being sent, words or photos not sent yet, a half-finished sign-up. */
     private val holding: () -> Boolean = {
         state.value.busy || callOnScreen.value || sendingMedia.value || uploads.value.isNotEmpty() || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
-            pendingTexts.value.isNotEmpty() || captured.value != null || statusShot.value != null || pending != null || challenge.isNotEmpty() ||
+            pendingTexts.value.isNotEmpty() || captured.value != null || statusShot.value != null || voiceTaken.value != null || pending != null || challenge.isNotEmpty() ||
             drafts.value.values.any { it.text.isNotBlank() || it.file != null || it.card != null }
     }
 
@@ -993,6 +995,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** What the main button shows when Bliss opens (Settings › Main button). */
+    internal val mainButton = MutableStateFlow(HomeButton.named(prefs.getString("main-button", null)))
+    /** What it shows now: a swipe changes it until Bliss is closed. */
+    internal val buttonNow = MutableStateFlow(mainButton.value)
+    internal fun setMainButton(choice: HomeButton) {
+        mainButton.value = choice
+        buttonNow.value = choice
+        prefs.edit().putString("main-button", choice.name).apply()
+    }
+
     private val themeChoice = MutableStateFlow(ThemeMode.entries.find {
         it.name == prefs.getString("theme", null)
     } ?: ThemeMode.System)
@@ -1125,12 +1137,21 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     fun sendVoice(chatId: String, clip: VoiceClip) {
         val screen = state.value
         val chat = screen.selected?.takeIf { it.id == chatId } ?: return
-        if (chat.blocked) return
+        sendVoice(chat, clip, drafts.value[chatId])
+    }
+
+    /** Recorded with the main button: the same voice note to each chat, leaving what is written there alone. */
+    internal fun sendVoiceTo(chats: List<String>, clip: VoiceClip) =
+        chats.forEach { id -> state.value.chats.find { it.id == id }?.let { sendVoice(it, clip, null) } }
+
+    private fun sendVoice(chat: Chat, clip: VoiceClip, written: Draft?) {
+        val screen = state.value
+        val chatId = chat.id
+        if (chat.blocked || chat.official) return
         val name = "voice-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".m4a"
         val voice = Document(null, name, "audio/mp4", clip.bytes.size.toLong(), clip.bytes, recording = true,
             duration = clip.duration, waveform = clip.waveform)
         // It takes the reply it was recorded for; anything else in the composer stays there.
-        val written = drafts.value[chatId]
         val draft = Draft(file = voice, reply = written?.reply, fx = written?.fx.takeIf { written?.text.isNullOrBlank() })
         if (written != null) drafts.update { map ->
             val left = written.copy(reply = null, fx = if (written.text.isBlank()) null else written.fx)
@@ -1154,7 +1175,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     sendOne(chat, draft, bubbleKey = item.id, ticket = ticket)?.let { stop ->
                         // The security code needs a review: it waits in the outbox and goes out after that.
                         queueDraft(chat, draft, composer = false)
-                        state.update { if (it.selected?.id == chatId) it.copy(security = stop.security, notice = stop.notice) else it }
+                        state.update { if (it.selected?.id == chatId) it.copy(security = stop.security, notice = stop.notice)
+                            else it.copy(notice = "Your voice message to ${chat.namedFor(account).name} is waiting. Open the chat and check its encryption.") }
                         return@withLock
                     }
                     state.update { current -> current.copy(chats = current.chats.map { row ->
@@ -3241,6 +3263,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         preloaded = null
         previews.clear()
         pendingAlert.value = null
+        voiceTaken.value = null
         uploads.value.forEach { it.job.cancel() }
         uploads.value = emptyList()
         pendingTexts.value = emptyList()

@@ -47,7 +47,7 @@ internal data class TourWords(val title: String, val text: String, val next: Str
 
 internal fun tourWords(step: Int, done: Boolean, holding: Boolean = false, tapped: Boolean = false): TourWords = when {
     step == 0 && holding -> TourWords("Now slide, still holding", "Left to cancel, up for the back camera, right for more light.")
-    step == 0 && done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away.", "Next")
+    step == 0 && done -> TourWords("That's all of it", "When it's real, let go to send it, or slide left to throw it away. Swipe the button sideways for Voice and New chat.", "Next")
     step == 0 && tapped -> TourWords("Hold to record yourself", "A tap opens the camera. This time, keep your finger on it.")
     step == 0 -> TourWords("Hold to record yourself", "Tap this button for the camera. Press and hold it for a quick selfie video. Try it now, nothing is sent.")
     step == 1 && done -> TourWords("There it is", "Once you've watched it, the ring goes away.", "Next")
@@ -85,8 +85,8 @@ internal fun Tour(model: BlissModel, button: Offset, pager: PagerState, start: I
             }
             drawPath(path, lerp(Color(0xFF0B0E0D), Color.White, glow).copy(alpha = shade + (1f - shade) * glow))
         }
-        // Nothing underneath reacts meanwhile.
-        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }) {
+        // Nothing underneath reacts meanwhile. Listening is enough: taking the events would also cancel taps on the card when a finger wobbles.
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
         if (step == 2 && !done) Box(Modifier.fillMaxSize().pointerInput(Unit) {
             var total = 0f
             fun settle() {

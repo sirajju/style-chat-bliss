@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -350,8 +351,8 @@ internal fun Access(s: Screen, model: BlissModel) {
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = subtle)
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             if (s.page == Page.Register) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f)) { AuthField("First Name", name, "John", !s.busy) { name = it } }
-                Column(Modifier.weight(1f)) { AuthField("Last Name", surname, "Doe", !s.busy) { surname = it } }
+                Column(Modifier.weight(1f)) { AuthField("First Name", name, "John", !s.busy, caps = KeyboardCapitalization.Words) { name = it } }
+                Column(Modifier.weight(1f)) { AuthField("Last Name", surname, "Doe", !s.busy, caps = KeyboardCapitalization.Words) { surname = it } }
             }
             if (s.page == Page.Verify) Text(email, Modifier.align(Alignment.CenterHorizontally), fontWeight = FontWeight.Medium)
             else AuthField("Email Address", email, if (registering) "john.doe@example.com" else "Enter your email",
@@ -435,10 +436,10 @@ internal fun Access(s: Screen, model: BlissModel) {
 
 @Composable
 private fun AuthField(label: String, value: String, hint: String, enabled: Boolean,
-                      type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) {
+                      type: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, change: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = webType.labelLarge, color = soft)
-        WebInput(value, hint, Modifier.fillMaxWidth(), enabled, type, 52, font = 16, change = change)
+        WebInput(value, hint, Modifier.fillMaxWidth(), enabled, type, 52, font = 16, caps = caps, change = change)
     }
 }
 

@@ -3,6 +3,7 @@ package app.bliss.mobile.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
@@ -313,12 +314,12 @@ open class PageSnapshots {
     }
 
     private fun call(status: String, video: Boolean, ringing: Boolean, live: Boolean = false,
-                     muted: Boolean = false, peer: CallPeer = CallPeer(), pictures: Boolean = false,
+                     muted: Boolean = false, peer: CallPeer = CallPeer(), pictures: Boolean = false, tucked: Boolean = false,
                      controls: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
         val model = paparazzi.model(Screen())
         paparazzi.screen { inline { CallLayout("Ansiya", status, video, {}, ringing, live, photo = { Avatar(model, "Ansiya", "", it) }, muted = muted, peer = peer,
             remote = if (pictures) ({ Stand(androidx.compose.ui.graphics.Color(0xFFC9B8A4)) }) else null, local = if (pictures) ({ Stand(androidx.compose.ui.graphics.Color(0xFF8FA3A8)) }) else null,
-            shrink = if (video && !ringing) ({}) else null, controls = controls) } }
+            shrink = if (video && !ringing) ({}) else null, tucked = tucked, controls = controls) } }
     }
     @Test fun callIncoming() = call("Incoming voice call", false, true) {
         CallButton(R.drawable.ic_phoneoff, "Decline", CallTone.End) {}
@@ -333,6 +334,11 @@ open class PageSnapshots {
         CallButton(R.drawable.ic_mic, "Mute") {}
         CallButton(R.drawable.ic_volume2, "Speaker", CallTone.On) {}
         CallButton(R.drawable.ic_video, "Stop video") {}
+        CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
+    }
+    /** The same call once its buttons have slid away. */
+    @Test fun callVideoTucked() = call("2:14", true, false, live = true, pictures = true, tucked = true) {
+        CallButton(R.drawable.ic_mic, "Mute") {}
         CallButton(R.drawable.ic_phoneoff, "End", CallTone.End) {}
     }
     /** Stands in for a person's video. */
@@ -402,6 +408,38 @@ open class PageSnapshots {
                     CameraDisc(if (night) Look.lime1 else Look.ink, ring) { Glyph(app.bliss.mobile.R.drawable.ic_camera, null, 24, if (night) Look.ink else androidx.compose.ui.graphics.Color.White) } } }) {}
             }
         } }
+    }
+    /** The dial in front, a third of the way round, and with Voice in front. */
+    @Test fun cameraButtonTurning() {
+        paparazzi.screen { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(sidebar)) {
+            listOf(0f, .35f, -1f).forEach { turn ->
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(90.dp))
+                HomeTabs(0f, true, 2, camera = { place -> androidx.compose.foundation.layout.Box(place.size(58.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    CameraDisc(if (night) Look.lime1 else Look.ink, Look.limeBrush) { DialIcons({ turn }, if (night) Look.ink else androidx.compose.ui.graphics.Color.White) }
+                    DialDots(buttonAt(turn), androidx.compose.ui.Modifier.offset(y = 47.dp))
+                    DialName(turn != 0f, buttonAt(turn).label, androidx.compose.ui.Modifier.offset(y = (-66).dp))
+                } }) {}
+            }
+        } }
+    }
+    private fun voice(free: Boolean) {
+        val model = paparazzi.model(home)
+        val levels = androidx.compose.runtime.mutableStateListOf<Float>().apply { repeat(60) { add(.2f + .7f * kotlin.math.abs(kotlin.math.sin(it * .7f))) } }
+        paparazzi.screen { androidx.compose.foundation.layout.Box {
+            ChatList(home, model)
+            var button by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().onSizeChanged {
+                button = androidx.compose.ui.geometry.Offset(it.width / 2f, it.height - it.width * 85f / 461f)
+            })
+            VoiceScene(levels, 6_000, true, free, { 1f }, button, {}) {}
+        } }
+    }
+    @Test fun voiceHeld() = voice(false)
+    @Test fun voiceHandsFree() = voice(true)
+    @Test fun sendVoice() {
+        val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats)
+        val model = paparazzi.model(s)
+        paparazzi.screen { inline { SendVoiceTo(VoiceClip(ByteArray(1), 6_000, encodeWaveform(List(64) { .2f + .7f * (it % 7) / 7 })), s, model) {} } }
     }
     @Test fun sendTo() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats)

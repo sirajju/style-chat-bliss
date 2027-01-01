@@ -152,7 +152,7 @@ internal fun LocationPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             if (locating) LinearProgressIndicator(Modifier.fillMaxWidth())
             fix?.let { Text(it.details) }
-            OutlinedTextField(label, { label = it.take(200) }, singleLine = true, label = { Text("Place name (optional)") })
+            OutlinedTextField(label, { label = it.take(200) }, singleLine = true, keyboardOptions = sentenceKeys, label = { Text("Place name (optional)") })
         }
     }, confirmButton = {
         Button({
