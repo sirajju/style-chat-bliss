@@ -55,7 +55,7 @@ import kotlinx.coroutines.delay
 class VoiceClip(val bytes: ByteArray, val duration: Int, val waveform: String?)
 
 internal const val VOICE_LIMIT_MS = 15 * 60 * 1000
-private const val VOICE_MIN_MS = 700
+internal const val VOICE_MIN_MS = 700
 private val recordGreen = Look.lime2
 private val recordRed = Color(0xffef4444)
 
@@ -367,7 +367,7 @@ internal fun LockedRecording(elapsed: Long, levels: SnapshotStateList<Float>, pa
 
 /** The last few seconds of loudness, scrolling in from the right like WhatsApp's recorder. */
 @Composable
-private fun LiveWave(levels: SnapshotStateList<Float>, modifier: Modifier, color: Color) {
+internal fun LiveWave(levels: SnapshotStateList<Float>, modifier: Modifier, color: Color) {
     Canvas(modifier) {
         val bar = 3.dp.toPx()
         val gap = 2.dp.toPx()

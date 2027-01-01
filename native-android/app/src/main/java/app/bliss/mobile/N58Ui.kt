@@ -7,7 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +17,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -210,7 +208,7 @@ internal fun EventPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
     AlertDialog(onDismissRequest = close, title = { Text("New event") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(title, { title = it.take(120) }, singleLine = true, label = { Text("Title") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                keyboardOptions = sentenceKeys)
             OutlinedButton({
                 android.app.DatePickerDialog(context, picker, { _, y, m, d -> year = y; month = m + 1; day = d }, year, month - 1, day).show()
             }, Modifier.fillMaxWidth()) { Glyph(R.drawable.ic_calendar, size = 16); Text(dateLabel, Modifier.padding(start = 8.dp)) }
@@ -231,8 +229,8 @@ internal fun EventPicker(close: () -> Unit, stage: (MessageCard) -> Unit) {
                 if (endMinute != null && endMinute!! <= startMinute)
                     Text("The end must be after the start.", color = MaterialTheme.colorScheme.error, style = webType.bodySmall)
             }
-            OutlinedTextField(place, { place = it.take(200) }, singleLine = true, label = { Text("Place (optional)") })
-            OutlinedTextField(note, { note = it.take(500) }, label = { Text("Note (optional)") }, minLines = 2, maxLines = 5)
+            OutlinedTextField(place, { place = it.take(200) }, singleLine = true, keyboardOptions = sentenceKeys, label = { Text("Place (optional)") })
+            OutlinedTextField(note, { note = it.take(500) }, label = { Text("Note (optional)") }, keyboardOptions = sentenceKeys, minLines = 2, maxLines = 5)
         }
     }, confirmButton = {
         Button({ card?.let(stage) }, enabled = card != null) { Text("Add to message") }
