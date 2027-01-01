@@ -72,5 +72,17 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/chats_widget"/>
         </receiver>
+        <receiver android:name=".FavouriteWidget" android:exported="false" android:label="Favourite person">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/favourite_widget"/>
+        </receiver>
+        <receiver android:name=".ReminderWidget" android:exported="false" android:label="Next reminder">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/reminder_widget"/>
+        </receiver>
+        <receiver android:name=".SelfieWidget" android:exported="false" android:label="Selfie video">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/selfie_widget"/>
+        </receiver>
     </application>
 </manifest>

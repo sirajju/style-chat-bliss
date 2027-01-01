@@ -58,7 +58,8 @@ internal enum class AppStyle(private val sky: Long, private val nightSky: Long, 
 
     fun sky(dark: Boolean) = Color(if (dark) nightSky else sky)
     fun wall(dark: Boolean) = Color(if (dark) nightWall else wall)
-    private val look get() = name + if (this == Festival) festivity(festiveMonth ?: java.time.LocalDate.now().monthValue) else ""
+    /** The name of its drawings: Festival has several. */
+    val look get() = name + if (this == Festival) festivity(festiveMonth ?: java.time.LocalDate.now().monthValue) else ""
     fun scene(dark: Boolean) = art(look + if (dark) "Night" else "Day")
     val tile get() = art(look + "Tile")
     val friend get() = art(look + "Friend")
@@ -112,15 +113,18 @@ internal fun blinkAt(t: Float) = listOf(.5f, 3.4f).minOf { (abs(t - it) / .09f).
 internal fun rainAt(t: Float): Float { val part = t / 1.04f % 1f; return if (part < .5f) part * 28 else part * 28 - 28 }
 
 /** [t]: seconds into the movement, 0 at rest. [tint] is the theme's colour and [own] the profile picture's, where a drawing leaves them open. */
-internal fun DrawScope.drawArt(art: Art, t: Float = 0f, tint: Color = Color.Black, own: Color = Color.Gray, strength: Float = 1f, top: Boolean = true) {
+internal fun DrawScope.drawArt(art: Art, t: Float = 0f, tint: Color = Color.Black, own: Color = Color.Gray, strength: Float = 1f, top: Boolean = true,
+                               /** Moves the piece that can come off (a hat, a cherry, a flame). */ part: (androidx.compose.ui.graphics.drawscope.DrawTransform.() -> Unit)? = null, hide: Char? = null) {
     fun colour(text: String) = when (text) { "*" -> tint; "@" -> own; else -> Color(0xFF000000 or text.toLong(16)) }
     for (mark in art.marks) {
-        if (!top && 't' in mark.moves) continue
+        if (!top && 't' in mark.moves || hide != null && hide in mark.moves) continue
         fun DrawScope.mark() {
             if (mark.fill.isNotEmpty()) drawPath(mark.path, colour(mark.fill), mark.alpha * strength)
             if (mark.line.isNotEmpty()) drawPath(mark.path, colour(mark.line), mark.alpha * strength, Stroke(mark.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        if (t == 0f || mark.moves.isEmpty()) mark() else withTransform({
+        if (mark.moves.isEmpty() || t == 0f && part == null) mark() else withTransform({
+            if (part != null && 'h' in mark.moves) part()
+            if (t == 0f) return@withTransform
             if ('b' in mark.moves) translate(0f, bobAt(t))
             if ('r' in mark.moves) translate(0f, rainAt(t))
             if ('w' in mark.moves) rotate(wagAt(t), mark.bounds.bottomLeft)
@@ -262,21 +266,6 @@ internal fun BoxScope.StyleBackdrop(style: AppStyle, title: () -> Int, fold: Sce
 }
 
 /** Sits on the tab bar while there is nothing under it, and ducks behind the bar when there is. [middle]: where it sits. */
-@Composable
-internal fun StyleFriend(style: AppStyle, shown: Boolean, middle: androidx.compose.ui.unit.Dp) {
-    val friend = style.friend ?: return
-    val up by animateFloatAsState(if (shown) 1f else 0f, if (stillMotion) androidx.compose.animation.core.snap() else spring(.62f, 260f), label = "friend")
-    val time = playing(Look.moving && shown)
-    Canvas(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset(x = middle - 56.dp, y = (-84).dp).size(112.dp, 90.dp).clipToBounds()) {
-        if (up <= .01f) return@Canvas
-        val one = .86f * density
-        // The frog holds its leaf to the right of itself.
-        translate(size.width / 2 - if (style == AppStyle.Rainy) 20 * one else 0f, size.height - 5.dp.toPx() + (1f - up) * size.height) {
-            scale(one, one, Offset.Zero) { drawArt(friend, time.floatValue) }
-        }
-    }
-}
-
 /** Ears, leaves, steam, an umbrella or a ring around a profile picture of 44 dp. */
 internal fun Modifier.styled(style: AppStyle, own: Color): Modifier {
     if (style == AppStyle.Classic) return this

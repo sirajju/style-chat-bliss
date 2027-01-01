@@ -171,7 +171,7 @@ internal class LocalHistory(context: Context, private val tag: String, space: St
         }
         dropDetails("chat=?", arrayOf(k))
         db.delete("history", "chat=?", arrayOf(k))
-        for (kind in listOf("saved","cursor","members","contact","directory","security"))
+        for (kind in listOf("saved","cursor","members","contact","directory","security","countdown"))
             db.delete("records", "k=?", arrayOf(index("$kind:$chat")))
         return stale
     }
