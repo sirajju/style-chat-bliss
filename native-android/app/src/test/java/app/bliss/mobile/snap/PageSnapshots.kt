@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
@@ -95,11 +97,12 @@ open class PageSnapshots {
         paparazzi.screen { History(s, model) }
     }
 
-    private fun cards(vararg rows: Entry) {
-        val chat = Chat("c1", "Ansiya", "See you", now - 60, 0, false, false, false)
+    private fun cards(vararg rows: Entry, group: Boolean = false, setup: (BlissModel) -> Unit = {}) {
+        val chat = Chat("c1", if (group) "Family" else "Ansiya", "See you", now - 60, 0, false, false, false, group = group)
         val s = Screen(page = Page.History, server = "https://example.test/", account = me, chats = listOf(chat), selected = chat,
             entries = rows.toList(), security = Security("f", "1234", 1, true, null, true, true))
         val model = paparazzi.model(s)
+        setup(model)
         paparazzi.screen { History(s, model) }
     }
 
@@ -121,6 +124,77 @@ open class PageSnapshots {
             Entry("4", "", true, now - 600, false, status = "sent", media = file("voice.ogg", "audio/ogg", 8000)),
             Entry("5", "Sounds good", true, now - 500, false, status = "delivered", reply = "2"))
     }
+
+    private fun sealed(name: String, mime: String, size: Int = 48_000, duration: Int? = null, kind: String? = null, hd: Boolean = false) =
+        MediaInfo.seal(name, mime, ByteArray(size), false, kind, duration, null, hd).first
+
+    @Test fun bubblePictures() = cards(
+        Entry("1", "", false, now - 900, false, media = sealed("a.jpg", "image/jpeg", hd = true)),
+        Entry("2", "Found the place. Window seat!", false, now - 700, false, media = sealed("b.jpg", "image/jpeg")),
+        Entry("3", "", true, now - 500, false, status = "read", starred = true, media = sealed("c.mp4", "video/mp4"))) {
+        listOf("1", "2", "3").forEachIndexed { i, id -> it.sentThumbs[id] = scene(i * 7, 800, 660) }
+        it.clipLengths["3"] = 14_000
+    }
+    @Test fun bubbleAlbums() = cards(
+        *Array(6) { Entry("${it + 1}", "", true, now - 900 + it, false, status = "delivered", media = sealed("$it.jpg", if (it == 1) "video/mp4" else "image/jpeg")) },
+        *Array(3) { Entry("${it + 10}", "", false, now - 500 + it, false, author = "Rahul Nair", authorId = "r", media = sealed("$it.jpg", "image/jpeg")) }, group = true) { m ->
+        (1..12).forEach { m.sentThumbs["$it"] = scene(it * 9, 500, 500) }
+    }
+    @Test fun bubbleFiles() = cards(
+        Entry("1", "", false, now - 900, false, media = sealed("Trip plan for the long weekend in the hills.pdf", "application/pdf", 2_400_000)),
+        Entry("2", "The numbers", true, now - 800, false, status = "read", media = sealed("Budget 2027.xlsx", "application/vnd.ms-excel")),
+        Entry("3", "", false, now - 700, false, media = sealed("voice-1.ogg", "audio/ogg", duration = 18_000)),
+        Entry("4", "", true, now - 600, false, status = "delivered", media = sealed("voice-2.ogg", "audio/ogg", duration = 8_000)),
+        Entry("5", "", false, now - 500, false, media = sealed("Morning raga.mp3", "audio/mpeg", 3_900_000, 252_000)),
+        Entry("6", "", true, now - 400, false, status = "sent", media = sealed("notes", "application/octet-stream")))
+    @Test fun bubbleEvent() = cards(
+        Entry("1", "", false, now - 900, false, card = event),
+        Entry("2", "", true, now - 800, false, status = "read", card = event.copy(note = "Bring the blue folder")),
+        Entry("3", "", false, now - 700, false, card = MessageCard.Rsvp("2", "going")),
+        Entry("4", "See you there", true, now - 600, false, status = "read", card = MessageCard.Place(11.25, 75.78, 12.0, "Cafe Mocha")))
+    @Test fun bubbleSmall() = cards(
+        Entry("1", "", true, now - 3000, false, status = "read", media = sealed("c.jpg", "image/jpeg")),
+        Entry("2", "This one is beautiful", false, now - 2000, false, reply = "1"),
+        Entry("3", "Me too!", true, now - 1900, false, status = "read", reply = "2"),
+        Entry("4", "View once · Photo", true, now - 1800, false, status = "delivered", readable = false),
+        Entry("5", "Opened", false, now - 1700, false, readable = false),
+        Entry("6", "", false, now - 1600, false, deleted = true),
+        Entry("10", "I think the second one is the best of all of them, the light is so good", true, now - 1550, false, status = "read", reply = "1"),
+        Entry("7", "Encrypted message · Not addressed to this phone", false, now - 1500, false, readable = false),
+        Entry("8", "Where is this?", true, now - 1400, false, status = "read", card = MessageCard.Status("abcdefabcdefabcdefabcdef", "u1", "video"))) {
+        it.sentThumbs["1"] = scene(0, 800, 660)
+        it.editDraft("", "1")
+    }
+    /** What is on its way, and photos that aren't here yet. */
+    @Test fun bubbleSending() = cards(
+        Entry("1", "", false, now - 900, false, media = sealed("a.jpg", "image/jpeg", 1_800_000))) { m ->
+        fun up(percent: Int, draft: Draft) = Upload(Outgoing("u$percent", "c1").also { it.percent.value = percent }, draft)
+        m.uploads.value = listOf(
+            up(62, Draft(file = Document(null, "Photos.zip", "application/zip", 18_000_000, ByteArray(4)))),
+            up(20, Draft(file = Document(null, "a.jpg", "image/jpeg", 900_000, ByteArray(4), true))),
+            up(35, Draft(file = Document(null, "b.jpg", "image/jpeg", 900_000, ByteArray(4)), remaining = listOf(PendingAttachment(Document(null, "c.jpg", "image/jpeg", 5))))))
+    }
+    @Test fun bubbleLink() = paparazzi.screen {
+        androidx.compose.foundation.layout.Column(Modifier.padding(16.dp).width(300.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+            val page = LinkPreview("https://example.com/beaches", "Ten quiet beaches near Kozhikode", "Where to go when the city is too loud", "example.com", "")
+            for (own in listOf(false, true)) androidx.compose.material3.Surface(shape = bubbleShape(own, false),
+                color = if (own) androidx.compose.ui.graphics.Color((if (snapDark) Look.nightBubble else Look.redesignBubble).bg) else webCard,
+                border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalBubble provides bubbleTone(own, if (snapDark) Look.nightBubble else Look.redesignBubble)) {
+                    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                        LinkCard(page, if (own) scene(0, 600, 320).asImageBitmap() else null, true)
+                        androidx.compose.material3.Text("https://example.com/beaches")
+                    }
+                }
+            }
+        }
+    }
+    private fun bigText() = paparazzi.unsafeUpdateConfig(app.cash.paparazzi.DeviceConfig.PIXEL_5.copy(screenWidth = 880, screenHeight = 2600, fontScale = 1.5f))
+    @Test fun bubbleBigText() { bigText(); bubbleFiles() }
+    @Test fun bubbleBigTextCards() { bigText(); bubbleEvent() }
+    @Test fun bubbleBigTextPictures() { bigText(); bubblePictures() }
+    @Test fun bubbleGift() = cards(Entry("1", "Happy birthday!", false, now - 900, false, fx = MessageFx(gift = true)),
+        Entry("2", "Happy birthday!", true, now - 800, false, status = "read", fx = MessageFx(gift = true)))
 
     @Test fun callLog() {
         val s = Screen(page = Page.Chats, server = "https://example.test/", account = me, chats = chats, calls = listOf(
