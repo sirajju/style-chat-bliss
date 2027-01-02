@@ -11,7 +11,7 @@ It can reach one address only (`SERVER` in `worker.js`), keeps nothing and logs 
 It runs in your own Cloudflare account, with Cloudflare's `cf` tool. In this folder:
 
 ```sh
-npm ci
+npm install
 npx cf auth login
 npx cf deploy --dry-run
 npx cf deploy

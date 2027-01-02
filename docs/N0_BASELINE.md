@@ -1,5 +1,7 @@
 # N0 — Baseline Inventory, Parity Matrix & Benchmark Report
 
+> **Closed, January 2, 2027.** The native Android app was chosen, so the N0 checks on GitHub and the APK installer script described below were removed. They remain in the Git history.
+
 > **Direction update (December 20, 2026):** This is a historical N0 reference, not an active performance gate. The user approved immediate native Kotlin/Compose development and paused benchmarking. Follow [ANDROID.md](ANDROID.md) for the binding N1-first implementation plan; retain the security/interoperability requirements. No full benchmark acceptance is claimed.
 
 > Reference commit: `226dfc4` (`development`). Device: Vivo/iQOO `I2219` (physical device, 1080×2408, Android WebView `159.0.8154.107`).
