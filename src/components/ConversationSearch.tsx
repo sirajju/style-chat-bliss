@@ -157,7 +157,7 @@ export function ConversationSearch(props: SearchProps) {
           <Search />
         </Button>
       </DialogTrigger>
-      <DialogContent aria-describedby={undefined} className="w-[94vw] max-h-[85dvh] grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)_auto] rounded-2xl p-4">
+      <DialogContent aria-describedby={undefined} className="w-[94vw] max-h-[85dvh] grid-cols-1 grid-rows-[auto_auto_minmax(0,1fr)_auto] rounded-[28px] p-4">
         <SearchPanel {...props} />
       </DialogContent>
     </Dialog>

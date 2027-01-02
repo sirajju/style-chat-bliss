@@ -68,7 +68,7 @@ export function StatusReplyBar({ target, thumb, onPause }: { target: StatusTarge
       <form className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); void send(); }}>
         <Input value={text} maxLength={4000} placeholder="Reply…" aria-label="Reply to this status" disabled={!!sending}
           onFocus={() => onPause?.(true)} onBlur={() => { if (!sending) onPause?.(false); }} onChange={e => setText(e.target.value)} />
-        <Button type="submit" size="icon" className="shrink-0 bg-emerald-600 hover:bg-emerald-700" disabled={!!sending || !text.trim()} aria-label="Send reply">
+        <Button type="submit" size="icon" className="shrink-0" disabled={!!sending || !text.trim()} aria-label="Send reply">
           {sending === "reply" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
         </Button>
       </form>

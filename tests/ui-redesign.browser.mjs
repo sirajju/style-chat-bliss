@@ -410,7 +410,7 @@ async function authenticated(reference = null) {
   assert.equal(changes.filter(c=>c[0].endsWith("/delete-messages")).length,1);
   // Network-backed send immediately reserves a local clock row, keeps focus and
   // clears only the submitted draft. Failures retain their content in the local row.
-  const composer = p.getByPlaceholder("Type a message...");
+  const composer = p.getByPlaceholder("Message",{exact:true});
   const pickerButton=p.getByRole("button",{name:"Choose emoji"});
   await pickerButton.click();
   const picker=p.getByRole("dialog",{name:"Emoji picker"}); await picker.waitFor();
@@ -599,7 +599,7 @@ async function mediaChecks(viewport, mode) {
   await viewer.locator('[data-media-load-state]').waitFor({state:"hidden"});
   assert.equal(await viewer.locator('img[alt="dark.png"]').evaluate(e=>getComputedStyle(e).opacity),"1");
   await p.keyboard.press("Escape"); await viewer.waitFor({state:"hidden"});
-  assert.ok(await p.getByPlaceholder("Type a message...").isVisible());
+  assert.ok(await p.getByPlaceholder("Message",{exact:true}).isVisible());
   await p.getByTitle("Contact info",{exact:true}).click();
   await sheet.waitFor();
   await sheet.getByRole("button",{name:"Open unavailable.png"}).click();
@@ -750,7 +750,7 @@ async function emojiChecks(viewport, mode) {
   await search.fill("zzzz"); await picker.getByRole("status").waitFor();
   await search.fill("grinning"); await grin.focus(); await p.keyboard.press("Enter");
   await picker.waitFor({state:"visible"});
-  const composer = p.getByPlaceholder("Type a message...");
+  const composer = p.getByPlaceholder("Message",{exact:true});
   assert.equal(await composer.inputValue(),"😀"); await focusIs(composer);
   // Pick repeatedly without closing the panel or losing the insertion point.
   await grin.click();
@@ -1109,7 +1109,7 @@ async function swipeChecks(viewport, mode) {
   await p.getByText(peer.name,{exact:true}).click();
   const row=id=>p.locator(`[data-message="${id}"]`);
   const preview=p.locator("[data-reply-preview]");
-  const composer=p.getByPlaceholder("Type a message...");
+  const composer=p.getByPlaceholder("Message",{exact:true});
   const cdp=await p.context().newCDPSession(p);
   const dispatch=(type,x,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"||type==="touchCancel"?[]:[{x,y,id:1,radiusX:3,radiusY:3}]});
   const locate=async locator=>{
@@ -2286,8 +2286,10 @@ async function selfChatChecks(viewport, mode) {
     const fab=p.getByRole("button",{name:"New conversation",exact:true});
     await p.waitForFunction(mode=>document.documentElement.dataset.accent===(mode==="dark"?"rose":"blue"),mode);
     const colors=await fab.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el).color}));
-    assert.equal(colors.bg,mode==="dark"?"rgb(249, 168, 212)":"rgb(3, 105, 161)");
-    assert.ok(contrast(colors.bg,colors.fg)>=4.5);
+    if(mode==="light")assert.equal(colors.bg,"rgb(21, 24, 26)");
+    assert.equal(await fab.evaluate(el=>getComputedStyle(el).getPropertyValue("--bliss-deep").trim()),mode==="dark"?"#cc587b":"#3a86c2");
+    // Dark paints a gradient; its darker end is the harder one to read. An icon needs 3:1.
+    assert.ok(contrast(mode==="dark"?"rgb(204, 88, 123)":colors.bg,colors.fg)>=3);
     await fab.click();
     const entry=p.getByRole("button",{name:/Message yourself/});
     await entry.focus();await p.keyboard.press("Enter");

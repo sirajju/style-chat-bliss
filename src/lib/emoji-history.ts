@@ -98,10 +98,11 @@ export function searchEmoji(query: string, history: EmojiHistory): EmojiGroup[] 
   return groups;
 }
 
-/** The ":word" being typed right before the caret (WhatsApp's emoji search): at least 2 letters, after a space or the start. */
+/** The ":word" being typed right before the caret (WhatsApp's emoji search): at least 2 letters, after a space,
+ *  the start or another emoji. Not after a letter: Enter picks a match, and "time:ok" must stay as typed. */
 export function colonQuery(text: string, caret: number): { start: number; term: string } | null {
   const before = text.slice(0, caret);
-  const match = /(?:^|\s):([\p{L}\p{N}_+-]{2,30})$/u.exec(before);
+  const match = /(?:^|\s|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|\uFE0F|\u20E3|\u{E007F}):([\p{L}\p{N}_+-]{2,30})$/u.exec(before);
   if (!match) return null;
   return { start: caret - match[1].length - 1, term: match[1] };
 }

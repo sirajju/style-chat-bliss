@@ -199,7 +199,7 @@ export function MessageBubble({
           aria-label={`${message.author || "Sender"}: contact info`} className="rounded-full focus-visible:outline focus-visible:outline-2 disabled:cursor-default">
           <Avatar className="h-7 w-7">
             <AvatarImage src={message.authorAvatar} alt="" />
-            <AvatarFallback className="text-[10px]">{(message.author || "?").split(/\s+/).map(w => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
+            <AvatarFallback name={message.author} className="text-[10px]">{(message.author || "?").split(/\s+/).map(w => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
           </Avatar>
         </button>
       )}
@@ -215,7 +215,7 @@ export function MessageBubble({
         <div className="flex items-start space-x-2 max-w-[96%] sm:max-w-[80%] min-w-0">
           {authorColumn}
           {message.isOwn && menu}
-          <div className={`px-3.5 py-2 rounded-2xl border border-dashed min-w-0 text-muted-foreground ${message.isOwn ? 'border-teal-600/40 bg-teal-50/70 dark:bg-teal-950/30' : 'border-border bg-card/70'}`}>
+          <div className={`px-4 py-2 rounded-[22px] border border-dashed min-w-0 text-muted-foreground ${message.isOwn ? 'border-teal-600/40 bg-teal-50/70 dark:bg-teal-950/30' : 'border-border bg-card/70'}`}>
             <div data-message-body className="text-sm italic leading-relaxed [overflow-wrap:anywhere]">
               {until && until > now && onRestore ? <>
                 <span data-message-content><Ban className="mr-1 inline h-3.5 w-3.5 align-text-bottom" aria-hidden="true" />{label}</span>{" "}
@@ -247,10 +247,10 @@ export function MessageBubble({
           data-quick-reaction-message={quickReactionEnabled ? message.id : undefined}
           data-reply-swipe-area={!message.attachment || sticker || undefined}
           style={caption && visual && message.attachment ? { maxWidth: "min(100%, " + (tileSize(message.attachment).width + 10) + "px)" } : undefined}
-          className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-3 py-2'} rounded-2xl min-w-0 break-words ${
+          className={sticker ? 'min-w-0' : `${mediaOverlay ? 'p-1' : compactAttachment ? 'p-1.5' : 'px-4 py-2'} rounded-[22px] min-w-0 break-words ${
             message.isOwn
-              ? 'bliss-own-bubble ' + (grouped ? '' : 'rounded-br-md')
-              : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-md')
+              ? 'bliss-own-bubble ' + (grouped ? '' : 'rounded-br-[7px]')
+              : 'bg-card border border-border text-foreground dark:bg-card dark:border-border ' + (grouped ? '' : 'rounded-bl-[7px]')
           }`}
         >
           {!message.isOwn && message.author && authorSlot !== "space" && (onAuthor && message.authorId

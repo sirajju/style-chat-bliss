@@ -63,7 +63,7 @@ export function ShareLocationDialog({ open, onOpenChange, onSend }: { open: bool
         )}
         <DialogFooter className="gap-2 sm:gap-0">
           {(state === "denied" || state === "error") && <Button variant="outline" onClick={locate}><LocateFixed className="mr-2 h-4 w-4" />Try again</Button>}
-          <Button className="bg-emerald-600 hover:bg-emerald-700" disabled={state !== "ready" || sending} onClick={() => void send()}>
+          <Button disabled={state !== "ready" || sending} onClick={() => void send()}>
             {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MapPin className="mr-2 h-4 w-4" />}Send location
           </Button>
         </DialogFooter>
@@ -124,7 +124,7 @@ export function ShareContactDialog({ open, onOpenChange, chats, onSend }: { open
               {people.map(p => (
                 <li key={p.key}>
                   <button type="button" onClick={() => void pick(p)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-accent focus-visible:outline focus-visible:outline-2">
-                    <Avatar className="h-9 w-9"><AvatarImage src={p.avatar} alt="" /><AvatarFallback className="text-xs">{p.source === "me" ? <UserRound className="h-4 w-4" /> : initials(p.name)}</AvatarFallback></Avatar>
+                    <Avatar className="h-9 w-9"><AvatarImage src={p.avatar} alt="" /><AvatarFallback name={p.name} className="text-xs">{p.source === "me" ? <UserRound className="h-4 w-4" /> : initials(p.name)}</AvatarFallback></Avatar>
                     <span className="truncate text-sm font-medium">{p.name}</span>
                   </button>
                 </li>
@@ -150,7 +150,7 @@ export function ShareContactDialog({ open, onOpenChange, chats, onSend }: { open
         )}
         {picked && (
           <DialogFooter>
-            <Button className="bg-emerald-600 hover:bg-emerald-700" disabled={!sendable || sending} onClick={() => void send()}>
+            <Button disabled={!sendable || sending} onClick={() => void send()}>
               {sending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send contact
             </Button>
           </DialogFooter>
@@ -214,7 +214,7 @@ export function ShareEventDialog({ open, onOpenChange, onSend }: { open: boolean
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" disabled={sending} onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700" disabled={sending || !form.title.trim()}>
+            <Button type="submit" disabled={sending || !form.title.trim()}>
               {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CalendarDays className="mr-2 h-4 w-4" />}Send event
             </Button>
           </DialogFooter>

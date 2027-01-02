@@ -87,34 +87,34 @@ function CallScreen({ id, fallbackName }: { id: string; fallbackName: string }) 
     return true;
   });
   const duration = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-  return <div data-call-phase={phase} className="relative flex h-[100dvh] flex-col items-center justify-between overflow-hidden bg-gradient-to-br from-zinc-950 via-slate-900 to-black p-4 text-white sm:p-8">
-    <video ref={remote} autoPlay playsInline className="absolute inset-0 h-full w-full bg-black object-contain"/>
+  return <div data-call-phase={phase} className={"relative flex h-[100dvh] flex-col items-center justify-between overflow-hidden p-4 sm:p-8 " + (liveVideo ? "bg-black text-white" : "bg-background text-foreground")}>
+    <video ref={remote} autoPlay playsInline className={"absolute inset-0 h-full w-full object-contain " + (liveVideo ? "bg-black" : "opacity-0")}/>
     {/* Like WhatsApp: once video is live the other person fills the screen; name and timer sit small on top. */}
     {liveVideo && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/70 to-transparent"/>}
     {liveVideo && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/70 to-transparent"/>}
-    <div className={"relative z-10 max-w-full " + (liveVideo ? "mt-2 self-start px-2 text-left" : "mt-4 rounded-2xl bg-black/60 p-4 text-center sm:mt-8")}>
-      <Avatar className={"mx-auto h-20 w-20 border-4 border-white/20" + (liveVideo ? " hidden" : "")}><AvatarFallback className="bg-teal-900 text-teal-100">{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
-      <h1 className={"break-words font-semibold " + (liveVideo ? "text-lg" : "mt-3 text-2xl")}>{name}</h1>
-      <div className={"mt-1 flex flex-wrap items-baseline gap-2 text-sm font-medium text-white " + (liveVideo ? "justify-start" : "justify-center")}><span role="status" aria-live="polite">{status}</span>{(connected || terminal && seconds > 0) && <span role="timer" aria-live="off" aria-label="Connected duration">{duration}</span>}</div>
-      {error && <p role="alert" className="mx-auto mt-2 max-w-sm text-sm text-red-200">{error}</p>}
+    <div className={"relative z-10 max-w-full " + (liveVideo ? "mt-2 self-start px-2 text-left" : "mt-[12vh] p-4 text-center")}>
+      <Avatar className={"mx-auto h-36 w-36 text-4xl" + (liveVideo ? " hidden" : "")}><AvatarFallback name={name}>{name.slice(0, 2).toUpperCase()}</AvatarFallback></Avatar>
+      <h1 className={"break-words font-semibold " + (liveVideo ? "text-lg" : "mt-6 text-3xl tracking-tight")}>{name}</h1>
+      <div className={"mt-1 flex flex-wrap items-baseline gap-2 font-medium " + (liveVideo ? "justify-start text-sm" : "justify-center text-base text-muted-foreground")}><span role="status" aria-live="polite">{status}</span>{(connected || terminal && seconds > 0) && <span role="timer" aria-live="off" aria-label="Connected duration">{duration}</span>}</div>
+      {error && <p role="alert" className={"mx-auto mt-2 max-w-sm text-sm " + (liveVideo ? "text-red-200" : "text-red-700 dark:text-red-300")}>{error}</p>}
     </div>
-    <video ref={local} muted autoPlay playsInline className={"absolute right-4 top-4 h-auto max-h-[30vh] w-28 rounded-2xl border-2 border-white/20 bg-black object-contain sm:w-48 " + (phase === "running" && call?.mode === "video" && camera ? "" : "hidden")}/>
-    <div className="relative z-20 flex max-w-full flex-wrap items-center justify-center gap-3 pb-[env(safe-area-inset-bottom)]">
+    <video ref={local} muted autoPlay playsInline className={"absolute right-4 top-4 h-auto max-h-[30vh] w-28 rounded-2xl border-2 border-white/20 bg-black object-contain sm:w-48 " + (phase === "running" && call?.mode === "video" && camera && !incoming ? "" : "hidden")}/>
+    <div className={"relative z-20 mb-[env(safe-area-inset-bottom)] flex max-w-full flex-wrap items-center justify-center gap-3 text-foreground " + (terminal || ending ? "" : "bliss-island rounded-[32px] p-2.5")}>
       {terminal ? <div className="flex flex-col items-center gap-2 text-center">
-        <Button ref={returnButton} onClick={() => session.current?.leave()} className="min-h-12 gap-2 rounded-full bg-teal-700 px-5 text-white hover:bg-teal-800 focus-visible:ring-white"><ArrowLeft aria-hidden="true" className="h-5 w-5"/>Return to chat</Button>
-        <p className="text-xs text-white/75">Returning automatically…</p>
+        <Button ref={returnButton} onClick={() => session.current?.leave()} className="min-h-12 gap-2"><ArrowLeft aria-hidden="true" className="h-5 w-5"/>Return to chat</Button>
+        <p className="text-xs opacity-75">Returning automatically…</p>
       </div> : ending ? <>
         {pending ? <Button disabled className="min-h-12 rounded-full bg-red-700 px-5 text-white"><PhoneOff aria-hidden="true" className="mr-2 h-5 w-5"/>{pending === "decline" ? "Declining…" : "Ending…"}</Button> : <>
           <Button onClick={() => void session.current?.retry()} className="min-h-12 rounded-full bg-red-700 px-5 text-white hover:bg-red-800">Retry</Button>
           <Button onClick={() => session.current?.leave()} variant="secondary" className="min-h-12 rounded-full">Return to chat</Button>
         </>}
       </> : incoming ? <>
-        <Button aria-label="Decline call" disabled={!!pending} onClick={() => void session.current?.act("decline")} className="h-14 w-14 rounded-full bg-red-700 text-white hover:bg-red-800 focus-visible:ring-white"><PhoneOff aria-hidden="true"/></Button>
-        <Button aria-label="Accept call" disabled={!!pending} onClick={() => void session.current?.act("accept")} className="h-14 w-14 rounded-full bg-teal-700 text-white hover:bg-teal-800 focus-visible:ring-white"><Phone aria-hidden="true"/></Button>
+        <Button aria-label="Decline call" disabled={!!pending} onClick={() => void session.current?.act("decline")} className="h-14 w-14 rounded-full bg-red-700 text-white hover:bg-red-800"><PhoneOff aria-hidden="true"/></Button>
+        <Button aria-label="Accept call" disabled={!!pending} onClick={() => void session.current?.act("accept")} className="h-14 w-14 rounded-full bg-teal-600 text-white hover:bg-teal-700"><Phone aria-hidden="true"/></Button>
       </> : <>
-        <Button aria-label={muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={muted} disabled={!connected} onClick={() => { session.current?.mute(!muted); setMuted(!muted); }} variant="secondary" className="h-14 w-14 rounded-full focus-visible:ring-white">{muted ? <MicOff aria-hidden="true"/> : <Mic aria-hidden="true"/>}</Button>
-        {call?.mode === "video" && <Button aria-label={camera ? "Turn camera off" : "Turn camera on"} aria-pressed={!camera} disabled={!connected} onClick={() => { session.current?.camera(!camera); setCamera(!camera); }} variant="secondary" className="h-14 w-14 rounded-full focus-visible:ring-white">{camera ? <Video aria-hidden="true"/> : <VideoOff aria-hidden="true"/>}</Button>}
-        <Button aria-label="End call" disabled={!!pending} onClick={() => void session.current?.act("end")} className="h-14 w-14 rounded-full bg-red-700 text-white hover:bg-red-800 focus-visible:ring-white"><PhoneOff aria-hidden="true"/></Button>
+        <Button aria-label={muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={muted} disabled={!connected} onClick={() => { session.current?.mute(!muted); setMuted(!muted); }} variant="secondary" className="h-14 w-14 rounded-full aria-pressed:bg-primary aria-pressed:text-primary-foreground">{muted ? <MicOff aria-hidden="true"/> : <Mic aria-hidden="true"/>}</Button>
+        {call?.mode === "video" && <Button aria-label={camera ? "Turn camera off" : "Turn camera on"} aria-pressed={!camera} disabled={!connected} onClick={() => { session.current?.camera(!camera); setCamera(!camera); }} variant="secondary" className="h-14 w-14 rounded-full aria-pressed:bg-primary aria-pressed:text-primary-foreground">{camera ? <Video aria-hidden="true"/> : <VideoOff aria-hidden="true"/>}</Button>}
+        <Button aria-label="End call" disabled={!!pending} onClick={() => void session.current?.act("end")} className="h-14 w-14 rounded-full bg-red-700 text-white hover:bg-red-800"><PhoneOff aria-hidden="true"/></Button>
       </>}
       {!terminal && !ending && error && <Button variant="secondary" onClick={() => session.current?.leave()} className="min-h-12 rounded-full">Return to chat</Button>}
     </div>

@@ -111,7 +111,7 @@ BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090 ./bliss --lan=192.168.1.20
 
 `BLISS_NEAR_URL` names a forwarder you run yourself ([guide](../forwarder/README.md)), as a plain `https://` origin. The Android app uses it while it is measurably faster than this server's own address.
 
-The Android app runs at the WebView origin `https://localhost`, a different site from the server. To allow it, set `BLISS_APP_ORIGINS=https://localhost`: exact origins, comma-separated, empty by default, and startup fails on an invalid entry. Only listed origins get credentialed CORS and a `SameSite=None; Secure; HttpOnly` session cookie. Browsers keep `SameSite=Strict` and the existing cross-site refusal. See `docs/ANDROID.md`.
+Only the older Capacitor app in `android/` needs the following. It runs at the WebView origin `https://localhost`, a different site from the server. To allow it, set `BLISS_APP_ORIGINS=https://localhost`: exact origins, comma-separated, empty by default, and startup fails on an invalid entry. Only listed origins get credentialed CORS and a `SameSite=None; Secure; HttpOnly` session cookie. Browsers keep `SameSite=Strict` and the existing cross-site refusal. See `docs/ANDROID.md`.
 
 ### Start on boot
 
@@ -194,4 +194,4 @@ For recovery, decrypt into a new private directory using `gpg --decrypt snapshot
 
 ## Optional Android background alerts
 
-Set `BLISS_FCM_SERVICE_ACCOUNT_FILE` to a private service-account JSON file from the same Firebase project as the APK to enable generic FCM v1 call/message alerts. Leave unset for LAN-only operation without Firebase. Never place the key in the repository, APK, or web root. See [Android configuration and privacy/QA limitations](../docs/ANDROID.md#a1-optional-native-background-notifications-december-20-2026).
+Set `BLISS_FCM_SERVICE_ACCOUNT_FILE` to a private service-account JSON file from the same Firebase project as the APK to enable generic FCM v1 call/message alerts. Leave unset for LAN-only operation without Firebase. Never place the key in the repository, APK, or web root. See [Android configuration and privacy/QA limitations](../docs/ANDROID.md#background-alerts).

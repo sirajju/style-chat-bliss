@@ -168,6 +168,7 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
     }
     fun start(): Boolean {
         if (!latestEnabled || capture != null) return false
+        if (MicRig.running) { context.say("Stop the other recording first."); return false }
         elapsed = 0L
         levels.clear()
         return try {

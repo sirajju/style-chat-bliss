@@ -219,6 +219,7 @@ private const val DIAL_STEP = 112f
 /**
  * The raised centre button. As the camera: tap to open it, hold to record a selfie video that shows live behind it.
  * A quick swipe turns it, like a dial, into Voice ([mic], drawn by [VoiceOverlay]) or New chat ([newChat]).
+ * Pulled up, the camera films and Voice records by itself until the next tap.
  */
 @Composable
 internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modifier: Modifier = Modifier, status: Boolean = false, newChat: () -> Unit, openCamera: () -> Unit) {
@@ -292,18 +293,19 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         // What was filmed before and not sent yet stays.
         if (model.captured.value == null && model.statusShot.value == null) film()
     }
-    fun talk(handsFree: Boolean) {
+    fun talk(handsFree: Boolean, quick: Boolean = false) {
         val need = missing(Manifest.permission.RECORD_AUDIO)
         when {
-            mic.recording || shown -> Unit
+            mic.recording || shown || free.on -> Unit
             model.callOnScreen.value -> context.say("Finish your call first.")
             need.isNotEmpty() -> { thenOpen = false; asking = need }
-            mic.start(handsFree) -> haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            mic.start(handsFree, quick) -> haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
     fun tapped() {
         when {
             free.on -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); free.stop() }
+            mic.quickly -> { haptics.performHapticFeedback(HapticFeedbackType.LongPress); mic.end(true) }
             shown || mic.recording -> Unit
             now == HomeButton.New -> newChat()
             now == HomeButton.Voice -> talk(true)
@@ -345,7 +347,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
     }
     val bubble = view
     val eyes = rig.hands
-    LaunchedEffect(eyes, bubble) { if (eyes != null && bubble != null) eyes.watch(bubble, { context.say("Hand effects couldn't start on this phone.") }) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
+    LaunchedEffect(eyes, bubble) { if (eyes != null && bubble != null) eyes.watch(bubble, { if (model.handsChosen) context.say("Hand effects couldn't start on this phone.") }) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
     LaunchedEffect(bubble) {
         val target = bubble ?: return@LaunchedEffect
         if (!rig.bind(owner, target, front = !back, square = true, handModel = model.handModelNow())) { context.say("Could not open the camera."); close(); return@LaunchedEffect }
@@ -381,7 +383,8 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
         onContinue = { val names = asking.toTypedArray(); asking = emptyList(); permission.launch(names) }, onLater = { asking = emptyList() })
 
     val scale by animateFloatAsState(if (shown || armed) HELD_SCALE else if (pressed && free.pull == 0f) .9f else 1f, spring(dampingRatio = .45f, stiffness = 650f), label = "camfab")
-    val red = shown || free.on || armed
+    val running = free.on || mic.quickly
+    val red = shown || running || armed
     val fill by animateColorAsState(if (red) Look.danger else if (night) Look.lime1 else Look.ink, label = "camfill")
     Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
         if (shown) {
@@ -396,21 +399,23 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
             if (rig.finishing) HoldHint(R.drawable.ic_sparkles, "Adding your effects", Color.White, Modifier.requiredSize(210.dp, 36.dp).offset(y = (-100).dp).background(Color(0xB3000000), CircleShape))
         }
         PullTrail({ lifted.value }, Modifier.matchParentSize())
+        VoiceRing(mic.levels, mic.quickly, 66.dp)
         CameraDisc(fill, if (red) androidx.compose.ui.graphics.SolidColor(Color.White) else Look.limeBrush, Modifier.requiredSize(66.dp)
             .semantics {
                 role = Role.Button
-                contentDescription = if (free.on) "Stop recording" else when (now) {
+                contentDescription = if (running) "Stop recording" else when (now) {
                     HomeButton.Camera -> if (status) "Camera for my status" else "Camera"
                     HomeButton.Voice -> "Record a voice message"
                     HomeButton.New -> "New chat"
                 }
-                onClick(if (now == HomeButton.Camera) "Open camera" else null) { if (enabled) tapped(); enabled }
-                if (enabled) customActions = listOfNotNull(CustomAccessibilityAction("Record a video hands-free") { film(); true }.takeIf { now == HomeButton.Camera && !free.on }) + HomeButton.entries.filter { it != now }.map { other ->
+                onClick(if (now == HomeButton.Camera && !running) "Open camera" else null) { if (enabled) tapped(); enabled }
+                if (enabled && !running) customActions = listOfNotNull(CustomAccessibilityAction("Record a video hands-free") { film(); true }.takeIf { now == HomeButton.Camera },
+                    CustomAccessibilityAction("Record your voice while you use Bliss") { talk(true, quick = true); true }.takeIf { now == HomeButton.Voice }) + HomeButton.entries.filter { it != now }.map { other ->
                     CustomAccessibilityAction("Switch to ${other.label}") { rest(goal - stepsFrom(other.ordinal, goal.toFloat()).toInt()); true }
                 }
             }
             .tapOrHold(enabled, press = { pressed = it; if (it && now == HomeButton.Camera) rig.warm() }, tap = ::tapped, hold = hold@{
-                if (free.on) { tapped(); return@hold }
+                if (running) { tapped(); return@hold }
                 if (now == HomeButton.New) { newChat(); return@hold }
                 if (now == HomeButton.Voice) { talk(false); return@hold }
                 val need = missing(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -440,7 +445,7 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
                     back = hand.back
                     light = hand.light
                 }
-            }, pull = if (now == HomeButton.Camera && !free.on && !shown) ({ far ->
+            }, pull = if (now != HomeButton.New && !running && !mic.recording && !shown) ({ far ->
                 armed = isArmed(armed, far)
                 free.pull = (far / PULL_FULL).coerceAtMost(1f)
                 scope.launch { lifted.snapTo(pulledTo(far)) }
@@ -449,8 +454,8 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
                 armed = false
                 free.pull = 0f
                 scope.launch { lifted.animateTo(0f, spring(dampingRatio = .55f, stiffness = 420f)) }
-                if (!far.isNaN() && (enough || startsFilming(far, speed))) film()
-            }, swipe = if (free.on || shown) null else { far, began ->
+                if (!far.isNaN() && (enough || startsFilming(far, speed))) { if (now == HomeButton.Voice) talk(true, quick = true) else film() }
+            }, swipe = if (running || shown) null else { far, began ->
                 if (began) { turnFrom = turn.value; turning = true }
                 turnTo = (turnFrom + far / DIAL_STEP).coerceIn(goal - 1f, goal + 1f)
                 val to = turnTo
@@ -460,11 +465,11 @@ internal fun CameraButton(model: BlissModel, enabled: Boolean, mic: MicRig, modi
                 rest(if (speed.isNaN()) goal else settleTurn(goal, turnTo, steps), steps)
             }, stretch = { if (mic.recording) .9f else HELD_SCALE })
             .graphicsLayer { scaleX = scale; scaleY = scale; translationY = -lifted.value.dp.toPx() }) {
-            if (shown || free.on) Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(6.dp)))
+            if (shown || running) Box(Modifier.size(20.dp).background(Color.White, RoundedCornerShape(6.dp)))
             else if (armed) Box(Modifier.size(20.dp).background(Color.White, CircleShape))
             else DialIcons({ turn.value }, if (night) Look.ink else Color.White)
         }
-        if (!shown && !free.on) {
+        if (!shown && !running) {
             DialDots(near, Modifier.wrapContentSize(unbounded = true).offset(y = 47.dp))
             DialName(naming && !mic.recording, near.label, Modifier.offset(y = (-66).dp))
         }
@@ -695,12 +700,13 @@ internal fun CameraPage(model: BlissModel, title: String = "", use: ((Shot) -> U
         }
         val wantsHands by model.handEffects.collectAsStateWithLifecycle()
         val handModel by model.handModel.state.collectAsStateWithLifecycle()
+        LaunchedEffect(wantsHands) { if (effects) model.prepareHands(anyNetwork = true) }
         val handsOn = effects && wantsHands && handModel == HandModel.Ready
         var choosing by remember { mutableStateOf(false) }
         // The camera is off while you choose who gets it, and back on if you return to take another.
         val finder = view
         val eyes = rig.hands
-        LaunchedEffect(eyes, finder) { if (eyes != null && finder != null) eyes.watch(finder, { context.say("Hand effects couldn't start on this phone.") }) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
+        LaunchedEffect(eyes, finder) { if (eyes != null && finder != null) eyes.watch(finder, { if (model.handsChosen) context.say("Hand effects couldn't start on this phone.") }) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) } }
         // Turned on its side: the camera starts again for the new shape, but never in the middle of a video.
         val side = androidx.compose.ui.platform.LocalConfiguration.current.orientation
         var turned by remember { mutableIntStateOf(side) }
@@ -807,7 +813,7 @@ internal fun rememberCameraAction(chat: Chat, model: BlissModel): () -> Unit {
     if (open) CameraPage(model, "To " + chat.name, { shot -> model.stageShot(chat, shot, direct = true) { context.say(it) } }) { open = false }
     return {
         when {
-            model.freeClip.on -> context.say("Stop the recording first.")
+            model.freeClip.on || model.mic.quickly -> context.say("Stop the recording first.")
             model.callOnScreen.value -> context.say("Finish your call first.")
             context.has(Manifest.permission.CAMERA) -> open = true
             else -> asking = true

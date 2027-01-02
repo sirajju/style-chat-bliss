@@ -49,7 +49,7 @@ export function RecoveryReminder({ active, onPanelChange }: { active: boolean; o
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={() => { snoozeRecovery(localStorage, accountId); setSnoozed(true); }}>Later</Button>
-        <Button type="button" size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => void setUp()}>Set up</Button>
+        <Button type="button" size="sm" onClick={() => void setUp()}>Set up</Button>
       </div>
     </div>
   );

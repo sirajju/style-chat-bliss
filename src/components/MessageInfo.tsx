@@ -14,7 +14,7 @@ const initials = (name: string) => name.split(/\s+/).map(w => Array.from(w)[0]).
 function Person({ r, at }: { r: Recipient; at?: number }) {
   return (
     <li className="flex items-center gap-3 py-2">
-      <Avatar className="h-9 w-9"><AvatarImage src={r.avatar} alt="" /><AvatarFallback className="text-xs">{initials(r.name)}</AvatarFallback></Avatar>
+      <Avatar className="h-9 w-9"><AvatarImage src={r.avatar} alt="" /><AvatarFallback name={r.name} className="text-xs">{initials(r.name)}</AvatarFallback></Avatar>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{r.name}</span>
         {at ? <span className="block text-xs text-muted-foreground">{when(at)}</span> : null}

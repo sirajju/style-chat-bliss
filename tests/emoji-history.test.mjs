@@ -111,6 +111,9 @@ import {colonQuery,emojiSuggestions} from "../src/lib/emoji-history.ts";
 test(":word before the caret opens emoji suggestions like WhatsApp",()=>{
   assert.deepEqual(colonQuery("hi :smi",7),{start:3,term:"smi"});
   assert.deepEqual(colonQuery(":he",3),{start:0,term:"he"});
+  // Right after another emoji too, so several can be typed in one message.
+  for (const before of ["😅","❤️","👍🏽","🇮🇳","1️⃣","👨‍👩‍👧"]) assert.deepEqual(colonQuery(before+":laugh",before.length+6),{start:before.length,term:"laugh"});
+  assert.equal(colonQuery("time:ok",7),null);
   assert.equal(colonQuery("hi :s",5),null);
   assert.equal(colonQuery("12:30",5),null);
   assert.equal(colonQuery("see http://x",12),null);

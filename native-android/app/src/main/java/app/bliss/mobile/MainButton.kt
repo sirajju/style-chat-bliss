@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -51,7 +52,7 @@ import kotlin.math.sin
 /** What the raised centre button does. They sit round a dial in this order: Voice comes in from the right, New chat from the left. */
 internal enum class HomeButton(val label: String, val icon: Int, val detail: String) {
     Camera("Camera", R.drawable.ic_camera, "Tap to open, hold or swipe up for a video"),
-    Voice("Voice", R.drawable.ic_mic, "Hold to record, then choose who gets it"),
+    Voice("Voice", R.drawable.ic_mic, "Hold or swipe up to record, then choose who gets it"),
     New("New chat", R.drawable.ic_messagesquareplus, "Someone new, or someone you know");
 
     companion object { fun named(name: String?) = entries.find { it.name == name } ?: Camera }
@@ -124,17 +125,23 @@ internal class MicRig(private val context: Context, private val say: (String) ->
     /** Goes on without a finger on the button. */
     var free by mutableStateOf(false)
         private set
+    /** Begun by swiping the button up: nothing covers the screen, only the wave round the button shows it, and it goes on while you use Bliss. */
+    var quick by mutableStateOf(false)
+        private set
+    val quickly get() = recording && quick
     var millis by mutableLongStateOf(0L)
         private set
     val levels = mutableStateListOf<Float>()
     val recording get() = capture != null
 
-    fun start(handsFree: Boolean): Boolean {
+    fun start(handsFree: Boolean, quick: Boolean = false): Boolean {
         if (recording) return false
+        this.quick = quick
         millis = 0
         levels.clear()
         free = handsFree
         capture = try { VoiceCapture.start(context) } catch (_: Exception) { say("Microphone unavailable."); null }
+        running = quickly
         return recording
     }
 
@@ -152,6 +159,7 @@ internal class MicRig(private val context: Context, private val say: (String) ->
         val active = capture ?: return
         val length = active.elapsed
         capture = null
+        running = false
         if (!keep) { active.cancel(); return }
         if (length < VOICE_MIN_MS) {
             active.cancel()
@@ -160,6 +168,12 @@ internal class MicRig(private val context: Context, private val say: (String) ->
         }
         try { taken(VoiceClip(active.finish(), length.coerceAtMost(VOICE_LIMIT_MS.toLong()).toInt(), encodeWaveform(levels.toList()))) }
         catch (_: Exception) { say("Could not finish the recording.") }
+    }
+
+    companion object {
+        /** A quick recording goes on, also where its button is out of sight: a chat must not start a second one. */
+        var running = false
+            private set
     }
 }
 
@@ -170,17 +184,18 @@ internal fun VoiceOverlay(mic: MicRig, button: Offset) {
     // How it was being recorded stays on screen while it shrinks away.
     var free by remember { mutableStateOf(false) }
     val grow = remember { Animatable(0f) }
-    LaunchedEffect(mic.recording) {
-        if (mic.recording) { shown = true; grow.animateTo(1f, spring(dampingRatio = .72f, stiffness = 380f)) }
+    val seen = mic.recording && !mic.quick
+    LaunchedEffect(seen) {
+        if (seen) { shown = true; grow.animateTo(1f, spring(dampingRatio = .72f, stiffness = 380f)) }
         else if (shown) { grow.animateTo(0f, tween(180)); shown = false }
     }
-    LaunchedEffect(mic.capture) { while (mic.recording) { mic.tick(); delay(100) } }
-    LaunchedEffect(mic.recording, mic.free) { if (mic.recording) free = mic.free }
+    LaunchedEffect(mic.capture) { while (mic.recording && !mic.quick) { mic.tick(); delay(100) } }
+    LaunchedEffect(seen, mic.free) { if (seen) free = mic.free }
     if (!shown || button == Offset.Unspecified) return
     KeepScreenOn()
     // Back keeps what was said: the next screen asks before throwing it away.
-    BackHandler(mic.recording && mic.free) { mic.end(true) }
-    VoiceScene(mic.levels, mic.millis, mic.recording, free, { grow.value }, button, { mic.end(false) }) { mic.end(true) }
+    BackHandler(seen && mic.free) { mic.end(true) }
+    VoiceScene(mic.levels, mic.millis, seen, free, { grow.value }, button, { mic.end(false) }) { mic.end(true) }
 }
 
 /**
@@ -195,7 +210,7 @@ internal fun waveReach(angle: Float, phase: Float, loud: Float, layer: Int): Flo
 
 /** The live wave round the voice circle. It follows the microphone by redrawing only itself, so the rest of the screen stays still. */
 @Composable
-private fun SoundWave(levels: SnapshotStateList<Float>, recording: Boolean, modifier: Modifier) {
+private fun SoundWave(levels: SnapshotStateList<Float>, recording: Boolean, modifier: Modifier, around: Dp = WAVE_ROOM) {
     val loud = remember { mutableFloatStateOf(if (stillMotion) levels.lastOrNull() ?: 0f else 0f) }
     val phase = remember { mutableFloatStateOf(0f) }
     val path = remember { Path() }
@@ -211,8 +226,8 @@ private fun SoundWave(levels: SnapshotStateList<Float>, recording: Boolean, modi
         }
     }
     Canvas(modifier) {
-        val inner = size.minDimension / 2 - WAVE_ROOM.toPx()
-        val room = WAVE_ROOM.toPx()
+        val room = around.toPx()
+        val inner = size.minDimension / 2 - room
         for (layer in 2 downTo 0) {
             path.rewind()
             for (i in 0 until 90) {
@@ -230,6 +245,14 @@ private fun SoundWave(levels: SnapshotStateList<Float>, recording: Boolean, modi
 
 /** Space round the voice circle for its wave. */
 private val WAVE_ROOM = 26.dp
+
+/** The same wave close round a button of [size], while a quick recording runs. It grows out of the button and sinks back into it. */
+@Composable
+internal fun VoiceRing(levels: SnapshotStateList<Float>, on: Boolean, size: Dp, modifier: Modifier = Modifier) {
+    val out by animateFloatAsState(if (on) 1f else 0f, if (stillMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = .6f, stiffness = 300f), label = "voicering")
+    // Stands a little out of the button's edge, so silence shows too.
+    if (out > 0f) SoundWave(levels, on, modifier.requiredSize(size + 42.dp).graphicsLayer { scaleX = .6f + .4f * out; scaleY = scaleX; alpha = out.coerceIn(0f, 1f) }, 18.dp)
+}
 
 @Composable
 internal fun VoiceScene(levels: SnapshotStateList<Float>, millis: Long, recording: Boolean, free: Boolean, grow: () -> Float, button: Offset,

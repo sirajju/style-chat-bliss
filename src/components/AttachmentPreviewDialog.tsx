@@ -112,7 +112,7 @@ export function AttachmentPreviewDialog({ files, viewOnce, keepOriginal, recipie
   };
   if (!current) return null;
   return <Dialog open onOpenChange={open => { if (!open && !running.current) onClose(); }}>
-    <DialogContent className="flex w-[calc(100%_-_1.5rem)] max-w-xl max-h-[calc(100dvh_-_1.5rem)] flex-col gap-3 overflow-y-auto rounded-2xl p-4 sm:p-5"
+    <DialogContent className="flex w-[calc(100%_-_1.5rem)] max-w-xl max-h-[calc(100dvh_-_1.5rem)] flex-col gap-3 overflow-y-auto rounded-[28px] p-4 sm:p-5"
       closeClassName={busy ? "hidden" : "grid h-9 w-9 place-items-center right-2 top-2"}
       onEscapeKeyDown={event => { if (running.current) event.preventDefault(); }}
       onInteractOutside={event => event.preventDefault()}
@@ -163,7 +163,7 @@ export function AttachmentPreviewDialog({ files, viewOnce, keepOriginal, recipie
       {sentCount > 0 && <p role="status" className="text-xs text-muted-foreground">{sentCount} sent · {items.length} remaining</p>}
       <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-background pt-2">
         <Button type="button" variant="outline" onClick={() => busy ? running.current?.abort() : onClose()}>{busy ? "Stop sending" : "Cancel"}</Button>
-        <Button type="button" className="gap-2 bg-teal-700 text-white hover:bg-teal-800" disabled={busy || disabled || uncertain || invalid} onClick={() => void send()}>
+        <Button type="button" className="gap-2" disabled={busy || disabled || uncertain || invalid} onClick={() => void send()}>
           <Send className="h-4 w-4" aria-hidden="true" />{viewOnce ? "Send view once" : items.some(i => i.outcome === "failed") ? "Retry remaining" : `Send ${items.length === 1 ? "attachment" : items.length + " attachments"}`}
         </Button>
       </div>

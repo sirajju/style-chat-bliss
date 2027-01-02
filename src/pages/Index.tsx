@@ -22,6 +22,8 @@ import { forgetStoredChat, loadMessages, putMessages, removeMessages, type Store
 import { Button } from "@/components/ui/button";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { AppNav } from "@/components/AppNav";
+import { CallsPanel } from "@/components/CallsPanel";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { QuickChatSwitcher } from "@/components/QuickChatSwitcher";
@@ -153,7 +155,7 @@ export interface Message {
 
 export type DeleteScope = 'me' | 'everyone';
 
-export type ActivePanel = 'chat' | 'settings' | 'new-chat' | 'profile';
+export type ActivePanel = 'chat' | 'calls' | 'settings' | 'new-chat' | 'profile';
 
 const PAGE_SIZE = 100;
 
@@ -1096,6 +1098,8 @@ const Index = () => {
           setEditProfile(panel === 'profile');
           setActivePanel(panel);
         }} />;
+      case 'calls':
+        return <CallsPanel preview={preview} />;
       case 'profile':
         return <ProfilePanel startEditing={editProfile} onBack={() => setActivePanel(editProfile ? 'settings' : 'chat')} />;
       case 'new-chat':
@@ -1224,6 +1228,8 @@ const Index = () => {
       </div>}
       <SidebarProvider className="!min-h-0 flex-1 overflow-hidden">
         <div className="flex w-full h-full min-h-0 overflow-hidden">
+          <AppNav activePanel={activePanel} chats={chats} covered={activePanel === "new-chat" || activePanel === "profile" || (activePanel === "chat" && !!selectedChat)}
+            onPanelChange={panel => { setEditProfile(false); setActivePanel(panel); }} />
           <AppSidebar 
             selectedChat={selectedChat}
             chatLoad={chatLoad}
@@ -1245,7 +1251,7 @@ const Index = () => {
             activePanel={activePanel}
             onPanelChange={panel => { setEditProfile(false); setActivePanel(panel); }}
           />
-          <main data-bliss-conversation={selectedChat && activePanel === "chat" ? true : undefined} className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:flex ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
+          <main data-bliss-conversation={selectedChat && activePanel === "chat" ? true : undefined} className={`flex-1 min-w-0 min-h-0 overflow-hidden flex-col md:my-3 md:mr-3 md:flex md:rounded-[28px] md:border md:border-border ${!selectedChat && activePanel === 'chat' ? 'hidden' : 'flex'}`}>
             {renderMainContent()}
           </main>
         </div>

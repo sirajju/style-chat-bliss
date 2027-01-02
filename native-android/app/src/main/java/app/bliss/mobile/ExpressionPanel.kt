@@ -164,7 +164,9 @@ private fun EmojiGrid(context: Context, typing: Boolean, close: (() -> Unit)? = 
             asked.isNotEmpty() -> LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp)) {
                 items(hits!!.second, key = { it }) { EmojiCell(it, Modifier.aspectRatio(1f)) { pick(it) } }
             }
-            else -> EmojiShelves(context, ::pick)
+            // Not ::pick: two references to a local function count as equal, so the shelves kept the first
+            // one with its old draft, and every emoji replaced the one before.
+            else -> EmojiShelves(context) { pick(it) }
         }
     }
 }

@@ -75,7 +75,7 @@ internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: 
         tapped -> TourWords("Swipe up to record hands-free", "Not a press this time. Slide the button up, then let go.")
         else -> TourWords("Swipe up to record hands-free", "Slide the button up and let go. Try it now, nothing is recorded.")
     }
-    TOUR_SIDE -> if (done) TourWords("One button, three jobs", "Voice records a message, New chat finds someone to write to. Swipe again to come back to the camera.", "Next")
+    TOUR_SIDE -> if (done) TourWords("One button, three jobs", "Voice records a message: hold it, or swipe it up as well. New chat finds someone to write to. Swipe again to come back to the camera.", "Next")
         else TourWords("Swipe the button sideways", "It turns from the camera to Voice and New chat.")
     TOUR_RING -> if (done) TourWords("There it is", "Once you've watched it, the ring goes away.", "Next")
         else TourWords("A ring means a new update", "Tap the photo to watch it. Without a ring, the photo opens their contact details.")
@@ -87,7 +87,7 @@ internal fun tourWords(step: Int, done: Boolean, busy: Boolean = false, tapped: 
 /** What needs no practice, only knowing that it's there. */
 private val goodToKnow = listOf(
     Triple(R.drawable.ic_camera, "A camera in every chat", "It sits in the message box while that's empty."),
-    Triple(R.drawable.ic_sparkles, "Hand effects", "Switch them on in the main camera, then make a heart with your hands. They work in video calls too."),
+    Triple(R.drawable.ic_sparkles, "Hand effects", "Make a heart with your hands in the main camera or a video call. The sparkles in the camera switch this off."),
     Triple(R.drawable.ic_eye, "Before you send", "Choose what glows behind it, trim a video, drop its sound, or let it be opened only once."),
     Triple(R.drawable.ic_image, "Photos and videos", "Tap for the picture alone, swipe for the next, pull down to close."),
     Triple(R.drawable.ic_palette, "Your style", "Cats, rain, space and more, or just another colour: in Settings under Appearance. A chat's theme can be shared with the other person."),

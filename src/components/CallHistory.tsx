@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Phone, Video } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAxios } from "@/hooks/use-axios";
+import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
 type Entry = {
   id: string;
@@ -51,13 +52,14 @@ export function CallHistory() {
         </p>
       )}
       {!calls.length && !error && (
-        <p className="text-sm text-muted-foreground">
+        <p className="bliss-group px-5 py-8 text-center text-sm text-muted-foreground">
           {loading ? "Loading calls…" : "No recent calls"}
         </p>
       )}
-      <ul className="divide-y">
+      <ul className={calls.length ? "bliss-group" : undefined}>
         {calls.map((c) => (
-          <li key={c.id} className="flex items-center gap-3 py-3">
+          <li key={c.id} className="flex items-center gap-3 px-4 py-3">
+            <Avatar className="h-11 w-11"><AvatarFallback name={c.name}>{c.name.split(" ").map(word => word[0]).join("")}</AvatarFallback></Avatar>
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{c.name}</p>
               <p className="text-sm text-muted-foreground">

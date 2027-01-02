@@ -187,7 +187,7 @@ export function ContactInfo({ chat, userId, open, onOpenChange, messages, onOpen
               className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-default">
               <Avatar className="h-20 w-20 sm:h-24 sm:w-24">
                 <AvatarImage src={profile?.avatar} alt="" />
-                <AvatarFallback className="bg-[var(--bliss-selected)] text-3xl font-semibold text-[var(--bliss-selected-text)]">{initials(name || "?")}</AvatarFallback>
+                <AvatarFallback name={name} className="text-3xl">{initials(name || "?")}</AvatarFallback>
               </Avatar>
             </button>
             <div className="min-w-0 space-y-2">

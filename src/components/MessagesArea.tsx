@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { DeleteScope, Message } from "@/pages/Index";
 import { attachmentCaption, isVisual } from "@/lib/media";
 import { AlbumBubble } from "./media/AlbumBubble";
-import { ChatWallpaper } from "./appearance/ChatWallpaper";
 import { MessageBubble } from "./MessageBubble";
 import { ChatLoadFeedback } from "./ChatLoadFeedback";
 import { canShowEmpty, readyLoad, type LoadState } from "@/lib/chat-load-state";
@@ -255,7 +254,6 @@ export function MessagesArea({
 
   return (
     <div className="relative flex flex-1 min-h-0 min-w-0 flex-col">
-      <ChatWallpaper chatId={chatId} />
       {showStale && <div className="relative shrink-0 px-3 sm:px-6"><ChatLoadFeedback state={loadState} kind="history" onRetry={onRetry} compact /></div>}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">

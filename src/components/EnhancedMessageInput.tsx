@@ -277,7 +277,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
   ];
 
   return (
-    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || nativePicking || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments && !isAndroidDialogEscape(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="shrink-0 border-t border-gray-200/50 dark:border-border p-3 sm:p-4 bg-white/70 dark:bg-background/70 backdrop-blur-sm pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <div data-chat-composer data-bliss-switch-blocked={voiceBusy || nativePicking || progress !== null || batch !== null ? true : undefined} onKeyDown={e => { if (e.key === "Escape" && showAttachments && !isAndroidDialogEscape(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); setShowAttachments(false); } }} className="relative z-[1] shrink-0 px-2 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-1.5 sm:px-4 sm:pb-4">
       <input ref={fileRef} type="file" hidden onChange={e=>{const list=Array.from(e.target.files||[]);e.target.value='';prepareAttachments(list,pickerMode.current);}} />
       {nativePicking && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">Preparing selected media…</span><Button variant="ghost" size="sm" onClick={() => nativePicker.current?.abort()}>Cancel import</Button></div>}
       {progress!==null && <div className="mb-2 flex items-center gap-3 text-sm" role="status"><span className="flex-1">{batch?`${batch.index} of ${batch.total} · `:''}{progress===100?'Waiting for server…':`Uploading ${progress}%`}</span><Button variant="ghost" size="sm" onClick={()=>transfer.current?.abort()}>Cancel</Button></div>}
@@ -296,14 +296,14 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
           className="grid h-8 w-8 place-items-center rounded-lg text-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2"><f.icon className="h-4 w-4" /></button>)}
       </div>}
 
-      <div className="flex items-end space-x-2">
+      <div className="flex items-end gap-2">
         {/* Attachment button and its compact menu */}
         <div ref={attachBox} className="relative flex-shrink-0">
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className={`h-9 w-9 transition-transform ${showAttachments ? 'rotate-45 bg-muted' : ''}`}
+            className={`bliss-island bliss-round transition-transform ${showAttachments ? 'rotate-45' : ''}`}
             aria-label="Attach file" aria-expanded={showAttachments} disabled={disabled || voiceBusy || nativePicking || progress!==null}
             onClick={() => setShowAttachments(!showAttachments)}
           >
@@ -329,10 +329,8 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
             </div>
           )}
         </div>
-        {!voiceBusy && extraAction}
-
         {/* Message Input Container */}
-        <div className="bliss-composer-field relative min-w-0 flex-1 rounded-xl bg-background">
+        <div className="bliss-composer-field bliss-island relative min-w-0 flex-1 rounded-[24px]">
           {colonItems.length > 0 && (
             <div role="listbox" aria-label="Emoji suggestions" className="absolute bottom-full left-0 right-0 z-30 mb-2 flex gap-0.5 overflow-x-auto rounded-xl border border-border bg-popover p-1 shadow-lg">
               {colonItems.map((item, i) => (
@@ -354,15 +352,16 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
             onBlur={() => { onTyping?.(false); setSelected(false); }}
             onKeyDown={handleKeyPress}
             onPaste={e => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && onAttachment && !nativePicker.current && progress === null && !disabled) { e.preventDefault(); prepareAttachments(pasted, 'paste'); } }}
-            placeholder="Type a message..."
+            placeholder="Message"
             data-emoji-keep-open
             data-bliss-composer
             disabled={voiceBusy}
-            className="block max-h-[168px] min-h-10 w-full resize-none overflow-y-auto rounded-xl border-0 bg-transparent py-2 pl-3 pr-[4.5rem] text-base leading-6 transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
+            className="block max-h-[168px] min-h-[46px] w-full resize-none overflow-y-auto rounded-[23px] border-0 bg-transparent py-[11px] pl-5 pr-[7.75rem] text-base leading-6 transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
           />
 
           {/* Style/effect and emoji pickers */}
-          <div className="absolute bottom-1.5 right-2 flex items-center gap-0.5">
+          <div className="absolute bottom-[5px] right-1.5 flex items-center [&_button]:rounded-full">
+            {!voiceBusy && extraAction}
             <MessageFxPicker value={fx} onChange={setFx} onClosed={focusComposer} disabled={voiceBusy || !!disabled} />
             <EmojiPicker onEmojiSelect={handleEmojiSelect} disabled={voiceBusy} insertionDisabled={!!disabled} onFocusComposer={focusComposer} />
           </div>
@@ -370,7 +369,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
 
         {/* Send/Voice Button */}
         {voiceBusy ? (
-          <Button type="button" size="icon" variant="ghost" aria-label="Cancel voice recording" disabled={progress!==null} onClick={voice.cancel} className="h-9 w-9 shrink-0"><Mic className="h-4 w-4 text-red-500"/></Button>
+          <Button type="button" size="icon" variant="ghost" aria-label="Cancel voice recording" disabled={progress!==null} onClick={voice.cancel} className="bliss-island bliss-round"><Mic className="h-4 w-4 text-red-500"/></Button>
         ) : message.trim() ? (
           <Button
             onPointerDown={event => { if (event.isPrimary && event.button === 0) event.preventDefault(); }}
@@ -379,7 +378,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
             data-emoji-keep-open
             aria-label="Send message"
             disabled={disabled || nativePicking || progress!==null || !message.trim()}
-            className="bg-teal-700 text-white hover:bg-teal-800 h-10 w-10 rounded-xl p-0 flex-shrink-0"
+            className="bliss-send bliss-round p-0"
           >
             <Send className="h-4 w-4" />
           </Button>
@@ -388,7 +387,7 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
             type="button"
             variant="ghost"
             size="icon"
-            className="h-9 w-9 flex-shrink-0" aria-label="Record voice message" disabled={disabled || nativePicking || progress!==null || !onAttachment}
+            className="bliss-island bliss-round" aria-label="Record voice message" disabled={disabled || nativePicking || progress!==null || !onAttachment}
             onClick={() => {setShowAttachments(false);void voice.start();}}
           >
             <Mic className="h-4 w-4" />
@@ -401,10 +400,10 @@ export const EnhancedMessageInput = ({ message, appLocked, sharedAttachments, on
         onRestoreFocus={restorePreviewFocus} />}
       {/* Recording Indicator */}
       {voice.error && <p role="alert" className="mt-2 text-xs text-destructive">{voice.error}</p>}
-      {voiceBusy && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 p-2">
+      {voiceBusy && <div className="mt-2 flex flex-wrap items-center gap-2 bliss-island rounded-3xl p-2 pl-4">
         <span role="status" className="flex-1 text-sm">{voice.phase==='requesting'?'Waiting for microphone permission…':voice.phase==='recording'?'Recording · '+voice.seconds+'s / 60s':voice.phase==='stopping'?'Preparing recording…':'Voice message ready'}</span>
         {voice.phase==='recording' && <Button size="sm" variant="outline" onClick={voice.stop}>Stop</Button>}
-        {voice.phase==='ready' && <><audio controls preload="metadata" src={voice.url} className="w-full h-10"/><Button size="sm" className="bg-emerald-500 hover:bg-emerald-600" disabled={disabled || progress!==null} onClick={async()=>{if(voice.file && await upload(voice.file))voice.cancel();}}>Send recording</Button></>}
+        {voice.phase==='ready' && <><audio controls preload="metadata" src={voice.url} className="w-full h-10"/><Button size="sm" disabled={disabled || progress!==null} onClick={async()=>{if(voice.file && await upload(voice.file))voice.cancel();}}>Send recording</Button></>}
         <Button size="sm" variant="ghost" disabled={progress!==null} onClick={voice.cancel}>Discard</Button>
       </div>}
     </div>

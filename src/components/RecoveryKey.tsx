@@ -84,7 +84,7 @@ export function RecoveryKeySetting({ disabled = false }: { disabled?: boolean })
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => { setError(""); setRestoring(true); }}>Enter key on this browser</Button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void create(true)}>Replace</Button>
                   <Button size="sm" variant="ghost" disabled={busy} className="text-red-600 hover:text-red-700 dark:text-red-400" onClick={() => void turnOff()}>Turn off</Button>
-                </> : <Button size="sm" disabled={busy} className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => void create(false)}>
+                </> : <Button size="sm" disabled={busy} onClick={() => void create(false)}>
                   {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create recovery key
                 </Button>}
               </div>
@@ -94,7 +94,7 @@ export function RecoveryKeySetting({ disabled = false }: { disabled?: boolean })
       <p className="text-xs text-muted-foreground">The key is made on this browser and never sent to Bliss. Keep it somewhere safe: anyone with it and your password can read your messages, and it can't be shown again.</p>
 
       <Dialog open={!!code} onOpenChange={open => { if (!open && saved) setCode(null); }}>
-        <DialogContent className="rounded-2xl" onInteractOutside={e => e.preventDefault()}>
+        <DialogContent onInteractOutside={e => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle>Your recovery key</DialogTitle>
             <DialogDescription>Write it down or store it in a password manager. Bliss can't show it again or recover it for you.</DialogDescription>
@@ -106,13 +106,13 @@ export function RecoveryKeySetting({ disabled = false }: { disabled?: boolean })
             I've saved my recovery key
           </label>
           <DialogFooter>
-            <Button disabled={!saved} className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => setCode(null)}>Done</Button>
+            <Button disabled={!saved} onClick={() => setCode(null)}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={restoring} onOpenChange={open => !busy && setRestoring(open)}>
-        <DialogContent className="rounded-2xl">
+        <DialogContent >
           <DialogHeader>
             <DialogTitle>Enter recovery key</DialogTitle>
             <DialogDescription>Unlock messages and files sent before this browser was linked.</DialogDescription>
@@ -122,7 +122,7 @@ export function RecoveryKeySetting({ disabled = false }: { disabled?: boolean })
               autoComplete="off" spellCheck={false} className="font-mono uppercase tracking-wider" aria-invalid={!!error} />
             {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
             <DialogFooter>
-              <Button type="submit" disabled={busy || !typed.trim()} className="bg-emerald-600 text-white hover:bg-emerald-700">
+              <Button type="submit" disabled={busy || !typed.trim()}>
                 {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Unlock
               </Button>
             </DialogFooter>
