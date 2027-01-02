@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import okhttp3.Cookie
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -151,12 +152,88 @@ class NearRouteTest {
         useNear()
         nearAnswer = { MockResponse().setHeader(NearRoute.MARK, "1").setHeader("Content-Type", "text/event-stream").setBody("") }
         runBlocking { api.changes().toList() }
-        assertEquals("/api/events?v=2", near.single().path)
+        assertEquals("/api/events?v=2&ticks=1", near.single().path)
         assertNull(api.near.using)
         useNear()
         nearAnswer = { MockResponse().setHeader(NearRoute.MARK, "1").setBody("event: change\ndata: {}\n\n") }
         assertEquals(listOf<Live>(Live.Change), runBlocking { api.changes().toList() })
         assertEquals(forwarder, api.near.using)
+    }
+
+    @Test fun aCopyOfTheSessionSharesTheWayButNotTheCookies() = ways {
+        useNear()
+        val copy = api.snapshot()
+        assertEquals(forwarder, copy.near.using)
+        answer = { MockResponse().setBody("""{"ok":true}""").addHeader("Set-Cookie", "bliss_session=late; Max-Age=3600; Path=/; Secure; HttpOnly") }
+        copy.health()
+        assertEquals("bliss_session=mine", near.single().getHeader("Cookie"))
+        assertTrue("the copy's answer stays out of the real session", disk.raw!!.startsWith("bliss_session=mine"))
+        nearAnswer = { MockResponse().setResponseCode(429) }
+        copy.health()
+        assertNull("what the copy finds out counts for both", api.near.using)
+    }
+
+    @Test fun filesNeverTakeTheForwarder() = ways {
+        useNear()
+        answer = { MockResponse().setResponseCode(404).setBody("{}") }
+        for (service in listOf(api, api.snapshot(), api.snapshot().snapshot())) runCatching { service.upload(chat, ByteArray(40)) }
+        assertEquals(3, direct.size)
+        assertTrue(near.isEmpty())
+    }
+
+    @Test fun somethingShortStillHasTimeForTheNormalWay() = ways {
+        useNear()
+        answer = { MockResponse().setBody("[]") }
+        nearAnswer = { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
+        val start = System.nanoTime()
+        assertTrue(api.ringing().isEmpty())
+        assertTrue((System.nanoTime() - start) / 1e9 < 3)
+        assertNull(api.near.using)
+    }
+
+    private class Shelf : RouteMemory.Store {
+        val held = mutableMapOf<String, String>()
+        override fun all() = held.toMap()
+        override fun put(key: String, value: String) { held[key] = value }
+        override fun remove(keys: Collection<String>) { held -= keys.toSet() }
+    }
+
+    @Test fun theQuickerWayIsRememberedPerNetwork() {
+        val server = "https://chat.example.test/".toHttpUrl()
+        val other = "https://near.example.test/".toHttpUrl()
+        val shelf = Shelf()
+        var network: String? = "mobile 1"
+        var time = 1_000_000L
+        fun memory(origin: HttpUrl = server) = RouteMemory(shelf, origin, { time }) { network }
+        fun route(origin: HttpUrl = server) = NearRoute(origin, SessionJar(origin, Memory()), NearRoute.Way(memory(origin)).resume())
+        fun NearRoute.measure(near: HttpUrl?, normal: Double, quick: Double?) = choose(near) { if (it == near) quick else normal }
+
+        assertNull(route().using)
+        route().measure(other, 500.0, 50.0)
+        assertEquals("the next start takes it at once", other, route().using)
+        assertTrue("networks are not kept by name", shelf.held.keys.none { "mobile" in it })
+        assertNull("another server has its own", route("https://else.example.test/".toHttpUrl()).using)
+        network = "wifi"; assertNull(route().using)
+        network = null; assertNull(route().using)
+        network = "mobile 1"; assertEquals(other, route().using)
+        time += RouteMemory.KEEP; assertNull("a week later it has to show again", route().using)
+        route().measure(other, 500.0, 50.0)
+        // Slower here now, or not answering.
+        route().measure(other, 50.0, 500.0); assertNull(route().using)
+        route().measure(other, 500.0, 50.0)
+        route().measure(other, 500.0, null); assertNull(route().using)
+        // A different forwarder, then none at all.
+        route().measure(other, 500.0, 50.0)
+        network = "wifi"
+        val newer = "https://newer.example.test/".toHttpUrl()
+        route().measure(newer, 500.0, 50.0)
+        network = "mobile 1"; assertNull(route().using)
+        network = "wifi"; assertEquals(newer, route().using)
+        network = "elsewhere"; route().measure(null, 500.0, 50.0)
+        assertTrue(shelf.held.isEmpty())
+        // The phone changed networks while it measured: that says nothing about the new one.
+        route().choose(other) { network = "moved"; if (it == other) 50.0 else 500.0 }
+        assertTrue(shelf.held.isEmpty())
     }
 
     @Test fun changingOverTakesAClearDifference() {

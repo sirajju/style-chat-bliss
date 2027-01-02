@@ -95,6 +95,35 @@ class ContinuityTest {
         assertTrue(sent.since(0, "c").isEmpty())
     }
 
+    @Test fun ticksOnlyMoveOnAndOnlyOnOnesOwnMessages() {
+        fun mine(id: String, status: String) = row(id).copy(own = true, status = status)
+        val rows = listOf(mine("1", "read"), mine("2", "delivered"), row("3").copy(own = false, status = ""), mine("4", "sent"),
+            mine("5", "sent"), mine("6", "sent").copy(deleted = true), mine("local", "sending"), mine("7", "failed"))
+        val next = rows.ticked(Live.Receipt("c", 4, 2))
+        assertEquals(listOf("read", "read", "", "delivered", "sent", "sent", "sending", "failed"), next.map { it.status })
+        assertEquals(rows.map { it.id }, next.map { it.id })
+        // Nothing new: the same list, so the screen doesn't redraw.
+        assertSame(next, next.ticked(Live.Receipt("c", 4, 2)))
+        assertSame(next, next.ticked(Live.Receipt("c", 1, 0)))
+    }
+
+    @Test fun anOlderAnswerDoesNotTakeATickBack() {
+        fun mine(id: String) = row(id).copy(own = true, status = "sent")
+        val sent = SentRows()
+        val asked = sent.mark()
+        sent.add("c", mine("2"))
+        sent.tick(Live.Receipt("c", 2, 2))
+        assertEquals(listOf("read", "read"), sent.over(listOf(mine("1")), asked, "c").map { it.status })
+        assertEquals(listOf("sent"), sent.over(listOf(mine("1")), asked, "other").map { it.status })
+        // Asked afterwards, the server's word counts.
+        assertEquals(listOf("sent"), sent.over(listOf(mine("1")), sent.mark(), "c").map { it.status })
+        // The tick came before the answer to sending did.
+        assertEquals("read", sent.ticked("c", listOf(mine("2"))).single().status)
+        assertEquals("sent", sent.ticked("c", listOf(mine("3"))).single().status)
+        sent.clear()
+        assertEquals("sent", sent.ticked("c", listOf(mine("2"))).single().status)
+    }
+
     @Test fun aBubbleStaysUntilItsMessageIsThere() {
         val photo = upload("a")
         val waiting = Screen(Page.History, entries = listOf(row("1")), bubbleKeys = mapOf("2" to photo.bubbleKey))

@@ -16,14 +16,25 @@ import javax.net.ssl.SSLException
  * It is used only while it's measurably faster here, only for what has to be quick, and never for sign-in. Whatever
  * it can't deliver takes the normal way at once. Sessions stay tied to the server's own address.
  */
-internal class NearRoute(private val origin: HttpUrl, private val jar: SessionJar) : Interceptor {
-    /** The forwarder while it's in use, otherwise null. */
-    @Volatile var using: HttpUrl? = null
-        private set
-    /** Called when the forwarder comes into use, so the live connection can move to it. */
-    @Volatile var onUse: (() -> Unit)? = null
+internal class NearRoute(private val origin: HttpUrl, private val jar: SessionJar, val way: Way = Way()) : Interceptor {
+    /** Which way is taken now. A session and its read-only copies share one. */
+    class Way(private val memory: RouteMemory? = null) {
+        @Volatile var using: HttpUrl? = null
+        @Volatile var onUse: (() -> Unit)? = null
+        /** Starts with what was faster on this network last time, or the normal way. */
+        fun resume() = apply { using = memory?.recall() }
+        fun network() = memory?.network()
+        fun keep(near: HttpUrl, network: String?) { memory?.keep(near, network) }
+        fun forget() { memory?.forget() }
+        fun forgetAll() { memory?.forgetAll() }
+    }
 
-    fun leave() { using = null }
+    /** The forwarder while it's in use, otherwise null. */
+    val using get() = way.using
+    /** Called when the forwarder comes into use, so the live connection can move to it. */
+    var onUse by way::onUse
+
+    fun leave() { way.using = null }
 
     fun suits(request: Request): Boolean {
         val path = request.url.encodedPathSegments
@@ -44,19 +55,28 @@ internal class NearRoute(private val origin: HttpUrl, private val jar: SessionJa
             if (!brought) jar.loadForRequest(request.url).singleOrNull()?.let { header("Cookie", "${it.name}=${it.value}") }
         }.build()
         val started = System.nanoTime()
+        // Something that is given only a few seconds must still have time left for the normal way.
+        val limit = chain.call().timeout().timeoutNanos() / 1_000_000
+        val quick = if (request.method == "GET" && !live && limit in 1..6000) (limit / 2).toInt() else Int.MAX_VALUE
         val answer = try {
-            chain.withConnectTimeout(3, TimeUnit.SECONDS).let { if (live) it else it.withReadTimeout(8, TimeUnit.SECONDS) }.proceed(moved)
+            chain.withConnectTimeout(minOf(3000, quick), TimeUnit.MILLISECONDS)
+                .let { if (live) it else it.withReadTimeout(minOf(8000, quick), TimeUnit.MILLISECONDS) }.proceed(moved)
         } catch (e: IOException) {
             val stopped = chain.call().isCanceled()
             // Someone leaving the screen says nothing about the route; a request that hung does.
             if (!stopped || System.nanoTime() - started > 3_000_000_000L) leave()
             // Only what surely never arrived, or does no harm twice, is sent again.
-            if (stopped || !(request.method == "GET" || Reach.unreachable(e) || e is SSLException)) throw e
-            return chain.proceed(request)
+            if (stopped || !(request.method == "GET" || Reach.unreachable(e) || e is SSLException)) {
+                if (using == null) way.forget()
+                throw e
+            }
+            // Without any network both fail, and that says nothing about the forwarder.
+            return chain.proceed(request).also { way.forget() }
         }
         if (answer.header(MARK) == null) {
             // Not from Bliss: the forwarder refused it, is gone, or has used up its day.
             leave()
+            way.forget()
             if (request.method == "GET" || answer.code in 400..499) {
                 answer.close()
                 return chain.proceed(request)
@@ -70,17 +90,19 @@ internal class NearRoute(private val origin: HttpUrl, private val jar: SessionJa
      * doesn't send the app back and forth. [time] gives milliseconds, or null when nothing came back.
      */
     fun choose(near: HttpUrl?, time: (HttpUrl) -> Double?) {
-        if (near == null || near == origin) return leave()
+        if (near == null || near == origin) { way.forgetAll(); return leave() }
+        val network = way.network()
         // The first request also opens the connection.
         time(origin)
-        if (time(near) == null) return leave()
+        if (time(near) == null) { way.forget(); return leave() }
         val pairs = List(ROUNDS) { round ->
             if (round % 2 == 0) { val a = time(origin); a to time(near) } else { val b = time(near); time(origin) to b }
         }
         val next = pick(pairs, using != null)
-        if (!next) return leave()
+        if (!next) { way.forget(); return leave() }
         val fresh = using == null
-        using = near
+        way.using = near
+        way.keep(near, network)
         if (fresh) onUse?.invoke()
     }
 

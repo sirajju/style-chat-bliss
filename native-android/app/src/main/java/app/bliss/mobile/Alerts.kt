@@ -90,7 +90,7 @@ internal class Alerts(private val context: Context) {
             override fun read() = saved
             override fun write(value: String) = Unit
             override fun clear() = Unit
-        }))
+        }), way = RouteMemory.way(context, origin))
         return api.takeIf { it.hasSession() && it.sessionTag() == prefs.getString("session", null) }
     }
 
