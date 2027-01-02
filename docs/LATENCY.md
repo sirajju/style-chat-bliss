@@ -2,13 +2,13 @@
 
 How long a message takes, why, what has been done about it, and the plan for a nearer route. Written January 2, 2027.
 
-**In short:** the server is fast. Time goes into how many trips a message needs, and into the road a phone takes to Cloudflare. Android 1.0.48 cuts the trips. A small forwarder shortens the road: on mobile data it answered in less than half the time.
+**In short:** the server is fast. Time goes into how many trips a message needs, and into the road a phone takes to Cloudflare. Android 1.0.48 cuts the trips. A small forwarder shortens the road: on mobile data it answers in a quarter of the time.
 
 | | State |
 |---|---|
 | Fewer trips per message (Android and server) | Released in 1.0.48 |
-| [Forwarder and speed test](../forwarder/README.md) | Online on `workers.dev` for testing; `pages.dev` comes next |
-| Android and server using the forwarder | Written, not released. Off until `BLISS_NEAR_URL` is set |
+| [Forwarder and speed test](../forwarder/README.md) | Online on `pages.dev` |
+| Android and server using the forwarder | From 1.0.49, with `BLISS_NEAR_URL` set on the server |
 | Relay server in Mumbai | Fallback, if neither address proves steady |
 
 ## What was measured
@@ -67,16 +67,15 @@ A very small program on a `workers.dev` address passes requests to `chat.sirajud
 
 ### What the speed test showed
 
-From a phone, January 2, 2027, through `workers.dev`:
+From a phone, January 2, 2027, usual (median) request:
 
 | | Normal | Forwarder |
 |---|---|---|
-| Mobile data, usual request | 511 ms | **236 ms** |
-| Mobile data, 9 of 10 are under | **692 ms** | 853 ms |
-| Mobile data, first request | 1159 ms | 1183 ms |
-| Wi-Fi, usual request | about 60 ms | about 60 ms |
+| Mobile data, `pages.dev` | 535 ms | **135 ms**, through Bangalore (BLR) |
+| Mobile data, `workers.dev` | 511 ms | 236 ms, once seen going through Newark, US (EWR) |
+| Wi-Fi | about 60 ms, through Kannur (CNN) | the same |
 
-Usually twice as fast, but with slower slow moments. The phone was also seen connecting to `workers.dev` in Newark, US, which may explain those. It reached a `pages.dev` address in Mumbai, so that is the next one to try.
+`workers.dev` was usually quicker than the normal address but had slower slow moments (9 of 10 under 853 ms, against 692 ms). That is why `pages.dev` is used.
 
 ### How it is used
 
