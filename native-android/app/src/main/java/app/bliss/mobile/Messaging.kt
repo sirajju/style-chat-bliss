@@ -71,6 +71,8 @@ data class Security(val fingerprint: String, val number: String, val count: Int,
 
 internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
     val snapshot = data.toString()
+    /** The server refuses a message that leaves out one of the devices of now, so a list kept from before is safe to send with. */
+    val checked = data.optBoolean("checksDevices")
     private val users = data.getJSONArray("members").rows { it.getString("userId") }
     private val devices = data.getJSONArray("devices").rows {
         Device(it.getString("id"), it.getString("userId"), it.getString("enc"), it.getString("sig"),
