@@ -705,6 +705,23 @@ open class PageSnapshots {
             VoiceScene(levels, 6_000, true, free, { 1f }, button, {}) {}
         } }
     }
+    /** Swiped up: the list stays as it is, the wave goes round the button. */
+    private fun voiceQuick(night: Boolean) {
+        val model = paparazzi.model(home)
+        fun said(loud: Float) = androidx.compose.runtime.mutableStateListOf(loud)
+        paparazzi.screen(dark = night) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+            ChatList(home, model)
+            androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.Center).background(webCard).padding(40.dp),
+                androidx.compose.foundation.layout.Arrangement.spacedBy(60.dp)) { listOf(0f, .5f, 1f).forEach { loud ->
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(58.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    VoiceRing(said(loud), true, 66.dp)
+                    CameraDisc(Look.danger, androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White)) {}
+                }
+            } }
+        } }
+    }
+    @Test fun voiceQuickDay() = voiceQuick(false)
+    @Test fun voiceQuickNight() = voiceQuick(true)
     @Test fun voiceHeld() = voice(false)
     @Test fun voiceHandsFree() = voice(true)
     /** A made-up evening: sky, sun and hills, [tall] like a phone holds it. */
