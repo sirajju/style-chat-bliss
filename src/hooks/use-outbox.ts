@@ -52,7 +52,7 @@ export function useOutbox(options: Options) {
       let text="Encrypted message";
       try{text=(await openOutbox(job,store.key)).text;}catch{/* status/cancellation still possible */}
       await deliverOutbox(job,{
-        key:store.key,update:store.update,remove:store.remove,prepare:(payload,review)=>e2ee.encryptOutbox(owner,job.chatId,payload,review),
+        key:store.key,update:store.update,remove:store.remove,prepare:(payload,review,fresh)=>e2ee.encryptOutbox(owner,job.chatId,payload,review,fresh),
         api:(path,config)=>latest.current.api(path,config),
         active:()=>activeRef.current&&storeRef.current===store&&e2ee.currentUser()===owner&&enabledRef.current&&!document.hidden&&!latest.current.paused(),
         now:()=>Date.now(),

@@ -1,5 +1,6 @@
 import type { AxiosRequestConfig } from "axios";
 import { e2ee } from "./e2ee-client";
+import type { Envelope, Payload } from "./e2ee";
 import { encryptBytes, type FileInfo, type FileKey } from "./e2ee-files";
 import type { MediaMeta } from "./media-meta";
 import { CHUNKED_VIDEO_TYPES, chunkedVideoEnabled, encryptChunkedVideo } from "./video-chunks";
@@ -11,6 +12,21 @@ export type SendResult = { status: number; data: any }; // eslint-disable-line @
 export const MAX_FILE = MAX_ATTACHMENT_BYTES;
 const aborted = () => ({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } });
 const preparationFailed = () => ({ status: 0, data: { code: "E2EE_PREPARATION_FAILED" } });
+
+/**
+ * Sends in one request, with the device list this browser already has. The server checks it and refuses the message,
+ * storing nothing, if the devices have changed. Null then, and when there is no such list: send the usual way.
+ */
+export async function sendKept<R extends { status: number; data?: { code?: string } }>(chatId: string, content: Payload, post: (envelope: Envelope) => Promise<R>): Promise<R | null> {
+  const envelope = await e2ee.encryptKept(chatId, content);
+  if (!envelope) return null;
+  const result = await post(envelope);
+  const refused = result.status === 409 && result.data?.code === "DEVICES_CHANGED" ||
+    result.status === 400 && ["INVALID_ENVELOPE", "E2EE_REQUIRED", "INVALID_JSON"].includes(result.data?.code ?? "");
+  if (!refused) return result;
+  e2ee.forgetKept(chatId);
+  return null;
+}
 
 export interface OutgoingFile {
   data: Blob;
@@ -72,20 +88,21 @@ async function sendEncrypted(api: Api, chatId: string, file: OutgoingFile, opts:
     th: thumbKey, kind: file.kind, once: file.viewOnce || undefined, ...(file.hd && mime.startsWith("image/") ? { hd: true } : {}),
   };
   const media = { file: up.id, thumb: thumbId, kind: file.kind, viewOnce: file.viewOnce || undefined };
-  const post = async (force: boolean) => {
+  const content = { f: info, t: file.viewOnce ? undefined : file.caption?.trim() || undefined, ...(file.forwarded ? { fw: true } : {}) };
+  const post = async (force: boolean, kept?: Envelope) => {
     if (opts.signal?.aborted) return aborted();
-    const env = await e2ee.encrypt(chatId, { f: info, t: file.viewOnce ? undefined : file.caption?.trim() || undefined, ...(file.forwarded ? { fw: true } : {}) }, force);
+    const env = kept ?? await e2ee.encrypt(chatId, content, force);
     if (!env) return { status: 400, data: { code: "E2EE_UNAVAILABLE" } };
     if (opts.signal?.aborted) return aborted();
     try {
       // Once the final POST starts, a transport exception may mean the server
       // committed it but the acknowledgement was lost. Never blindly retry.
-      return await api(`/chats/${encodeURIComponent(chatId)}/messages`, { method: "POST", data: { e2ee: env, media, replyId: file.replyId }, signal: opts.signal });
+      return await api(`/chats/${encodeURIComponent(chatId)}/messages`, { method: "POST", data: { e2ee: env, media, replyId: file.replyId, ...(kept ? { allDevices: true } : {}) }, signal: opts.signal });
     } catch {
       return { status: 0, data: { code: "SEND_UNCONFIRMED" } };
     }
   };
-  let result = await post(false);
+  let result = await sendKept(chatId, content, env => post(false, env)) ?? await post(false);
   if (result.status === 400 && ["INVALID_ENVELOPE", "E2EE_REQUIRED"].includes(result.data?.code)) result = await post(true);
   if (result.status === 201) opts.progress?.(100);
   return result;

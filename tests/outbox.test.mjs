@@ -119,11 +119,80 @@ test("FIFO within conversation, no bypass of failed or delayed item, other chats
   assert.equal(core.oldestPerChat([jobs[0],{...jobs[1],state:"cancelling"},jobs[2]],10000).id,"2");
 });
 
+test("a device list kept from before is checked by the server and replaced once when it refuses",async()=>{
+  const review={status:409,data:{code:"DEVICE_REVIEW"}}, sent={status:201,data:{state:"sent",id:"9",timestamp:1700000000}};
+  const run=async(responses,prepare)=>{
+    const f=await fixture();const asked=[];
+    f.setResponse(async()=>responses.shift());
+    f.deps.prepare=async(p,_i,fresh)=>{asked.push(fresh);return prepare?prepare(p,fresh):{envelope:{ct:fresh?"new":"old",v:1},payload:p,kept:!fresh};};
+    await f.run();
+    return {f,asked};
+  };
+  let r=await run([sent]);
+  assert.deepEqual(r.asked,[false]);assert.equal(r.f.calls.length,1,"one request when nothing changed");
+  r=await run([review,sent]);
+  assert.deepEqual(r.asked,[false,true]);assert.equal(r.f.job(),null);
+  assert.deepEqual(r.f.calls.map(c=>c.config.data.e2ee.ct),["old","new"]);
+  assert.equal(new Set(r.f.calls.map(c=>c.path)).size,1,"the same operation, so never two messages");
+  // Refused again, or with a list just fetched: the person looks at it, as before.
+  r=await run([review,review]);assert.equal(r.f.job().state,"review");assert.equal(r.f.calls.length,2);
+  r=await run([review],p=>({envelope:{ct:"x",v:1},payload:p}));assert.equal(r.f.job().state,"review");assert.equal(r.f.calls.length,1);
+  // The new list has a device that wasn't approved.
+  r=await run([review],(p,fresh)=>{if(fresh)throw new core.OutboxReviewRequired("Review");return {envelope:{ct:"old",v:1},payload:p,kept:true};});
+  assert.equal(r.f.job().state,"review");assert.equal(r.f.calls.length,1);
+  // Lost on the way: it may have arrived, so it is looked up first and not sent again here.
+  r=await run([{status:0}]);assert.equal(r.f.calls.length,1);assert.equal(r.f.job().state,"queued");assert.equal(r.f.job().attempted,true);
+});
+
 async function device(userId,id){
   const enc=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},false,["deriveBits"]);
   const sig=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},false,["sign","verify"]);
   return {local:{userId,deviceId:id,enc,sig},pub:{userId,id,enc:b64(await crypto.subtle.exportKey("raw",enc.publicKey)),sig:b64(await crypto.subtle.exportKey("raw",sig.publicKey))}};
 }
+test("the kept device list is used only while it is the approved one, for this account, on a server that checks it",async()=>{
+  const {e2ee}=await server.ssrLoadModule("/src/lib/e2ee-client.ts");
+  const {sendKept}=await server.ssrLoadModule("/src/lib/e2ee-send.ts");
+  const a=await device("a","a-device"),b=await device("b","b-device"),c=await device("b","another-device");
+  const storage=new Map(), priorStorage=globalThis.localStorage, priorWindow=globalThis.window, {userId,device:dev}=e2ee;
+  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}});
+  globalThis.window={confirm:()=>{throw Error("must not ask");},alert:()=>{throw Error("must not ask");}};
+  e2ee.userId="a";e2ee.device=Promise.resolve(a.local);e2ee.resolveStarted();
+  const list=(devices,more={})=>({encrypted:true,checksDevices:true,fetched:0,members:[{userId:"a",me:true},{userId:"b",me:false}],devices,...more});
+  const approve=devices=>storage.set("bliss-devices:a:k",JSON.stringify(devices.map(d=>[d.userId,d.id,d.enc,d.sig].join(":")).sort()));
+  try{
+    const two=[a.pub,b.pub];
+    assert.equal(await e2ee.encryptKept("k",{t:"Hi"}),null,"nothing kept");
+    e2ee.kept.set("k",list(two));
+    assert.equal(await e2ee.encryptKept("k",{t:"Hi"}),null,"never approved");
+    approve(two);
+    const env=await e2ee.encryptKept("k",{t:"Hi"});
+    assert.equal((await decryptEnvelope("k",b.local,env,new Map(two.map(d=>[d.id,d])))).payload.t,"Hi");
+    const queued=await e2ee.encryptOutbox("a","k",{...payload,recipients:storage.get("bliss-devices:a:k")},false);
+    assert.equal(queued.kept,true);
+    // Another device, a plain chat, an older server, this browser not in it: ask first.
+    for(const keys of [list([...two,c.pub]),list(two,{encrypted:false}),list(two,{checksDevices:undefined}),list([b.pub])]){
+      e2ee.kept.set("k",keys);assert.equal(await e2ee.encryptKept("k",{t:"Hi"}),null);
+    }
+    // A verified number that no longer fits is for the usual way to report.
+    // (The check itself is replaced here: its thousands of hashes take a minute beside the dev server.)
+    e2ee.kept.set("k",list(two));
+    e2ee.checkRecipients=async(_chat,_keys,interactive)=>{assert.equal(interactive,false);throw new core.OutboxReviewRequired("Verified safety number changed");};
+    assert.equal(await e2ee.encryptKept("k",{t:"Hi"}),null);delete e2ee.checkRecipients;
+
+    const posted=[];const answer=r=>async env=>{posted.push(env);return r;};
+    assert.equal((await sendKept("k",{t:"Hi"},answer({status:201}))).status,201);
+    // May have arrived: not sent again.
+    assert.equal((await sendKept("k",{t:"Hi"},answer({status:0}))).status,0);
+    assert.equal(posted.length,2);
+    assert.equal(await sendKept("k",{t:"Hi"},answer({status:409,data:{code:"DEVICES_CHANGED"}})),null);
+    assert.equal(await sendKept("k",{t:"Hi"},answer({status:201})),null,"a refused list isn't used again");
+    assert.equal(posted.length,3);
+  }finally{
+    e2ee.kept.clear();e2ee.userId=userId;e2ee.device=dev;
+    if(priorStorage===undefined)delete globalThis.localStorage;else Object.defineProperty(globalThis,"localStorage",{configurable:true,value:priorStorage});
+    if(priorWindow===undefined)delete globalThis.window;else globalThis.window=priorWindow;
+  }
+});
 test("actual E2EE preparation rechecks exact recipients, pauses on change, and never returns plaintext",async()=>{
   const {e2ee}=await server.ssrLoadModule("/src/lib/e2ee-client.ts");
   const a=await device("a","a-device"),b=await device("b","b-device"),c=await device("b","another-device");
