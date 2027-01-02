@@ -1,10 +1,10 @@
 name: Ubuntu executable
 on:
   pull_request:
-    branches: [development]
+    branches: [main]
   push:
-    branches: [development]
-    # Every development revision needs an artifact for the exact-commit updater.
+    branches: [main]
+    # Every main revision needs an artifact for the exact-commit updater.
   workflow_dispatch:
 
 permissions:

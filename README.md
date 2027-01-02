@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/sirajju/style-chat-bliss/development/public/bliss-192.png" width="88" height="88" alt="Bliss logo">
+<img src="https://raw.githubusercontent.com/sirajju/style-chat-bliss/main/public/bliss-192.png" width="88" height="88" alt="Bliss logo">
 
 # Bliss
 
@@ -8,7 +8,7 @@
 
 Real-time conversations, calls, media and expressive messaging — in a native Android app and an installable web app, powered by a single Go executable.
 
-[![Ubuntu build](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml/badge.svg?branch=development)](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml)
+[![Ubuntu build](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml/badge.svg?branch=main)](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml)
 ![Android](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-3ddc84)
 ![React](https://img.shields.io/badge/UI-React%20%2B%20TypeScript-087f8c)
 ![Go](https://img.shields.io/badge/Server-Go-00ADD8)
@@ -30,7 +30,7 @@ Real-time conversations, calls, media and expressive messaging — in a native A
 
 Bliss is a personal messaging platform for people who want to run their own chat server without managing a large application stack. The standalone Linux build embeds the frontend, handles its own HTTP API and persists data in SQLite. It can run on a home server or small Linux machine; Node.js is needed to **build** the frontend, not to **run** the compiled app.
 
-> **Development software.** The `development` branch contains the latest implementation; `main` is brought up to date from it. Features are evolving, and some are experimental or disabled by default. This project is not an independently audited secure messaging product.
+> **Development software.** `main` is the production branch: what is merged there is released and deployed. New work happens on `development` first. Features are evolving, and some are experimental or disabled by default. This project is not an independently audited secure messaging product.
 
 ## The Android app
 
@@ -52,7 +52,7 @@ A native client written in Kotlin and Jetpack Compose. The screens here and in t
 
 **Something to look forward to.** Pin a countdown to a chat: everyone there sees the days go by. And in every style but Classic, the character on the tab bar follows you from page to page, brings new messages, falls asleep, and does a trick when you tap it.
 
-A short tour shows the gestures the first time, and again from Settings. The server can offer the app to its own users: see the [server configuration](https://github.com/sirajju/style-chat-bliss/blob/development/backend/README.md) and the [Android build and testing instructions](native-android/README.md).
+A short tour shows the gestures the first time, and again from Settings. The server can offer the app to its own users: see the [server configuration](https://github.com/sirajju/style-chat-bliss/blob/main/backend/README.md) and the [Android build and testing instructions](native-android/README.md).
 
 ## What Bliss can do
 
@@ -74,7 +74,7 @@ Availability depends on the browser, server configuration and feature gates. Sch
 **Requirements:** Ubuntu 22.04 or newer, x86-64 (AMD64), a writable directory, and a browser. No Node.js, Go toolchain, Redis, or separate database server is required on the runtime machine.
 
 1. Open the [Ubuntu executable workflow](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml).
-2. Select a **successful** run from `development` for the commit you intend to install. Check that the build and test steps passed.
+2. Select a **successful** run from `main` for the commit you intend to install. Check that the build and test steps passed.
 3. Download the `bliss-ubuntu-amd64` artifact and extract the `bliss` executable into a **new, empty** directory. GitHub may require you to sign in to download workflow artifacts. Artifacts expire; request a new run if necessary.
 
 ```bash
@@ -94,7 +94,7 @@ For a trusted home network, stop the local instance and start LAN mode:
 
 Use the HTTPS address printed by the server, and verify its certificate fingerprint before trusting a self-signed LAN certificate. For continuous operation, use a dedicated unprivileged account, a systemd user service, a trusted HTTPS endpoint and access controls. Do not expose the LAN listener directly to the public internet without reviewing authentication, transport, registration, resource limits and backup configuration.
 
-See [server configuration](https://github.com/sirajju/style-chat-bliss/blob/development/backend/README.md) for service setup, HTTPS origins, email recovery, TURN, and backups.
+See [server configuration](https://github.com/sirajju/style-chat-bliss/blob/main/backend/README.md) for service setup, HTTPS origins, email recovery, TURN, and backups.
 
 ### Updating an existing installation
 
@@ -126,7 +126,7 @@ flowchart LR
 Clone the active branch, install **Node.js 24+**, **Go 1.23+** and a C compiler (SQLite requires CGO).
 
 ```bash
-git clone --branch development https://github.com/sirajju/style-chat-bliss.git
+git clone https://github.com/sirajju/style-chat-bliss.git
 cd style-chat-bliss
 npm ci
 ```
@@ -163,15 +163,15 @@ The executable is written to `backend/bliss`; the Ubuntu workflow runs the same 
 
 Self-hosting gives the operator control over deployment and backups; it does not automatically provide anonymity or guarantee encryption of every data type. Some direct-chat text and media flows use application-level end-to-end encryption, subject to device/recovery and feature constraints. Server-side metadata, non-encrypted content and backups still need protection. Web view-once cannot guarantee that a recipient never copies the content. Treat the project as under active development; use test accounts for sensitive feature validation, and review the security model before using it for high-risk conversations.
 
-Keep databases, media, TLS keys, SMTP/TURN credentials and backups outside version control. Use the [security and deployment notes](https://github.com/sirajju/style-chat-bliss/blob/development/backend/README.md) for configuration details and limitations.
+Keep databases, media, TLS keys, SMTP/TURN credentials and backups outside version control. Use the [security and deployment notes](https://github.com/sirajju/style-chat-bliss/blob/main/backend/README.md) for configuration details and limitations.
 
 ## Project status
 
-- [Project status and phased roadmap](https://github.com/sirajju/style-chat-bliss/blob/development/docs/PROJECT_STATUS.md)
-- [Development priorities and verification notes](https://github.com/sirajju/style-chat-bliss/blob/development/docs/DEVELOPMENT.md)
-- [UI redesign brief](https://github.com/sirajju/style-chat-bliss/blob/development/docs/UI_REDESIGN.md)
+- [Project status and phased roadmap](https://github.com/sirajju/style-chat-bliss/blob/main/docs/PROJECT_STATUS.md)
+- [Development priorities and verification notes](https://github.com/sirajju/style-chat-bliss/blob/main/docs/DEVELOPMENT.md)
+- [UI redesign brief](https://github.com/sirajju/style-chat-bliss/blob/main/docs/UI_REDESIGN.md)
 - [Native Android app: building and testing](native-android/README.md)
-- [Native Android migration roadmap](https://github.com/sirajju/style-chat-bliss/blob/development/docs/ANDROID.md)
+- [Native Android migration roadmap](https://github.com/sirajju/style-chat-bliss/blob/main/docs/ANDROID.md)
 
 Bliss welcomes constructive bug reports and feature discussions through [Issues](https://github.com/sirajju/style-chat-bliss/issues). Include the commit, browser/OS, reproducible steps and sanitized screenshots. Keep messages, emails, keys and other private data out of reports.
 
