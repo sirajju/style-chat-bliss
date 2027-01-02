@@ -124,8 +124,9 @@ internal class CallMedia(private val context: Context, private val video: Boolea
                 peer.addTrack(track, listOf("bliss"))
             }
             applyHands()
-            capture.startCapture(960, 540, 24)
-            cameraOn = true
+            // Answered while Bliss is out of sight: Android lends the camera only to what is on screen, so it starts on return.
+            if (onScreen) capture.startCapture(960, 540, 24) else picture?.setEnabled(false)
+            cameraOn = onScreen
         }
     }
 

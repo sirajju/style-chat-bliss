@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the launcher's list of widgets says. -->
+<resources>
+    <string name="widget_chats">Your chats</string>
+    <string name="widget_chats_about">The people at the top of your list. Tap one to open the chat.</string>
+    <string name="widget_favourite">One person</string>
+    <string name="widget_favourite_about">Their last message, with buttons to write or to start a video call.</string>
+    <string name="widget_reminder">Next reminder</string>
+    <string name="widget_reminder_about">The next message you asked Bliss to remind you about.</string>
+    <string name="widget_selfie">Selfie video</string>
+    <string name="widget_selfie_about">Opens the camera and starts filming right away.</string>
+    <string name="widget_countdown">Countdown</string>
+    <string name="widget_countdown_about">The days left until the date you set in a chat.</string>
+    <string name="widget_photo">Latest photo</string>
+    <string name="widget_photo_about">The newest photo one person sent you, in the frame it came with. Hidden while app lock is on.</string>
+    <string name="widget_calls">Quick calls</string>
+    <string name="widget_calls_about">Three people, one tap to call. It asks before it calls so a pocket can\'t.</string>
+    <string name="widget_buddy">Your character</string>
+    <string name="widget_buddy_about">Sleeps when all is quiet and holds a letter for each unread chat. Changes with your style.</string>
+    <string name="widget_note">Note to self</string>
+    <string name="widget_note_about">Write something down without opening Bliss first. It lands in your own chat.</string>
+    <string name="widget_voice">Voice note</string>
+    <string name="widget_voice_about">Opens one person\'s chat, already recording. You still press send.</string>
+</resources>

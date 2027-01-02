@@ -68,7 +68,7 @@ internal fun chatStyle(base: TextStyle): TextStyle {
 }
 
 internal fun Document.asPhoto() = if (!mime.startsWith("image/")) this
-    else Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo = true)
+    else Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo = true, frame = frame)
 
 /** The photo turned the way its EXIF orientation says, as it will be sent; decoding alone ignores it. */
 internal fun Bitmap.upright(jpeg: ByteArray): Bitmap {

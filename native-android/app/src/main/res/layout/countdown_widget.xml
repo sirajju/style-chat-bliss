@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled in by MoreWidgets.kt: the days left, over the style's scene. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/scene" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"/>
+    <LinearLayout android:id="@+id/words" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
+        android:orientation="vertical" android:paddingTop="10dp" android:paddingStart="16dp" android:paddingEnd="12dp">
+        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="13sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/time" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="34sp" android:textStyle="bold" android:includeFontPadding="false"/>
+        <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="12sp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top"
+        android:gravity="center" android:padding="14dp" android:textSize="14sp" android:textStyle="bold" android:visibility="gone"/>
+</FrameLayout>

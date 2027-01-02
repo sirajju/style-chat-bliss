@@ -92,8 +92,21 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     private fun refreshHealth() {
         val link = health ?: return
         status = link.label
+        if (status == "Connected" && since == null) since = SystemClock.elapsedRealtime()
         call?.let { OngoingCall.updateConnection(context, it.id, link.reconnecting) }
     }
+
+    /** Out of the way, while the rest of Bliss is used. */
+    var small by mutableStateOf(false)
+    /** Started from the home screen: Back leads there again. */
+    var home = false
+        private set
+    /** Who is being called, before the server has said so. */
+    var dialing = ""
+        private set
+    /** The first moment both sides were connected. */
+    var since by mutableStateOf<Long?>(null)
+        private set
 
     private var last = 0L
     private var generation = 0
@@ -131,7 +144,8 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
     fun visibility(show: Boolean) {
         if (visible == show) return
         visible = show
-        if (!show && !OngoingCall.active(call?.id)) {
+        // Left while it still rings, or before it does: the call goes on, in its small window or the notification.
+        if (!show && !busy && !OngoingCall.owns(call?.id)) {
             stop()
             return
         }
@@ -150,6 +164,10 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         val previous = call
         if (previous != null) android.util.Log.i("BlissCall", "call screen closes: $why, owned=$owned, signal=$signal, reason=$reason")
         val wasOwned = owned
+        since?.let { from -> if (previous != null) CallLengths.add(context, previous.id, ((SystemClock.elapsedRealtime() - from) / 1000).toInt()) }
+        since = null
+        small = false
+        home = false
         watchdog?.cancel()
         watchdog = null
         health = null
@@ -166,16 +184,19 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
         error = reason
     }
 
-    fun join(target: Chat?, incoming: CallInfo?, video: Boolean) {
+    fun join(target: Chat?, incoming: CallInfo?, video: Boolean, fromHome: Boolean = false) {
         if (!visible || busy || owned || incoming != call || (target == null && incoming == null)) return
         val epoch = ++generation
         busy = true
+        small = false
+        home = fromHome
+        dialing = target?.name ?: incoming?.callerName.orEmpty()
         scope.launch {
             try {
                 val info = withContext(NonCancellable + Dispatchers.IO) {
                     if (incoming != null) api.signal(incoming, "accept") else api.dial(checkNotNull(target), video)
                 }
-                if (epoch != generation || !visible || !isActive) {
+                if (epoch != generation || !isActive) {
                     endRemote(info, "end")
                     return@launch
                 }
@@ -183,9 +204,12 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
                 call = info
                 owned = true
                 status = if (incoming == null) "Calling…" else "Connecting…"
+                OngoingCall.start(context, info.id, dialing, video, ringing = incoming == null, mute = {
+                    if (epoch == generation) setMicrophoneMuted(true)
+                }) { if (epoch == generation) finish() }
             } catch (e: Exception) {
                 if (epoch == generation) finish(if (e is ApiFailure && e.status == 409)
-                    "Contact busy or call already answered." else "Could not start this call.", false)
+                    "Contact busy or call already answered." else "Could not start this call.", owned)
             } finally { if (epoch == generation) busy = false }
         }
     }
@@ -240,10 +264,9 @@ private class CallSession(val api: BlissApi, val uid: String, val context: Conte
             cameraOff = false
             peer = CallPeer()
             speaker = current.video
+            engine.cameraVisible(visible)
             engine.start(servers)
-            OngoingCall.start(context, current.id, mute = {
-                if (epoch == generation) setMicrophoneMuted(true)
-            }) { if (epoch == generation) finish() }
+            OngoingCall.answered(context, current.id)
             watchdog = scope.launch {
                 while (epoch == generation) {
                     delay(500)
@@ -332,23 +355,24 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     val target by model.callTarget.collectAsStateWithLifecycle()
     val call = session.call
     val incoming = call?.takeIf { !session.owned }
-    var pending by remember { mutableStateOf<Triple<Chat?, CallInfo?, Boolean>?>(null) }
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     var priming by remember { mutableStateOf<Array<String>?>(null) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val request = pending
         pending = null
         if (request != null && result.isNotEmpty() && result.values.all { it })
-            session.join(request.first, request.second, request.third)
+            request()
         else session.error = "Microphone access is needed for calls. Video also needs camera access."
     }
     fun join(video: Boolean) {
         val destination = if (incoming == null) target?.chat else null
+        val home = incoming == null && target?.home == true
         model.callTarget.value = null
         val needs = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { video })
         if (needs.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
-            session.join(destination, incoming, video)
+            session.join(destination, incoming, video, home)
         else {
-            pending = Triple(destination, incoming, video)
+            pending = { session.join(destination, incoming, video, home) }
             priming = needs.toTypedArray()
         }
     }
@@ -389,12 +413,19 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
             model.callTarget.value = null
             model.callOnScreen.value = false
             model.callFloats.value = null
+            model.liveCall.value = null
             session.stop()
         }
     }
     val floating by model.floating.collectAsStateWithLifecycle()
-    val small = call?.takeIf { session.owned && it.video && session.media != null && !locked }?.id
+    val small = call?.takeIf { session.owned && it.video && !locked }?.id
     SideEffect { model.callFloats.value = small?.let { it to session.muted } }
+    SideEffect { model.liveCall.value = call?.takeIf { session.owned }?.let { LiveCall(it.id, if (it.caller == account.id) it.calleeName else it.callerName, it.video, session.status, session.since) } }
+    // Asked for again: from the notification, or from the message in the chat.
+    val returns by model.callReturns.collectAsStateWithLifecycle()
+    LaunchedEffect(returns) { session.small = false }
+    // A second call can't start beside this one, nor wait for it to end: back to the one there is.
+    LaunchedEffect(target, session.owned) { if (target != null && session.owned) { model.callTarget.value = null; session.small = false } }
     if (locked) return
     val everyone by model.screen.collectAsStateWithLifecycle()
     // The caller's photo from the chat list. A call only carries a name, so two chats with the same name show initials.
@@ -409,7 +440,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     else if (target != null && call == null && !session.busy) {
         AlertDialog(onDismissRequest = { model.callTarget.value = null },
             title = { Text("Call ${target?.chat?.name}?") },
-            text = { Text("Once connected, audio continues in the background. The camera pauses. Direct connections may reveal your network address to your contact.") },
+            text = { Text("The call goes on when you leave Bliss. The camera pauses then. Direct connections may reveal your network address to your contact.") },
             confirmButton = {
                 val video = target?.video ?: true
                 TextButton({ join(video) }) { Text(if (video) "Video" else "Voice") }
@@ -422,6 +453,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     if (incoming != null && !session.busy && !floating) {
         DisposableEffect(incoming.id) {
             Alerts.ringing = true
+            VoicePlayer.hush()
             // This screen rings now: silence the notification's ringtone.
             IncomingCallService.stop(context)
             context.getSystemService(NotificationManager::class.java)?.cancel(2)
@@ -443,7 +475,7 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
     }
     if (session.busy || session.owned) {
         val outgoing = call?.caller == account.id
-        val name = if (outgoing) call?.calleeName.orEmpty() else call?.callerName.orEmpty()
+        val name = if (call == null) session.dialing else if (outgoing) call.calleeName else call.callerName
         val media = session.media
         val video = call?.video == true
         // Your own hand effects, when they are switched on: also if that happens during the call.
@@ -452,26 +484,26 @@ internal fun CallHost(account: Account, model: BlissModel, lock: AppLock) {
         LaunchedEffect(media, video, wantsHands, handFile) {
             if (video) media?.hands(model.handModelNow()) { android.widget.Toast.makeText(context, "Hand effects couldn't start on this phone.", android.widget.Toast.LENGTH_SHORT).show() }
         }
-        // Counts from the first moment both sides are connected.
-        var since by remember(call?.id) { mutableStateOf<Long?>(null) }
+        val since = session.since
         val linked = session.status == "Connected"
-        LaunchedEffect(call?.id, linked) { if (linked && since == null) since = SystemClock.elapsedRealtime() }
-        val time by produceState("0:00", since) {
-            val from = since ?: return@produceState
-            while (true) { value = callClock((SystemClock.elapsedRealtime() - from) / 1000); delay(500) }
-        }
+        val time = callTime(since)
         val now = if (session.busy) "Starting…" else if (linked) time else session.status
         val live = video && media != null && since != null && session.peer.camera
         val photo: @Composable (Int) -> Unit = { face(if (outgoing) call?.callee.orEmpty() else call?.caller.orEmpty(), name, it) }
-        // Shrunk into a corner, so the chats behind can be used meanwhile.
-        var corner by remember(call?.id) { mutableStateOf(false) }
-        if (floating) CallFloating(live, session.muted, photo) { media?.let { CallPicture(it, false, false) } }
-        else if (corner && video && media != null) CallCorner(name, live, photo, { CallPicture(media, false, false) }) { corner = false }
+        // Out of the way, so the chats behind can be used meanwhile, or the home screen it was started from.
+        // It never hangs up: that is what End is for.
+        fun shrink() {
+            val activity = context as? MainActivity
+            if (session.home && activity != null) activity.leaveCall(video || model.callFloats.value != null) else session.small = true
+        }
+        if (floating) CallFloating(live, session.muted, photo, now) { media?.let { CallPicture(it, false, false) } }
+        // A voice call has the notification to come back from, if there is one.
+        else if (session.small) { if (video || !Alerts.allowed(context)) CallCorner(name, live, photo, { media?.let { CallPicture(it, false, false) } }, now) { session.small = false } }
         else CallLayout(name, now, video, { session.finish() }, ringing = since == null, live = live, photo = photo,
             remote = media?.takeIf { video }?.let { engine -> { whole -> CallPicture(engine, false, whole) } },
             local = media?.takeIf { video }?.let { engine -> { whole -> CallPicture(engine, true, whole) } },
             muted = session.muted, cameraOff = session.cameraOff, peer = if (since == null) CallPeer() else session.peer, flip = { media?.flip() },
-            shrink = if (video && media != null && since != null) ({ corner = true }) else null) {
+            shrink = ::shrink) {
             if (media != null) {
                 val muted = session.muted
                 val speaker = session.speaker
@@ -516,6 +548,51 @@ internal fun KeepScreenOn() {
 internal fun callButtonSize(width: Int) = ((width - 24) / 4).coerceIn(48, 64)
 
 internal enum class CallTone { Plain, On, End, Answer }
+
+/** The call you are in, for the message about it in the chat. */
+internal data class LiveCall(val id: String, val name: String, val video: Boolean, val status: String, val since: Long?)
+
+/** How long the calls of this phone lasted: the server only knows that they were answered. */
+internal object CallLengths {
+    private const val KEPT = 200
+    val known = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Int>?>(null)
+    private fun prefs(context: Context) = context.getSharedPreferences("call-lengths", 0)
+    fun parse(text: String) = text.split(' ').mapNotNull { row -> row.split(':').takeIf { it.size == 2 }?.let { (id, length) -> length.toIntOrNull()?.let { id to it } } }.toMap()
+    fun read(context: Context) = known.value ?: parse(prefs(context).getString("calls", null).orEmpty()).also { known.value = it }
+    fun add(context: Context, id: String, seconds: Int) {
+        val next = (read(context) + (id.take(16) to seconds.coerceAtLeast(0))).entries.toList().takeLast(KEPT).associate { it.key to it.value }
+        known.value = next
+        prefs(context).edit().putString("calls", next.entries.joinToString(" ") { "${it.key}:${it.value}" }).apply()
+    }
+}
+
+/** Counting from [since]; "0:00" before that. */
+@Composable
+internal fun callTime(since: Long?): String = produceState("0:00", since) {
+    val from = since ?: return@produceState
+    while (true) { value = callClock((SystemClock.elapsedRealtime() - from) / 1000); delay(500) }
+}.value
+
+/** The message about the call you are in: how far it is, and the way back to it. */
+@Composable
+internal fun LiveCallNote(call: LiveCall, back: () -> Unit) {
+    val time = callTime(call.since)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = RoundedCornerShape(22.dp), color = webCard, border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+            Row(Modifier.padding(start = 8.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(42.dp).background(Look.limeBrush, CircleShape), contentAlignment = Alignment.Center) {
+                    Glyph(if (call.video) R.drawable.ic_video else R.drawable.ic_phone, size = 19, color = Look.limeInk)
+                }
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(if (call.since == null) "Calling ${call.name.trim().substringBefore(' ')}…" else if (call.video) "Video call" else "Voice call", style = webType.bodyMedium.webLine(),
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (call.since != null && call.status == "Connected") time else call.status, Modifier.padding(top = 1.dp), style = webType.bodySmall.webLine(), color = subtle)
+                }
+                TextButton(back, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Return", color = accentInk) }
+            }
+        }
+    }
+}
 
 internal fun callClock(seconds: Long): String {
     val tail = (seconds % 60).toString().padStart(2, '0')
@@ -591,7 +668,7 @@ internal fun CallLayout(name: String, status: String, video: Boolean, close: () 
                 val side = callButtonSize(maxWidth.value.toInt() - 72)
                 var bar by remember { mutableIntStateOf(0) }
                 Row(Modifier.align(Alignment.TopStart).padding(end = 132.dp).graphicsLayer { alpha = shown }, verticalAlignment = Alignment.CenterVertically) {
-                    if (shrink != null && shown > 0f) Tool(R.drawable.ic_chevrondown, "Keep the call in a corner", size = 22, box = 44,
+                    if (shrink != null && shown > 0f) Tool(R.drawable.ic_chevrondown, if (video) "Keep the call in a small window" else "Use Bliss during the call", size = 22, box = 44,
                         color = if (live) Color.White else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.clip(CircleShape).background(if (live) Color.Black.copy(alpha = .38f) else webCard), click = shrink)
                     if (live) Column(Modifier.padding(start = 12.dp)) {
@@ -654,7 +731,7 @@ internal fun CallLayout(name: String, status: String, video: Boolean, close: () 
         }
     }
     if (LocalPagesInline.current) body()
-    // Back keeps a connected video call going in the corner instead of ending it.
+    // Back keeps the call going out of the way instead of ending it.
     else Dialog(onDismissRequest = shrink ?: close, properties = DialogProperties(
         dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         FullScreenWindow(darkIcons = !live && !night)
@@ -709,23 +786,32 @@ private fun BoxWithConstraintsScope.CornerTile(width: androidx.compose.ui.unit.D
 
 /** A video call kept in a corner over the rest of Bliss. Drag it out of the way; a tap brings the call back. */
 @Composable
-internal fun CallCorner(name: String, live: Boolean, photo: @Composable (Int) -> Unit, picture: @Composable () -> Unit, open: () -> Unit) {
+internal fun CallCorner(name: String, live: Boolean, photo: @Composable (Int) -> Unit, picture: @Composable () -> Unit, status: String = "", open: () -> Unit) {
     KeepScreenOn()
     val (top, bottom) = systemBarSpace()
     BoxWithConstraints(Modifier.zIndex(1f).fillMaxSize().padding(top = top + 64.dp, bottom = bottom + 84.dp, start = 12.dp, end = 12.dp).imePadding()) {
         CornerTile(116.dp, 172.dp, 0.dp, 0.dp, "Call with $name. Open", open) {
             if (live) picture()
-            else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) { photo(56) }
+            else SmallCall(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), 56, photo, status)
         }
     }
 }
 
+/** Their photo and how far the call is, for the places without a picture. */
+@Composable
+private fun SmallCall(modifier: Modifier, size: Int, photo: @Composable (Int) -> Unit, status: String) =
+    Column(modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        photo(size)
+        if (status.isNotEmpty()) Text(status, Modifier.padding(top = 10.dp, start = 6.dp, end = 6.dp), style = webType.labelMedium.webLine(),
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+
 /** All there is in the small window over other apps: them, or their photo while there is no picture. Android adds the buttons. */
 @Composable
-internal fun CallFloating(live: Boolean, muted: Boolean, photo: @Composable (Int) -> Unit, picture: @Composable () -> Unit) {
+internal fun CallFloating(live: Boolean, muted: Boolean, photo: @Composable (Int) -> Unit, status: String = "", picture: @Composable () -> Unit) {
     KeepScreenOn()
     Box(Modifier.zIndex(3f).fillMaxSize().background(if (live) Color.Black else MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
-        if (live) picture() else photo(72)
+        if (live) picture() else SmallCall(Modifier, 72, photo, status)
         if (muted) Box(Modifier.align(Alignment.BottomStart).padding(8.dp).size(26.dp).background(Color.Black.copy(alpha = .5f), CircleShape), contentAlignment = Alignment.Center) {
             Glyph(R.drawable.ic_micoff, "You're muted", 14, Color.White)
         }

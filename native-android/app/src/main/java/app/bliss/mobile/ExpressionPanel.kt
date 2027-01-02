@@ -81,18 +81,20 @@ internal fun dropLastGrapheme(text: String): String {
 @Composable
 internal fun ExpressionPanel(chat: Chat, model: BlissModel, tab: Int, height: androidx.compose.ui.unit.Dp,
                              onTab: (Int) -> Unit, insert: (String) -> Unit, backspace: () -> Unit,
-                             attached: () -> Unit) {
+                             attached: () -> Unit, /** The keyboard is open for a search in here. */ typing: Boolean = false) {
     val context = LocalContext.current
     val api = remember { runCatching { model.callApi() }.getOrNull() }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(colors.surfaceContainerLow)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                0 -> EmojiGrid(context, insert)
+                0 -> EmojiGrid(context, typing, insert = insert)
                 1 -> if (api != null) StickerGrid(chat, model, api, attached)
                 else -> if (api != null) GifGrid(chat, model, api, attached)
             }
         }
+        // While an emoji is looked up, the results need the room.
+        if (typing && tab == 0) return@Column
         HorizontalDivider(color = edge)
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
@@ -123,8 +125,52 @@ private fun PanelHeading(text: String) {
         style = webType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** Every emoji for a reaction, in the keyboard's place. */
 @Composable
-private fun EmojiGrid(context: Context, insert: (String) -> Unit) {
+internal fun ReactionPanel(height: androidx.compose.ui.unit.Dp, typing: Boolean, close: () -> Unit, pick: (String) -> Unit) =
+    Column(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        EmojiGrid(LocalContext.current, typing, close, pick)
+    }
+
+/** How tall the panel is while the keyboard is open under it: the search box and one row of emoji. */
+internal val EMOJI_SEARCH = 118.dp
+
+@Composable
+private fun EmojiCell(symbol: String, modifier: Modifier = Modifier, pick: () -> Unit) =
+    Box(modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = symbol, onClick = pick), contentAlignment = Alignment.Center) { Text(symbol, fontSize = 27.sp) }
+
+@Composable
+private fun EmojiGrid(context: Context, typing: Boolean, close: (() -> Unit)? = null, insert: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val asked = query.trim()
+    val found by produceState<Pair<String, List<String>>?>(null, asked) {
+        value = if (asked.isEmpty()) null else withContext(Dispatchers.Default) { asked to emojiFound(loadEmojiNames(context), asked) }
+    }
+    fun pick(symbol: String) { insert(symbol); rememberEmoji(context, symbol) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = if (close == null && asked.isEmpty()) 12.dp else 4.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            WebInput(query, "Search emoji", Modifier.weight(1f), icon = R.drawable.ic_search, radius = 22, search = {}) { query = it.take(40) }
+            if (close != null || asked.isNotEmpty()) Tool(R.drawable.ic_x, if (asked.isEmpty()) "Close" else "Clear search", size = 18, box = 44) { if (asked.isEmpty()) close?.invoke() else query = "" }
+        }
+        val hits = found
+        when {
+            asked.isNotEmpty() && hits == null -> Unit
+            asked.isNotEmpty() && hits!!.second.isEmpty() -> Text("No emoji for \u201c${hits.first}\u201d", Modifier.padding(horizontal = 24.dp, vertical = 16.dp), style = webType.bodyMedium, color = subtle)
+            // One row over the keyboard; what was used last until something is typed.
+            typing -> androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                val row = if (asked.isEmpty()) recentEmoji(context).ifEmpty { emojiCategories.first().second.take(24) } else hits!!.second
+                items(row.size, key = { row[it] }) { EmojiCell(row[it], Modifier.size(48.dp)) { pick(row[it]) } }
+            }
+            asked.isNotEmpty() -> LazyVerticalGrid(GridCells.Adaptive(44.dp), Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp)) {
+                items(hits!!.second, key = { it }) { EmojiCell(it, Modifier.aspectRatio(1f)) { pick(it) } }
+            }
+            else -> EmojiShelves(context, ::pick)
+        }
+    }
+}
+
+@Composable
+private fun EmojiShelves(context: Context, pick: (String) -> Unit) {
     var recent by remember { mutableStateOf(recentEmoji(context)) }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -156,12 +202,7 @@ private fun EmojiGrid(context: Context, insert: (String) -> Unit) {
                         style = webType.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(list, key = { "$name:$it" }) { symbol ->
-                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = symbol) {
-                        insert(symbol)
-                        rememberEmoji(context, symbol)
-                    }, contentAlignment = Alignment.Center) {
-                        Text(symbol, fontSize = 27.sp)
-                    }
+                    EmojiCell(symbol, Modifier.aspectRatio(1f)) { pick(symbol) }
                 }
             }
         }

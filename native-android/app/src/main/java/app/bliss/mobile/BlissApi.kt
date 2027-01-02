@@ -352,9 +352,15 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             it.optJSONObject("e2ee"), chat = it.getString("chatId"), reason = it.optString("reason"))
     }
 
-    internal fun shareStyle(chat: Chat, style: Int): Long {
+    /** [name] goes into the message everybody sees about it. */
+    internal fun shareStyle(chat: Chat, style: Int, name: String?): Long {
         require(style in 0..9999)
-        return JSONObject(request("chats/${chat.id}/style", JSONObject().put("style", style), "PUT")).getLong("rev")
+        fun put(body: JSONObject) = JSONObject(request("chats/${chat.id}/style", body, "PUT")).getLong("rev")
+        val plain = JSONObject().put("style", style)
+        if (name == null) return put(plain)
+        // A server from before the names refuses them.
+        return try { put(JSONObject().put("style", style).put("name", name)) }
+        catch (e: ApiFailure) { if (e.status == 400) put(plain) else throw e }
     }
 
     /** [message] is an event in this chat; "0" takes the countdown away. */

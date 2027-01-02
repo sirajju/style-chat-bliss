@@ -7,13 +7,24 @@ import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 
+/** From the notification: back to the call. */
+internal const val RETURN = "app.bliss.mobile.RETURN"
+
+internal fun callTitle(name: String?, video: Boolean, ringing: Boolean, lost: Boolean) = when {
+    lost -> if (name == null) "Bliss call reconnecting…" else "Call with $name reconnecting…"
+    ringing -> if (name == null) "Bliss is calling…" else "Calling $name…"
+    name == null -> "Bliss call in progress"
+    else -> (if (video) "Video call with " else "Call with ") + name
+}
+
 internal fun callControl(action: String?, id: String?, owner: String?, running: String?, muted: Boolean): String? {
     if (id == null || id != owner || id != running) return null
     return action?.takeIf { it == "end" || (it == "mute" && !muted) }
 }
 
 // All ownership changes and service callbacks run on the main thread.
-// Only a live, accepted call can own the service. Never redial on restart.
+// Only a call you are in can own the service: one you placed, from the moment it rings, or one that was accepted.
+// Never redial on restart.
 internal class OngoingCall : Service() {
     companion object {
         private var owner: String? = null
@@ -25,8 +36,12 @@ internal class OngoingCall : Service() {
         private var muted = false
         private var reconnecting = false
         private var started = 0L
+        /** Who it is with, and whether they have yet to answer. */
+        private var with = ""
+        private var video = false
+        private var ringing = false
 
-        fun start(context: Context, id: String, mute: () -> Unit, end: () -> Unit) {
+        fun start(context: Context, id: String, name: String, video: Boolean, ringing: Boolean, mute: () -> Unit, end: () -> Unit) {
             check(owner == null)
             owner = id
             hangUp = end
@@ -34,6 +49,9 @@ internal class OngoingCall : Service() {
             muted = false
             reconnecting = false
             started = System.currentTimeMillis()
+            with = name
+            this.video = video
+            this.ringing = ringing
             try {
                 context.startForegroundService(Intent(context, OngoingCall::class.java).putExtra("id", id))
             } catch (e: Exception) {
@@ -42,6 +60,16 @@ internal class OngoingCall : Service() {
                 silence = null
                 throw e
             }
+        }
+
+        /** This call keeps Bliss running, or is about to. */
+        fun owns(id: String?) = id != null && owner == id
+
+        fun answered(context: Context, id: String) {
+            if (owner != id || !ringing) return
+            ringing = false
+            started = System.currentTimeMillis()
+            refresh(context, id)
         }
 
         fun updateMute(context: Context, id: String, value: Boolean) {
@@ -68,7 +96,7 @@ internal class OngoingCall : Service() {
 
         /** The buttons of the small call window: Mute while the microphone is on, and End. */
         fun floating(context: Context, id: String, muted: Boolean) = listOfNotNull(
-            Triple(R.drawable.ic_mic, "Mute", "mute").takeIf { !muted }, Triple(R.drawable.ic_phoneoff, "End call", "end")).map { (icon, label, action) ->
+            Triple(R.drawable.ic_mic, "Mute", "mute").takeIf { !muted && !ringing }, Triple(R.drawable.ic_phoneoff, "End call", "end")).map { (icon, label, action) ->
             RemoteAction(android.graphics.drawable.Icon.createWithResource(context, icon), label, label, control(context, id, action))
         }
 
@@ -76,15 +104,19 @@ internal class OngoingCall : Service() {
             val channel = "active-audio"
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(channel, "Ongoing calls", NotificationManager.IMPORTANCE_LOW))
-            val open = PendingIntent.getActivity(context, 3, Intent(context, MainActivity::class.java)
+            val open = PendingIntent.getActivity(context, 3, Intent(context, MainActivity::class.java).setAction(RETURN)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
             fun control(action: String) = control(context, id, action)
+            // With the app lock on it names nobody, and neither does the lock screen.
+            val name = with.trim().takeIf { it.isNotEmpty() && !context.getSharedPreferences("app-lock", 0).getBoolean("enabled", false) }
+            val plain = callTitle(null, video, ringing, reconnecting)
             val builder = Notification.Builder(context, channel).setSmallIcon(R.drawable.alert)
-                .setContentTitle(if (reconnecting) "Bliss call reconnecting…" else "Bliss call in progress").setOngoing(true).setContentIntent(open)
-                .setContentText(if (muted) "Microphone muted · Open Bliss to unmute" else "Microphone on")
-                .setWhen(started).setUsesChronometer(true).setOnlyAlertOnce(true)
+                .setContentTitle(callTitle(name, video, ringing, reconnecting)).setOngoing(true).setContentIntent(open)
+                .setContentText(if (ringing) "Tap to return" else if (muted) "Microphone muted · Open Bliss to unmute" else "Microphone on")
+                .setPublicVersion(Notification.Builder(context, channel).setSmallIcon(R.drawable.alert).setContentTitle(plain).build())
+                .setWhen(started).setUsesChronometer(!ringing).setShowWhen(!ringing).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_CALL).setVisibility(Notification.VISIBILITY_PRIVATE)
-            if (!muted) builder.addAction(Notification.Action.Builder(null, "Mute", control("mute")).build())
+            if (!muted && !ringing) builder.addAction(Notification.Action.Builder(null, "Mute", control("mute")).build())
             builder.addAction(Notification.Action.Builder(null, "End call", control("end")).build())
             if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             return builder.build()

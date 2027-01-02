@@ -53,10 +53,22 @@ internal class Timeline(val rows: List<Entry>, val alias: Map<String, String>) {
     fun position(id: String): Int = rows.indexOfFirst { it.id == (alias[id] ?: id) }
 }
 
-internal fun timelineRows(results: List<Entry>, largest: Boolean, pending: List<Entry>, browsing: Boolean): Timeline {
-    val all = displayRows(results, largest)
-    val deduped = all.filterIndexed { i, row -> !(row.system && i > 0 && all[i - 1].system && all[i - 1].text == row.text) }
+internal fun timelineRows(results: List<Entry>, largest: Boolean, pending: List<Entry>, browsing: Boolean,
+                          /** One's own theme for this chat, noted among the messages of its time. */ theme: Entry? = null): Timeline {
+    val all = displayRows(results, largest).let { rows ->
+        val at = if (theme == null || largest || browsing) -1 else rows.indexOfFirst { it.timestamp <= theme.timestamp }
+        if (at < 0) rows else rows.take(at) + checkNotNull(theme) + rows.drop(at)
+    }
     val alias = mutableMapOf<String, String>()
+    // The newest of several theme changes in a row stands for them all.
+    var stands: Entry? = null
+    val deduped = all.filterIndexed { i, row ->
+        val before = all.getOrNull(i - 1)
+        val about = !largest && !browsing && row.aboutTheme
+        if (about && before?.aboutTheme == true) { stands?.let { alias[row.id] = it.id }; return@filterIndexed false }
+        stands = row.takeIf { about }
+        !(row.system && before?.system == true && before.text == row.text)
+    }
     val rows = if (largest) deduped else buildList {
         var i = 0
         while (i < deduped.size) {

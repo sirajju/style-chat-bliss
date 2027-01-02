@@ -14,6 +14,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,7 @@ internal class Clip(cut: Cut) {
         if (playing) return pause()
         if (total <= 0 || failed) return
         if (at < start || at >= end - 60) seek(start)
+        VoicePlayer.hush()
         runCatching { player?.start(); playing = player != null }
     }
     /** One seek at a time; while the finger moves on, only the newest place counts. */
@@ -167,9 +169,13 @@ internal fun IslandTools(content: @Composable RowScope.() -> Unit) =
 
 /** The picture, as large as fits, on a softly rounded card of its own shape. */
 @Composable
-private fun PictureCard(ratio: Float, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) = BoxWithConstraints(contentAlignment = Alignment.Center) {
+private fun PictureCard(ratio: Float, modifier: Modifier = Modifier, frame: MediaFrame? = null, caption: String = "", alive: Boolean = false, content: @Composable BoxScope.() -> Unit) = BoxWithConstraints(contentAlignment = Alignment.Center) {
     val shape = RoundedCornerShape(24.dp)
     val shown = if (ratio > 0f) ratio.coerceIn(.3f, 3f) else .75f
+    if (frame != null) {
+        Framed(frame, shown, caption = caption, alive = alive) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh).then(modifier), Alignment.Center, content = content) }
+        return@BoxWithConstraints
+    }
     val wide = maxWidth / maxHeight > shown
     Box(Modifier.size(if (wide) maxHeight * shown else maxWidth, if (wide) maxHeight else maxWidth / shown)
         .shadow(16.dp, shape, clip = false, ambientColor = Look.ink.copy(alpha = .22f), spotColor = Look.ink.copy(alpha = .22f))
@@ -177,14 +183,14 @@ private fun PictureCard(ratio: Float, modifier: Modifier = Modifier, content: @C
 }
 
 @Composable
-internal fun PhotoStage(still: Bitmap?, name: String) = PictureCard(if (still != null) still.width.toFloat() / still.height else 0f) {
+internal fun PhotoStage(still: Bitmap?, name: String, frame: MediaFrame? = null, caption: String = "") = PictureCard(if (still != null) still.width.toFloat() / still.height else 0f, frame = frame, caption = caption, alive = true) {
     if (still != null) Image(still.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     else CircularProgressIndicator(Modifier.size(30.dp), color = Look.lime2, strokeWidth = 3.dp)
 }
 
 /** Plays only the piece that is kept. Tap to play or pause. */
 @Composable
-internal fun VideoStage(clip: Clip, bytes: ByteArray?, uri: Uri?, still: Bitmap?, enabled: Boolean) {
+internal fun VideoStage(clip: Clip, bytes: ByteArray?, uri: Uri?, still: Bitmap?, enabled: Boolean, frame: MediaFrame? = null, caption: String = "") {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val live = !stillMotion
@@ -217,7 +223,7 @@ internal fun VideoStage(clip: Clip, bytes: ByteArray?, uri: Uri?, still: Bitmap?
         }
     }
     val ratio = if (clip.ratio > 0f) clip.ratio else if (still != null) still.width.toFloat() / still.height else 0f
-    PictureCard(ratio, Modifier.clickable(enabled = enabled && !clip.failed, onClickLabel = if (clip.playing) "Pause" else "Play") { clip.toggle() }) {
+    PictureCard(ratio, Modifier.clickable(enabled = enabled && !clip.failed, onClickLabel = if (clip.playing) "Pause" else "Play") { clip.toggle() }, frame, caption, clip.playing) {
         if (live) AndroidView({ TextureView(it).apply {
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 private var surface: Surface? = null
@@ -423,6 +429,8 @@ internal fun ChatMediaSend(chat: Chat, draft: Draft, busy: Boolean, model: Bliss
     remember(clip, film?.length) { if (clip.total == 0L && film != null && film.length > 0) clip.known(film.length) }
     var typing by remember { mutableStateOf(false) }
     typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val framable = MediaInfo.framable(media.mime, media.kind, media.once)
+    var framing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     val locked = busy || draft.unconfirmed === media
     fun commit() = model.changeFile(chat.id, media, media.edited(clip.cut, media.once))
     fun move(to: Int) {
@@ -444,7 +452,7 @@ internal fun ChatMediaSend(chat: Chat, draft: Draft, busy: Boolean, model: Bliss
                 model.reviewAttachments(chat.id, draft, items.filterIndexed { i, _ -> i != at })
             }
         } },
-        { key(source) { if (video) VideoStage(clip, media.bytes, media.uri, still, !busy) else PhotoStage(still, media.name) } }) {
+        { key(source) { if (video) VideoStage(clip, media.bytes, media.uri, still, !busy, media.frame, current.caption) else PhotoStage(still, media.name, media.frame, current.caption) } }) {
         val warning = when {
             !notice.isNullOrBlank() -> notice
             draft.unconfirmed != null -> "Delivery uncertain for ${draft.unconfirmed.name}. Remove it before continuing."
@@ -456,6 +464,7 @@ internal fun ChatMediaSend(chat: Chat, draft: Draft, busy: Boolean, model: Bliss
             color = if (notice.isNullOrBlank() && draft.unconfirmed == null) subtle else MaterialTheme.colorScheme.error)
         // While a caption is typed the picture gets the room.
         if (!typing) {
+            if (framable && framing) FrameStrip(media.frame, still, !locked) { model.changeFile(chat.id, media, media.edited(if (video) clip.cut else null, false, it)) }
             if (video && !clip.failed) TrimStrip(clip, film, media.size ?: media.bytes?.size?.toLong(), !locked, ::commit)
             if (items.size > 1 || !media.once) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -477,6 +486,7 @@ internal fun ChatMediaSend(chat: Chat, draft: Draft, busy: Boolean, model: Bliss
                     val next = media.edited(clip.cut.takeIf { video }, on)
                     model.changeFile(chat.id, media, next, if (on) "" else parked)
                 }
+                if (framable) SendPill("Frame", framing, !locked, R.drawable.ic_frame, said = "Show the frames") { framing = !framing }
                 if (video) {
                     val silent = film?.sound == false
                     SendPill(if (silent) "No sound" else if (clip.mute) "Sound off" else "Sound on", clip.mute && !silent, !locked && !silent,
@@ -497,6 +507,27 @@ internal fun ChatMediaSend(chat: Chat, draft: Draft, busy: Boolean, model: Bliss
         }
     }
 }
+
+/** The picture in every frame, to choose from. */
+@Composable
+internal fun FrameStrip(chosen: MediaFrame?, still: Bitmap?, enabled: Boolean, choose: (MediaFrame?) -> Unit) =
+    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items(MediaFrame.entries.size + 1) { i ->
+            val frame = MediaFrame.entries.getOrNull(i - 1)
+            val on = frame == chosen
+            val shape = RoundedCornerShape(16.dp)
+            Column(Modifier.width(66.dp).clip(shape).background(if (on) Look.lime2.copy(alpha = .28f) else Color.Transparent)
+                .selectable(on, enabled = enabled, role = Role.RadioButton) { choose(frame) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val picture = @Composable { if (still != null) Image(still.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                Box(Modifier.size(52.dp, 58.dp), contentAlignment = Alignment.Center) {
+                    if (frame == null) Box(Modifier.size(40.dp, 52.dp).clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) { picture() }
+                    else Framed(frame, .76f) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh)) { picture() } }
+                }
+                Text(frame?.label ?: "None", Modifier.padding(top = 4.dp), style = webType.labelSmall.webLine(), maxLines = 1,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) MaterialTheme.colorScheme.onSurface else subtle)
+            }
+        }
+    }
 
 private fun commitLeaving(clip: Clip, media: Document, model: BlissModel, chat: String) {
     clip.pause()

@@ -54,3 +54,11 @@ test("encrypted transfer measures ciphertext bytes, decrypts only after download
   await assert.rejects(decryptedMedia("chat","message",{name:"once",size:plain.length,viewOnce:true,encrypted:true,e2ee:{file:key}}),/dedicated route/);
   assert.equal(calls,1);
 });
+
+test("the web can send view once media but has no way to open it",async()=>{
+  const {readFile,readdir}=await import("node:fs/promises");
+  for(const name of await readdir("src",{recursive:true})) if(/\.tsx?$/.test(name))
+    assert.doesNotMatch(await readFile(`src/${name}`,"utf8"),/\/view[`"']/,name);
+  assert.match(await readFile("src/components/media/ViewOnce.tsx","utf8"),/Only available in the Android app/);
+  assert.match(await readFile("src/components/EnhancedMessageInput.tsx","utf8"),/label: 'View once'/);
+});

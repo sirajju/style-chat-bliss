@@ -34,7 +34,7 @@ internal fun HandEffectsChoice(model: BlissModel, inset: androidx.compose.ui.uni
     }
     Column(Modifier.padding(horizontal = inset, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         HandEffect.entries.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { EffectTile(it, Modifier.weight(1f)) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { EffectTile(it, Modifier.weight(1f)) }; if (row.size == 1) Spacer(Modifier.weight(1f)) }
         }
     }
     CardNote("In the main button’s camera and in video calls. In a call both of you see your effects; for their own hands the other person switches this on too. It uses more battery, but only while that camera is on. Your hands are recognised on this phone; no picture is sent anywhere for it.", inset = inset)
