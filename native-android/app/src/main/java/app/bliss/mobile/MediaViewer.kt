@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -104,8 +105,9 @@ private fun StageCard(stage: Stage, ratio: Float, modifier: Modifier = Modifier,
     val fit = stage.fit(ratio)
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(28.dp * (1 - stage.full))
         Box(Modifier.offset { IntOffset(0, stage.middle.toInt()) }.then(modifier).size(with(density) { fit.width.toDp() }, with(density) { fit.height.toDp() })
-            .clip(RoundedCornerShape(28.dp * (1 - stage.full))), contentAlignment = Alignment.Center, content = content)
+            .shadow(14.dp * (1 - stage.full), shape, clip = false, ambientColor = Look.ink.copy(alpha = .22f), spotColor = Look.ink.copy(alpha = .22f)).clip(shape), contentAlignment = Alignment.Center, content = content)
     }
 }
 
@@ -153,6 +155,8 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
     var alone by remember { mutableStateOf(bare) }
     var zoomed by remember(entry.id) { mutableStateOf(false) }
     val full by animateFloatAsState(if (alone || zoomed) 1f else 0f, if (stillMotion) snap() else tween(260), label = "alone")
+    val ambient = remember { Ambient() }
+    remember(entry.id, preview.bitmap) { ambient.still(preview.bitmap ?: thumb(entry)) }
     val body = @Composable {
         val density = LocalDensity.current
         val scope = rememberCoroutineScope()
@@ -165,7 +169,13 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
         }
         val leave by rememberUpdatedState(close)
         val free by rememberUpdatedState(!zoomed)
-        BoxWithConstraints(Modifier.fillMaxSize().background(lerp(MaterialTheme.colorScheme.background, viewerInk, full))) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val film = preview.playback?.takeIf { file.video && preview.bitmap == null }
+            val playing = film?.let { rememberPlaying(it) }
+            // Around something that can't be shown there is nothing to light up.
+            val around = if (preview.error != null || playing?.failed == true) Backdrop.Plain else file.backdrop
+            BackdropPaper(around, ambient, playing?.on != false, Modifier.fillMaxSize(),
+                if (around == Backdrop.Plain) lerp(MaterialTheme.colorScheme.background, viewerInk, full) else MaterialTheme.colorScheme.background) { below * (1 - full) }
             // Only the picture listens: a finger on the time line or the strip of pictures means those.
             val swipes = Modifier.fillMaxSize().gallerySwipe({ free },
             drag = { far -> scope.launch { pull.snapTo(if (abs(far.x) > abs(far.y)) Offset(far.x, 0f) else Offset(0f, far.y.coerceAtLeast(0f))) } },
@@ -175,8 +185,6 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                 else if (step == 0 || !going(step)) scope.launch { pull.animateTo(Offset.Zero, spring(dampingRatio = .8f, stiffness = 500f)) }
             })
             val stage = with(density) { Stage(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), (top + 76.dp).toPx(), below + 10.dp.toPx(), 14.dp.toPx(), full) }
-            val film = preview.playback?.takeIf { file.video && preview.bitmap == null }
-            val playing = film?.let { rememberPlaying(it) }
             // Once it plays, the controls step aside by themselves.
             LaunchedEffect(playing?.on, alone) { if (playing?.on == true && !alone) { delay(3200); alone = true } }
             Box(swipes) { when {
@@ -186,7 +194,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                 }) {
                     StageCard(stage, playing.ratio, Modifier.graphicsLayer { translationX = pull.value.x; translationY = pull.value.y }) {
                         Box(Modifier.fillMaxSize().background(viewerField))
-                        Picture(playing, Modifier.fillMaxSize())
+                        Picture(playing, Modifier.fillMaxSize(), ambient::film)
                         if (!playing.ready) CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
                         else if (!playing.on) PlayMark(playing::toggle)
                     }
@@ -229,7 +237,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
     }
     if (inline) body() else Dialog(onDismissRequest = close, properties = DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FullScreenWindow(darkIcons = !night && full < .5f)
+        FullScreenWindow(darkIcons = if (file.backdrop == Backdrop.Plain || preview.error != null) !night && full < .5f else file.backdrop.light(ambient, night))
         body()
     }
 }

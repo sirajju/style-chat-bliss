@@ -264,6 +264,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                 }
             }
         }
+        VoicePlayer.now?.let { tune -> NowPlaying { s.chats.find { it.id == tune.chat }?.let(model::open) } }
         // The search bar and filters live inside the Chats page (below), so they slide away with it.
         // beyondViewportPageCount = 2 keeps all three pages composed, so their data is preloaded.
         HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 2,
@@ -345,7 +346,7 @@ internal fun ChatList(s: Screen, model: BlissModel) {
                                 }
                                 // The last event was incoming when it is also the newest incoming message.
                                 val callOwn = chat.lastOwn ?: if (chat.incoming <= 0) null else chat.incoming < chat.timestamp
-                                val callText = callSummary(chat.preview, callOwn)
+                                val callText = callSummary(chat.preview, callOwn) ?: themeNotice(chat.preview)?.name?.takeIf { callOwn == true }?.let { "You set the $it theme" }
                                 val preview = if (draft == null) local?.draft?.let { if (it.file?.recording == true) "Voice message" else it.text } ?: callText ?: (readable ?: chat.preview).ifBlank { if (chat.self) "Private notes and files" else "" }
                                     else draft.text.ifBlank { draft.card?.title ?: draft.file?.name ?: "Reply" }
                                 Text(buildAnnotatedString {

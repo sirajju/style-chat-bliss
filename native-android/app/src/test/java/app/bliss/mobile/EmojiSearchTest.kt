@@ -33,4 +33,14 @@ class EmojiSearchTest {
         assertTrue(emojiSuggestions(names, "thumb").none { it.contains("\uD83C\uDFFB") })
         assertTrue(emojiSuggestions(names, "x").isEmpty())
     }
+
+    @Test fun theSearchBoxFindsFromTheFirstLetter() {
+        assertTrue(emojiFound(names, "c").isNotEmpty())
+        assertTrue(emojiFound(names, "CAT").first() in listOf("🐈", "🐱"))
+        assertTrue(emojiFound(names, "heart").size > 8)
+        assertTrue(emojiFound(names, "zzzz").isEmpty())
+        assertTrue(emojiFound(names, " ").isEmpty())
+        // One letter means the beginning of a word, not anywhere in it.
+        assertTrue("🏆" !in emojiFound(names, "q"))
+    }
 }

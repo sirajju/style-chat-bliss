@@ -175,11 +175,7 @@ internal class Directory(val owner: String, val chat: Chat, data: JSONObject) {
                 if (info.once) {
                     val own = row.getBoolean("isOwn")
                     val opened = attachment.optBoolean("opened") || attachment.optInt("openedCount") > 0
-                    return Content(when {
-                        opened -> if (info.video) "Opened · Video" else "Opened · Photo"
-                        info.video -> "View once · Video"
-                        else -> "View once · Photo"
-                    }, readable = false, once = info.takeUnless { own || opened })
+                    return Content(onceLabel(info.video, opened), readable = false, once = info.takeUnless { own || opened })
                 }
                 require(attachment.getLong("size") == info.cipherSize.toLong())
                 Content(payload.optString("t"), info, forwarded = forwarded)

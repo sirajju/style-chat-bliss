@@ -28,9 +28,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.delay
-
-private val speeds = listOf(1f, 1.5f, 2f)
 
 /** True for recorded voice notes (ours, the web's, or older Android ones), not for shared audio files. */
 internal val MediaInfo.voiceNote get() = waveform != null || name.startsWith("voice-") || name == "Voice message.m4a"
@@ -38,85 +35,25 @@ internal val MediaInfo.voiceNote get() = waveform != null || name.startsWith("vo
 /**
  * A voice note: one round button, a waveform that fills as it plays and can be dragged to seek, and the length
  * (or the position while playing) on the line it shares with [trailing], the message's time. Once started, a small
- * 1× / 1.5× / 2× pill joins that line. Shared audio files look the same, with their name on top.
+ * 1× / 1.5× / 2× pill joins that line. Shared audio files look the same, with their name on top. The sound itself belongs to
+ * [VoicePlayer], so it goes on when this leaves the screen; [play] fetches the sound of message [id] for it.
  */
 @Composable
-internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, accent: Color, muted: Color,
+internal fun VoiceNote(file: MediaInfo, id: String, enabled: Boolean, accent: Color, muted: Color,
                        play: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var loading by remember { mutableStateOf(false) }
-    var pendingSeek by remember { mutableStateOf<Float?>(null) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    // Player state lives for as long as these decrypted bytes do.
-    val player = remember(playback) { playback?.let { MediaPlayer() } }
-    var ready by remember(playback) { mutableStateOf(false) }
-    var playing by remember(playback) { mutableStateOf(false) }
-    var failed by remember(playback) { mutableStateOf(false) }
-    var position by remember(playback) { mutableIntStateOf(0) }
-    var length by remember(playback) { mutableIntStateOf(file.duration ?: 0) }
-    var started by remember(playback) { mutableStateOf(false) }
+    val started = VoicePlayer.now?.id == id
+    if (started) VoiceTicks()
+    val loading = VoicePlayer.loading == id || started && !VoicePlayer.ready && !VoicePlayer.failed
+    val playing = started && VoicePlayer.on
+    val failed = started && VoicePlayer.failed
+    val length = if (started) VoicePlayer.length else file.duration ?: 0
+    val position = if (started) VoicePlayer.position else 0
 
-    fun applySpeed(p: MediaPlayer) {
-        // Setting params on a paused player starts it on some versions: only touch it while playing.
-        runCatching { p.playbackParams = p.playbackParams.setSpeed(speed) }
-    }
-    fun resume(p: MediaPlayer) {
-        if (position >= length - 50) { p.seekTo(0); position = 0 }
-        p.start(); applySpeed(p)
-        playing = true; started = true
-    }
-    fun pause(p: MediaPlayer) {
-        runCatching { p.pause() }
-        playing = false
-    }
-    if (player != null && playback != null) DisposableEffect(player) {
-        loading = false
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE && playing) pause(player) }
-        lifecycle.addObserver(observer)
-        var released = false
-        runCatching {
-            player.setDataSource(MemorySource(playback))
-            player.setOnPreparedListener {
-                if (released) return@setOnPreparedListener
-                length = it.duration.takeIf { d -> d > 0 } ?: length.coerceAtLeast(1)
-                ready = true
-                pendingSeek?.let { f -> position = (f * length).toInt(); it.seekTo(position) }
-                pendingSeek = null
-                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) resume(it)
-            }
-            player.setOnCompletionListener { playing = false; position = 0 }
-            player.setOnErrorListener { _, _, _ -> playing = false; failed = true; true }
-            player.prepareAsync()
-        }.onFailure { failed = true }
-        onDispose {
-            released = true
-            lifecycle.removeObserver(observer)
-            player.release()
-        }
-    }
-    if (player != null) LaunchedEffect(player, playing) {
-        while (playing) {
-            position = runCatching { player.currentPosition }.getOrDefault(position).coerceIn(0, length.coerceAtLeast(1))
-            delay(80)
-        }
-    }
-    LaunchedEffect(loading) { if (loading) { delay(20_000); loading = false } }
-
-    fun toggle() {
-        val p = player
-        when {
-            p == null -> { loading = true; play() }
-            !ready || failed -> Unit
-            playing -> pause(p)
-            else -> resume(p)
-        }
-    }
+    fun toggle() { if (started) VoicePlayer.toggle() else if (!loading) { VoicePlayer.wanted = null; play() } }
     fun seek(fraction: Float) {
-        val f = fraction.coerceIn(0f, 1f)
-        val p = player
-        if (p == null || !ready) { pendingSeek = f; if (p == null && !loading) { loading = true; play() }; return }
-        position = (f * length).toInt()
-        p.seekTo(position)
+        if (started && VoicePlayer.ready) return VoicePlayer.seek(fraction)
+        VoicePlayer.wanted = fraction.coerceIn(0f, 1f)
+        if (!started && !loading) play()
     }
 
     val voice = file.voiceNote
@@ -130,13 +67,13 @@ internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, 
     val progress = if (length > 0) (position.toFloat() / length).coerceIn(0f, 1f) else 0f
     val label = when {
         failed -> "Cannot play on this phone"
-        started || position > 0 -> voiceClock(position.toLong())
+        started -> voiceClock(position.toLong())
         length > 0 -> voiceClock(length.toLong())
         else -> android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.size.toLong())
     }
     Row(Modifier.width(CARD_WIDTH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         CardRound(if (playing) "Pause" else if (voice) "Play voice message" else "Play audio", enabled, strong = true, { toggle() }) { ink ->
-            if (loading && player == null || player != null && !ready && !failed) CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
+            if (loading) CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
             else Glyph(if (playing) R.drawable.ic_pause else R.drawable.ic_play, size = 18, color = ink)
         }
         Column(Modifier.weight(1f)) {
@@ -144,11 +81,11 @@ internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, 
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             // A shared song has no waveform of its own: its bar for seeking appears once it plays.
             if (voice || started) Canvas(Modifier.fillMaxWidth().height(30.dp).semantics { contentDescription = "Seek voice message" }
-                .pointerInput(enabled) {
+                .pointerInput(enabled, started) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { seek(it.x / size.width) }
                 }
-                .pointerInput(enabled, ready) {
+                .pointerInput(enabled, started) {
                     if (!enabled) return@pointerInput
                     detectHorizontalDragGestures { change, _ -> seek(change.position.x / size.width) }
                 }) {
@@ -163,13 +100,7 @@ internal fun VoiceNote(file: MediaInfo, playback: ByteArray?, enabled: Boolean, 
             }
             Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, color = muted, style = webType.bodySmall.webLine(), maxLines = 1)
-                if (started && player != null) Box(Modifier.padding(start = 8.dp).clip(CircleShape).background(muted.copy(alpha = .2f))
-                    .clickable(onClickLabel = "Playback speed") {
-                        speed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
-                        if (playing) applySpeed(player)
-                    }.padding(horizontal = 10.dp, vertical = 3.dp)) {
-                    Text(if (speed == 1f) "1×" else if (speed == 1.5f) "1.5×" else "2×", style = webType.labelMedium.webLine(), color = muted)
-                }
+                if (started) SpeedPill(Modifier.padding(start = 8.dp), muted)
                 Spacer(Modifier.weight(1f))
                 trailing?.invoke()
             }

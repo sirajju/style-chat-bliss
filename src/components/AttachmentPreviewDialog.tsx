@@ -119,7 +119,7 @@ export function AttachmentPreviewDialog({ files, viewOnce, keepOriginal, recipie
       onCloseAutoFocus={event => { event.preventDefault(); onRestoreFocus(); }}>
       <DialogHeader className="pr-10 text-left">
         <DialogTitle>{viewOnce ? "Preview view once media" : "Preview attachments"}</DialogTitle>
-        <DialogDescription className="[overflow-wrap:anywhere]">{recipientName && <span className="block font-medium text-foreground">To: {recipientName}</span>}{viewOnce ? "Recipients can open this media once. No caption or thumbnail is sent." : "Review files and add captions before sending. Nothing uploads until you confirm."}</DialogDescription>
+        <DialogDescription className="[overflow-wrap:anywhere]">{recipientName && <span className="block font-medium text-foreground">To: {recipientName}</span>}{viewOnce ? "Recipients can open this media once, in the Android app. No caption or thumbnail is sent." : "Review files and add captions before sending. Nothing uploads until you confirm."}</DialogDescription>
       </DialogHeader>
       <LocalPreview key={current.id} file={current.file} />
       <div className="flex min-w-0 items-center gap-2">

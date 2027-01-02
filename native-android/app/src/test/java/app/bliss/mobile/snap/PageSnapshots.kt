@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -266,25 +267,28 @@ open class PageSnapshots {
     @Test fun styleFestival() = festival(10)
     @Test fun styleFestivalSnow() = festival(1)
     @Test fun styleFestivalParty() = festival(6)
-    /** The home screen widget, drawn the way the launcher does: the layout with the pictures set on it. */
-    private fun widgets(vararg sizes: Pair<Int, Int>) = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.padding(14.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-        val faces = listOf("Maya" to 2, "Leo" to 0, "Book" to 14, "Sam" to 0).map { (name, unread) -> WidgetFace(name, unread, null, "") }
-        val styles = listOf(AppStyle.Ocean, AppStyle.Cats, AppStyle.Festival, AppStyle.Classic)
-        styles.zip(sizes.toList()).forEach { (style, size) ->
-            val widget = WidgetContent(style, paints.first { it.name == style.paint }, snapDark, faces, null)
-            androidx.compose.ui.viewinterop.AndroidView({ context ->
-                android.view.LayoutInflater.from(context).inflate(R.layout.chats_widget, null).apply {
-                    findViewById<android.widget.ImageView>(R.id.scene).setImageBitmap(widget.background(size.first, size.second, 2f))
-                    listOf(Triple(R.id.chat1, R.id.face1, R.id.name1), Triple(R.id.chat2, R.id.face2, R.id.name2), Triple(R.id.chat3, R.id.face3, R.id.name3), Triple(R.id.chat4, R.id.face4, R.id.name4))
-                        .forEachIndexed { i, (cell, face, name) ->
-                            findViewById<android.view.View>(cell).apply { visibility = if (i < (size.first - 16) / 62) android.view.View.VISIBLE else android.view.View.GONE; background = null }
-                            findViewById<android.widget.ImageView>(face).setImageBitmap(widget.face(faces[i], 2.75f))
-                            findViewById<android.widget.TextView>(name).apply { text = faces[i].name; setTextColor(if (snapDark) -1 else 0xFF22282A.toInt()) }
-                        }
-                }
-            }, Modifier.size(size.first.dp, size.second.dp))
-        }
-    } }
+    /** A home screen widget, filled in the way the launcher gets it. */
+    private fun sheet(context: android.content.Context, kind: WidgetKind, content: WidgetContent, width: Int, height: Int) = android.view.LayoutInflater.from(context).inflate(kind.layout, null).also { view ->
+        content.(kind.fill)(context, object : WidgetSheet {
+            override fun picture(place: Int, image: android.graphics.Bitmap) = view.findViewById<android.widget.ImageView>(place).setImageBitmap(image)
+            override fun words(place: Int, text: String, ink: Color?) { view.findViewById<android.widget.TextView>(place).let { it.text = text; if (ink != null) it.setTextColor(ink.toArgb()) } }
+            override fun show(place: Int, visibility: Int) { view.findViewById<android.view.View>(place).let { it.visibility = visibility; it.background = null } }
+            override fun label(place: Int, text: String) = Unit
+            override fun tap(place: Int, action: String) { checkNotNull(view.findViewById<android.view.View>(place)) }
+        }, width, height, 0)
+    }
+    @androidx.compose.runtime.Composable
+    private fun Widget(name: String, content: WidgetContent, size: Pair<Int, Int>? = null) {
+        val kind = widgetKinds.first { it.name == name }
+        val (width, height) = size ?: (kind.width to kind.height)
+        androidx.compose.ui.viewinterop.AndroidView({ sheet(it, kind, content, width, height) }, Modifier.size(width.dp, height.dp))
+    }
+    private fun look(style: AppStyle) = WidgetContent(style, paints.first { it.name == style.paint }, snapDark, emptyList(), null).sample()
+    private fun homeScreen(content: @androidx.compose.runtime.Composable () -> Unit) = paparazzi.screen { androidx.compose.foundation.layout.Column(
+        Modifier.background(Color(0xFF6E8CA8)).fillMaxSize().padding(14.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) { content() } }
+    private fun widgets(vararg sizes: Pair<Int, Int>) = homeScreen {
+        listOf(AppStyle.Ocean, AppStyle.Cats, AppStyle.Festival, AppStyle.Classic).zip(sizes.toList()).forEach { (style, size) -> Widget("Your chats", look(style), size) }
+    }
     @Test fun widget() = widgets(360 to 130, 360 to 180, 250 to 110, 300 to 130)
     @Test fun styleLittle() = styled(AppStyle.Cats) { styledList(scenery = false) }
     /** Too many chats to fit: nobody sits on them. */
@@ -506,6 +510,14 @@ open class PageSnapshots {
         val model = paparazzi.model(s)
         paparazzi.screen { inline { GroupInfo(chat, s, model, {}, {}) {} } }
     }
+
+    private fun playing(tune: Tune, at: Int, on: Boolean = true, show: () -> Unit) {
+        VoicePlayer.pose(tune, at, on)
+        try { show() } finally { VoicePlayer.pose(null) }
+    }
+    /** A voice message goes on after leaving its chat. */
+    @Test fun voicePlaying() = playing(Tune("m9", "c1", "Maya", "Voice message", 47_000), 18_000) { paparazzi.screen { ChatList(home, paparazzi.model(home)) } }
+    @Test fun voicePlayingElsewhere() = playing(Tune("x9", "c5", "Alexandra Montgomery from the book club", "Voice message", 47_000), 31_000, on = false) { conversation() }
 
     @Test fun chatListRings() {
         val model = paparazzi.model(home)
@@ -830,25 +842,94 @@ open class PageSnapshots {
         CountdownCard(waited.copy(who = 1), 3, true, Modifier.fillMaxWidth()) {}
     } }
     @Test fun countdownForm() = paparazzi.screen { CountdownForm(chats.first { !it.self && !it.group }, null, {}) { _, _, _ -> } }
-    @Test fun widgetsMore() = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(Color(0xFF6E8CA8)).fillMaxSize().padding(14.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+    @Test fun widgetsMore() = homeScreen {
         listOf(AppStyle.Cats to (250 to 130), AppStyle.Classic to (180 to 130), AppStyle.Rainy to (330 to 130)).forEach { (style, size) ->
-            val widget = WidgetContent(style, paints.first { it.name == style.paint }, snapDark, emptyList(), null)
-            val ink = if (snapDark) -1 else 0xFF22282A.toInt()
-            fun android.view.View.say(id: Int, words: String) = findViewById<android.widget.TextView>(id).run { text = words; setTextColor(ink) }
-            fun android.view.View.show(id: Int, picture: android.graphics.Bitmap) = findViewById<android.widget.ImageView>(id).setImageBitmap(picture)
-            androidx.compose.ui.viewinterop.AndroidView({ context -> android.view.LayoutInflater.from(context).inflate(R.layout.favourite_widget, null).apply {
-                show(R.id.scene, widget.background(size.first, size.second, 2f, 112)); show(R.id.face, widget.face(WidgetFace("Maya", 2, null, ""), 2.75f))
-                show(R.id.write, widget.button(context, R.drawable.ic_messagecircle, 2.75f)); show(R.id.call, widget.button(context, R.drawable.ic_video, 2.75f))
-                say(R.id.name, "Maya"); say(R.id.text, "See you tomorrow, don't forget the umbrella")
-            } }, Modifier.size(size.first.dp, size.second.dp))
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                androidx.compose.ui.viewinterop.AndroidView({ context -> android.view.LayoutInflater.from(context).inflate(R.layout.reminder_widget, null).apply {
-                    show(R.id.scene, widget.background(230, 130, 2f)); say(R.id.time, "Mon 4 Jan, 9:00 am"); say(R.id.text, "Did you book the tickets?"); say(R.id.chat, "Maya")
-                } }, Modifier.size(230.dp, 130.dp))
-                androidx.compose.ui.viewinterop.AndroidView({ context -> android.view.LayoutInflater.from(context).inflate(R.layout.selfie_widget, null).apply {
-                    show(R.id.face, widget.selfie(context, 84, 2.5f))
-                } }, Modifier.size(90.dp, 110.dp))
-            }
+            Widget("One person", look(style), size)
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) { Widget("Next reminder", look(style), 230 to 130); Widget("Selfie video", look(style)) }
         }
+    }
+    private fun newWidgets(style: AppStyle) = homeScreen {
+        val content = look(style)
+        fun gap() = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+        androidx.compose.foundation.layout.Row(horizontalArrangement = gap()) { Widget("Countdown", content); Widget("Your character", content) }
+        androidx.compose.foundation.layout.Row(horizontalArrangement = gap()) { Widget("Latest photo", content); Widget("Voice note", content) }
+        Widget("Quick calls", content); Widget("Note to self", content)
+        // With the app lock on, and with nothing to show.
+        val locked = WidgetContent(style, content.paint, snapDark, emptyList(), "Bliss is locked. Tap to open.")
+        androidx.compose.foundation.layout.Row(horizontalArrangement = gap()) { Widget("Latest photo", locked, 150 to 130); Widget("Your character", locked, 110 to 130) }
+    }
+    @Test fun widgetsNew() = newWidgets(AppStyle.Cats)
+    @Test fun widgetsNewClassic() = newWidgets(AppStyle.Classic)
+    @Test fun widgetsNewOcean() = newWidgets(AppStyle.Ocean)
+
+    /** Draws the pictures phones before Android 15 show in the list of widgets: run with BLISS_WIDGET_PREVIEWS set to a folder. */
+    @Test fun widgetPreviews() {
+        val folder = System.getenv("BLISS_WIDGET_PREVIEWS") ?: return
+        if (snapDark) return
+        val content = look(AppStyle.Cats)
+        widgetKinds.forEach { kind ->
+            val side = { dp: Int -> android.view.View.MeasureSpec.makeMeasureSpec((dp * paparazzi.context.resources.displayMetrics.density).toInt(), android.view.View.MeasureSpec.EXACTLY) }
+            val view = sheet(paparazzi.context, kind, content, kind.width, kind.height)
+            view.measure(side(kind.width), side(kind.height))
+            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+            val map = android.graphics.Bitmap.createBitmap(view.measuredWidth, view.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(map))
+            java.io.File(folder, kind.receiver.simpleName + ".png").outputStream().use { map.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    /** Every background behind a wide picture, and every scene a widget can show: nothing may be cut off. */
+    @Test fun backdrops() { val picture = scene(0, 800, 450); paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar)) {
+        val ambient = Ambient().also { it.still(picture) }
+        Backdrop.entries.chunked(5).forEach { row -> androidx.compose.foundation.layout.Row(Modifier.weight(1f)) { row.forEach { backdrop ->
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                BackdropPaper(backdrop, ambient, false, Modifier.fillMaxSize())
+                androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxWidth().padding(4.dp))
+            }
+        } } }
+    } } }
+    private fun sceneWidgets(height: Int, month: Int) { festiveMonth = month; try { homeScreen {
+        AppStyle.drawn.chunked(2).forEach { pair ->
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) { pair.forEach { style ->
+                Widget("Your chats", look(style), 178 to height)
+            } }
+        }
+        Widget("Countdown", look(AppStyle.Festival), 340 to height)
+    } } finally { festiveMonth = null } }
+    @Test fun widgetScenes() = sceneWidgets(130, 1)
+    @Test fun widgetScenesParty() = sceneWidgets(130, 6)
+    @Test fun widgetScenesTall() = sceneWidgets(146, 10)
+    private fun backed(backdrop: Backdrop) = clipFile.edited(null, false, backdrop)
+    @Test fun sendHearts() = mediaSend(Draft(file = backed(Backdrop.Hearts)))
+    @Test fun sendScene() = mediaSend(Draft(file = backed(Backdrop.Garden)))
+    private fun backedViewer(backdrop: Backdrop, bare: Boolean = false) {
+        val row = Entry("p2", "The view from the top", true, now - 600, false, media = MediaInfo.seal("p2.jpg", "image/jpeg", ByteArray(40), backdrop = backdrop).first)
+        paparazzi.screen { inline { MediaViewer(row, Preview(row.id, scene(0, 800, 450)), listOf(row), false, {}, "Alex Reed", null, {}, {}, {}, { null }, bare) {} } }
+    }
+    @Test fun viewerGlow() = backedViewer(Backdrop.Glow)
+    @Test fun viewerGlowAlone() = backedViewer(Backdrop.Glow, true)
+    @Test fun viewerSky() = backedViewer(Backdrop.Sky)
+    @Test fun viewerCats() = backedViewer(Backdrop.Cats)
+    @Test fun viewerPlain() = backedViewer(Backdrop.Plain)
+
+    /** What changed the look of a chat, and the call you are in. */
+    @Test fun chatNews() = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).padding(vertical = 30.dp)) {
+        fun told(text: String, own: Boolean, author: String = "") = Entry("1", text, own, now, true, author = author, notice = "style")
+        ThemeNote(told("Alex Reed set the Cats theme for everyone here.", true), false) {}
+        ThemeNote(told("Maya set the Deep sea theme for everyone here.", false, "Maya"), false) {}
+        ThemeNote(told("Leo Park set the Space theme for everyone here.", false, "Leo Park"), true) {}
+        ThemeNote(told("Maya set a chat style for everyone here.", false), false, null)
+        ThemeNote(told("Maya stopped sharing a chat style.", false), false) {}
+        ThemeNote(checkNotNull(ownThemeRow("102|$now")), false) {}
+        ThemeNote(checkNotNull(ownThemeRow("-1|$now")), false) {}
+        LiveCallNote(LiveCall("c", "Maya", true, "Ringing…", null)) {}
+        LiveCallNote(LiveCall("c", "Maya", false, "Reconnecting…", 1)) {}
     } }
+    @Test fun noteBox() = paparazzi.screen { androidx.compose.foundation.layout.Box(Modifier.background(Color(0xFF3C4C5C))) { NoteBox({}) {} } }
+    @Test fun emojiSearching() = paparazzi.screen { androidx.compose.foundation.layout.Column { ReactionPanel(380.dp, false, {}) {}; androidx.compose.foundation.layout.Spacer(Modifier.size(20.dp)); ReactionPanel(EMOJI_SEARCH, true, {}) {} } }
+    /** Still ringing, out of the way. */
+    @Test fun callCornerRinging() {
+        val model = paparazzi.model(home)
+        paparazzi.screen { androidx.compose.foundation.layout.Box { ChatList(home, model); CallCorner("Maya", false, { Avatar(model, "Maya", "", it) }, {}, "Ringing…") {} } }
+    }
 }

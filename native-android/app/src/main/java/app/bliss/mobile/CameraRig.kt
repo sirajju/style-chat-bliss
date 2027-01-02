@@ -288,6 +288,7 @@ internal class CameraRig(private val context: Context) {
         millisAt = android.os.SystemClock.elapsedRealtime()
         marks.clear()
         val sound = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (sound) VoicePlayer.hush()
         active = clip.output.prepareRecording(context, options).apply { if (sound) withAudioEnabled() }
             .let { if (rebind != null) it.asPersistentRecording() else it }.start(context.mainExecutor) { event ->
             val length = event.recordingStats.recordedDurationNanos / 1_000_000

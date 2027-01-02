@@ -50,6 +50,8 @@ import java.io.RandomAccessFile
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 
 /** A finished recording: AAC bytes, length in ms and a 64-bar waveform the web client can draw too. */
 class VoiceClip(val bytes: ByteArray, val duration: Int, val waveform: String?)
@@ -107,6 +109,7 @@ internal class VoiceCapture private constructor(private val recorder: MediaRecor
     companion object {
         @Suppress("DEPRECATION")
         fun start(context: Context): VoiceCapture {
+            VoicePlayer.hush()
             val temp = File.createTempFile("voice-", ".m4a", context.cacheDir)
             val data = RandomAccessFile(temp, "rw")
             // Retain only a seekable descriptor. Even process death drops this recording.
@@ -139,6 +142,7 @@ internal class VoiceCapture private constructor(private val recorder: MediaRecor
 @Composable
 internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, onStart: () -> Unit = {},
                            onRecording: (Boolean) -> Unit = {},
+                           /** Asked for from the home screen: record at once, hands free. */ begin: Boolean = false, begun: () -> Unit = {},
                            content: @Composable (mic: @Composable () -> Unit, holding: Boolean) -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -191,7 +195,16 @@ internal fun VoiceComposer(enabled: Boolean, onRecorded: (VoiceClip) -> Unit, on
         catch (_: Exception) { error = "Could not finish recording. Try a longer message." }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it) hint = true else error = "Allow microphone access to record a voice message."
+        if (it && begin) { if (start()) locked = true; begun() }
+        else if (it) hint = true else error = "Allow microphone access to record a voice message."
+    }
+    LaunchedEffect(begin) {
+        if (!begin) return@LaunchedEffect
+        // The chat may still be opening. A message that was being written there stays as it is.
+        val free = kotlinx.coroutines.withTimeoutOrNull(4_000) { snapshotFlow { latestEnabled }.filter { it }.first() }
+        if (free == null) { error = "Send or clear what you were writing first."; begun() }
+        else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) permission.launch(Manifest.permission.RECORD_AUDIO)
+        else { if (start()) locked = true; begun() }
     }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) cancel() }

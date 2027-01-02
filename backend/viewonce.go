@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -13,6 +14,7 @@ import (
 // served through the normal media, thumbnail or download routes; opening it
 // (POST .../view) records the opening and returns the bytes with no-store.
 // The file is erased once everyone has opened it, or after 14 days.
+// Only the Android app may open one: a browser can send them, never see them.
 
 const viewOnceKeep = 14 * 24 * 3600
 
@@ -24,8 +26,26 @@ func migrateViewOnceSchema(db *sql.DB) error {
 	return err
 }
 
+// fromBrowser reports whether a browser made the request. Browsers put these
+// headers on by themselves and page script can neither remove nor change them;
+// the Android app's own HTTP client sends none. It keeps the web out. It is no
+// proof of a genuine app: that would take hardware attestation.
+func fromBrowser(r *http.Request) bool {
+	for _, name := range []string{"Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
+		if len(r.Header.Values(name)) > 0 {
+			return true
+		}
+	}
+	return strings.Contains(r.UserAgent(), "Mozilla/")
+}
+
 // openViewOnce marks a view-once message opened by the caller and sends it.
 func (s *server) openViewOnce(w http.ResponseWriter, r *http.Request, u user) {
+	// First of all, so a refused try doesn't use up the one opening.
+	if fromBrowser(r) {
+		fail(w, 403, "VIEW_ONCE_APP_ONLY")
+		return
+	}
 	ctx := r.Context()
 	chat := r.PathValue("chat")
 	mid, err := strconv.ParseInt(r.PathValue("message"), 10, 64)

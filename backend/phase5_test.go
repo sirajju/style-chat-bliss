@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"image"
 	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +165,21 @@ func TestViewOnce(t *testing.T) {
 	}
 	request(t, s, "POST", "/chats/ab/messages/"+id+"/view", "a", "", 403) // the sender cannot reopen it
 	request(t, s, "POST", "/chats/ab/messages/"+id+"/view", "c", "", 404)
+	t.Setenv("BLISS_ORIGIN", "https://chat.example")
+	// The web never gets to see it, and its tries don't use up the one opening.
+	for name, value := range map[string]string{"Origin": "https://chat.example", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"} {
+		r := httptest.NewRequest("POST", "/chats/ab/messages/"+id+"/view", nil)
+		r.Header.Set(name, value)
+		r.AddCookie(&http.Cookie{Name: "bliss_session", Value: "b"})
+		w := httptest.NewRecorder()
+		s.routes().ServeHTTP(w, r)
+		if w.Code != 403 || !strings.Contains(w.Body.String(), "VIEW_ONCE_APP_ONLY") {
+			t.Fatalf("browser with %s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if att := listFor(t, s, "b")[id]["attachment"].(map[string]any); att["opened"] != false {
+		t.Fatal("a refused try used up the opening")
+	}
 	w := request(t, s, "POST", "/chats/ab/messages/"+id+"/view", "b", "", 200)
 	if w.Header().Get("Content-Type") != "image/jpeg" || w.Header().Get("Cache-Control") != "no-store" || w.Body.Len() != img.Len() {
 		t.Fatalf("open: %v %d", w.Header(), w.Body.Len())

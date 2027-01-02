@@ -268,7 +268,10 @@ internal class OfflineCache(private val context: Context, space: String = "") {
                              complete: Boolean = rows.size < 100, cursor: SyncCursor? = null) {
         if (!enabled(tag)) return
         revisions[chat.id] = revision(chat.id) + 1
-        db(tag).replace(chat, rows, before, complete, cursor).forEach { files.resolve(it).delete() }
+        val gone = db(tag).replace(chat, rows, before, complete, cursor)
+        gone.forEach { files.resolve(it).delete() }
+        // A photo that was taken back leaves the home screen too.
+        if (gone.isNotEmpty()) Widgets.refresh(context)
     }
 
     private fun location(tag: String, chat: String, row: Entry): java.io.File? {
@@ -297,6 +300,7 @@ internal class OfflineCache(private val context: Context, space: String = "") {
             temp.writeBytes(bytes)
             check(temp.renameTo(file))
         } finally { temp.delete() }
+        if (row.forWidget()) Widgets.refresh(context)
 
     }
 }
@@ -413,10 +417,10 @@ internal fun OfflineScreen(s: Screen, model: BlissModel) {
                                     if (!entry.own && entry.author.isNotBlank()) Text(entry.author, style = webType.labelMedium)
                                     entry.media?.let { file ->
                                         Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        val audio = s.preview?.takeIf { it.id == entry.id && !file.video }?.playback
-                                        if (audio != null) InlinePlayer(audio, false, model::closePreview)
+                                        val audio = file.playable && !file.video
+                                        if (audio) VoiceNote(file, entry.id, true, accentInk, if (entry.own) Color(palette.muted) else subtle, { model.openMedia(chat.id, entry.id) })
                                         Row {
-                                            if ((file.image || file.playable) && audio == null) TextButton(
+                                            if ((file.image || file.playable) && !audio) TextButton(
                                                 { model.openMedia(chat.id, entry.id) }
                                             ) { Text(if (file.image) "View photo" else "Play") }
                                             TextButton({ download(entry) }, enabled = !s.busy) { Text("Save copy") }

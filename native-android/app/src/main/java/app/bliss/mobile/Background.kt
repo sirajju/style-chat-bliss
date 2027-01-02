@@ -34,11 +34,12 @@ private const val CHAT = "app.bliss.mobile.CHAT."
 private const val REMIND = "app.bliss.mobile.REMIND."
 
 /** From the widget or a reminder. Like the message notifications it names nothing, only a digest the app recognises. */
-internal data class Jump(val token: String, val reminder: Boolean, /** Call them as well. */ val video: Boolean = false, /** Film yourself. */ val selfie: Boolean = false)
+internal data class Jump(val token: String, val reminder: Boolean, /** Call them as well. */ val video: Boolean = false, /** Film yourself. */ val selfie: Boolean = false,
+                         /** Ask how to call them. */ val call: Boolean = false, /** Record a voice message. */ val voice: Boolean = false)
 internal fun jumpTo(action: String?): Jump? {
-    val kind = listOf(REMIND, CHAT, VIDEO, SELFIE).find { action?.startsWith(it) == true } ?: return null
+    val kind = listOf(REMIND, CHAT, VIDEO, SELFIE, CALL, VOICE).find { action?.startsWith(it) == true } ?: return null
     val token = checkNotNull(action).removePrefix(kind)
-    return Jump(token, kind == REMIND, kind == VIDEO, kind == SELFIE).takeIf { token.matches(Regex("[A-Za-z0-9+/=_-]{20,100}")) }
+    return Jump(token, kind == REMIND, kind == VIDEO, kind == SELFIE, kind == CALL, kind == VOICE).takeIf { token.matches(Regex("[A-Za-z0-9+/=_-]{20,100}")) }
 }
 internal fun reminderAction(token: String) = REMIND + token
 /** Other apps can't start the camera with it: they don't know whose Bliss this is. */

@@ -53,13 +53,14 @@ internal val handsAble get() = android.os.Build.SUPPORTED_64_BIT_ABIS.orEmpty().
 
 internal enum class HandEffect(val label: String, val shape: String, val both: Boolean) {
     Hearts("Hearts", "A heart with both hands", true),
+    Love("I love you", "Thumb, first and little finger", false),
     Like("Like", "Thumb up", false),
     Fireworks("Fireworks", "Both thumbs up", true),
     Dislike("Dislike", "Thumb down", false),
     Rain("Rain", "Both thumbs down", true),
     Balloons("Balloons", "Peace sign", false),
     Confetti("Confetti", "Two peace signs", true),
-    Lasers("Lasers", "Thumb, first and little finger", false)
+    Lasers("Lasers", "Two I love you signs", true)
 }
 
 /** One hand: the shape the recogniser named, and its 21 points, with x and y in the same unit. */
@@ -93,7 +94,7 @@ internal fun isHeart(a: HandPose, b: HandPose): Boolean {
 }
 
 /**
- * Thumb up, thumb down or peace sign, read from the points alone. The recogniser finds a tilted hand well but often can't name it.
+ * Thumb up, thumb down, peace sign or the "I love you" sign, read from the points alone. The recogniser finds a tilted hand well but often can't name it.
  * Tried on photos tilted up to 35 degrees, small, dark and blurred (HandEffectsTest).
  */
 internal fun shapeOf(hand: HandPose): String {
@@ -113,6 +114,9 @@ internal fun shapeOf(hand: HandPose): String {
         val others = listOf(5, INDEX_MIDDLE, 10, 14, 18).map { p[it].second }
         return if (y < 0 && others.all { p[THUMB_TIP].second < it }) "Thumb_Up" else if (y > 0 && others.all { p[THUMB_TIP].second > it }) "Thumb_Down" else ""
     }
+    // The little finger is short. A thumb laid over the bent fingers makes it the horns, another sign.
+    if (straight(5) && bent(9) && bent(13) && far(WRIST, 20) > 1.15f * far(WRIST, 18) && far(17, 20) > .4f * size && p[INDEX_TIP].second < p[5].second)
+        return if (far(THUMB_TIP, 5) > .55f * size && far(THUMB_TIP, MIDDLE_KNUCKLE) > .7f * size) "ILoveYou" else ""
     return if (straight(5) && straight(9) && bent(13) && bent(17) && far(INDEX_TIP, 12) > .3f * size && p[INDEX_TIP].second < p[5].second) "Victory" else ""
 }
 
@@ -134,7 +138,8 @@ internal fun effectOf(hands: List<HandPose>): HandEffect? {
         count("Thumb_Up") > 0 -> HandEffect.Like
         count("Thumb_Down") > 0 -> HandEffect.Dislike
         count("Victory") > 0 -> HandEffect.Balloons
-        count("ILoveYou") > 0 -> HandEffect.Lasers
+        count("ILoveYou") > 1 -> HandEffect.Lasers
+        count("ILoveYou") > 0 -> HandEffect.Love
         else -> null
     }
 }
@@ -171,6 +176,7 @@ internal class HandGate {
         HandEffect.Like -> HandEffect.Fireworks
         HandEffect.Dislike -> HandEffect.Rain
         HandEffect.Balloons -> HandEffect.Confetti
+        HandEffect.Love -> HandEffect.Lasers
         else -> null
     }
 
@@ -226,6 +232,52 @@ internal fun Canvas.drawHandEffect(effect: HandEffect, t: Float, w: Float, h: Fl
             rotate(side * 16f)
             scale(size * grow, size * grow)
             drawPath(heart, paint)
+            restore()
+        }
+        HandEffect.Love -> {
+            val cx = (x * w).coerceIn(unit * .36f, w - unit * .36f)
+            val cy = (y * h - unit * .5f).coerceAtLeast(unit * .36f)
+            // Small ones fly out from behind the big one, all the way round.
+            repeat(14) { i ->
+                val way = (i + chance.nextFloat() * .6f) * 2 * PI.toFloat() / 14
+                val size = unit * (.06f + .07f * chance.nextFloat())
+                val age = t - .25f - (i % 3) * .5f
+                if (age < 0f) return@repeat
+                val far = unit * (.16f + .42f * (1f - (1f - (age / 1.4f).coerceAtMost(1f)).let { it * it }))
+                paint.color = shade(when (i % 3) { 0 -> PINK; 1 -> ROSE; else -> SUN }, fade(age, .7f, 1.5f))
+                save()
+                translate(cx + cos(way) * far, cy + sin(way) * far)
+                rotate(cos(way) * 18f)
+                scale(size, size)
+                drawPath(heart, paint)
+                restore()
+            }
+            // The big one pops up, then beats twice a second like a heart does: strong, then weak.
+            val pop = if (t < .2f) t / .2f * 1.15f else 1.15f - .15f * ((t - .2f) / .15f).coerceAtMost(1f)
+            val beat = if (t < .5f) 0f else ((t - .5f) % .9f).let { .09f * sin((it / .2f).coerceAtMost(1f) * PI.toFloat()) + .05f * sin(((it - .25f) / .2f).coerceIn(0f, 1f) * PI.toFloat()) }
+            val alpha = fade(t, 2.6f, 3.1f)
+            val size = unit * .68f * pop * (1f + beat)
+            save()
+            translate(cx, cy)
+            rotate(-5f)
+            scale(size, size)
+            paint.color = shade(Color.WHITE, alpha)
+            save(); scale(1.09f, 1.09f); drawPath(heart, paint); restore()
+            paint.color = shade(ROSE, alpha)
+            drawPath(heart, paint)
+            restore()
+            save()
+            translate(cx, cy)
+            rotate(-5f)
+            // Written at a normal size and scaled: letters a fraction of a pixel high come out broken.
+            scale(size / 100f, size / 100f)
+            paint.color = shade(Color.WHITE, alpha)
+            paint.typeface = android.graphics.Typeface.create("cursive", android.graphics.Typeface.BOLD)
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = 21f
+            val words = "I love you"
+            paint.textSize *= (72f / paint.measureText(words)).coerceAtMost(1f)
+            drawText(words, 0f, -2f, paint)
             restore()
         }
         HandEffect.Like, HandEffect.Dislike -> {

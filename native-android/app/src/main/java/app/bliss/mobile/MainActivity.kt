@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         receiveCall(intent)
+        if (intent.action == RETURN) model.callReturns.value++
         model.receiveAlert(intent.action)
         model.receiveShare(intent, this)
     }
@@ -102,6 +103,12 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
         val call = model.callFloats.value
         if (canFloat && call != null && android.os.Build.VERSION.SDK_INT < 31) runCatching { enterPictureInPictureMode(window(call)) }
+    }
+
+    /** Back during a call that was started from the home screen: there again, with a video call in its small window. */
+    internal fun leaveCall(video: Boolean) {
+        val small = video && canFloat && runCatching { enterPictureInPictureMode(window(model.callFloats.value)) }.getOrDefault(false)
+        if (!small) moveTaskToBack(true)
     }
 
     override fun onPictureInPictureModeChanged(floating: Boolean, config: android.content.res.Configuration) {
@@ -162,6 +169,7 @@ class MainActivity : ComponentActivity() {
         }
         lock.protect()
         HistorySyncJob.schedule(applicationContext)
+        Widgets.showcase(applicationContext)
         // Like a store: look for a newer Bliss each time the app comes to the front (at most every 30 minutes).
         // The download itself runs outside this screen, so leaving Bliss doesn't cancel it.
         lifecycleScope.launch {

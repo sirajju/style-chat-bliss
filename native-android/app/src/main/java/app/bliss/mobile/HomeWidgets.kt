@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -21,37 +22,89 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import java.util.concurrent.Executors
 
-// The home screen widgets besides the row of chats: one person, the next reminder, and a button that films.
+// The home screen widgets besides the row of chats: one person, the next reminder, and a button that films. More in MoreWidgets.kt.
 
 internal const val SELFIE = "app.bliss.mobile.SELFIE."
 internal const val VIDEO = "app.bliss.mobile.VIDEO."
 private const val PINNED = "app.bliss.mobile.PINNED."
 
+/** What can be put on a widget: on the home screen, or in a picture of one. */
+internal interface WidgetSheet {
+    fun picture(place: Int, image: Bitmap)
+    fun words(place: Int, text: String, ink: Color?)
+    fun show(place: Int, visibility: Int)
+    fun label(place: Int, text: String)
+    fun tap(place: Int, action: String)
+}
+private class HomeSheet(val app: Context, val views: RemoteViews) : WidgetSheet {
+    override fun picture(place: Int, image: Bitmap) = views.setImageViewBitmap(place, image)
+    override fun words(place: Int, text: String, ink: Color?) { views.setTextViewText(place, text); ink?.let { views.setTextColor(place, it.toArgb()) } }
+    override fun show(place: Int, visibility: Int) = views.setViewVisibility(place, visibility)
+    override fun label(place: Int, text: String) = views.setContentDescription(place, text)
+    override fun tap(place: Int, action: String) = views.setOnClickPendingIntent(place, if (action == NOTE) openNote(app) else openBliss(app, action))
+}
+
+/** One kind of widget. [width] and [height]: its usual size, also in the launcher's list. */
+internal class WidgetKind(val receiver: Class<out BlissWidget>, val name: String, val about: String, val layout: Int, val width: Int, val height: Int,
+                          /** Made for one chat. */ val personal: Boolean,
+                          val fill: WidgetContent.(app: Context, sheet: WidgetSheet, width: Int, height: Int, id: Int) -> Unit)
+
+internal val widgetKinds = listOf(
+    WidgetKind(ChatsWidget::class.java, "Your chats", "The people at the top of your list", R.layout.chats_widget, 320, 130, false) { app, sheet, w, h, _ -> chats(app, sheet, w, h) },
+    WidgetKind(FavouriteWidget::class.java, "One person", "Their last message, and buttons to write or call", R.layout.favourite_widget, 250, 130, true) { app, sheet, w, h, id -> person(app, sheet, w, h, id) },
+    WidgetKind(ReminderWidget::class.java, "Next reminder", "When, what and from whom", R.layout.reminder_widget, 250, 130, false) { app, sheet, w, h, _ -> reminder(app, sheet, w, h) },
+    WidgetKind(SelfieWidget::class.java, "Selfie video", "One tap and you are filming", R.layout.selfie_widget, 84, 110, false) { app, sheet, w, h, _ -> selfie(app, sheet, w, h) },
+    WidgetKind(CountdownWidget::class.java, "Countdown", "The days left until a chat's date", R.layout.countdown_widget, 150, 150, true) { app, sheet, w, h, id -> countdown(app, sheet, w, h, id) },
+    WidgetKind(PhotoWidget::class.java, "Latest photo", "The newest photo one person sent you", R.layout.picture_widget, 150, 170, true) { app, sheet, w, h, id -> latestPhoto(app, sheet, w, h, id) },
+    WidgetKind(CallsWidget::class.java, "Quick calls", "Three people. It asks before it calls", R.layout.calls_widget, 320, 76, false) { app, sheet, w, h, _ -> quickCalls(app, sheet, w, h) },
+    WidgetKind(BuddyWidget::class.java, "Your character", "Sleeps, or holds a letter for each unread chat", R.layout.picture_widget, 150, 150, false) { app, sheet, w, h, _ -> buddy(app, sheet, w, h) },
+    WidgetKind(NoteWidget::class.java, "Note to self", "Write without opening Bliss", R.layout.note_widget, 320, 76, false) { app, sheet, w, h, _ -> noteToSelf(app, sheet, w, h) },
+    WidgetKind(VoiceWidget::class.java, "Voice note", "One person's chat, already recording", R.layout.selfie_widget, 84, 110, true) { app, sheet, w, h, id -> voice(app, sheet, w, h, id) },
+)
+
 /** Draws all of them, off the main thread. */
 internal object Widgets {
     private val painter = Executors.newSingleThreadExecutor { Thread(it, "bliss-widget") }
     private val asked = java.util.concurrent.atomic.AtomicBoolean()
-    private val kinds = listOf(ChatsWidget::class.java, FavouriteWidget::class.java, ReminderWidget::class.java, SelfieWidget::class.java)
 
     /** Something they show changed. Several calls in a row draw them once. */
     fun refresh(context: Context, receiver: AppWidgetProvider? = null) {
         val app = context.applicationContext ?: return
         val manager = runCatching { AppWidgetManager.getInstance(app) }.getOrNull() ?: return
-        val ids = runCatching { kinds.map { manager.getAppWidgetIds(ComponentName(app, it)) } }.getOrNull() ?: return
-        if (ids.all { it.isEmpty() } || receiver == null && !asked.compareAndSet(false, true)) return
+        val ids = runCatching { widgetKinds.associateWith { manager.getAppWidgetIds(ComponentName(app, it.receiver)).toList() }.filterValues { it.isNotEmpty() } }.getOrNull() ?: return
+        if (ids.isEmpty() || receiver == null && !asked.compareAndSet(false, true)) return
         val done = receiver?.goAsync()
         painter.execute {
             try {
                 if (receiver == null) { Thread.sleep(400); asked.set(false) }
-                val content = WidgetContent.read(app, ids[1].associateWith { chosen(app, it) }, ids[2].isNotEmpty())
-                fun each(kind: Int, views: (Int, Bundle?) -> RemoteViews) = ids[kind].forEach { manager.updateAppWidget(it, views(it, manager.getAppWidgetOptions(it))) }
-                each(0) { _, options -> content.views(app, options) }
-                each(1) { id, options -> content.personViews(app, options, id) }
-                each(2) { _, options -> content.reminderViews(app, options) }
-                each(3) { _, options -> content.selfieViews(app, options) }
+                val content = WidgetContent.read(app, ids.mapKeys { it.key.receiver })
+                ids.forEach { (kind, all) -> all.forEach { id ->
+                    val (width, height) = size(app, manager.getAppWidgetOptions(id), kind.width, kind.height)
+                    manager.updateAppWidget(id, kind.views(app, content, width, height, id))
+                } }
             } catch (e: Exception) {
                 android.util.Log.w("BlissWidget", "widget: ${e.javaClass.simpleName}")
             } finally { done?.finish() }
+        }
+    }
+
+    private fun WidgetKind.views(app: Context, content: WidgetContent, width: Int, height: Int, id: Int) =
+        RemoteViews(app.packageName, layout).also { content.fill(app, HomeSheet(app, it), width, height, id) }
+
+    /** The launcher's list shows them in the style in use, with made-up people (Android 15). Android takes only a few an hour. */
+    fun showcase(context: Context) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val app = context.applicationContext ?: return
+        painter.execute {
+            runCatching {
+                val content = WidgetContent.sample(app)
+                val version = app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode
+                val look = "${content.style.name}|${content.paint.name}|${content.dark}|$version"
+                if (choices(app).getString("showcase", null) == look) return@runCatching
+                val manager = AppWidgetManager.getInstance(app)
+                if (widgetKinds.all { manager.setWidgetPreview(ComponentName(app, it.receiver), android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+                        it.views(app, content, it.width, it.height, 0)) }) choices(app).edit().putString("showcase", look).apply()
+            }.onFailure { android.util.Log.w("BlissWidget", "preview: ${it.javaClass.simpleName}") }
         }
     }
 
@@ -79,6 +132,8 @@ internal object Widgets {
 }
 
 abstract class BlissWidget : AppWidgetProvider() {
+    /** The chat one of them was made for goes with it. */
+    override fun onDeleted(context: Context, ids: IntArray) = ids.forEach { Widgets.choose(context, it, null) }
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.refresh(context, this)
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle?) = Widgets.refresh(context, this)
 }
@@ -88,7 +143,6 @@ class FavouriteWidget : BlissWidget() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Widgets.pinned(context, intent)) Widgets.refresh(context, this) else super.onReceive(context, intent)
     }
-    override fun onDeleted(context: Context, ids: IntArray) = ids.forEach { Widgets.choose(context, it, null) }
 }
 class ReminderWidget : BlissWidget()
 class SelfieWidget : BlissWidget()
@@ -118,62 +172,49 @@ private fun size(app: Context, options: Bundle?, width: Int, height: Int): Pair<
 
 internal val WidgetContent.ink get() = if (dark) Night.text else Look.ink
 
-private fun RemoteViews.note(content: WidgetContent, text: String?, vararg rest: Int) {
-    setViewVisibility(R.id.note, if (text == null) View.GONE else View.VISIBLE)
-    setTextViewText(R.id.note, text.orEmpty())
-    setTextColor(R.id.note, content.ink.toArgb())
-    rest.forEach { setViewVisibility(it, if (text == null) View.VISIBLE else View.GONE) }
+internal fun WidgetContent.say(sheet: WidgetSheet, text: String?, vararg rest: Int) {
+    sheet.show(R.id.note, if (text == null) View.GONE else View.VISIBLE)
+    sheet.words(R.id.note, text.orEmpty(), ink)
+    rest.forEach { sheet.show(it, if (text == null) View.VISIBLE else View.GONE) }
 }
 
-internal fun WidgetContent.personViews(app: Context, options: Bundle?, id: Int): RemoteViews {
-    val (width, height) = size(app, options, 250, 130)
+internal fun WidgetContent.person(app: Context, sheet: WidgetSheet, width: Int, height: Int, id: Int) {
     val density = app.resources.displayMetrics.density
     val person = people[id]
-    return RemoteViews(app.packageName, R.layout.favourite_widget).apply {
-        setImageViewBitmap(R.id.scene, background(width, height, density.coerceAtMost(2f), if (person == null) 0 else 112))
-        note(this@personViews, note ?: if (person == null) "Open a chat's menu and choose Add to home screen." else null, R.id.person, R.id.buttons)
-        setOnClickPendingIntent(R.id.scene, openBliss(app, person?.face?.action ?: Intent.ACTION_MAIN))
-        if (person == null) return@apply
-        setImageViewBitmap(R.id.face, face(person.face, density))
-        setTextViewText(R.id.name, person.face.name)
-        setTextColor(R.id.name, ink.toArgb())
-        setTextViewText(R.id.text, person.text)
-        setTextColor(R.id.text, ink.copy(alpha = .8f).toArgb())
-        setImageViewBitmap(R.id.write, button(app, R.drawable.ic_messagecircle, density))
-        setImageViewBitmap(R.id.call, button(app, R.drawable.ic_video, density))
-        setContentDescription(R.id.write, "Message ${person.face.name}")
-        setContentDescription(R.id.call, "Video call ${person.face.name}")
-        setOnClickPendingIntent(R.id.person, openBliss(app, person.face.action))
-        setOnClickPendingIntent(R.id.write, openBliss(app, person.face.action))
-        setOnClickPendingIntent(R.id.call, openBliss(app, person.call))
-    }
+    sheet.picture(R.id.scene, background(width, height, density.coerceAtMost(2f), if (person == null) 0 else 112))
+    say(sheet, note ?: if (person == null) "Open a chat's menu and choose Add to home screen." else null, R.id.person, R.id.buttons)
+    sheet.tap(R.id.scene, person?.face?.action ?: Intent.ACTION_MAIN)
+    if (person == null) return
+    sheet.picture(R.id.face, face(person.face, density))
+    sheet.words(R.id.name, person.face.name, ink)
+    sheet.words(R.id.text, person.text, ink.copy(alpha = .8f))
+    sheet.picture(R.id.write, button(app, R.drawable.ic_messagecircle, density))
+    sheet.picture(R.id.call, button(app, R.drawable.ic_video, density))
+    sheet.label(R.id.write, "Message ${person.face.name}")
+    sheet.label(R.id.call, "Video call ${person.face.name}")
+    sheet.tap(R.id.person, person.face.action)
+    sheet.tap(R.id.write, person.face.action)
+    sheet.tap(R.id.call, person.call)
 }
 
-internal fun WidgetContent.reminderViews(app: Context, options: Bundle?): RemoteViews {
-    val (width, height) = size(app, options, 250, 130)
+internal fun WidgetContent.reminder(app: Context, sheet: WidgetSheet, width: Int, height: Int) {
     val next = reminder
-    return RemoteViews(app.packageName, R.layout.reminder_widget).apply {
-        setImageViewBitmap(R.id.scene, background(width, height, app.resources.displayMetrics.density.coerceAtMost(2f)))
-        note(this@reminderViews, note ?: if (next == null) "No reminders. Hold a message and choose Remind me." else null, R.id.words)
-        setOnClickPendingIntent(R.id.scene, openBliss(app, next?.action ?: Intent.ACTION_MAIN))
-        if (next == null) return@apply
-        setOnClickPendingIntent(R.id.words, openBliss(app, next.action))
-        listOf(R.id.time to next.time, R.id.text to next.text, R.id.chat to next.chat).forEach { (place, words) ->
-            setTextViewText(place, words)
-            setTextColor(place, (if (place == R.id.chat) ink.copy(alpha = .75f) else ink).toArgb())
-        }
-    }
+    sheet.picture(R.id.scene, background(width, height, app.resources.displayMetrics.density.coerceAtMost(2f)))
+    say(sheet, note ?: if (next == null) "No reminders. Hold a message and choose Remind me." else null, R.id.words)
+    sheet.tap(R.id.scene, next?.action ?: Intent.ACTION_MAIN)
+    if (next == null) return
+    sheet.tap(R.id.words, next.action)
+    sheet.words(R.id.time, next.time, ink)
+    sheet.words(R.id.text, next.text, ink)
+    sheet.words(R.id.chat, next.chat, ink.copy(alpha = .75f))
 }
 
-internal fun WidgetContent.selfieViews(app: Context, options: Bundle?): RemoteViews {
-    val (width, height) = size(app, options, 80, 90)
+internal fun WidgetContent.selfie(app: Context, sheet: WidgetSheet, width: Int, height: Int) {
     val words = height >= 96 && width >= 84
-    return RemoteViews(app.packageName, R.layout.selfie_widget).apply {
-        setImageViewBitmap(R.id.face, selfie(app, minOf(width, height - if (words) 22 else 0).coerceIn(40, 150), app.resources.displayMetrics.density.coerceAtMost(2.5f)))
-        setViewVisibility(R.id.name, if (words) View.VISIBLE else View.GONE)
-        setContentDescription(android.R.id.background, "Record a selfie video")
-        setOnClickPendingIntent(android.R.id.background, openBliss(app, film ?: Intent.ACTION_MAIN))
-    }
+    sheet.picture(R.id.face, selfie(app, minOf(width, height - if (words) 22 else 0).coerceIn(40, 150), app.resources.displayMetrics.density.coerceAtMost(2.5f)))
+    sheet.show(R.id.name, if (words) View.VISIBLE else View.GONE)
+    sheet.label(android.R.id.background, "Record a selfie video")
+    sheet.tap(android.R.id.background, film ?: Intent.ACTION_MAIN)
 }
 
 /** A round button in the colour of the app. */
@@ -182,7 +223,7 @@ internal fun WidgetContent.button(app: Context, icon: Int, density: Float) = pic
     icon(app, icon, paint.onAccent, center, 20 * density)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.icon(app: Context, icon: Int, tint: Color, at: Offset, side: Float) {
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.icon(app: Context, icon: Int, tint: Color, at: Offset, side: Float) {
     val drawing = app.getDrawable(icon)?.mutate() ?: return
     drawing.setTint(tint.toArgb())
     drawing.setBounds((at.x - side / 2).toInt(), (at.y - side / 2).toInt(), (at.x + side / 2).toInt(), (at.y + side / 2).toInt())

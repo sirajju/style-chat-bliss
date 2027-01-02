@@ -81,8 +81,8 @@ export function PlatformConnectionCard() {
       <div className="flex items-start gap-2 rounded-lg border border-border bg-card p-2.5 text-xs">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1 text-muted-foreground">
-          <p className="font-medium text-foreground">Android-only view-once: Not active</p>
-          <p>Requires hardware-backed device attestation (planned A2/A3). Ordinary web view-once remains unchanged.</p>
+          <p className="font-medium text-foreground">View once opens only in the Android app</p>
+          <p>You can send view once photos and videos from the web, but not open them here.</p>
         </div>
       </div>
 

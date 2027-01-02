@@ -3,7 +3,11 @@ package app.bliss.mobile
 import java.text.Normalizer
 
 /** One emoji with its Unicode name and aliases (assets/emoji-names.tsv, made from the web catalogue). */
-internal data class EmojiName(val emoji: String, val name: String, val aliases: String)
+internal data class EmojiName(val emoji: String, val name: String, val aliases: String) {
+    /** As it is searched: worked out once, the list is gone through with every letter typed. */
+    internal val plain by lazy { searchText(name) }
+    internal val words by lazy { searchText("$name $aliases").split(' ') }
+}
 
 internal fun parseEmojiNames(tsv: String): List<EmojiName> = tsv.lineSequence().mapNotNull { line ->
     val parts = line.split('\t')
@@ -33,21 +37,24 @@ private val chatWords = linkedMapOf(
     "pray" to "🙏", "thanks" to "🙏", "think" to "🤔", "sleep" to "😴", "hi" to "👋", "bye" to "👋",
 )
 
+/** What the search box finds: from the first letter on. */
+internal fun emojiFound(names: List<EmojiName>, term: String) = emojiSuggestions(names, term, 48, 1)
+
 /** Emoji matching [term]: chat words, then exact name words, name prefixes, word prefixes, anywhere; shorter names first. */
-internal fun emojiSuggestions(names: List<EmojiName>, term: String, limit: Int = 8): List<String> {
+internal fun emojiSuggestions(names: List<EmojiName>, term: String, limit: Int = 8, least: Int = 2): List<String> {
     val t = searchText(term)
-    if (t.length < 2) return emptyList()
+    if (t.length < least) return emptyList()
     val ranked = ArrayList<Pair<Int, String>>()
-    for ((word, emoji) in chatWords) if (word.startsWith(t)) ranked += (if (word == t) -2 else -1) to emoji
+    for ((word, emoji) in chatWords) if (t.length > 1 && word.startsWith(t)) ranked += (if (word == t) -2 else -1) to emoji
     for (item in names) {
-        val name = searchText(item.name)
-        val words = searchText(item.name + " " + item.aliases).split(' ')
+        val name = item.plain
+        val words = item.words
         val rank = when {
             name == t || t in name.split(' ') -> 0
             name.startsWith(t) -> 1
             t in words -> 2
             words.any { it.startsWith(t) } -> 3
-            words.joinToString(" ").contains(t) -> 4
+            t.length > 1 && words.joinToString(" ").contains(t) -> 4
             else -> continue
         }
         ranked += (rank * 100 + minOf(name.length, 99)) to item.emoji

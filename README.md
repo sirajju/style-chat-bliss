@@ -36,7 +36,7 @@ Bliss is a personal messaging platform for people who want to run their own chat
 
 A native client written in Kotlin and Jetpack Compose. The screens here and in the film are drawn by the app itself, filled with made-up people and messages; the film stages the gestures and the call.
 
-**One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Before sending you can trim a video, drop its sound or make it view once. With hand effects switched on, a heart or a thumbs up in front of the main camera or in a video call sets off an animation; the phone recognises the hands itself, without sending pictures anywhere.
+**One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Before sending you can trim a video, drop its sound or make it view once. The space around a photo or video glows in its own colours; you can also pick hearts, a night sky or the scene of your chat's theme, and the other person sees it too. With hand effects switched on, a heart, a thumbs up or the "I love you" sign in front of the main camera or in a video call sets off an animation; the phone recognises the hands itself, without sending pictures anywhere.
 
 <img src="docs/images/app-create.webp" width="100%" alt="Trimming a video before sending it, the hand effects, swiping the button up to record, and the tour">
 
@@ -48,7 +48,7 @@ A native client written in Kotlin and Jetpack Compose. The screens here and in t
 
 <img src="docs/images/app-dark.webp" width="100%" alt="The chat list, a conversation, the photo viewer and the settings in the dark look">
 
-**Close at hand.** Hold Send to pick a time for a message, get reminded of one even when Bliss is closed, answer straight from the notification, keep a video call in a small window over other apps, and put your chats, one favourite person, your next reminder or a selfie video button on the home screen.
+**Close at hand.** Hold Send to pick a time for a message, get reminded of one even when Bliss is closed, answer straight from the notification, keep listening to a voice message while you look elsewhere or the screen is off, and go on using your phone while a call rings or runs: a video call waits in a small window. Ten widgets bring Bliss to the home screen, among them your chats, somebody's newest photo, a countdown, a note to yourself and three people to call.
 
 **Something to look forward to.** Pin a countdown to a chat: everyone there sees the days go by. And in every style but Classic, the character on the tab bar follows you from page to page, brings new messages, falls asleep, and does a trick when you tap it.
 
@@ -63,7 +63,7 @@ A short tour shows the gestures the first time, and again from Settings. The ser
 | **Share more** | Images, video, voice notes, files, media previews and albums, download progress, contact and location cards |
 | **Make it yours** | Light, dark and system themes, accent colours, chat wallpapers, responsive layouts and an installable app shell |
 | **Call and reconnect** | Direct audio/video calls using WebRTC, call history, optional TURN relay and browser-dependent Web Push |
-| **Privacy controls** | Blocking, disappearing messages, view-once media, encrypted direct-chat text and media flows, device verification and recovery keys |
+| **Privacy controls** | Blocking, disappearing messages, view-once media (sent from anywhere, opened only in the Android app), encrypted direct-chat text and media flows, device verification and recovery keys |
 
 Availability depends on the browser, server configuration and feature gates. Scheduled sending covers text in direct chats and is on unless the server sets `BLISS_SCHEDULED=0`; the encrypted offline direct-text queue is behind a release gate. On Android reminders also ring when Bliss is closed; on the web only while it is open. Group-call and extended group features remain deferred. The Kotlin/Jetpack Compose Android app is the main mobile client; the older Capacitor APK was an interim one.
 

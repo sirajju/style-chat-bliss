@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -87,16 +88,42 @@ internal class Mark(val path: Path, val fill: String, val line: String, val widt
 }
 
 /** One of the drawings in [StyleMarks], read once. */
-internal class Art(text: String) {
-    val marks = text.lines().map { row ->
-        val part = row.split("|")
-        val m = part[1].split(",").map(String::toFloat)
-        val path = PathParser().parsePathString(part[0]).toPath()
-        path.transform(Matrix().also {
-            it[0, 0] = m[0]; it[0, 1] = m[1]; it[1, 0] = m[2]; it[1, 1] = m[3]; it[3, 0] = m[4]; it[3, 1] = m[5]
-        })
-        Mark(path, part[2], part[3], part[4].toFloat(), part[5].toFloat(), part[6])
+internal class Art(val marks: List<Mark>) {
+    constructor(text: String) : this(read(text))
+
+    /** The colour of the ground, where it goes on below the scene. */
+    val ground = marks.lastOrNull { it.fill.length == 6 && it.bounds.width > 300 && it.bounds.bottom > 250 }?.let { Color(0xFF000000 or it.fill.toLong(16)) }
+
+    /** Only what stands on the ground, in one piece each: no sun, clouds or whale. For places too low for the whole scene. */
+    val standing by lazy {
+        val loose = marks.filterTo(ArrayList()) { 't' !in it.moves && it.bounds.top > 0 }
+        val kept = HashSet<Mark>()
+        var found = loose.filter { it.bounds.bottom >= 100 }
+        while (found.isNotEmpty()) {
+            kept += found
+            loose.removeAll(found.toSet())
+            found = loose.filter { mark -> kept.any { it.bounds.width < 200 && holds(it.bounds, mark.bounds) } }
+        }
+        Art(marks.filter { it in kept })
     }
+    /** Touches it, and doesn't only fly past. */
+    private fun holds(one: Rect, other: Rect) = maxOf(one.top, other.top) - minOf(one.bottom, other.bottom) < 2f &&
+        minOf(one.right, other.right) - maxOf(one.left, other.left) >= .25f * minOf(one.width, other.width)
+    /** Only the ground itself, to go on beside the scene. */
+    val floor by lazy { Art(marks.filter { it.bounds.width > 300 && it.bounds.top > 0 }) }
+    /** Where its first piece begins from the left, and its highest from the top. */
+    val start by lazy { marks.filter { it.bounds.width < 200 && it.bounds.left > 0 }.minOfOrNull { it.bounds.left } ?: 0f }
+    val head by lazy { marks.minOfOrNull { it.bounds.top - it.width / 2 } ?: 0f }
+}
+
+private fun read(text: String) = text.lines().map { row ->
+    val part = row.split("|")
+    val m = part[1].split(",").map(String::toFloat)
+    val path = PathParser().parsePathString(part[0]).toPath()
+    path.transform(Matrix().also {
+        it[0, 0] = m[0]; it[0, 1] = m[1]; it[1, 0] = m[2]; it[1, 1] = m[3]; it[3, 0] = m[4]; it[3, 1] = m[5]
+    })
+    Mark(path, part[2], part[3], part[4].toFloat(), part[5].toFloat(), part[6])
 }
 
 private val arts = HashMap<String, Art?>()

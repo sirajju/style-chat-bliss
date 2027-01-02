@@ -111,10 +111,14 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val sendingMedia by model.sendingMedia.collectAsStateWithLifecycle()
     // The attachments uploading now, separate from the editable composer draft above.
     val uploading by model.uploads.collectAsStateWithLifecycle()
-    val uploads = uploading.filter { it.job.chat == chat.id }
+    // A bubble goes in the same frame its message is there: never both, never neither.
+    val arrived = remember(s.entries, s.bubbleKeys) { s.arrived }
+    val uploads = uploading.filter { it.job.chat == chat.id }.stillSending(arrived)
+    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
+    val stickersOut = pendingStickers.filter { it.chat == chat.id && it.bubbleKey !in arrived }
     val pending by model.localTexts.collectAsStateWithLifecycle()
-    val local = remember(pending, chat.id, s.bubbleKeys) {
-        pending.filter { it.chat == chat.id && it.id !in s.bubbleKeys.values }.asReversed()
+    val local = remember(pending, chat.id, arrived) {
+        pending.filter { it.chat == chat.id && it.id !in arrived }.asReversed()
     }
     val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
@@ -145,6 +149,11 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val context = LocalContext.current
     var expressionTab by remember { mutableIntStateOf(0) }
     var expressions by remember { mutableStateOf(false) }
+    // The message an emoji is being looked for, to react with.
+    /** Opened to record a voice message. */
+    var speaking by remember(chat.id) { mutableStateOf(false) }
+    var placing by remember(chat.id) { mutableStateOf(false) }
+    var reacting by remember(chat.id) { mutableStateOf<String?>(null) }
     var editing by remember(chat.id) { mutableStateOf<Entry?>(null) }
     var stash by remember(chat.id) { mutableStateOf<Draft?>(null) }
     fun finishEdit(save: Boolean, text: String = "") {
@@ -174,7 +183,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     // Typing (keyboard opened by tapping the box) closes the panel, like WhatsApp. The panel's own
     // search box (GIFs, stickers) opens the keyboard too; that keeps the panel.
     var composerFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(imeBottom > 0, composerFocused) { if (imeBottom > 0 && composerFocused) expressions = false }
+    LaunchedEffect(imeBottom > 0, composerFocused) { if (imeBottom > 0 && composerFocused) { expressions = false; reacting = null } }
     var viewing by remember(chat.id) { mutableStateOf<Entry?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) model.attach(chat.id, uri)
@@ -256,13 +265,15 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     var sharedOf by remember(chat.id) { mutableStateOf<String?>(null) }
     val browsing = search != null || filter.isNotEmpty()
     val results = remember(entries, search, filter) { historyMatches(entries, search.orEmpty(), filter) }
-    val displayed = remember(results, local, browsing) {
-        timelineRows(results, false, local.map { it.bubble() }, browsing).rows
+    var ownTheme by remember(appearanceKey) { mutableStateOf(appearance.getString("theme.$appearanceKey", null)) }
+    val themeRow = remember(ownTheme) { ownThemeRow(ownTheme) }
+    val displayed = remember(results, local, browsing, themeRow) {
+        timelineRows(results, false, local.map { it.bubble() }, browsing, themeRow).rows
     }
     // Where a message sits in the full (unfiltered) timeline, counting the uploads below it.
     fun timelinePosition(id: String): Int {
-        val at = timelineRows(entries, false, local.map { it.bubble() }, false).position(id)
-        return if (at < 0) -1 else at + uploads.size
+        val at = timelineRows(entries, false, local.map { it.bubble() }, false, themeRow).position(id)
+        return if (at < 0) -1 else at + uploads.size + stickersOut.size
     }
     // Photos and videos sent together show as one album (not while selecting or searching, like the web).
     val albums = remember(displayed, browsing, selected.isEmpty(), local) {
@@ -475,11 +486,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                     MenuAction(R.drawable.ic_lock, "Encryption", if (chat.encrypted) "On" else "Pending") { menu = false; review = true }
                     MenuAction(R.drawable.ic_palette, "Chat theme") { menu = false; customizing = true }
                     if (canCount) MenuAction(R.drawable.ic_calendarclock, "Countdown") { menu = false; counting = true }
-                    if (callable && Widgets.canAdd(context)) MenuAction(R.drawable.ic_plus, "Add to home screen") {
-                        menu = false
-                        val owner = s.account?.id
-                        if (owner == null || !Widgets.add(context, FavouriteWidget::class.java, chatToken(owner, chat.id))) context.say("Your home screen can't add widgets from here.")
-                    }
+                    if ((callable || chat.countdown.orEmpty() !in listOf("", "0")) && Widgets.canAdd(context)) MenuAction(R.drawable.ic_plus, "Add to home screen") { menu = false; placing = true }
                     if (!chat.group || admin) MenuAction(R.drawable.ic_timer, "Disappearing messages", timers[chat.timer]) {
                         menu = false
                         planner = "timer"
@@ -575,8 +582,21 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             "media" -> model.openMedia(chat.id, ask.value)
             "search" -> search = ""
             "group" -> groupInfo = true
+            "voice" -> speaking = true
         }
     }
+    if (placing) AlertDialog(onDismissRequest = { placing = false }, title = { Text("Add to home screen") }, confirmButton = {},
+        dismissButton = { TextButton({ placing = false }) { Text("Cancel") } }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                widgetKinds.filter { it.personal && if (it.receiver == CountdownWidget::class.java) chat.countdown.orEmpty() !in listOf("", "0") else !chat.group && !chat.self }.forEach { kind ->
+                    SettingLink(null, kind.name, kind.about, true) {
+                        placing = false
+                        val owner = s.account?.id
+                        if (owner == null || !Widgets.add(context, kind.receiver, chatToken(owner, chat.id))) context.say("Your home screen can't add widgets from here.")
+                    }
+                }
+            }
+        })
     if (groupInfo && chat.group) GroupInfo(chat, s, model, { photo.launch(arrayOf("image/*")) },
         { contact = it }) { model.closePanel(); groupInfo = false }
     contact?.let { id ->
@@ -614,6 +634,14 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         }
     }
     if (blocking) ContactDialog(chat, model, s.busy) { blocking = false }
+    // The voice message that is playing, once its bubble is out of sight or when it belongs to another chat.
+    var tuneInView by remember(chat.id) { mutableStateOf<Boolean?>(null) }
+    VoicePlayer.now?.takeIf { barInChat(it, chat.id, tuneInView) }?.let { tune ->
+        NowPlaying {
+            if (tune.chat == chat.id) { filter = ""; search = null; model.jumpTo(tune.id) }
+            else s.chats.find { it.id == tune.chat }?.let(model::open)
+        }
+    }
     if (filter.isNotEmpty()) PinnedBar(results.size, search = { if (search == null) search = "" }) { filter = ""; search = null }
     if (search != null) Row(Modifier.riseIn().padding(horizontal = 12.dp, vertical = 4.dp).island().padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -631,6 +659,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         } else null) { next, darkness, everyone ->
         dim = darkness
         val edit = appearance.edit().putInt("dim.$appearanceKey", darkness)
+        val other = next != design || shared != null && !everyone
         if (everyone) {
             ownRev = 0
             edit.remove("rev.$appearanceKey")
@@ -640,12 +669,18 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             ownRev = chat.sharedStyleRev
             if (chosen < 0) edit.remove(appearanceKey) else edit.putInt(appearanceKey, next)
             edit.putLong("rev.$appearanceKey", ownRev)
+            if (other) {
+                ownTheme = "$chosen|${System.currentTimeMillis() / 1000}"
+                edit.putString("theme.$appearanceKey", ownTheme)
+            }
         }
         edit.apply()
         customizing = false
     }
     // The expression panel replaces the keyboard (see the composer); Back closes it first.
     BackHandler(expressions) { expressions = false }
+    BackHandler(reacting != null) { reacting = null }
+    LaunchedEffect(reacting, byId[reacting]?.canReact, ready) { if (reacting != null && (!ready || byId[reacting]?.canReact != true)) reacting = null }
     viewing?.let { item ->
         if (entries.any { it.id == item.id && !it.deleted }) OnceViewer(chat, item, model) { viewing = null }
         else LaunchedEffect(item.id) { viewing = null }
@@ -655,6 +690,8 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
         text = { Text("This removes history from your account only. Messages arriving after this prompt will stay.") },
         confirmButton = { TextButton({
             model.delete(listOf(through), "clear")
+            ownTheme = null
+            appearance.edit().remove("theme.$appearanceKey").apply()
             through = ""
             selected = emptySet()
         }) { Text("Clear for me", color = colors.error) } },
@@ -765,16 +802,11 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress }.collectLatest { if (it) exposed = null }
     }
-    val playingId = s.preview?.takeIf { it.playback != null && byId[it.id]?.media?.video != true }?.id
-    LaunchedEffect(playingId, s.busy, list) {
-        if (playingId != null && !s.busy) {
-            snapshotFlow { list.layoutInfo.visibleItemsInfo.any { it.key == playingId } }.collectLatest { visible ->
-                if (!visible) {
-                    delay(250)
-                    model.closePreview()
-                }
-            }
-        }
+    val playingId = VoicePlayer.now?.takeIf { it.chat == chat.id }?.id
+    LaunchedEffect(playingId, list, s.bubbleKeys) {
+        tuneInView = null
+        if (playingId != null) snapshotFlow { list.layoutInfo.visibleItemsInfo.takeIf { it.isNotEmpty() }?.any { it.key == playingId || it.key == s.bubbleKeys[playingId] } }
+            .collect { tuneInView = it }
     }
     val incoming = remember(entries) { entries.lastOrNull { !it.own && !it.deleted } }
     val eligible = !fxOpen && !switching && contact == null && sharedOf == null && selection.isEmpty() && planner.isEmpty() && s.scheduled == null && !attaching && cardPicker.isEmpty() && !blocking && filter.isEmpty() && viewing == null && !expressions && !customizing && search == null && !chat.self && !chat.blocked && !review && action.isEmpty() && through.isEmpty() && !menu && !s.busy &&
@@ -817,8 +849,6 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val latest = entries.lastOrNull()?.id
     // A new message at the bottom: ask for the bottom in the same frame the row is added. Scrolling a frame later
     // (scrollToItem) resets the list's item animations, which made every bubble fade out and back in after a send.
-    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
-    val stickersOut = pendingStickers.filter { it.chat == chat.id }
     val head = remember(chat.id) { arrayOfNulls<Any>(3) }
     val headKey = listOf(displayed.firstOrNull()?.id, stickersOut.size, sendingMedia, uploads.lastOrNull()?.job?.key)
     if (head[0] != headKey) {
@@ -870,7 +900,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             LazyColumn(Modifier.fillMaxSize().fadeUnder(bars), state = list, reverseLayout = true,
                 contentPadding = remember(bars, density) { BarPadding(bars, density) }, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
                 // Newest at the bottom: the list is drawn bottom-up unless the screen is large.
-                if (!browsing) items(stickersOut.reversed(), key = { "sticker-sending-${it.key}" }) { stickerOut ->
+                if (!browsing) items(stickersOut.reversed(), key = { it.bubbleKey }) { stickerOut ->
                     // A sticker or GIF on its way: shown at once like any message, with an X to stop it.
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.size(if (stickerOut.gif) 180.dp else 150.dp).clip(RoundedCornerShape(14.dp))
@@ -893,7 +923,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                         }
                     }
                 }
-                if (!browsing) items(uploads.asReversed(), key = { "upload-${it.job.key}" }) { upload ->
+                if (!browsing) items(uploads.asReversed(), key = { it.bubbleKey }) { upload ->
                     // What you're sending shows at once, from the phone, like WhatsApp: the picture with a ring.
                     SendingBubble(upload.draft, palette, model, job = upload.job)
                 }
@@ -936,7 +966,8 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                 if (played.add(key) && EffectHistory.first(context, key)) effect = PlaybackEffect(fx, entry.text)
                             }
                             var menuOpen by remember(entry.id) { mutableStateOf(false) }
-                            if (wrapped) WrappedGift(entry) {
+                            if (entry.aboutTheme) ThemeNote(entry, chat.group, if (chat.blocked || chat.official) null else { { customizing = true } })
+                            else if (wrapped) WrappedGift(entry) {
                                 EffectHistory.openGift(context, giftKey)
                                 val key = chat.id + ":" + entry.id
                                 played.add(key)
@@ -958,6 +989,12 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                                     exposed = null
                                     selected = emptySet()
                                     model.react(entry.id, reactionValue(entry.reactions, emoji))
+                                },
+                                find = {
+                                    selected = emptySet()
+                                    expressions = false
+                                    keyboard?.hide()
+                                    reacting = entry.id
                                 },
                                 author = { if (chat.group && s.members.any { !it.self && it.id == entry.authorId }) contact = entry.authorId },
                                 replay = { if (fx != null) effect = PlaybackEffect(fx, entry.text) },
@@ -1104,7 +1141,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                 }
                 VoiceComposer(!s.busy && !(s.opening && sec == null) && draft.file == null && draft.card == null && draft.text.isBlank() && viewer == null,
                     { model.sendVoice(chat.id, it) }, { if (s.preview != null) model.closePreview() },
-                    { activity.recording = it }) { microphone, holding ->
+                    { activity.recording = it }, speaking, { speaking = false }) { microphone, holding ->
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val plain = draft.file == null && draft.card == null
@@ -1256,12 +1293,20 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                         }
                     }
                 }
-                if (expressions && (ready || s.opening)) ExpressionPanel(chat, model, expressionTab,
+                val target = reacting?.let(byId::get)
+                // The keyboard belongs to the panel's search box, and isn't just on its way out.
+                val searching = keyboardOpen > 200 && !composerFocused
+                if (target != null) ReactionPanel(if (searching) EMOJI_SEARCH else panelHeight, searching, { reacting = null }) { emoji ->
+                    reacting = null
+                    focus.clearFocus()
+                    model.react(target.id, reactionValue(target.reactions, emoji))
+                }
+                else if (expressions && (ready || s.opening)) ExpressionPanel(chat, model, expressionTab,
                     // Searching GIFs or stickers: a shorter panel above the keyboard keeps results in view.
-                    if (keyboardOpen > 200) minOf(panelHeight, 260.dp) else panelHeight, { expressionTab = it },
+                    if (expressionTab == 0) (if (searching) EMOJI_SEARCH else panelHeight) else if (keyboardOpen > 200) minOf(panelHeight, 260.dp) else panelHeight, { expressionTab = it },
                     insert = { model.editDraft(draft.text + it, draft.reply); activity.edited(true) },
                     backspace = { model.editDraft(dropLastGrapheme(draft.text), draft.reply) },
-                    attached = {})
+                    attached = {}, typing = searching)
             }
         }
     }
@@ -1302,15 +1347,20 @@ private val Entry.label get() = text.ifBlank { card?.title ?: media?.name ?: "Me
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted: String?, selected: Boolean, menuOpen: Boolean, busy: Boolean,
-                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (PictureLook, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedEntry: Entry? = null, quotedPicture: android.graphics.Bitmap? = null,
+                       palette: BlissTokens.BubblePalette, query: String, selecting: Boolean, showActions: Boolean, options: @Composable () -> Unit, react: ((String) -> Unit)?, find: () -> Unit, author: () -> Unit, replay: () -> Unit, jump: () -> Unit, message: (String) -> Unit, thumbnail: @Composable (PictureLook, () -> Unit, () -> Unit) -> Boolean, once: () -> Unit, playback: ByteArray?, close: () -> Unit, preview: () -> Unit, save: () -> Unit, quotedAuthor: String? = null, quotedEntry: Entry? = null, quotedPicture: android.graphics.Bitmap? = null,
                        tally: RsvpTally? = null, answer: ((String) -> Unit)? = null, openStatus: (MessageCard.Status) -> Unit = {},
                        myId: String = "", peerName: String = "", rsvpEvent: String? = null, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val call = if (entry.system) callEvent(entry.text) else null
     if (call != null) {
         // "Missed video call" (red when you missed it), and the time.
+        val id = entry.notice?.removePrefix("call:").orEmpty()
+        val live by model.liveCall.collectAsStateWithLifecycle()
+        live?.takeIf { it.id == id }?.let { now -> LiveCallNote(now) { model.callReturns.value++ }; return }
+        val lengths by CallLengths.known.collectAsStateWithLifecycle()
+        val length = if (call.outcome == "answered") (lengths ?: CallLengths.read(LocalContext.current))[id.take(16)] else null
         val missed = !entry.own && call.outcome in setOf("missed", "declined")
-        ChatNote(if (call.video) R.drawable.ic_video else R.drawable.ic_phone, callSummary(entry.text, entry.own).orEmpty(), chatTime(entry.timestamp),
+        ChatNote(if (call.video) R.drawable.ic_video else R.drawable.ic_phone, callSummary(entry.text, entry.own).orEmpty() + if (length != null) " · ${callClock(length.toLong())}" else "", chatTime(entry.timestamp),
             if (missed) colors.error else subtle)
         return
     }
@@ -1419,7 +1469,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                         }
                         var overlay = false
                         if (file != null) {
-                            if (voice) VoiceNote(file, playback, !busy, LocalBubble.current.accent, LocalBubble.current.muted, { if (selecting) toggle() else preview() }, stampLine)
+                            if (voice) VoiceNote(file, entry.id, !busy, LocalBubble.current.accent, LocalBubble.current.muted, { if (selecting) toggle() else preview() }, stampLine)
                             else if (document) FileCard(highlighted(file.name, query, matchStyle),
                                 android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.size.toLong()), !busy, stampLine,
                                 { if (selecting) toggle() else save() }, toggle,
@@ -1502,7 +1552,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                 }
 
                 }
-                if (showActions && react != null) ReactionBar(entry, outgoing, react)
+                if (showActions && react != null) ReactionBar(entry, outgoing, react, find)
             }
         }
         if (selectable) Box(Modifier.matchParentSize().semantics { this.selected = selected; contentDescription = entry.label }
@@ -1639,10 +1689,9 @@ private fun WrappedGift(entry: Entry, unwrap: () -> Unit) {
     }
 }
 
-/** WhatsApp's reaction bar: floats above a long-pressed message, with + for every emoji. */
+/** WhatsApp's reaction bar: floats above a long-pressed message, with + for every emoji in the keyboard's place. */
 @Composable
-private fun ReactionBar(entry: Entry, outgoing: Boolean, react: (String) -> Unit) {
-    var more by remember(entry.id) { mutableStateOf(false) }
+private fun ReactionBar(entry: Entry, outgoing: Boolean, react: (String) -> Unit, find: () -> Unit) {
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
     val position = remember(outgoing, gap) {
         object : androidx.compose.ui.window.PopupPositionProvider {
@@ -1661,16 +1710,12 @@ private fun ReactionBar(entry: Entry, outgoing: Boolean, react: (String) -> Unit
         LaunchedEffect(Unit) { enter.animateTo(1f, androidx.compose.animation.core.spring(.55f, 700f)) }
         Surface(Modifier.graphicsLayer { scaleX = enter.value; scaleY = enter.value; alpha = ((enter.value - .6f) / .4f).coerceIn(0f, 1f)
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (outgoing) 1f else 0f, 1f) },
-            shape = RoundedCornerShape(if (more) 20.dp else 28.dp), color = webPopover, shadowElevation = 8.dp, border = BorderStroke(1.dp, edge)) {
+            shape = RoundedCornerShape(28.dp), color = webPopover, shadowElevation = 8.dp, border = BorderStroke(1.dp, edge)) {
             Column(Modifier.padding(6.dp)) {
-                if (more) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(7),
-                    Modifier.width(308.dp).heightIn(max = 220.dp)) {
-                    items(moreReactions.size) { i -> ReactionChoice(moreReactions[i], entry, react) }
-                }
-                else Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     quickReactions.forEach { ReactionChoice(it, entry, react) }
                     Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(onClickLabel = "More reactions") { more = true }, contentAlignment = Alignment.Center) {
+                        .clickable(onClickLabel = "More reactions", onClick = find), contentAlignment = Alignment.Center) {
                         Glyph(R.drawable.ic_plus, size = 18)
                     }
                 }
@@ -1742,7 +1787,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                             (draft.card as? MessageCard.Event)?.let { EventBubble(it, null, false, null) }
                             PictureDisc(44.dp, Modifier.align(Alignment.Center).clip(CircleShape).clickable(onClickLabel = stopLabel, onClick = ::stop)) { Stopper(Color.White, 36) }
                         }
-                        picture && file != null -> Box(Modifier.pictureEdge(!written).width(PICTURE_BUBBLE - 8.dp).aspectRatio(
+                        picture -> Box(Modifier.pictureEdge(!written).width(PICTURE_BUBBLE - 8.dp).aspectRatio(
                             // The same frame as the sent bubble, so nothing resizes when it goes out.
                             if (file.kind == "gif" && image != null && image.height > 0) (image.width.toFloat() / image.height).coerceIn(.6f, 1.8f) else 1.2f)
                             .clip(pictureShape(!written)).background(tone.tile), contentAlignment = Alignment.Center) {
