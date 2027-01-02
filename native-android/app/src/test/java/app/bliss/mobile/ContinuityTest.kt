@@ -68,4 +68,69 @@ class ContinuityTest {
             assertFalse(blocked.cacheable)
         }
     }
+
+    private fun row(id: String) = Entry(id, id, true, 1, false)
+    private fun upload(vararg names: String) = Upload(Outgoing("job", "c"), Draft().withAttachments(names.map {
+        PendingAttachment(Document(null, it, "image/jpeg", 1, byteArrayOf(1))) }))
+
+    @Test fun aSentMessageIsAddedOnceAndInItsPlace() {
+        val rows = listOf(row("1"), row("3"))
+        assertEquals(listOf("1", "2", "3"), rows.place(row("2")).map { it.id })
+        assertEquals(listOf("1", "3", "10"), rows.place(row("10")).map { it.id })
+        // A live update brought it first.
+        assertSame(rows, rows.place(row("3")))
+        assertEquals(listOf("5"), emptyList<Entry>().place(row("5")).map { it.id })
+    }
+
+    @Test fun anAnswerAskedForBeforeASendDoesNotTakeTheMessageAway() {
+        val sent = SentRows()
+        sent.add("c", row("1"))
+        val asked = sent.mark()
+        sent.add("c", row("2"))
+        sent.add("other", row("3"))
+        assertEquals(listOf("1", "2"), listOf(row("1")).withSent(sent.since(asked, "c")).map { it.id })
+        // Asked after it went out: if it isn't in the answer it was deleted, and stays away.
+        assertTrue(sent.since(sent.mark(), "c").isEmpty())
+        sent.clear()
+        assertTrue(sent.since(0, "c").isEmpty())
+    }
+
+    @Test fun aBubbleStaysUntilItsMessageIsThere() {
+        val photo = upload("a")
+        val waiting = Screen(Page.History, entries = listOf(row("1")), bubbleKeys = mapOf("2" to photo.bubbleKey))
+        // The server took it, but the chat doesn't show it yet.
+        assertEquals(listOf(photo), listOf(photo).stillSending(waiting.arrived))
+        val there = waiting.copy(entries = waiting.entries.place(row("2")))
+        assertTrue(listOf(photo).stillSending(there.arrived).isEmpty())
+    }
+
+    @Test fun aBatchGoesOnWithItsNextFile() {
+        val batch = upload("a", "b")
+        val left = listOf(batch).stillSending(setOf(batch.bubbleKey)).single()
+        assertEquals("b", left.draft.file?.name)
+        assertEquals(1, left.draft.sentCount)
+        assertNotEquals(batch.bubbleKey, left.bubbleKey)
+        assertEquals(listOf(left), listOf(left).stillSending(setOf(batch.bubbleKey)))
+    }
+
+    @Test fun aSentViewOnceFileLeavesOnlyItsLabel() {
+        val once = MediaInfo.seal("x.jpg", "image/jpeg", byteArrayOf(1), once = true).first
+        val sent = sentRow("7", "", 10, 0, null, once, null)
+        assertEquals("View once · Photo", sent.text)
+        assertTrue(sent.viewOnce && sent.own && !sent.readable)
+        assertNull(sent.media)
+        assertNull(sent.once)
+        assertFalse(sent.cacheable)
+        assertEquals(sent, sent.keepsake)
+        assertEquals("Opened · Video", onceLabel(video = true, opened = true))
+    }
+
+    @Test fun sentFilesAndCardsKeepWhatTheyAre() {
+        val sticker = MediaInfo.seal("sticker.png", "image/png", byteArrayOf(1), kind = "sticker").first
+        assertEquals(sticker, sentRow("7", "", 10, 0, "3", sticker, null).media)
+        assertEquals("3", sentRow("7", "", 10, 0, "3", sticker, null).reply)
+        assertEquals(70L, sentRow("7", "", 10, 60, null, sticker, null).expires)
+        val card = MessageCard.Contact("Ada", "", "ada@example.com")
+        assertEquals(card, sentRow("8", "", 10, 0, null, null, card).card)
+    }
 }
