@@ -111,10 +111,14 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val sendingMedia by model.sendingMedia.collectAsStateWithLifecycle()
     // The attachments uploading now, separate from the editable composer draft above.
     val uploading by model.uploads.collectAsStateWithLifecycle()
-    val uploads = uploading.filter { it.job.chat == chat.id }
+    // A bubble goes in the same frame its message is there: never both, never neither.
+    val arrived = remember(s.entries, s.bubbleKeys) { s.arrived }
+    val uploads = uploading.filter { it.job.chat == chat.id }.stillSending(arrived)
+    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
+    val stickersOut = pendingStickers.filter { it.chat == chat.id && it.bubbleKey !in arrived }
     val pending by model.localTexts.collectAsStateWithLifecycle()
-    val local = remember(pending, chat.id, s.bubbleKeys) {
-        pending.filter { it.chat == chat.id && it.id !in s.bubbleKeys.values }.asReversed()
+    val local = remember(pending, chat.id, arrived) {
+        pending.filter { it.chat == chat.id && it.id !in arrived }.asReversed()
     }
     val appearance = LocalContext.current.getSharedPreferences("appearance", 0)
     val appearanceKey = remember(s.server, s.account?.id, chat.id) { "${s.server}|${s.account?.id}|${chat.id}".digest() }
@@ -269,7 +273,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     // Where a message sits in the full (unfiltered) timeline, counting the uploads below it.
     fun timelinePosition(id: String): Int {
         val at = timelineRows(entries, false, local.map { it.bubble() }, false, themeRow).position(id)
-        return if (at < 0) -1 else at + uploads.size
+        return if (at < 0) -1 else at + uploads.size + stickersOut.size
     }
     // Photos and videos sent together show as one album (not while selecting or searching, like the web).
     val albums = remember(displayed, browsing, selected.isEmpty(), local) {
@@ -845,8 +849,6 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
     val latest = entries.lastOrNull()?.id
     // A new message at the bottom: ask for the bottom in the same frame the row is added. Scrolling a frame later
     // (scrollToItem) resets the list's item animations, which made every bubble fade out and back in after a send.
-    val pendingStickers by model.pendingStickers.collectAsStateWithLifecycle()
-    val stickersOut = pendingStickers.filter { it.chat == chat.id }
     val head = remember(chat.id) { arrayOfNulls<Any>(3) }
     val headKey = listOf(displayed.firstOrNull()?.id, stickersOut.size, sendingMedia, uploads.lastOrNull()?.job?.key)
     if (head[0] != headKey) {
@@ -898,7 +900,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
             LazyColumn(Modifier.fillMaxSize().fadeUnder(bars), state = list, reverseLayout = true,
                 contentPadding = remember(bars, density) { BarPadding(bars, density) }, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Top)) {
                 // Newest at the bottom: the list is drawn bottom-up unless the screen is large.
-                if (!browsing) items(stickersOut.reversed(), key = { "sticker-sending-${it.key}" }) { stickerOut ->
+                if (!browsing) items(stickersOut.reversed(), key = { it.bubbleKey }) { stickerOut ->
                     // A sticker or GIF on its way: shown at once like any message, with an X to stop it.
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.CenterEnd) {
                         Box(Modifier.size(if (stickerOut.gif) 180.dp else 150.dp).clip(RoundedCornerShape(14.dp))
@@ -921,7 +923,7 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                         }
                     }
                 }
-                if (!browsing) items(uploads.asReversed(), key = { "upload-${it.job.key}" }) { upload ->
+                if (!browsing) items(uploads.asReversed(), key = { it.bubbleKey }) { upload ->
                     // What you're sending shows at once, from the phone, like WhatsApp: the picture with a ring.
                     SendingBubble(upload.draft, palette, model, job = upload.job)
                 }
