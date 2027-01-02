@@ -27,7 +27,7 @@ Open the address and run the speed test on mobile data and on Wi-Fi, two or thre
 
 ## Let the app use it
 
-Set `BLISS_NEAR_URL` to the address in the server's environment and restart Bliss. `GET /api/platform` then names it, and the app times both ways when it opens, when the network changes and every 15 minutes. It uses the forwarder only while that is clearly faster, and goes back to the normal address at the first failure. To stop using it, remove the setting.
+Set `BLISS_NEAR_URL` to the address in the server's environment and restart Bliss. `GET /api/platform` then names it, and the app times both ways when it opens, when the network changes and every 15 minutes. It uses the forwarder only while that is clearly faster, remembers for a week on which networks it was (also for notifications while the app is closed), and goes back to the normal address at the first failure. To stop using it, remove the setting.
 
 Only name a forwarder that you run yourself: the app sends its session there.
 
