@@ -1,52 +1,67 @@
 name: Bliss release
 # main is production. On every merge to main:
-#  1. android (GitHub-hosted): when versionName is new, build the signed release APKs and publish a GitHub release.
-#  2. server (GitHub-hosted): build the web app into the Go server, run the tests, produce one ready binary.
-#  3. deploy (the Bliss server's own runner, label bliss-server): only downloads, backs up, swaps the binary,
+#  1. tests: everything in ubuntu.yml, and for a new app version everything in native-android.yml.
+#  2. android (GitHub-hosted): when versionName is new, build the signed release APKs.
+#  3. server (GitHub-hosted): build the web app into the Go server, run its tests, produce one ready binary.
+#  4. publish: put a new app version on GitHub. Waits for all of the above.
+#  5. deploy (the Bliss server's own runner, label bliss-server): only downloads, backs up, swaps the binary,
 #     checks health (rolls back if unhealthy) and publishes a new APK. Nothing is built on the server.
-#     Runs only once the repository variable BLISS_DEPLOY is "on".
+#     Waits for all of the above, and runs only once the repository variable BLISS_DEPLOY is "on".
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: bliss-release
   cancel-in-progress: false
 jobs:
-  android:
+  version:
     # Also when started by hand: another branch never releases or deploys.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.name }}
-      built: ${{ steps.version.outputs.new }}
-    defaults:
-      run:
-        working-directory: native-android
+      name: ${{ steps.version.outputs.name }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@v4
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          name=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' native-android/app/build.gradle.kts | head -1)
+          [ -n "$name" ]
           echo "name=$name" >> "$GITHUB_OUTPUT"
           if gh release view "v$name" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
-      - if: steps.version.outputs.new == 'true'
-        uses: actions/setup-java@v4
+
+  web-tests:
+    needs: version
+    uses: ./.github/workflows/ubuntu.yml
+
+  android-tests:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/native-android.yml
+
+  android:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - if: steps.version.outputs.new == 'true'
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
-      - if: steps.version.outputs.new == 'true'
-        uses: gradle/actions/setup-gradle@v4
-      - if: steps.version.outputs.new == 'true'
-        name: Signed release build
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Signed release build
         env:
           KEYSTORE_B64: ${{ secrets.BLISS_KEYSTORE_B64 }}
           STORE_PASSWORD: ${{ secrets.BLISS_KEYSTORE_PASSWORD }}
@@ -61,34 +76,29 @@ jobs:
             "$RUNNER_TEMP/release.jks" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
           ./gradlew --no-daemon :app:assembleRelease -PblissProduction -PblissAbiSplits
           rm -f keystore.properties app/google-services.json "$RUNNER_TEMP/release.jks"
-      - if: steps.version.outputs.new == 'true'
-        name: Check signature and version
+      - name: Check signature and version
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           apk=app/build/outputs/apk/release/app-universal-release.apk
-          "$tools/aapt2" dump badging "$apk" | head -1 | grep -q "name='app.bliss.messenger'.*versionName='${{ steps.version.outputs.name }}'"
+          "$tools/aapt2" dump badging "$apk" | head -1 | grep -q "name='app.bliss.messenger'.*versionName='${{ needs.version.outputs.name }}'"
           "$tools/apksigner" verify --print-certs "$apk" | grep -q "CN=Bliss Messenger"
-      - if: steps.version.outputs.new == 'true'
-        name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Collect the APKs
         run: |
-          v=${{ steps.version.outputs.name }}
+          v=${{ needs.version.outputs.name }}
           mkdir -p ../release
           for f in app/build/outputs/apk/release/app-*-release.apk; do
             b=$(basename "$f" -release.apk); cp "$f" "../release/Bliss-$v-${b#app-}.apk"
           done
           (cd ../release && sha256sum *.apk > SHA256SUMS)
-          gh release create "v$v" --target "$GITHUB_SHA" --prerelease --title "Bliss $v" --generate-notes ../release/*
-      - if: steps.version.outputs.new == 'true'
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: bliss-apk
-          path: native-android/app/build/outputs/apk/release/app-universal-release.apk
+          name: bliss-apks
+          path: release/
           if-no-files-found: error
           retention-days: 3
 
   server:
+    needs: version
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -115,9 +125,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  publish:
+    needs: [version, web-tests, android-tests, android, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bliss-apks
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v=${{ needs.version.outputs.name }}
+          gh release create "v$v" --target "$GITHUB_SHA" --prerelease --title "Bliss $v" --generate-notes release/*
+
   deploy:
-    needs: [android, server]
-    if: github.ref == 'refs/heads/main' && vars.BLISS_DEPLOY == 'on'
+    needs: [version, web-tests, android-tests, android, server, publish]
+    # Without a new app version the app's jobs are skipped, which is fine. Anything that failed or was stopped is not.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && vars.BLISS_DEPLOY == 'on' &&
+      needs.version.result == 'success' && needs.web-tests.result == 'success' && needs.server.result == 'success' &&
+      (needs.version.outputs.new != 'true' || needs.publish.result == 'success')
     runs-on: [self-hosted, bliss-server]
     steps:
       - uses: actions/checkout@v4
@@ -130,13 +161,13 @@ jobs:
         with:
           name: bliss-server
           path: server
-      - if: needs.android.outputs.built == 'true'
+      - if: needs.version.outputs.new == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: bliss-apk
+          name: bliss-apks
           path: apk
       - name: Back up, swap, check health
         run: bash scripts/deploy-server.sh server/bliss
-      - if: needs.android.outputs.built == 'true'
+      - if: needs.version.outputs.new == 'true'
         name: Publish APK to in-app updates
-        run: bash scripts/deploy-server.sh apk apk/app-universal-release.apk "${{ needs.android.outputs.version }}"
+        run: bash scripts/deploy-server.sh apk "apk/Bliss-${{ needs.version.outputs.name }}-universal.apk" "${{ needs.version.outputs.name }}"

@@ -8,7 +8,7 @@
 
 Real-time conversations, calls, media and expressive messaging — in a native Android app and an installable web app, powered by a single Go executable.
 
-[![Ubuntu build](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml/badge.svg?branch=main)](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml)
+[![Bliss release](https://github.com/sirajju/style-chat-bliss/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/sirajju/style-chat-bliss/actions/workflows/release.yml)
 ![Android](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-3ddc84)
 ![React](https://img.shields.io/badge/UI-React%20%2B%20TypeScript-087f8c)
 ![Go](https://img.shields.io/badge/Server-Go-00ADD8)
@@ -73,7 +73,7 @@ Availability depends on the browser, server configuration and feature gates. Sch
 
 **Requirements:** Ubuntu 22.04 or newer, x86-64 (AMD64), a writable directory, and a browser. No Node.js, Go toolchain, Redis, or separate database server is required on the runtime machine.
 
-1. Open the [Ubuntu executable workflow](https://github.com/sirajju/style-chat-bliss/actions/workflows/ubuntu.yml).
+1. Open the [Bliss release workflow](https://github.com/sirajju/style-chat-bliss/actions/workflows/release.yml).
 2. Select a **successful** run from `main` for the commit you intend to install. Check that the build and test steps passed.
 3. Download the `bliss-ubuntu-amd64` artifact and extract the `bliss` executable into a **new, empty** directory. GitHub may require you to sign in to download workflow artifacts. Artifacts expire; request a new run if necessary.
 

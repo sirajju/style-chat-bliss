@@ -109,6 +109,8 @@ BLISS_EXTRA_ORIGINS=https://box.tailnet.ts.net:8090 ./bliss --lan=192.168.1.20
 
 ### Android app
 
+`BLISS_NEAR_URL` names a forwarder you run yourself ([guide](../forwarder/README.md)), as a plain `https://` origin. The Android app uses it while it is measurably faster than this server's own address.
+
 The Android app runs at the WebView origin `https://localhost`, a different site from the server. To allow it, set `BLISS_APP_ORIGINS=https://localhost`: exact origins, comma-separated, empty by default, and startup fails on an invalid entry. Only listed origins get credentialed CORS and a `SameSite=None; Secure; HttpOnly` session cookie. Browsers keep `SameSite=Strict` and the existing cross-site refusal. See `docs/ANDROID.md`.
 
 ### Start on boot

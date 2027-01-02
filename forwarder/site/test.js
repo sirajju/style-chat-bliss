@@ -3,7 +3,7 @@ import { compare, median, slow, verdict } from "./measure.js";
 const ROUNDS = 30, GIVE_UP_MS = 8000;
 const HOSTS = { normal: "https://chat.sirajudheen.dev", near: location.origin };
 const PLACES = {
-  AMS: "Amsterdam", BLR: "Bangalore", BOM: "Mumbai", CCU: "Kolkata", CNN: "Kannur", COK: "Kochi", DEL: "Delhi", DXB: "Dubai",
+  AMS: "Amsterdam", BLR: "Bangalore", BOM: "Mumbai", CCU: "Kolkata", CNN: "Kannur", COK: "Kochi", DEL: "Delhi", DXB: "Dubai", EWR: "Newark, US",
   FRA: "Frankfurt", HKG: "Hong Kong", HYD: "Hyderabad", LHR: "London", MAA: "Chennai", MRS: "Marseille", SIN: "Singapore",
 };
 const UNKNOWN = "Couldn't tell where it connects";
@@ -26,8 +26,18 @@ async function place(route) {
   try {
     const answer = await fetch(`${HOSTS[route]}/cdn-cgi/trace`, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(GIVE_UP_MS) });
     const code = (await answer.text()).match(/^colo=([A-Z]{3})$/m)?.[1];
-    return code ? `Connects in ${PLACES[code] ? `${PLACES[code]} (${code})` : code}` : UNKNOWN;
-  } catch { return UNKNOWN; }
+    return code ? (PLACES[code] ? `${PLACES[code]} (${code})` : code) : null;
+  } catch { return null; }
+}
+
+// Networks can change their mind during the test, so every place it met is listed.
+const met = { normal: new Set(), near: new Set() };
+async function look() {
+  await Promise.all(["normal", "near"].map(async (route) => {
+    const found = await place(route);
+    if (found) met[route].add(found);
+    $(`${route}-place`).textContent = met[route].size ? `Connects in ${[...met[route]].join(", then ")}` : UNKNOWN;
+  }));
 }
 
 function show(normal, near) {
@@ -53,13 +63,13 @@ $("start").addEventListener("click", async () => {
   $("title").textContent = "Testing both routes";
   $("note").textContent = "Keep this page open. It takes about 20 seconds.";
   for (const route of ["normal", "near"]) $(`${route}-place`).textContent = "Looking up where it connects";
-  const [normalPlace, nearPlace] = await Promise.all(["normal", "near"].map(place));
-  $("normal-place").textContent = normalPlace;
-  $("near-place").textContent = nearPlace;
+  for (const route of ["normal", "near"]) met[route].clear();
+  await look();
   const result = await compare(time, ROUNDS, (round, normal, near) => {
     show(normal, near);
     button.textContent = `${round} of ${ROUNDS}`;
   });
+  await look();
   const { first, normal, near, tried } = result;
   const answer = verdict(result);
   const [title, note] = WORDS[answer](normal.length ? median(normal) : 0, near.length ? median(near) : 0);
