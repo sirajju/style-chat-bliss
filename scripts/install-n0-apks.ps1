@@ -20,7 +20,7 @@ function Invoke-Checked {
 }
 function Get-Runs {
     param([string]$Workflow)
-    $raw = Invoke-Checked -Exe 'gh' -Arguments @('run','list','-R',$repo,'-w',$Workflow,'-b','development','--limit','50','--json','databaseId,headSha,status,conclusion,createdAt')
+    $raw = Invoke-Checked -Exe 'gh' -Arguments @('run','list','-R',$repo,'-w',$Workflow,'-b','main','--limit','50','--json','databaseId,headSha,status,conclusion,createdAt')
     # Windows PowerShell 5.1 can emit a JSON array as one pipeline object.
     # Parse first, then explicitly enumerate individual run records.
     $json = ($raw -join "`n").Trim()

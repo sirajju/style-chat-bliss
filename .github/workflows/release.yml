@@ -1,5 +1,5 @@
 name: Bliss release
-# On every merge to development:
+# main is production. On every merge to main:
 #  1. android (GitHub-hosted): when versionName is new, build the signed release APKs and publish a GitHub release.
 #  2. server (GitHub-hosted): build the web app into the Go server, run the tests, produce one ready binary.
 #  3. deploy (the Bliss server's own runner, label bliss-server): only downloads, backs up, swaps the binary,
@@ -7,7 +7,7 @@ name: Bliss release
 #     Runs only once the repository variable BLISS_DEPLOY is "on".
 on:
   push:
-    branches: [development]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -16,6 +16,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
+    # Also when started by hand: another branch never releases or deploys.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.name }}
@@ -115,7 +117,7 @@ jobs:
 
   deploy:
     needs: [android, server]
-    if: vars.BLISS_DEPLOY == 'on'
+    if: github.ref == 'refs/heads/main' && vars.BLISS_DEPLOY == 'on'
     runs-on: [self-hosted, bliss-server]
     steps:
       - uses: actions/checkout@v4

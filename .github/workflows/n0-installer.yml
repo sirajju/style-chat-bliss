@@ -1,13 +1,13 @@
 name: N0 installer regression
 on:
   push:
-    branches: [development]
+    branches: [main]
     paths:
       - 'scripts/install-n0-apks.ps1'
       - 'tests/n0-installer.test.ps1'
       - '.github/workflows/n0-installer.yml'
   pull_request:
-    branches: [development]
+    branches: [main]
     paths:
       - 'scripts/install-n0-apks.ps1'
       - 'tests/n0-installer.test.ps1'

@@ -139,6 +139,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     private fun forgetChat(id: String) {
         previews.remove(id)
+        deviceLists.remove(id)
         knownSecurity.remove(id)
         recentRows.remove(id)
         recentThumbnails.remove(id)?.evictAll()
@@ -232,6 +233,35 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         }
     }
     @Volatile private var recentDirectory: Directory? = null
+    /** Each chat's device list as the server last gave it, so a message needs one trip instead of two. */
+    private val deviceLists = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun freshDevices(service: BlissApi, chat: Chat) =
+        service.directory(owner(), chat).also { if (api === service) deviceLists[chat.id] = it.snapshot }
+
+    private fun keptDevices(service: BlissApi, chat: Chat): Directory? = runCatching {
+        val saved = deviceLists[chat.id] ?: if (chat.group) null else offline.get(service.sessionTag(), "directory:${chat.id}", String::class.java)
+        saved?.let { Directory(owner(), chat, org.json.JSONObject(it)) }
+    }.getOrNull()
+
+    /** The kept list, if a message can go out with it: the server checks it, and it is the one this phone settled on. */
+    private fun sendingDevices(service: BlissApi, chat: Chat, me: Identity, members: List<Member>): Directory? =
+        keptDevices(service, chat)?.takeIf { kept ->
+            kept.checked && kept.security(me, deviceKeys().approved(chat.id)).let { it.linked && it.approved && it.warning == null } &&
+                (!chat.group || runCatching { kept.checkMembers(members) }.isSuccess)
+        }
+
+    /** Sends with the [kept] device list. When that turns out to be an old one, nothing was sent, and it goes again with the new one. */
+    private fun sendKept(service: BlissApi, chat: Chat, me: Identity, kept: Directory, members: List<Member>, send: (Directory, Security, Boolean) -> String): String {
+        val keys = deviceKeys()
+        try { return send(kept, kept.security(me, keys.approved(chat.id)), true) }
+        catch (e: ApiFailure) { if (!e.staleDevices) throw e }
+        val fresh = freshDevices(service, chat)
+        if (chat.group) fresh.checkMembers(members)
+        val now = keys.settle(fresh, me)
+        state.update { if (it.selected?.id == chat.id && it.security != null) it.copy(security = now) else it }
+        return send(fresh, now, false)
+    }
 
     fun chatPreference(chat: Chat, key: String, value: Any) = runRequest {
         val s = state.value
@@ -1814,7 +1844,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked()
-        val directory = service.directory(owner(), chat)
+        val directory = freshDevices(service, chat)
         if (chat.encrypted && !chat.group)
             runCatching { offline.put(service.sessionTag(), "directory:${chat.id}", directory.snapshot) }
         val members = if (chat.group) service.members(chat).also(directory::checkMembers) else emptyList()
@@ -2887,7 +2917,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 lastSentId = null
                 stopBatch = false
                 try {
-                    if (sendOne(chat, draft, bubbleKey = op.id.takeIf { op.kind == "file" }) != null) throw SecurityHold()
+                    if (sendOne(chat, draft, bubbleKey = op.id.takeIf { op.kind == "file" }, once = op.id.takeIf { op.kind == "text" }) != null) throw SecurityHold()
                 } finally { bytes?.fill(0) }
                 val id = lastSentId
                 if (op.kind != "file" && id != null) acknowledgeQueued(service, chat, op, id)
@@ -2989,13 +3019,16 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     access.withLock {
                         if (service !== api || account.id != state.value.account?.id || item !in pendingTexts.value) return@withContext
                         var submitted = false
+                        // With this the server knows a message it has already, so sending it again is safe.
+                        var repeatable = false
                         try {
                             val keys = deviceKeys()
                             val me = keys.linked() ?: throw MessagingError("Link this phone first.")
                             val queued = outbox.value.any { it.chat == chat.id }
-                            val directory = try {
+                            val kept = if (queued || deliveryOffline.value) null else sendingDevices(service, chat, me, screen.members)
+                            val directory = kept ?: try {
                                 if (queued || deliveryOffline.value) throw java.io.IOException()
-                                service.directory(account.id, chat)
+                                freshDevices(service, chat)
                             } catch (e: java.io.IOException) {
                                 // No answer before the first POST: the message joins the outbox, where it is sent in place later.
                                 if ((e is ApiFailure && !Reach.down) || e is SSLException) throw e
@@ -3004,11 +3037,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                 return@withContext
                             }
                             if (chat.group) directory.checkMembers(screen.members)
-                            val devices = keys.settle(directory, me)
-                            state.update { if (it.selected?.id == chat.id && it.security != null) it.copy(security = devices) else it }
-                            val envelope = directory.encrypt(me, devices.fingerprint, draft.text.trim(), fx = draft.fx)
-                            submitted = true
-                            val id = service.send(chat, envelope, draft.reply)
+                            repeatable = directory.checked
+                            fun post(to: Directory, devices: Security, all: Boolean): String {
+                                val envelope = to.encrypt(me, devices.fingerprint, draft.text.trim(), fx = draft.fx)
+                                submitted = true
+                                return service.send(chat, envelope, draft.reply, allDevices = all, once = item.id.takeIf { repeatable })
+                            }
+                            val id = if (kept != null) sendKept(service, chat, me, kept, screen.members, ::post) else {
+                                val devices = keys.settle(directory, me)
+                                state.update { if (it.selected?.id == chat.id && it.security != null) it.copy(security = devices) else it }
+                                post(directory, devices, false)
+                            }
                             require(id.toLong() > 0)
                             sentRows.add(chat.id, emptyList<Entry>().acknowledge(item, id, chat.timer).single())
                             state.update { current ->
@@ -3037,8 +3076,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                 state.value = expired(state.value)
                                 return@withContext
                             }
-                            // The connection dropped before the message reached the server: keep it in the outbox.
-                            if (!submitted && e is java.io.IOException && e !is SSLException && (e !is ApiFailure || Reach.down)) {
+                            // The connection dropped before the message reached the server, or it can't be sent twice: keep it in the outbox.
+                            if ((!submitted || repeatable) && e is java.io.IOException && e !is SSLException &&
+                                (e !is ApiFailure || Reach.down || repeatable && e.status >= 500)) {
                                 // Into the outbox first, then out of the sending list: the bubble never blinks.
                                 enqueue(OfflineOp(item.id, "text", chat.id, item.time, text = draft.text.trim(), reply = draft.reply, fx = draft.fx))
                                 pendingTexts.update { it - item }
@@ -3179,6 +3219,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun sendOne(chat: Chat, draft: Draft, bubbleKey: String? = null, /** A send beside the main transfer. */ ticket: TransferTicket? = null,
+                        /** A queued text: with this it can be sent again after a lost answer. */ once: String? = null,
                         report: ((String, Int) -> Unit)? = null): Screen? {
         fun stopped() = ticket?.cancelled ?: stopBatch
         val text = draft.text.trim()
@@ -3192,10 +3233,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val service = checkNotNull(api)
         val keys = deviceKeys()
         val me = keys.linked() ?: throw MessagingError("Link this phone first.")
-        val directory = service.directory(owner(), chat)
         // Another chat may be open by the time this one's turn comes: its member list is not this group's.
-        if (chat.group) directory.checkMembers(state.value.let { if (it.selected?.id == chat.id) it.members else service.members(chat) })
-        val latest = keys.settle(directory, me)
+        val members = if (!chat.group) emptyList() else state.value.let { if (it.selected?.id == chat.id) it.members else service.members(chat) }
+        // A card goes out without an upload before it that would notice a lost connection: it asks first.
+        val kept = if (file != null || once != null) sendingDevices(service, chat, me, members) else null
+        val directory = kept ?: freshDevices(service, chat)
+        if (chat.group) directory.checkMembers(members)
+        val latest = if (kept != null) kept.security(me, keys.approved(chat.id)) else keys.settle(directory, me)
+        val repeat = once.takeIf { directory.checked }
         if (latest.warning != null || !latest.approved) {
             return state.value.copy(security = latest, notice = "Check encryption before sending.")
         }
@@ -3247,12 +3292,17 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             info to if (ticket != null) service.upload(chat, bytes, ticket, report) else retryable(TransferRetry(chat.id, draft = draft)) { service.upload(chat, bytes) }
         }
         // A large upload may outlive a recipient change. Check again before wrapping its key.
-        val recipients = if (upload == null) directory else service.directory(owner(), chat)
-        val envelope = recipients.encrypt(me, keys.settle(recipients, me).fingerprint, text, upload?.first, draft.card, draft.fx)
+        // With a kept list the server does that.
+        fun post(to: Directory, devices: Security, all: Boolean) = service.send(chat,
+            to.encrypt(me, devices.fingerprint, text, upload?.first, draft.card, draft.fx), draft.reply, upload?.second, upload?.first, all, repeat)
+        val recipients = if (kept != null || upload == null) directory else freshDevices(service, chat)
+        val devices = if (kept != null) latest else keys.settle(recipients, me)
         if (ticket?.finish() == false || ticket == null && stopBatch) throw TransferStopped()
-        val serverId = try { service.send(chat, envelope, draft.reply, upload?.second, upload?.first).also { if (ticket == null) lastSentId = it } }
+        val serverId = try {
+            (if (kept != null) sendKept(service, chat, me, kept, members, ::post) else post(recipients, devices, false)).also { if (ticket == null) lastSentId = it }
+        }
         catch (e: Exception) {
-            if (e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
+            if (repeat != null || e is ApiFailure && e.status < 500 || e !is java.io.IOException && e !is org.json.JSONException) throw e
             if (file != null && file.visual && file.kind == null) {
                 restoreUnsent(chat.id, draft.copy(unconfirmed = file))
                 throw MessagingError("Delivery unconfirmed. Check the chat before sending again.", unconfirmed = true)
@@ -3501,54 +3551,82 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun observe(account: Account) {
         val service = api ?: return
-        while (state.value.account == account && api === service) {
-            var handledResets = 0
-            service.changes().collect { resets ->
-                if (resets > handledResets) {
-                    handledResets = resets
-                    // N58: the account was reset on another device (or this one): wipe local data and reload.
-                    if (state.value.account == account && api === service) resetReload(service)
-                    return@collect
+        fun current() = state.value.account == account && api === service
+        kotlinx.coroutines.coroutineScope {
+            // What came in shows at once; asking the server for the rest happens behind it, one round at a time.
+            val stale = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            val catchUp = launch {
+                var missed = 0
+                for (signal in stale) {
+                    delay(300)
+                    while (state.value.busy) delay(200)
+                    if (!current()) continue
+                    // The screen moved on while the answer was on its way: ask again, but not forever.
+                    if (refreshLive(service, account)) missed = 0 else if (++missed < 4) stale.trySend(Unit) else missed = 0
                 }
-                delay(300)
-                while (state.value.busy) delay(200)
-                if (state.value.account != account || api !== service) return@collect
-                val previous = state.value
-                val fresh = try {
-                    withContext(Dispatchers.IO) {
-                        access.withLock {
-                            if (state.value !== previous) return@withLock previous
-                            val chats = service.chats()
-                            val removed = previous.chats.map { it.id }.toSet() - chats.map { it.id }.toSet()
-                            if (removed.isNotEmpty()) {
-                                removed.forEach(::forgetChat)
-                                offline.forget(service.sessionTag(), removed)
-                            }
-                            runCatching { offline.home(service.sessionTag(), LocalHome(account, chats)) }
-                            if (previous.cacheEnabled && chats.any { updated ->
-                                    previous.chats.none { it.id == updated.id && it.timestamp == updated.timestamp }
-                                }) syncRequests.trySend(Unit)
-                            val next = previous.copy(chats = chats,
-                                calls = if (previous.page == Page.Calls) service.calls() else previous.calls)
-                            val selected = previous.selected ?: return@withLock next
-                            val chat = chats.find { it.id == selected.id }
-                            if (chat == null) {
-                                drafts.update { it - selected.id }
-                                return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(),
-                                    members = emptyList(), security = null, preview = null)
-                            }
-                            load(chat, next)
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: ApiFailure) {
-                    if (e.status == 401 && state.value === previous) expired(previous) else previous
-                } catch (_: Exception) { previous }
-                state.compareAndSet(previous, fresh)
             }
-            delay(4000)
+            while (current()) {
+                val since = android.os.SystemClock.elapsedRealtime()
+                service.changes().collect { live ->
+                    if (!current()) return@collect
+                    // N58: the account was reset on another device (or this one): wipe local data and reload.
+                    if (live is Live.Reset) { resetReload(service); return@collect }
+                    if (live is Live.Message) withContext(Dispatchers.IO) { showLive(service, live) }
+                    stale.trySend(Unit)
+                }
+                // The server ends a stream every ten minutes: on to the next one at once. One that failed waits.
+                delay(if (android.os.SystemClock.elapsedRealtime() - since > 30_000) 200 else 4000)
+            }
+            catchUp.cancel()
         }
+    }
+
+    /** Puts a message that was pushed into the open chat right away. Saving it, and the chat list, come with the refresh after it. */
+    private fun showLive(service: BlissApi, live: Live.Message) {
+        val chat = state.value.takeIf { !it.opening }?.selected?.takeIf { it.id == live.chat && !it.official } ?: return
+        val directory = keptDevices(service, chat) ?: return
+        val me = runCatching { deviceKeys().linked() }.getOrNull()
+        val row = live.opened { directory.decrypt(it, me, recovery) } ?: return
+        if (api !== service) return
+        sentRows.add(chat.id, row)
+        state.update { if (it.selected?.id != chat.id || it.opening) it else it.copy(entries = it.entries.place(row)) }
+    }
+
+    /** False when something else changed the screen meanwhile, so this answer was left out. */
+    private suspend fun refreshLive(service: BlissApi, account: Account): Boolean {
+        val previous = state.value
+        val fresh = try {
+            withContext(Dispatchers.IO) {
+                access.withLock {
+                    if (state.value !== previous) return@withLock previous
+                    val chats = service.chats()
+                    val removed = previous.chats.map { it.id }.toSet() - chats.map { it.id }.toSet()
+                    if (removed.isNotEmpty()) {
+                        removed.forEach(::forgetChat)
+                        offline.forget(service.sessionTag(), removed)
+                    }
+                    runCatching { offline.home(service.sessionTag(), LocalHome(account, chats)) }
+                    if (previous.cacheEnabled && chats.any { updated ->
+                            previous.chats.none { it.id == updated.id && it.timestamp == updated.timestamp }
+                        }) syncRequests.trySend(Unit)
+                    val next = previous.copy(chats = chats,
+                        calls = if (previous.page == Page.Calls) service.calls() else previous.calls)
+                    val selected = previous.selected ?: return@withLock next
+                    val chat = chats.find { it.id == selected.id }
+                    if (chat == null) {
+                        drafts.update { it - selected.id }
+                        return@withLock next.copy(page = Page.Chats, selected = null, entries = emptyList(),
+                            members = emptyList(), security = null, preview = null)
+                    }
+                    load(chat, next)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiFailure) {
+            if (e.status == 401 && state.value === previous) expired(previous) else previous
+        } catch (_: Exception) { previous }
+        return state.compareAndSet(previous, fresh)
     }
 
     /** What this account holds in memory. Kept on disk: switching accounts comes back to it. */
@@ -3571,6 +3649,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         recentThumbnails.evictAll()
         sentThumbs.clear()
         sentRows.clear()
+        deviceLists.clear()
         clipLengths.clear()
         gifCache.evictAll()
         stillStickers.clear()
