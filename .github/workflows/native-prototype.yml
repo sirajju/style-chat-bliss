@@ -2,7 +2,7 @@ name: Native Compose prototype (N0)
 
 on:
   push:
-    branches: [development]
+    branches: [main]
     paths:
       - '.github/workflows/n0-capacitor.yml'
       - '.github/workflows/native-prototype.yml'
