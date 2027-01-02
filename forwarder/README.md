@@ -4,11 +4,15 @@ A very small Cloudflare Worker that passes the Android app's requests to one Bli
 
 It can reach one address only (`SERVER` in `worker.js`), keeps nothing and logs nothing. Messages stay end-to-end encrypted.
 
-**The app doesn't use it yet.** Until `FORWARDER_SECRET` is set it answers only what the speed test asks for, so putting it online opens no second door to sign-in.
+It passes on only what has to be quick: chats, live events, ticks and calls. Sign-in and account pages are refused, because Bliss counts attempts there per visitor, and behind a forwarder all visitors look like one. The app uses the normal address for those, and for files.
 
-## Put the speed test online
+## Put it online
 
-It runs in your own Cloudflare account, with Cloudflare's `cf` tool. In this folder:
+It runs in your own Cloudflare account, in one of two ways. Both give an address of Cloudflare's own. Don't put your own domain on it: that would probably bring the long way back.
+
+**On `pages.dev`**, built from GitHub. Create a Pages project for this repository with root directory `forwarder`, build command `sh pages.sh`, output directory `site` and production branch `main`. Turn preview deployments off.
+
+**On `workers.dev`**, from this folder with Cloudflare's `cf` tool:
 
 ```sh
 npm install
@@ -17,18 +21,15 @@ npx cf deploy --dry-run
 npx cf deploy
 ```
 
-`login` is needed once and opens Cloudflare in the browser. `deploy` prints the address. Use the `workers.dev` address; a domain of your own would probably bring the long way back.
+To take that one away again: `npx cf workers delete bliss-near`.
 
-Open it on mobile data, then on Wi-Fi, two or three times each. **Go on only if the forwarder is clearly faster on mobile data.** To take it away again: `npx cf workers delete bliss-near`.
+Open the address and run the speed test on mobile data and on Wi-Fi, two or three times each. The city matters too: a phone that is sometimes sent to another continent has slow moments. Each test uses 31 of the free plan's 100,000 requests a day; the page itself counts for none.
 
-Each test uses 31 of the free plan's 100,000 requests a day. The page itself counts for none (`runWorkerFirst` in `cloudflare.config.ts`).
+## Let the app use it
 
-## Before the app uses it
+Set `BLISS_NEAR_URL` to the address in the server's environment and restart Bliss. `GET /api/platform` then names it, and the app times both ways when it opens, when the network changes and every 15 minutes. It uses the forwarder only while that is clearly faster, and goes back to the normal address at the first failure. To stop using it, remove the setting.
 
-1. Bliss has to know the forwarder by a secret and read the visitor's real address from it. Without that everybody shares one sign-in limit, and one person's wrong passwords could lock out the rest.
-2. Then the same secret, at least 32 random characters, goes into both the server's settings and `the Worker's secrets (`npx cf workers secrets`)`. Never into this repository.
-
-Setting the secret opens the forwarder for everything, so the server has to come first.
+Only name a forwarder that you run yourself: the app sends its session there.
 
 ## Tests
 

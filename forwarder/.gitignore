@@ -1,2 +1,4 @@
 node_modules/
 .cloudflare/
+site/_worker.js
+site/_routes.json

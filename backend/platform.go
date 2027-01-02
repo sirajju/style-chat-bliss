@@ -380,7 +380,11 @@ func (s *server) accounts(ctx context.Context, pendingOnly bool) ([]accountRow, 
 // platformInfo handles GET /platform: public, so sign-in pages can show maintenance and that sign-ups need approval.
 func (s *server) platformInfo(w http.ResponseWriter, r *http.Request) {
 	owner, m := s.platformState(r.Context())
-	send(w, 200, map[string]any{"maintenance": m, "approval": owner != "", "android": androidDownload()})
+	out := map[string]any{"maintenance": m, "approval": owner != "", "android": androidDownload()}
+	if near := nearURL(); near != "" {
+		out["near"] = near
+	}
+	send(w, 200, out)
 }
 
 // platformRequests handles the owner's in-app approvals:

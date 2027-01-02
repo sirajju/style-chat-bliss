@@ -2,9 +2,8 @@ name: Ubuntu executable
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
-    # Every main revision needs an artifact for the exact-commit updater.
+  # On main, "Bliss release" runs this and deploys only when it passes.
+  workflow_call:
   workflow_dispatch:
 
 permissions:

@@ -113,6 +113,7 @@ internal object Reach {
 // redirect with a password, recovery code or session, even to another HTTPS host.
 class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                transport: OkHttpClient = OkHttpClient()) {
+    internal val near = NearRoute(origin, jar)
     private val client = transport.newBuilder().cookieJar(jar)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -122,7 +123,26 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             try { chain.proceed(chain.request()).also { if (it.code == 502 || it.code == 504 || it.code in 520..530) Reach.failed() else Reach.answered() } }
             catch (e: IOException) { if (!chain.call().isCanceled() && Reach.unreachable(e)) Reach.failed(); throw e }
         }
+        // Inside the one above: while the forwarder fails and the normal way works, Bliss is reachable.
+        .addInterceptor(near)
         .callTimeout(25, TimeUnit.SECONDS).build()
+
+    /** Measures whether the forwarder this server names, if any, is the faster way from here. */
+    internal fun findNearest() {
+        val address = NearRoute.address(JSONObject(request("platform")).optString("near"))
+        // The same connections as the app's, without the session and without touching [Reach].
+        val probe = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).callTimeout(4, TimeUnit.SECONDS)
+            .apply { interceptors().clear() }.build()
+        near.choose(address) { host ->
+            val start = System.nanoTime()
+            runCatching {
+                probe.newCall(Request.Builder().url(host.newBuilder().addPathSegments("api/health").build()).build()).execute().use {
+                    if (!it.isSuccessful || host != origin && it.header(NearRoute.MARK) == null) null
+                    else { it.body?.bytes(); (System.nanoTime() - start) / 1e6 }
+                }
+            }.getOrNull()
+        }
+    }
 
     private fun request(path: String, data: JSONObject? = null, method: String = "POST", before: String? = null, user: String? = null, expected: Int? = null, timeoutSeconds: Long? = null): String {
         val url = origin.newBuilder().addPathSegment("api")
@@ -655,8 +675,9 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     private val transfers by lazy {
+        // Files always take the normal way.
         client.newBuilder().callTimeout(180, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS).build()
+            .readTimeout(60, TimeUnit.SECONDS).apply { interceptors().remove(near) }.build()
     }
 
     internal var control: TransferControl? = null
@@ -847,6 +868,11 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             .readTimeout(50, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
         val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").build())
             .header("Cookie", "${cookie.name}=${cookie.value}").header("Accept", "text/event-stream").build())
+        val before = near.using
+        var heard = false
+        // A shorter way was found meanwhile: end this one, and the next connection takes it.
+        val move = { if (before == null) call.cancel() }
+        near.onUse = move
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { close() }
             override fun onResponse(call: Call, response: Response) {
@@ -857,6 +883,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                         var name = ""
                         while (!call.isCanceled() && !source.exhausted()) {
                             val line = source.readUtf8LineStrict(262144)
+                            heard = true
                             if (line.startsWith("event:")) name = line.removePrefix("event:").trim()
                             else if (line.startsWith("data:") && name.isNotEmpty()) {
                                 trySend(liveFrom(name, line.removePrefix("data:").trim()))
@@ -866,10 +893,14 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                     }
                 } catch (_: IOException) {
                     // The foreground collector reconnects with backoff.
-                } finally { close() }
+                } finally {
+                    // The server speaks first. Silence means the forwarder holds live events back.
+                    if (!heard && before != null && !call.isCanceled()) near.leave()
+                    close()
+                }
             }
         })
-        awaitClose { call.cancel() }
+        awaitClose { if (near.onUse === move) near.onUse = null; call.cancel() }
     }.buffer(kotlinx.coroutines.channels.Channel.UNLIMITED).flowOn(Dispatchers.IO)
 }
 

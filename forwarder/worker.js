@@ -3,51 +3,44 @@
 
 const SERVER = "https://chat.sirajudheen.dev";
 
-// Only the forwarder may set these. A visitor's own copies never get through.
-const VISITOR = "x-bliss-client-ip";
-const PROOF = "x-bliss-forwarder";
+// Only what has to be quick: chats, live events, ticks and calls. Above all never sign-in and account pages: Bliss counts
+// attempts there per visitor, and behind a forwarder all visitors look like one. Plain names only, so that no odd
+// spelling can lead anywhere else.
+const PASSES = /^\/api\/(health|chats|events|receipts|calls)(\/[A-Za-z0-9_-]+)*$/;
 
 // Bigger uploads take the normal road.
 const LARGEST_UPLOAD = 1024 * 1024;
 
-// All that works until a secret is set: what the speed test asks for.
-const TEST_PATH = "/api/health";
+// On every answer that came from Bliss. Without it the app knows the request never got there.
+const MARK = "X-Bliss-Near";
 
 const refuse = (status, code) => Response.json({ code, message: code }, { status, headers: { "Cache-Control": "no-store" } });
 
-async function forward(request, env, { pathname, search }) {
+async function forward(request, { pathname, search }) {
+  if (!PASSES.test(pathname)) return refuse(403, "USE_NORMAL_ADDRESS");
+  if (Number(request.headers.get("content-length") || 0) > LARGEST_UPLOAD) return refuse(413, "USE_NORMAL_ADDRESS");
   const reading = request.method === "GET" || request.method === "HEAD";
-  const secret = env.FORWARDER_SECRET;
-  const open = typeof secret === "string" && secret.length >= 32;
-  let headers;
-  if (open) {
-    const visitor = request.headers.get("cf-connecting-ip");
-    // Bliss limits sign-in attempts per visitor, so nobody goes on without an address.
-    if (!visitor) return refuse(400, "NO_VISITOR_ADDRESS");
-    if (Number(request.headers.get("content-length") || 0) > LARGEST_UPLOAD) return refuse(413, "USE_NORMAL_ADDRESS");
-    headers = new Headers(request.headers);
-    headers.delete("host");
-    headers.set(VISITOR, visitor);
-    headers.set(PROOF, secret);
-  } else {
-    if (!reading || pathname !== TEST_PATH) return refuse(403, "FORWARDER_TEST_ONLY");
-    headers = new Headers({ Accept: "application/json" });
-  }
+  const headers = new Headers(request.headers);
+  headers.delete("host");
+  let answer;
   try {
-    // A redirect is handed back, never followed with someone's session. The answer is passed on as it comes in, so live
-    // events aren't held back.
-    return await fetch(SERVER + pathname + search, {
+    // A redirect is handed back, never followed with someone's session.
+    answer = await fetch(SERVER + pathname + search, {
       method: request.method, headers, redirect: "manual", cache: "no-store", signal: request.signal,
       ...(reading ? {} : { body: request.body, duplex: "half" }),
     });
   } catch {
     return refuse(502, "SERVER_UNREACHABLE");
   }
+  // The body is passed on as it comes in, so live events aren't held back.
+  const back = new Response(answer.body, answer);
+  back.headers.set(MARK, "1");
+  return back;
 }
 
 export default {
   fetch(request, env) {
     const url = new URL(request.url);
-    return url.pathname.startsWith("/api/") ? forward(request, env, url) : env.ASSETS.fetch(request);
+    return url.pathname.startsWith("/api/") ? forward(request, url) : env.ASSETS.fetch(request);
   },
 };

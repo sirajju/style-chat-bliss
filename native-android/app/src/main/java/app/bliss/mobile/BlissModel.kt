@@ -431,6 +431,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         var refresh: kotlinx.coroutines.Job? = null
         var probeAt = 0L
         var probeWait = 8000L
+        var nearAt = 0L
         while (isActive && state.value.account == account && api === service) {
             val now = android.os.SystemClock.elapsedRealtime()
             // A LAN server can be reachable without validated public internet.
@@ -438,6 +439,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val changed = active != previousNetwork
             previousNetwork = active
             if (changed) { Reach.answered(); probeWait = 8000L } // a new network: try the server again
+            if (changed) { service.near.leave(); nearAt = 0L } // and the way there is a different one
             // The server isn't answering: work from the phone and check back, less and less often (battery).
             if (Reach.down && network != null && active != null && now >= probeAt) {
                 probeAt = now + probeWait
@@ -450,6 +452,11 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             if (deliveryOffline.value) {
                 delay(1500)
                 continue
+            }
+            // Which way to the server is faster from here? Now and then, as networks change their minds.
+            if (now >= nearAt) {
+                nearAt = now + 15 * 60_000L
+                launch { runCatching { service.findNearest() } }
             }
             // Messages the chat list shows as not yet delivered to this phone: confirm them once (the sender's
             // second tick), like WhatsApp does as soon as messages reach the phone.
