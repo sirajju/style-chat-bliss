@@ -212,7 +212,9 @@ internal fun AttachmentDraft(file: Document, chat: Chat, draft: Draft, busy: Boo
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             FullScreenWindow()
             val keyboard = with(density) { WindowInsets.ime.getBottom(this).toDp() }
-            ChatMediaSend(chat, draft, busy, model, notice, canSend, bars.first, maxOf(bars.second, keyboard), ::cancel, send)
+            val context = LocalContext.current
+            val theme = remember(chat.id) { model.screen.value.let { chatTheme(context, it.server, it.account?.id, chat) } }
+            ChatMediaSend(chat, draft, busy, model, notice, canSend, bars.first, maxOf(bars.second, keyboard), ::cancel, send, theme)
         }
         return
     }

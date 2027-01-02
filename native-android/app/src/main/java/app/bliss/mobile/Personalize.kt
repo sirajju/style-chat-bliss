@@ -218,6 +218,15 @@ internal fun usualDesign(style: AppStyle = Look.style, wall: StyleWall = Look.wa
     return if (place < 0 || wall == StyleWall.Off) 0 else (firstDrawn + place * 2 + (if (wall == StyleWall.Scene) 1 else 0)) * tones.size
 }
 
+/** Whose scene goes with a chat: that of its theme, or the app's own style. */
+internal fun chatTheme(context: android.content.Context, server: String, me: String?, chat: Chat): AppStyle {
+    val prefs = context.getSharedPreferences("appearance", 0)
+    val key = "$server|$me|${chat.id}".digest()
+    val design = sharedDesign(chat, prefs.getLong("rev.$key", 0)) ?: prefs.getInt(key, -1)
+    return themeScene(design) ?: Look.style
+}
+internal fun themeScene(design: Int) = (design / tones.size - firstDrawn).takeIf { it >= 0 }?.let { AppStyle.drawn.getOrNull(it / 2) }
+
 /** The style shared in [chat], or null when there is none, this Bliss doesn't know it, or its owner picked their own after it ([ownRev]). */
 internal fun sharedDesign(chat: Chat, ownRev: Long): Int? = (chat.sharedStyle - 1).takeIf { it in 0..maxDesign && chat.sharedStyleRev > ownRev }
 
@@ -440,9 +449,6 @@ internal val bubblePixels: Int get() = (268 * android.content.res.Resources.getS
  * A chat photo as its bubble shows it: the centre at 1.2:1, decoded just large enough to fill 268 dp on this
  * screen. Decoding the whole photo at a fixed small size left tall screenshots blocky once stretched to the bubble.
  */
-/** In a bubble a very long or very wide picture is cut a little. */
-internal fun framedRatio(picture: Bitmap) = (picture.width.toFloat() / picture.height.coerceAtLeast(1)).coerceIn(.62f, 1.9f)
-
 internal fun bubblePhoto(bytes: ByteArray, ratio: Float = 1.2f): Bitmap {
     val width = bubblePixels
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -598,7 +604,6 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         return false
     }
     val shape = look?.shape ?: androidx.compose.ui.graphics.RectangleShape
-    val around = file.frame.takeIf { !tile }
     @Composable fun Waiting(size: String?, click: (() -> Unit)?, label: String, middle: @Composable BoxScope.() -> Unit) =
         Box(Modifier.width(if (sticker) 132.dp else PICTURE_BUBBLE - 8.dp).aspectRatio(if (sticker) 1f else 1.2f).clip(shape).background(LocalBubble.current.tile)
             .then(if (click != null && interactive) Modifier.combinedClickable(onClickLabel = label, onClick = click, onLongClickLabel = "Select message", onLongClick = select) else Modifier),
@@ -624,7 +629,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                     val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
                         if (sticker) noteSticker(model, entry.id, plain)
-                        if (file.image) (if (file.kind != null) scaledPhoto(plain, 384) else if (file.frame != null) scaledPhoto(plain, 720) else bubblePhoto(plain))
+                        if (file.image) (if (file.kind != null) scaledPhoto(plain, 384) else bubblePhoto(plain))
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
                         else {
                             val retriever = android.media.MediaMetadataRetriever()
@@ -714,10 +719,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             look.stamp?.let { StampChip(it, Modifier.align(Alignment.BottomEnd)) }
         }
     }
-    if (around != null) Box(Modifier.width(width).padding(vertical = 6.dp, horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Framed(around, framedRatio(bitmap), Modifier.heightIn(max = 320.dp).then(gesture), entry.text, picture = content)
-    }
-    else Box(frame.clip(if (sticker) androidx.compose.ui.graphics.RectangleShape else shape).then(gesture), content = content)
+    Box(frame.clip(if (sticker) androidx.compose.ui.graphics.RectangleShape else shape).then(gesture), content = content)
     return true
 }
 

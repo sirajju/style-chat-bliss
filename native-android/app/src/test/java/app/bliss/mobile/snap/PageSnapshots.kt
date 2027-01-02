@@ -146,12 +146,6 @@ open class PageSnapshots {
         listOf("1", "2", "3").forEachIndexed { i, id -> it.sentThumbs[id] = scene(i * 7, 800, 660) }
         it.clipLengths["3"] = 14_000
     }
-    @Test fun bubbleFramed() = cards(
-        Entry("1", "The view from the top", true, now - 900, false, status = "read", media = MediaInfo.seal("c.mp4", "video/mp4", ByteArray(40), frame = MediaFrame.Cat).first),
-        Entry("2", "The view from the top", false, now - 700, false, media = MediaInfo.seal("b.jpg", "image/jpeg", ByteArray(40), frame = MediaFrame.Instant).first)) {
-        listOf("1", "2").forEach { id -> it.sentThumbs[id] = scene(0, 540, 700) }
-        it.clipLengths["1"] = 14_000
-    }
     @Test fun bubbleAlbums() = cards(
         *Array(6) { Entry("${it + 1}", "", true, now - 900 + it, false, status = "delivered", media = sealed("$it.jpg", if (it == 1) "video/mp4" else "image/jpeg")) },
         *Array(3) { Entry("${it + 10}", "", false, now - 500 + it, false, author = "Leo Park", authorId = "r", media = sealed("$it.jpg", "image/jpeg")) }, group = true) { m ->
@@ -884,26 +878,39 @@ open class PageSnapshots {
         }
     }
 
-    /** Every frame, as in a bubble. */
-    private fun frames(from: Int) = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).padding(12.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-        MediaFrame.entries.drop(from).take(6).chunked(2).forEach { pair -> androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
-            pair.forEach { frame -> Framed(frame, .72f, Modifier.size(170.dp, 250.dp), "The view from the top") { androidx.compose.foundation.Image(scene(0).asImageBitmap(), null, Modifier.fillMaxSize()) } }
-        } }
-        // Wide, and small as in the strip.
-        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-            MediaFrame.entries.drop(from).take(2).forEach { frame -> Framed(frame, 1.6f, Modifier.size(170.dp, 130.dp)) { androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(0xFF5B80B8))) } }
+    /** Every background behind a wide picture, and every scene a widget can show: nothing may be cut off. */
+    @Test fun backdrops() { val picture = scene(0, 800, 450); paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar)) {
+        val ambient = Ambient().also { it.still(picture) }
+        Backdrop.entries.chunked(5).forEach { row -> androidx.compose.foundation.layout.Row(Modifier.weight(1f)) { row.forEach { backdrop ->
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                BackdropPaper(backdrop, ambient, false, Modifier.fillMaxSize())
+                androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxWidth().padding(4.dp))
+            }
+        } } }
+    } } }
+    private fun sceneWidgets(height: Int, month: Int) { festiveMonth = month; try { homeScreen {
+        AppStyle.drawn.chunked(2).forEach { pair ->
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) { pair.forEach { style ->
+                Widget("Your chats", look(style), 178 to height)
+            } }
         }
-    } }
-    @Test fun framesFirst() = frames(0)
-    @Test fun framesLast() = frames(4)
-    @Test fun sendFramed() = mediaSend(Draft(file = clipFile.edited(null, false, MediaFrame.Cat)))
-    @Test fun sendInstant() = mediaSend(Draft("The view from the top", file = Document(null, "a.jpg", "image/jpeg", 900_000, photo = true, frame = MediaFrame.Instant)))
-    private fun framedViewer(frame: MediaFrame, bare: Boolean) {
-        val row = Entry("p2", "The view from the top", true, now - 600, false, media = MediaInfo.seal("p2.jpg", "image/jpeg", ByteArray(40), frame = frame).first)
-        paparazzi.screen { inline { MediaViewer(row, Preview(row.id, scene(0)), listOf(row), false, {}, "Alex Reed", null, {}, {}, {}, { null }, bare) {} } }
+        Widget("Countdown", look(AppStyle.Festival), 340 to height)
+    } } finally { festiveMonth = null } }
+    @Test fun widgetScenes() = sceneWidgets(130, 1)
+    @Test fun widgetScenesParty() = sceneWidgets(130, 6)
+    @Test fun widgetScenesTall() = sceneWidgets(146, 10)
+    private fun backed(backdrop: Backdrop) = clipFile.edited(null, false, backdrop)
+    @Test fun sendHearts() = mediaSend(Draft(file = backed(Backdrop.Hearts)))
+    @Test fun sendScene() = mediaSend(Draft(file = backed(Backdrop.Garden)))
+    private fun backedViewer(backdrop: Backdrop, bare: Boolean = false) {
+        val row = Entry("p2", "The view from the top", true, now - 600, false, media = MediaInfo.seal("p2.jpg", "image/jpeg", ByteArray(40), backdrop = backdrop).first)
+        paparazzi.screen { inline { MediaViewer(row, Preview(row.id, scene(0, 800, 450)), listOf(row), false, {}, "Alex Reed", null, {}, {}, {}, { null }, bare) {} } }
     }
-    @Test fun viewerFramed() = framedViewer(MediaFrame.Lovely, false)
-    @Test fun viewerFramedAlone() = framedViewer(MediaFrame.Instant, true)
+    @Test fun viewerGlow() = backedViewer(Backdrop.Glow)
+    @Test fun viewerGlowAlone() = backedViewer(Backdrop.Glow, true)
+    @Test fun viewerSky() = backedViewer(Backdrop.Sky)
+    @Test fun viewerCats() = backedViewer(Backdrop.Cats)
+    @Test fun viewerPlain() = backedViewer(Backdrop.Plain)
 
     /** What changed the look of a chat, and the call you are in. */
     @Test fun chatNews() = paparazzi.screen { androidx.compose.foundation.layout.Column(Modifier.background(sidebar).padding(vertical = 30.dp)) {

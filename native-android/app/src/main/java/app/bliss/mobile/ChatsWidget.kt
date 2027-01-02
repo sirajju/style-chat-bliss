@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
@@ -140,25 +141,35 @@ internal class WidgetContent(val style: AppStyle, val paint: AppPaint, val dark:
     }
 
     /** The sky, and the scene standing on the bottom edge under the names. */
-    fun background(width: Int, height: Int, density: Float, /** Kept free at the right, for buttons. */ free: Int = 0, /** False: only the colour of the sky, for the low ones. */ scenery: Boolean = true) = picture(width, height, density) {
+    fun background(width: Int, height: Int, density: Float, /** Kept free at the right, for buttons. */ free: Int = 0, /** False: only the colour of the sky, for the low ones. */ scenery: Boolean = true,
+                   /** The characters stand at the right only, clear of words at the left. */ lone: Boolean = false) = picture(width, height, density) {
         val card = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(26 * density))) }
         clipPath(card) {
             val sky = if (style == AppStyle.Classic) (if (dark) Night.canvas else paint.page) else style.sky(dark)
             drawRect(sky)
             if (!scenery) return@clipPath
-            val scene = style.scene(dark)
+            val scene = style.scene(dark)?.standing
             if (scene == null) drawCircle(Brush.radialGradient(listOf(paint.bright.copy(alpha = if (dark) .25f else .55f), Color.Transparent),
                 Offset(size.width * .85f, size.height), size.height), size.height, Offset(size.width * .85f, size.height))
             else {
                 // The faces need the upper part: what is left below them decides how big the characters are.
-                val one = minOf(size.width / 346f, (height - 84).coerceAtLeast(20) * density / 76f)
-                var right = size.width - free * density + if (free > 0) 346 * one else 0f
-                while (right > 0f) {
-                    translate(right - 346 * one, size.height - 140 * one) { scale(one, one, Offset.Zero) {
-                        clipPath(Path().apply { addRect(Rect(0f, 64f, 346.5f, 262f)) }) { drawArt(scene, top = false) }
-                    } }
+                // A tall tree may reach up behind the names a little, but never out of the widget.
+                val room = (height - 84).coerceAtLeast(20) * density
+                val one = minOf(size.width / 346f, room / 76f, (room + 16 * density) / (142 - scene.head))
+                // The ground goes on over the whole width. The characters only stand where they fit in one piece.
+                fun put(right: Float, draw: DrawScope.() -> Unit) = translate(right - 346 * one, size.height - 140 * one) { scale(one, one, Offset.Zero, draw) }
+                val begin = size.width - free * density
+                var right = begin
+                do {
+                    val end = if (right == begin) 400f else 346.5f
+                    put(right) { clipRect(-60f, 0f, end, 262f) { drawArt(scene) } }
                     right -= 346 * one
-                }
+                } while (!lone && right - (346 - scene.start) * one > 0)
+                // Every other one mirrored, so the ground never breaks.
+                fun ground(at: Float, flip: Boolean) = put(at) { clipRect(0f, 0f, 346.5f, 262f) { scale(if (flip) -1f else 1f, 1f, Offset(173f, 0f)) { drawArt(scene.floor) } } }
+                if (free > 0) ground(begin + 346 * one, true)
+                var flip = true
+                while (right > 0f) { ground(right, flip); flip = !flip; right -= 346 * one }
             }
         }
     }

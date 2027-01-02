@@ -43,7 +43,7 @@ import java.util.Date
 /** A photo or video that can sit in an album: no caption, reply, reactions, view once, sticker or GIF. */
 private fun Entry.albumable(): Boolean {
     val file = media ?: return false
-    return !system && !deleted && readable && once == null && !viewOnce && file.kind == null && !file.once && file.frame == null &&
+    return !system && !deleted && readable && once == null && !viewOnce && file.kind == null && !file.once &&
         (file.image || file.video) && text.isBlank() && reply == null && reactions.isEmpty() && card == null
 }
 

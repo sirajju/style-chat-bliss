@@ -36,7 +36,7 @@ Bliss is a personal messaging platform for people who want to run their own chat
 
 A native client written in Kotlin and Jetpack Compose. The screens here and in the film are drawn by the app itself, filled with made-up people and messages; the film stages the gestures and the call.
 
-**One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Before sending you can trim a video, drop its sound or make it view once. Put a frame around a photo or video, from fairy lights to a cat, and the other person sees it too. With hand effects switched on, a heart, a thumbs up or the "I love you" sign in front of the main camera or in a video call sets off an animation; the phone recognises the hands itself, without sending pictures anywhere.
+**One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Before sending you can trim a video, drop its sound or make it view once. The space around a photo or video glows in its own colours; you can also pick hearts, a night sky or the scene of your chat's theme, and the other person sees it too. With hand effects switched on, a heart, a thumbs up or the "I love you" sign in front of the main camera or in a video call sets off an animation; the phone recognises the hands itself, without sending pictures anywhere.
 
 <img src="docs/images/app-create.webp" width="100%" alt="Trimming a video before sending it, the hand effects, swiping the button up to record, and the tour">
 

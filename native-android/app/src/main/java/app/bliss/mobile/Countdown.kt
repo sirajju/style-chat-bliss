@@ -63,8 +63,8 @@ private val papers = listOf(0xFFF28B82, 0xFFFFD36B, 0xFF8ECFF6, 0xFFA8D878, 0xFF
 private fun DrawScope.countdownScene(style: AppStyle, dark: Boolean, time: Float?) {
     val sky = style.sky(dark)
     drawRect(sky)
-    val one = size.height / 84f
-    style.scene(dark)?.let { scene -> translate(size.width - 346 * one, size.height - 140 * one) { scale(one, one, Offset.Zero) { drawArt(scene, time ?: 0f, top = false) } } }
+    val scene = style.scene(dark)?.standing
+    if (scene != null) { val one = size.height / (143 - scene.head).coerceAtLeast(84f); translate(size.width - 346 * one, size.height - 140 * one) { scale(one, one, Offset.Zero) { drawArt(scene, time ?: 0f) } } }
     drawRect(Brush.horizontalGradient(0f to sky, .53f to sky, .63f to sky.copy(alpha = 0f)))
 }
 
