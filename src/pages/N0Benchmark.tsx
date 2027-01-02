@@ -5,6 +5,7 @@ import { useTheme, type Accent } from "@/contexts/ThemeContext";
 import { EMOJI_PACKS, splitPackedText, emojiSprite } from "@/lib/emoji/packs";
 import type { Message } from "@/pages/Index";
 import { verifySequence, withinDeadline } from "@/lib/n0-readiness";
+import { REVEAL_MESSAGE } from "@/lib/message-sync";
 
 interface BenchmarkMediaEntry {
   name: string;
@@ -196,6 +197,9 @@ export default function N0Benchmark() {
         await bounded(nextFrame());
         const viewport = document.querySelector<HTMLElement>("[data-chat-history-viewport]");
         if (!viewport) throw new Error("missing viewport");
+        // The chat shows its newest rows first. Ask for the whole history, as a jump to the oldest message does.
+        window.dispatchEvent(new CustomEvent(REVEAL_MESSAGE, { detail: { id: expectedIds[0] } }));
+        while (viewport.querySelectorAll("[data-message]").length < expectedIds.length) await bounded(nextFrame());
         viewport.scrollTop = viewport.scrollHeight;
         await bounded(nextFrame());
 

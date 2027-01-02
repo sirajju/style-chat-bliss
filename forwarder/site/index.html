@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Bliss speed test</title>
+  <link rel="stylesheet" href="test.css">
+  <script type="module" src="test.js"></script>
+</head>
+<body>
+  <main>
+    <div aria-live="polite">
+      <h1 id="title">Which way to Bliss is faster?</h1>
+      <p id="note">Test once on mobile data and once on Wi-Fi. Turn off any VPN first.</p>
+    </div>
+    <section aria-label="Times">
+      <div class="route">
+        <h2>Normal address</h2>
+        <output id="normal-time">–</output>
+        <progress id="normal-bar" max="1" value="0" aria-hidden="true"></progress>
+        <p id="normal-place">chat.sirajudheen.dev</p>
+      </div>
+      <div class="route near">
+        <h2>Forwarder</h2>
+        <output id="near-time">–</output>
+        <progress id="near-bar" max="1" value="0" aria-hidden="true"></progress>
+        <p id="near-place">This page's address</p>
+      </div>
+    </section>
+    <button id="start" type="button">Start the test</button>
+    <table id="more" hidden>
+      <thead><tr><td></td><th scope="col">Normal</th><th scope="col">Forwarder</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">9 of 10 are under</th><td id="normal-slow"></td><td id="near-slow"></td></tr>
+        <tr><th scope="row">First one, connecting</th><td id="normal-first"></td><td id="near-first"></td></tr>
+        <tr><th scope="row">Failed</th><td id="normal-lost"></td><td id="near-lost"></td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>
