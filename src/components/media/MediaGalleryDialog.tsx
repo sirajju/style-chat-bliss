@@ -117,7 +117,7 @@ export function MediaGalleryDialog({ chatId, open, onOpenChange, messages, onOpe
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90dvh] w-[min(42rem,calc(100vw-1.5rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0">
+      <DialogContent className="flex max-h-[90dvh] w-[min(42rem,calc(100vw-1.5rem))] flex-col gap-0 overflow-hidden rounded-[28px] p-0">
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-12 text-left">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Browse shared photos, videos, audio and files from loaded history.</DialogDescription>

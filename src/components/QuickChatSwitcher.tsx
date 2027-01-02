@@ -23,7 +23,7 @@ export function QuickChatSwitcher({ open, onOpenChange, chats, load, selectedId,
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-bliss-dialog-purpose="quick-chat-switcher"
-        className="flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-md flex-col gap-3 overflow-hidden rounded-2xl p-4 sm:p-5"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-md flex-col gap-3 overflow-hidden rounded-[28px] p-4 sm:p-5"
         closeClassName="right-2 top-2 grid h-11 w-11 place-items-center rounded-full hover:bg-accent"
         onOpenAutoFocus={event => { event.preventDefault(); search.current?.focus({ preventScroll: true }); }}
         onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}
@@ -85,7 +85,7 @@ function QuickChatResults({ search, chats, load, selectedId, onSelect }: Pick<Pr
             onMouseDown={event => event.preventDefault()} onClick={() => onSelect(chat.id)}>
             <Avatar className="h-10 w-10 shrink-0" aria-hidden="true">
               <AvatarImage src={chat.avatar} alt="" />
-              <AvatarFallback>{chat.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</AvatarFallback>
+              <AvatarFallback name={chat.name}>{chat.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase()}</AvatarFallback>
             </Avatar>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold"><span className="truncate">{chat.name}</span>{chat.self && <SelfChatBadge />}</div>

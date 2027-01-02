@@ -36,13 +36,13 @@ export function BlissNote({ id, text, timestamp, kind, system, onDecide, onRecov
         {body.map((line, i) => <p key={i} className="mt-1 text-sm leading-relaxed text-muted-foreground">{line}</p>)}
         {user && onDecide && (
           <div className="mt-3 flex gap-2">
-            <Button type="button" size="sm" disabled={busy} className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => void decide(true)}>Approve</Button>
+            <Button type="button" size="sm" disabled={busy} onClick={() => void decide(true)}>Approve</Button>
             <Button type="button" size="sm" variant="outline" disabled={busy} className="text-destructive hover:text-destructive" onClick={() => setConfirmDecline(true)}>Decline</Button>
           </div>
         )}
         {kind === "recovery-tip" && onRecoverySetup && (
           <div className="mt-3">
-            <Button type="button" size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={onRecoverySetup}>Set up</Button>
+            <Button type="button" size="sm" onClick={onRecoverySetup}>Set up</Button>
           </div>
         )}
         {timestamp && <time className="mt-2 block text-right text-[11px] text-muted-foreground">{timestamp}</time>}

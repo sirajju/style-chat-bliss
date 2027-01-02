@@ -110,7 +110,7 @@ export function GroupSettings({
           </p>
         )}
         {admin && (
-          <ProfilePhoto src={photo ?? chat.avatar} editing disabled={loading} onChange={(data) => void savePhoto(data)} onBusy={() => {}} />
+          <ProfilePhoto name={chat.name} src={photo ?? chat.avatar} editing disabled={loading} onChange={(data) => void savePhoto(data)} onBusy={() => {}} />
         )}
         {admin && (
           <>
@@ -166,7 +166,7 @@ export function GroupSettings({
               <span className="flex min-w-0 items-center gap-2 break-all">
                 <Avatar className="h-8 w-8 shrink-0">
                   <AvatarImage src={m.avatar} alt="" />
-                  <AvatarFallback className="text-xs">{m.name.split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
+                  <AvatarFallback name={m.name} className="text-xs">{m.name.split(/\s+/).map((w) => Array.from(w)[0]).slice(0, 2).join("").toUpperCase()}</AvatarFallback>
                 </Avatar>
                 {onMember && !m.self
                   ? <button type="button" className="rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" onClick={() => onMember(m.id)}>{m.name}</button>

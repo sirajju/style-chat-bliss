@@ -83,7 +83,7 @@ export function AccountsPanel({ onSignOutActive }: { onSignOutActive: () => Prom
                 aria-label={active ? `${a.name}, current account` : `Switch to ${a.name || a.email}`}
                 className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline focus-visible:outline-2 disabled:cursor-default">
                 <span className="relative shrink-0">
-                  <Avatar className="h-11 w-11"><AvatarImage src={info?.avatar} alt="" /><AvatarFallback>{initials(a.name || a.email) || "?"}</AvatarFallback></Avatar>
+                  <Avatar className="h-11 w-11"><AvatarImage src={info?.avatar} alt="" /><AvatarFallback name={a.name || a.email}>{initials(a.name || a.email) || "?"}</AvatarFallback></Avatar>
                   {!active && !!info?.unread && <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-emerald-600 px-1.5 text-center text-[11px] font-bold leading-5 text-white">{info.unread > 99 ? "99+" : info.unread}</span>}
                 </span>
                 <span className="min-w-0 flex-1">

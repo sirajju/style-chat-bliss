@@ -4,12 +4,12 @@ import { API_BASE } from "./api-base.ts";
 import { withAccount } from "./accounts.ts";
 
 export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
-  { id: "emerald", label: "Emerald", swatch: "#0f766e" },
-  { id: "blue", label: "Ocean", swatch: "#0369a1" },
-  { id: "violet", label: "Violet", swatch: "#7e22ce" },
-  { id: "rose", label: "Rose", swatch: "#be185d" },
-  { id: "amber", label: "Sunset", swatch: "#c2410c" },
-  { id: "slate", label: "Graphite", swatch: "#374151" },
+  { id: "emerald", label: "Lime", swatch: "#8ba033" },
+  { id: "blue", label: "Ocean", swatch: "#3a86c2" },
+  { id: "violet", label: "Lilac", swatch: "#8868c8" },
+  { id: "rose", label: "Rose", swatch: "#cc587b" },
+  { id: "amber", label: "Honey", swatch: "#bf8420" },
+  { id: "slate", label: "Graphite", swatch: "#76828a" },
 ];
 
 export const WALLPAPER_COLORS = [

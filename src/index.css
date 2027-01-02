@@ -6,88 +6,70 @@
 /* Definition of the design system. All colors, gradients, fonts, etc should be defined here. */
 
 @layer base {
+  /* The Android app's surfaces (Look.kt): a pale page, white pieces, near-black actions, one accent. */
   :root {
-    --background: 0 0% 100%;
-    --bliss-system-bar: #ffffff;
-    --foreground: 222.2 84% 4.9%;
-
+    --background: 120.0 10.0% 96.1%;
+    --foreground: 204.0 10.6% 9.2%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-
+    --card-foreground: 204.0 10.6% 9.2%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
-
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 222.2 84% 4.9%;
-
-    --radius: 0.5rem;
-
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --popover-foreground: 204.0 10.6% 9.2%;
+    --primary: 204.0 10.6% 9.2%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 96.0 13.5% 92.7%;
+    --secondary-foreground: 204.0 10.6% 9.2%;
+    --muted: 96.0 13.5% 92.7%;
+    --muted-foreground: 201.4 6.9% 40.0%;
+    --accent: 96.0 13.5% 92.7%;
+    --accent-foreground: 204.0 10.6% 9.2%;
+    --destructive: 356.5 54.0% 49.4%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 108.0 9.1% 89.2%;
+    --input: 110.0 7.5% 84.3%;
+    --ring: 71.3 67.2% 26.3%;
+    --sidebar-background: 120.0 10.0% 96.1%;
+    --sidebar-foreground: 204.0 10.6% 9.2%;
+    --sidebar-primary: 204.0 10.6% 9.2%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 100.0 13.6% 91.4%;
+    --sidebar-accent-foreground: 204.0 10.6% 9.2%;
+    --sidebar-border: 108.0 9.1% 89.2%;
+    --sidebar-ring: 71.3 67.2% 26.3%;
+    --bliss-system-bar: #ffffff;
+    --radius: 1rem;
+    --bliss-drop: 0 1px 2px rgb(21 24 26 / .04), 0 8px 24px -12px rgb(21 24 26 / .18);
   }
 
-  /* Deep, neutral night palette: each surface a clear step above the last
-     (app 7% -> panels 10% -> cards 14% -> menus 17%) with quiet borders. */
   .dark {
-    --background: 204 33% 7%;
-    --bliss-system-bar: #0c1318;
-    --foreground: 200 15% 92%;
-
-    --card: 203 24% 13%;
-    --card-foreground: 200 15% 93%;
-
-    --popover: 203 22% 16%;
-    --popover-foreground: 200 15% 93%;
-
-    --primary: 165 66% 52%;
-    --primary-foreground: 200 40% 7%;
-
-    --secondary: 203 20% 16%;
-    --secondary-foreground: 200 15% 93%;
-
-    --muted: 203 20% 16%;
-    --muted-foreground: 203 11% 66%;
-
-    --accent: 203 19% 21%;
-    --accent-foreground: 200 15% 95%;
-
-    --destructive: 0 63% 42%;
+    --background: 160.0 9.1% 6.5%;
+    --foreground: 108.0 17.2% 94.3%;
+    --card: 150.0 7.4% 10.6%;
+    --card-foreground: 108.0 17.2% 94.3%;
+    --popover: 156.0 6.7% 14.7%;
+    --popover-foreground: 108.0 17.2% 94.3%;
+    --primary: 108.0 17.2% 94.3%;
+    --primary-foreground: 204.0 10.6% 9.2%;
+    --secondary: 156.0 6.7% 14.7%;
+    --secondary-foreground: 108.0 17.2% 94.3%;
+    --muted: 156.0 6.7% 14.7%;
+    --muted-foreground: 140.0 5.0% 64.5%;
+    --accent: 150.0 6.2% 18.8%;
+    --accent-foreground: 108.0 17.2% 94.3%;
+    --destructive: 355.7 53.6% 45.7%;
     --destructive-foreground: 0 0% 100%;
-
-    --border: 203 18% 19%;
-    --input: 203 16% 26%;
-    --ring: 165 66% 52%;
-
-    --sidebar-background: 204 28% 9.5%;
-    --sidebar-foreground: 200 15% 93%;
-    --sidebar-primary: 165 66% 52%;
-    --sidebar-primary-foreground: 200 40% 7%;
-    --sidebar-accent: 203 21% 15%;
-    --sidebar-accent-foreground: 200 15% 95%;
-    --sidebar-border: 203 18% 17%;
-    --sidebar-ring: 165 66% 52%;
+    --border: 150.0 6.5% 18.0%;
+    --input: 150.0 6.5% 24.3%;
+    --ring: 67.4 70.9% 59.6%;
+    --sidebar-background: 160.0 9.1% 6.5%;
+    --sidebar-foreground: 108.0 17.2% 94.3%;
+    --sidebar-primary: 108.0 17.2% 94.3%;
+    --sidebar-primary-foreground: 204.0 10.6% 9.2%;
+    --sidebar-accent: 156.0 7.7% 12.7%;
+    --sidebar-accent-foreground: 108.0 17.2% 94.3%;
+    --sidebar-border: 150.0 6.5% 18.0%;
+    --sidebar-ring: 67.4 70.9% 59.6%;
+    --bliss-system-bar: #0c1318;
+    --bliss-drop: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px -12px rgb(0 0 0 / .6);
   }
 }
 
@@ -108,7 +90,7 @@
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-muted;
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
@@ -146,149 +128,172 @@
    (tailwind.config.ts maps them to these variables). */
 @layer base {
   :root {
-    --emerald-50: 236 253 245;
-    --emerald-100: 209 250 229;
-    --emerald-200: 167 243 208;
-    --emerald-300: 110 231 183;
-    --emerald-400: 52 211 153;
-    --emerald-500: 16 185 129;
-    --emerald-600: 5 150 105;
-    --emerald-700: 4 120 87;
-    --emerald-800: 6 95 70;
-    --emerald-900: 6 78 59;
-    --emerald-950: 2 44 34;
-    --teal-50: 240 253 250;
-    --teal-100: 204 251 241;
-    --teal-200: 153 246 228;
-    --teal-300: 94 234 212;
-    --teal-400: 45 212 191;
-    --teal-500: 20 184 166;
-    --teal-600: 13 148 136;
-    --teal-700: 15 118 110;
-    --teal-800: 17 94 89;
-    --teal-900: 19 78 74;
-    --teal-950: 4 47 46;
+    --emerald-50: 246 249 228;
+    --emerald-100: 237 243 201;
+    --emerald-200: 222 234 140;
+    --emerald-300: 207 225 79;
+    --emerald-400: 176 196 66;
+    --emerald-500: 139 160 51;
+    --emerald-600: 106 124 30;
+    --emerald-700: 95 112 22;
+    --emerald-800: 71 85 19;
+    --emerald-900: 47 58 16;
+    --emerald-950: 31 38 10;
+    --teal-50: 246 249 228;
+    --teal-100: 237 243 201;
+    --teal-200: 222 234 140;
+    --teal-300: 207 225 79;
+    --teal-400: 176 196 66;
+    --teal-500: 139 160 51;
+    --teal-600: 106 124 30;
+    --teal-700: 95 112 22;
+    --teal-800: 71 85 19;
+    --teal-900: 47 58 16;
+    --teal-950: 31 38 10;
+    --bliss-bright: #cfe14f;
+    --bliss-deep: #8ba033;
+    --bliss-on: #2f3a10;
   }
   :root[data-accent="blue"] {
-    --emerald-50: 239 246 255;
-    --emerald-100: 219 234 254;
-    --emerald-200: 191 219 254;
-    --emerald-300: 147 197 253;
-    --emerald-400: 96 165 250;
-    --emerald-500: 59 130 246;
-    --emerald-600: 37 99 235;
-    --emerald-700: 29 78 216;
-    --emerald-800: 30 64 175;
-    --emerald-900: 30 58 138;
-    --emerald-950: 23 37 84;
-    --teal-50: 240 249 255;
-    --teal-100: 224 242 254;
-    --teal-200: 186 230 253;
-    --teal-300: 125 211 252;
-    --teal-400: 56 189 248;
-    --teal-500: 14 165 233;
-    --teal-600: 2 132 199;
-    --teal-700: 3 105 161;
-    --teal-800: 7 89 133;
-    --teal-900: 12 74 110;
-    --teal-950: 8 47 73;
+    --emerald-50: 238 246 252;
+    --emerald-100: 220 238 250;
+    --emerald-200: 181 222 248;
+    --emerald-300: 142 207 246;
+    --emerald-400: 104 174 223;
+    --emerald-500: 58 134 194;
+    --emerald-600: 42 114 170;
+    --emerald-700: 29 98 150;
+    --emerald-800: 20 70 106;
+    --emerald-900: 11 42 63;
+    --emerald-950: 7 27 41;
+    --teal-50: 238 246 252;
+    --teal-100: 220 238 250;
+    --teal-200: 181 222 248;
+    --teal-300: 142 207 246;
+    --teal-400: 104 174 223;
+    --teal-500: 58 134 194;
+    --teal-600: 42 114 170;
+    --teal-700: 29 98 150;
+    --teal-800: 20 70 106;
+    --teal-900: 11 42 63;
+    --teal-950: 7 27 41;
+    --bliss-bright: #8ecff6;
+    --bliss-deep: #3a86c2;
+    --bliss-on: #0b2a3f;
   }
+  :root:not(.dark)[data-accent="blue"] { --background: 205.7 33.3% 95.9%; --sidebar-background: 205.7 33.3% 95.9%; }
   :root[data-accent="violet"] {
-    --emerald-50: 245 243 255;
-    --emerald-100: 237 233 254;
-    --emerald-200: 221 214 254;
-    --emerald-300: 196 181 253;
-    --emerald-400: 167 139 250;
-    --emerald-500: 139 92 246;
-    --emerald-600: 124 58 237;
-    --emerald-700: 109 40 217;
-    --emerald-800: 91 33 182;
-    --emerald-900: 76 29 149;
-    --emerald-950: 46 16 101;
-    --teal-50: 250 245 255;
-    --teal-100: 243 232 255;
-    --teal-200: 233 213 255;
-    --teal-300: 216 180 254;
-    --teal-400: 192 132 252;
-    --teal-500: 168 85 247;
-    --teal-600: 147 51 234;
-    --teal-700: 126 34 206;
-    --teal-800: 107 33 168;
-    --teal-900: 88 28 135;
-    --teal-950: 59 7 100;
+    --emerald-50: 246 242 252;
+    --emerald-100: 237 230 250;
+    --emerald-200: 221 206 248;
+    --emerald-300: 205 182 245;
+    --emerald-400: 174 147 225;
+    --emerald-500: 136 104 200;
+    --emerald-600: 120 86 184;
+    --emerald-700: 106 71 171;
+    --emerald-800: 74 47 124;
+    --emerald-900: 42 23 76;
+    --emerald-950: 27 15 49;
+    --teal-50: 246 242 252;
+    --teal-100: 237 230 250;
+    --teal-200: 221 206 248;
+    --teal-300: 205 182 245;
+    --teal-400: 174 147 225;
+    --teal-500: 136 104 200;
+    --teal-600: 120 86 184;
+    --teal-700: 106 71 171;
+    --teal-800: 74 47 124;
+    --teal-900: 42 23 76;
+    --teal-950: 27 15 49;
+    --bliss-bright: #cdb6f5;
+    --bliss-deep: #8868c8;
+    --bliss-on: #2a174c;
   }
+  :root:not(.dark)[data-accent="violet"] { --background: 264.0 29.4% 96.7%; --sidebar-background: 264.0 29.4% 96.7%; }
   :root[data-accent="rose"] {
-    --emerald-50: 255 241 242;
-    --emerald-100: 255 228 230;
-    --emerald-200: 254 205 211;
-    --emerald-300: 253 164 175;
-    --emerald-400: 251 113 133;
-    --emerald-500: 244 63 94;
-    --emerald-600: 225 29 72;
-    --emerald-700: 190 18 60;
-    --emerald-800: 159 18 57;
-    --emerald-900: 136 19 55;
-    --emerald-950: 76 5 25;
-    --teal-50: 253 242 248;
-    --teal-100: 252 231 243;
-    --teal-200: 251 207 232;
-    --teal-300: 249 168 212;
-    --teal-400: 244 114 182;
-    --teal-500: 236 72 153;
-    --teal-600: 219 39 119;
-    --teal-700: 190 24 93;
-    --teal-800: 157 23 77;
-    --teal-900: 131 24 67;
-    --teal-950: 80 7 36;
+    --emerald-50: 253 242 244;
+    --emerald-100: 251 228 234;
+    --emerald-200: 250 200 213;
+    --emerald-300: 248 171 192;
+    --emerald-400: 228 134 161;
+    --emerald-500: 204 88 123;
+    --emerald-600: 183 69 105;
+    --emerald-700: 165 54 90;
+    --emerald-800: 118 35 62;
+    --emerald-900: 72 16 34;
+    --emerald-950: 47 10 22;
+    --teal-50: 253 242 244;
+    --teal-100: 251 228 234;
+    --teal-200: 250 200 213;
+    --teal-300: 248 171 192;
+    --teal-400: 228 134 161;
+    --teal-500: 204 88 123;
+    --teal-600: 183 69 105;
+    --teal-700: 165 54 90;
+    --teal-800: 118 35 62;
+    --teal-900: 72 16 34;
+    --teal-950: 47 10 22;
+    --bliss-bright: #f8abc0;
+    --bliss-deep: #cc587b;
+    --bliss-on: #481022;
   }
+  :root:not(.dark)[data-accent="rose"] { --background: 348.0 29.4% 96.7%; --sidebar-background: 348.0 29.4% 96.7%; }
   :root[data-accent="amber"] {
-    --emerald-50: 255 251 235;
-    --emerald-100: 254 243 199;
-    --emerald-200: 253 230 138;
-    --emerald-300: 252 211 77;
-    --emerald-400: 251 191 36;
-    --emerald-500: 245 158 11;
-    --emerald-600: 217 119 6;
-    --emerald-700: 180 83 9;
-    --emerald-800: 146 64 14;
-    --emerald-900: 120 53 15;
-    --emerald-950: 69 26 3;
-    --teal-50: 255 247 237;
-    --teal-100: 255 237 213;
-    --teal-200: 254 215 170;
-    --teal-300: 253 186 116;
-    --teal-400: 251 146 60;
-    --teal-500: 249 115 22;
-    --teal-600: 234 88 12;
-    --teal-700: 194 65 12;
-    --teal-800: 154 52 18;
-    --teal-900: 124 45 18;
-    --teal-950: 67 20 7;
+    --emerald-50: 252 246 232;
+    --emerald-100: 250 237 208;
+    --emerald-200: 248 218 159;
+    --emerald-300: 247 199 110;
+    --emerald-400: 222 169 75;
+    --emerald-500: 191 132 32;
+    --emerald-600: 152 103 20;
+    --emerald-700: 133 89 13;
+    --emerald-800: 97 64 8;
+    --emerald-900: 61 40 3;
+    --emerald-950: 40 26 2;
+    --teal-50: 252 246 232;
+    --teal-100: 250 237 208;
+    --teal-200: 248 218 159;
+    --teal-300: 247 199 110;
+    --teal-400: 222 169 75;
+    --teal-500: 191 132 32;
+    --teal-600: 152 103 20;
+    --teal-700: 133 89 13;
+    --teal-800: 97 64 8;
+    --teal-900: 61 40 3;
+    --teal-950: 40 26 2;
+    --bliss-bright: #f7c76e;
+    --bliss-deep: #bf8420;
+    --bliss-on: #3d2803;
   }
+  :root:not(.dark)[data-accent="amber"] { --background: 40.0 39.1% 95.5%; --sidebar-background: 40.0 39.1% 95.5%; }
   :root[data-accent="slate"] {
-    --emerald-50: 248 250 252;
-    --emerald-100: 241 245 249;
-    --emerald-200: 226 232 240;
-    --emerald-300: 203 213 225;
-    --emerald-400: 148 163 184;
-    --emerald-500: 100 116 139;
-    --emerald-600: 71 85 105;
-    --emerald-700: 51 65 85;
-    --emerald-800: 30 41 59;
-    --emerald-900: 15 23 42;
-    --emerald-950: 2 6 23;
-    --teal-50: 249 250 251;
-    --teal-100: 243 244 246;
-    --teal-200: 229 231 235;
-    --teal-300: 209 213 219;
-    --teal-400: 156 163 175;
-    --teal-500: 107 114 128;
-    --teal-600: 75 85 99;
-    --teal-700: 55 65 81;
-    --teal-800: 31 41 55;
-    --teal-900: 17 24 39;
-    --teal-950: 3 7 18;
+    --emerald-50: 242 244 246;
+    --emerald-100: 229 234 236;
+    --emerald-200: 222 228 230;
+    --emerald-300: 216 222 224;
+    --emerald-400: 172 181 185;
+    --emerald-500: 118 130 138;
+    --emerald-600: 94 106 113;
+    --emerald-700: 75 86 92;
+    --emerald-800: 52 60 66;
+    --emerald-900: 28 35 39;
+    --emerald-950: 18 23 25;
+    --teal-50: 242 244 246;
+    --teal-100: 229 234 236;
+    --teal-200: 222 228 230;
+    --teal-300: 216 222 224;
+    --teal-400: 172 181 185;
+    --teal-500: 118 130 138;
+    --teal-600: 94 106 113;
+    --teal-700: 75 86 92;
+    --teal-800: 52 60 66;
+    --teal-900: 28 35 39;
+    --teal-950: 18 23 25;
+    --bliss-bright: #d8dee0;
+    --bliss-deep: #76828a;
+    --bliss-on: #1c2327;
   }
+  :root:not(.dark)[data-accent="slate"] { --background: 180.0 4.8% 95.9%; --sidebar-background: 180.0 4.8% 95.9%; }
 
   :root { --chat-text: 0.875rem; }
   :root[data-chat-text="small"] { --chat-text: 0.8125rem; }
@@ -310,68 +315,66 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
 :root[data-chat-font="serif"] :is(.chat-text, .chat-quote, textarea[data-bliss-composer]) { font-family: ui-serif, Georgia, Cambria, "Times New Roman", serif; }
 :root[data-chat-font="mono"] :is(.chat-text, .chat-quote, textarea[data-bliss-composer]) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
 
-/* Chat surfaces follow the chosen accent without using an action-colour fill
-   for every outgoing message. Media overlays retain their own dark scrim. */
+/* Your own bubbles: the colours of Paints.kt and Look.kt, for the whole app and for one chat.
+   Ticks stay grey until read, then blue, whatever the colour. */
 @layer base {
   :root {
-    --bliss-own-bg: #dcf2ec;
-    --bliss-own-fg: #152827;
-    --bliss-own-muted: rgb(var(--teal-900));
-    --bliss-own-border: #b9ddd2;
-    --bliss-own-inset: rgb(var(--teal-900) / .07);
-    --bliss-own-hover: rgb(var(--teal-900) / .13);
-    --bliss-own-control: rgb(var(--teal-900) / .16);
-    --bliss-own-wave: rgb(var(--teal-800));
-    --bliss-own-wave-muted: rgb(var(--teal-800) / .55);
-    --bliss-own-receipt: rgb(var(--teal-800));
-    --bliss-own-read: #0369a1;
     --bliss-tick: #667781;
-    --bliss-tick-read: #0b93e0;
-    --bliss-chat-selected: #e3f2ee;
-    --bliss-chat-selected-fg: #152827;
-    --bliss-chat-selected-muted: rgb(var(--teal-900));
-    --bliss-chat-selected-marker: rgb(var(--teal-700));
+    --bliss-tick-read: #1769b5;
+    --bliss-chat-selected: hsl(var(--card));
+    --bliss-chat-selected-fg: hsl(var(--foreground));
+    --bliss-chat-selected-muted: hsl(var(--muted-foreground));
+    --bliss-chat-selected-marker: var(--bliss-deep);
   }
-  :root:not(.dark)[data-accent="blue"] { --bliss-own-bg: #e1f1fc; --bliss-own-border: #beddec; --bliss-chat-selected: #e6f2fa; }
-  :root:not(.dark)[data-accent="violet"] { --bliss-own-bg: #eee6fa; --bliss-own-border: #d9c9ef; --bliss-chat-selected: #f1ebf9; }
-  :root:not(.dark)[data-accent="rose"] { --bliss-own-bg: #f9e5ec; --bliss-own-border: #ebc7d5; --bliss-chat-selected: #faedf2; }
-  :root:not(.dark)[data-accent="amber"] { --bliss-own-bg: #fbead9; --bliss-own-border: #edcfaf; --bliss-chat-selected: #fcf1e6; }
-  :root:not(.dark)[data-accent="slate"] { --bliss-own-bg: #e8edf3; --bliss-own-border: #ccd5e0; --bliss-chat-selected: #edf0f4; }
   .dark {
-    --bliss-own-bg: #0b5446;
-    --bliss-own-fg: #f1fbf8;
-    --bliss-own-muted: rgb(var(--emerald-50));
-    --bliss-own-border: #10614f;
-    --bliss-own-inset: rgb(255 255 255 / .12);
-    --bliss-own-hover: rgb(255 255 255 / .20);
-    --bliss-own-control: rgb(255 255 255 / .22);
-    --bliss-own-wave: #fff;
-    --bliss-own-wave-muted: rgb(255 255 255 / .45);
-    --bliss-own-receipt: rgb(var(--emerald-200));
-    --bliss-own-read: #bfdbfe;
     --bliss-tick: rgb(255 255 255 / .6);
-    --bliss-tick-read: #53bdeb;
-    --bliss-chat-selected: #13302b;
-    --bliss-chat-selected-fg: #fff;
-    --bliss-chat-selected-muted: rgb(var(--emerald-100));
-    --bliss-chat-selected-marker: rgb(var(--teal-300));
+    --bliss-tick-read: #7cc4f5;
+    --bliss-chat-selected-marker: var(--bliss-bright);
   }
-  /* Per-chat bubble colour overrides (P2.6): apply directly to a chat container
-     or live preview without modifying :root's global accent. */
-  [data-chat-accent="emerald"] { --bliss-own-bg: #dcf2ec; --bliss-own-fg: #152827; --bliss-own-muted: #134e4a; --bliss-own-border: #b9ddd2; --bliss-own-inset: rgb(19 78 74 / .07); --bliss-own-hover: rgb(19 78 74 / .13); --bliss-own-control: rgb(19 78 74 / .16); --bliss-own-wave: #115e59; --bliss-own-wave-muted: rgb(17 94 89 / .55); --bliss-own-receipt: #115e59; --bliss-own-read: #0369a1; }
-  [data-chat-accent="blue"]    { --bliss-own-bg: #e1f1fc; --bliss-own-fg: #0f2537; --bliss-own-muted: #0c4a6e; --bliss-own-border: #beddec; --bliss-own-inset: rgb(12 74 110 / .07); --bliss-own-hover: rgb(12 74 110 / .13); --bliss-own-control: rgb(12 74 110 / .16); --bliss-own-wave: #075985; --bliss-own-wave-muted: rgb(7 89 133 / .55); --bliss-own-receipt: #075985; --bliss-own-read: #0369a1; }
-  [data-chat-accent="violet"]  { --bliss-own-bg: #eee6fa; --bliss-own-fg: #261645; --bliss-own-muted: #581c87; --bliss-own-border: #d9c9ef; --bliss-own-inset: rgb(88 28 135 / .07); --bliss-own-hover: rgb(88 28 135 / .13); --bliss-own-control: rgb(88 28 135 / .16); --bliss-own-wave: #6b21a8; --bliss-own-wave-muted: rgb(107 33 168 / .55); --bliss-own-receipt: #6b21a8; --bliss-own-read: #4338ca; }
-  [data-chat-accent="rose"]    { --bliss-own-bg: #f9e5ec; --bliss-own-fg: #3b1022; --bliss-own-muted: #831843; --bliss-own-border: #ebc7d5; --bliss-own-inset: rgb(131 24 67 / .07); --bliss-own-hover: rgb(131 24 67 / .13); --bliss-own-control: rgb(131 24 67 / .16); --bliss-own-wave: #9d174d; --bliss-own-wave-muted: rgb(157 23 77 / .55); --bliss-own-receipt: #9d174d; --bliss-own-read: #0369a1; }
-  [data-chat-accent="amber"]   { --bliss-own-bg: #fbead9; --bliss-own-fg: #3a1f07; --bliss-own-muted: #7c2d12; --bliss-own-border: #edcfaf; --bliss-own-inset: rgb(124 45 18 / .07); --bliss-own-hover: rgb(124 45 18 / .13); --bliss-own-control: rgb(124 45 18 / .16); --bliss-own-wave: #9a3412; --bliss-own-wave-muted: rgb(154 52 18 / .55); --bliss-own-receipt: #9a3412; --bliss-own-read: #0369a1; }
-  [data-chat-accent="slate"]   { --bliss-own-bg: #e8edf3; --bliss-own-fg: #0f172a; --bliss-own-muted: #1e293b; --bliss-own-border: #ccd5e0; --bliss-own-inset: rgb(30 41 59 / .07); --bliss-own-hover: rgb(30 41 59 / .13); --bliss-own-control: rgb(30 41 59 / .16); --bliss-own-wave: #334155; --bliss-own-wave-muted: rgb(51 65 85 / .55); --bliss-own-receipt: #334155; --bliss-own-read: #0369a1; }
-  .dark [data-chat-accent="emerald"] { --bliss-own-bg: #0b5446; --bliss-own-fg: #f1fbf8; --bliss-own-muted: #ecfdf5; --bliss-own-border: #10614f; --bliss-own-inset: rgb(255 255 255 / .12); --bliss-own-hover: rgb(255 255 255 / .20); --bliss-own-control: rgb(255 255 255 / .22); --bliss-own-wave: #fff; --bliss-own-wave-muted: rgb(255 255 255 / .45); --bliss-own-receipt: #a7f3d0; --bliss-own-read: #bfdbfe; }
-  .dark [data-chat-accent="blue"]    { --bliss-own-bg: #133e6e; --bliss-own-fg: #f0f9ff; --bliss-own-muted: #e0f2fe; --bliss-own-border: #1e4f8a; --bliss-own-inset: rgb(255 255 255 / .12); --bliss-own-hover: rgb(255 255 255 / .20); --bliss-own-control: rgb(255 255 255 / .22); --bliss-own-wave: #fff; --bliss-own-wave-muted: rgb(255 255 255 / .45); --bliss-own-receipt: #bae6fd; --bliss-own-read: #93c5fd; }
-  .dark [data-chat-accent="violet"]  { --bliss-own-bg: #3b2069; --bliss-own-fg: #f5f3ff; --bliss-own-muted: #ede9fe; --bliss-own-border: #4e2d8a; --bliss-own-inset: rgb(255 255 255 / .12); --bliss-own-hover: rgb(255 255 255 / .20); --bliss-own-control: rgb(255 255 255 / .22); --bliss-own-wave: #fff; --bliss-own-wave-muted: rgb(255 255 255 / .45); --bliss-own-receipt: #ddd6fe; --bliss-own-read: #bfdbfe; }
-  .dark [data-chat-accent="rose"]    { --bliss-own-bg: #6b1a36; --bliss-own-fg: #fff1f2; --bliss-own-muted: #ffe4e6; --bliss-own-border: #882348; --bliss-own-inset: rgb(255 255 255 / .12); --bliss-own-hover: rgb(255 255 255 / .20); --bliss-own-control: rgb(255 255 255 / .22); --bliss-own-wave: #fff; --bliss-own-wave-muted: rgb(255 255 255 / .45); --bliss-own-receipt: #fecdd3; --bliss-own-read: #bfdbfe; }
-  .dark [data-chat-accent="amber"]   { --bliss-own-bg: #6b3410; --bliss-own-fg: #fffbeb; --bliss-own-muted: #fef3c7; --bliss-own-border: #8a4414; --bliss-own-inset: rgb(255 255 255 / .12); --bliss-own-hover: rgb(255 255 255 / .20); --bliss-own-control: rgb(255 255 255 / .22); --bliss-own-wave: #fff; --bliss-own-wave-muted: rgb(255 255 255 / .45); --bliss-own-receipt: #fde68a; --bliss-own-read: #bfdbfe; }
-  .dark [data-chat-accent="slate"]   { --bliss-own-bg: #263242; --bliss-own-fg: #f8fafc; --bliss-own-muted: #e2e8f0; --bliss-own-border: #38485e; --bliss-own-inset: rgb(255 255 255 / .12); --bliss-own-hover: rgb(255 255 255 / .20); --bliss-own-control: rgb(255 255 255 / .22); --bliss-own-wave: #fff; --bliss-own-wave-muted: rgb(255 255 255 / .45); --bliss-own-receipt: #cbd5e1; --bliss-own-read: #bfdbfe; }
+  :root { --bliss-own-bg: #e4efb4; --bliss-own-fg: #15181a; --bliss-own-muted: #5b6445; --bliss-own-border: #d3e198; --bliss-own-inset: rgb(47 58 16 / 0.07); --bliss-own-hover: rgb(47 58 16 / 0.13); --bliss-own-control: rgb(47 58 16 / 0.15); --bliss-own-wave: #5f7016; --bliss-own-wave-muted: rgb(95 112 22 / 0.5); --bliss-own-receipt: #5b6445; --bliss-own-read: #1769b5; }
+  :root[data-accent="blue"] { --bliss-own-bg: #dcebfb; --bliss-own-fg: #15181a; --bliss-own-muted: #4b5d70; --bliss-own-border: #c4daf2; --bliss-own-inset: rgb(11 42 63 / 0.07); --bliss-own-hover: rgb(11 42 63 / 0.13); --bliss-own-control: rgb(11 42 63 / 0.15); --bliss-own-wave: #1d6296; --bliss-own-wave-muted: rgb(29 98 150 / 0.5); --bliss-own-receipt: #4b5d70; --bliss-own-read: #1769b5; }
+  :root[data-accent="violet"] { --bliss-own-bg: #e9e1f8; --bliss-own-fg: #15181a; --bliss-own-muted: #625975; --bliss-own-border: #d6caee; --bliss-own-inset: rgb(42 23 76 / 0.07); --bliss-own-hover: rgb(42 23 76 / 0.13); --bliss-own-control: rgb(42 23 76 / 0.15); --bliss-own-wave: #6a47ab; --bliss-own-wave-muted: rgb(106 71 171 / 0.5); --bliss-own-receipt: #625975; --bliss-own-read: #1769b5; }
+  :root[data-accent="rose"] { --bliss-own-bg: #fbe0e6; --bliss-own-fg: #15181a; --bliss-own-muted: #735860; --bliss-own-border: #f0c8d2; --bliss-own-inset: rgb(72 16 34 / 0.07); --bliss-own-hover: rgb(72 16 34 / 0.13); --bliss-own-control: rgb(72 16 34 / 0.15); --bliss-own-wave: #a5365a; --bliss-own-wave-muted: rgb(165 54 90 / 0.5); --bliss-own-receipt: #735860; --bliss-own-read: #1769b5; }
+  :root[data-accent="amber"] { --bliss-own-bg: #fbebc8; --bliss-own-fg: #15181a; --bliss-own-muted: #6b5f40; --bliss-own-border: #ebd7a4; --bliss-own-inset: rgb(61 40 3 / 0.07); --bliss-own-hover: rgb(61 40 3 / 0.13); --bliss-own-control: rgb(61 40 3 / 0.15); --bliss-own-wave: #85590d; --bliss-own-wave-muted: rgb(133 89 13 / 0.5); --bliss-own-receipt: #6b5f40; --bliss-own-read: #1769b5; }
+  :root[data-accent="slate"] { --bliss-own-bg: #e4e9ec; --bliss-own-fg: #15181a; --bliss-own-muted: #566268; --bliss-own-border: #d0d8dc; --bliss-own-inset: rgb(28 35 39 / 0.07); --bliss-own-hover: rgb(28 35 39 / 0.13); --bliss-own-control: rgb(28 35 39 / 0.15); --bliss-own-wave: #4b565c; --bliss-own-wave-muted: rgb(75 86 92 / 0.5); --bliss-own-receipt: #566268; --bliss-own-read: #1769b5; }
+  .dark { --bliss-own-bg: #39431f; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #b9c2a0; --bliss-own-border: #465226; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #cfe14f; --bliss-own-wave-muted: rgb(207 225 79 / 0.45); --bliss-own-receipt: #b9c2a0; --bliss-own-read: #7cc4f5; }
+  .dark[data-accent="blue"] { --bliss-own-bg: #1f3a52; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #a3b8cb; --bliss-own-border: #2a4a67; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #8fc1ee; --bliss-own-wave-muted: rgb(143 193 238 / 0.45); --bliss-own-receipt: #a3b8cb; --bliss-own-read: #7cc4f5; }
+  .dark[data-accent="violet"] { --bliss-own-bg: #3a3054; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #b9afd0; --bliss-own-border: #4a3e69; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #c3a9f2; --bliss-own-wave-muted: rgb(195 169 242 / 0.45); --bliss-own-receipt: #b9afd0; --bliss-own-read: #7cc4f5; }
+  .dark[data-accent="rose"] { --bliss-own-bg: #502c38; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #cfaeb8; --bliss-own-border: #643946; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #f0a3b8; --bliss-own-wave-muted: rgb(240 163 184 / 0.45); --bliss-own-receipt: #cfaeb8; --bliss-own-read: #7cc4f5; }
+  .dark[data-accent="amber"] { --bliss-own-bg: #4b3a17; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #cbbb94; --bliss-own-border: #5e4a20; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #f0c766; --bliss-own-wave-muted: rgb(240 199 102 / 0.45); --bliss-own-receipt: #cbbb94; --bliss-own-read: #7cc4f5; }
+  .dark[data-accent="slate"] { --bliss-own-bg: #2f383c; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #abb6ba; --bliss-own-border: #3c474c; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #bfd0d8; --bliss-own-wave-muted: rgb(191 208 216 / 0.45); --bliss-own-receipt: #abb6ba; --bliss-own-read: #7cc4f5; }
+  /* One chat's own colour: on its container or a preview, without touching the app's accent. */
+  [data-chat-accent="emerald"] { --bliss-own-bg: #e4efb4; --bliss-own-fg: #15181a; --bliss-own-muted: #5b6445; --bliss-own-border: #d3e198; --bliss-own-inset: rgb(47 58 16 / 0.07); --bliss-own-hover: rgb(47 58 16 / 0.13); --bliss-own-control: rgb(47 58 16 / 0.15); --bliss-own-wave: #5f7016; --bliss-own-wave-muted: rgb(95 112 22 / 0.5); --bliss-own-receipt: #5b6445; --bliss-own-read: #1769b5; }
+  [data-chat-accent="blue"] { --bliss-own-bg: #dcebfb; --bliss-own-fg: #15181a; --bliss-own-muted: #4b5d70; --bliss-own-border: #c4daf2; --bliss-own-inset: rgb(11 42 63 / 0.07); --bliss-own-hover: rgb(11 42 63 / 0.13); --bliss-own-control: rgb(11 42 63 / 0.15); --bliss-own-wave: #1d6296; --bliss-own-wave-muted: rgb(29 98 150 / 0.5); --bliss-own-receipt: #4b5d70; --bliss-own-read: #1769b5; }
+  [data-chat-accent="violet"] { --bliss-own-bg: #e9e1f8; --bliss-own-fg: #15181a; --bliss-own-muted: #625975; --bliss-own-border: #d6caee; --bliss-own-inset: rgb(42 23 76 / 0.07); --bliss-own-hover: rgb(42 23 76 / 0.13); --bliss-own-control: rgb(42 23 76 / 0.15); --bliss-own-wave: #6a47ab; --bliss-own-wave-muted: rgb(106 71 171 / 0.5); --bliss-own-receipt: #625975; --bliss-own-read: #1769b5; }
+  [data-chat-accent="rose"] { --bliss-own-bg: #fbe0e6; --bliss-own-fg: #15181a; --bliss-own-muted: #735860; --bliss-own-border: #f0c8d2; --bliss-own-inset: rgb(72 16 34 / 0.07); --bliss-own-hover: rgb(72 16 34 / 0.13); --bliss-own-control: rgb(72 16 34 / 0.15); --bliss-own-wave: #a5365a; --bliss-own-wave-muted: rgb(165 54 90 / 0.5); --bliss-own-receipt: #735860; --bliss-own-read: #1769b5; }
+  [data-chat-accent="amber"] { --bliss-own-bg: #fbebc8; --bliss-own-fg: #15181a; --bliss-own-muted: #6b5f40; --bliss-own-border: #ebd7a4; --bliss-own-inset: rgb(61 40 3 / 0.07); --bliss-own-hover: rgb(61 40 3 / 0.13); --bliss-own-control: rgb(61 40 3 / 0.15); --bliss-own-wave: #85590d; --bliss-own-wave-muted: rgb(133 89 13 / 0.5); --bliss-own-receipt: #6b5f40; --bliss-own-read: #1769b5; }
+  [data-chat-accent="slate"] { --bliss-own-bg: #e4e9ec; --bliss-own-fg: #15181a; --bliss-own-muted: #566268; --bliss-own-border: #d0d8dc; --bliss-own-inset: rgb(28 35 39 / 0.07); --bliss-own-hover: rgb(28 35 39 / 0.13); --bliss-own-control: rgb(28 35 39 / 0.15); --bliss-own-wave: #4b565c; --bliss-own-wave-muted: rgb(75 86 92 / 0.5); --bliss-own-receipt: #566268; --bliss-own-read: #1769b5; }
+  .dark [data-chat-accent="emerald"] { --bliss-own-bg: #39431f; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #b9c2a0; --bliss-own-border: #465226; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #cfe14f; --bliss-own-wave-muted: rgb(207 225 79 / 0.45); --bliss-own-receipt: #b9c2a0; --bliss-own-read: #7cc4f5; }
+  .dark [data-chat-accent="blue"] { --bliss-own-bg: #1f3a52; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #a3b8cb; --bliss-own-border: #2a4a67; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #8fc1ee; --bliss-own-wave-muted: rgb(143 193 238 / 0.45); --bliss-own-receipt: #a3b8cb; --bliss-own-read: #7cc4f5; }
+  .dark [data-chat-accent="violet"] { --bliss-own-bg: #3a3054; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #b9afd0; --bliss-own-border: #4a3e69; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #c3a9f2; --bliss-own-wave-muted: rgb(195 169 242 / 0.45); --bliss-own-receipt: #b9afd0; --bliss-own-read: #7cc4f5; }
+  .dark [data-chat-accent="rose"] { --bliss-own-bg: #502c38; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #cfaeb8; --bliss-own-border: #643946; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #f0a3b8; --bliss-own-wave-muted: rgb(240 163 184 / 0.45); --bliss-own-receipt: #cfaeb8; --bliss-own-read: #7cc4f5; }
+  .dark [data-chat-accent="amber"] { --bliss-own-bg: #4b3a17; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #cbbb94; --bliss-own-border: #5e4a20; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #f0c766; --bliss-own-wave-muted: rgb(240 199 102 / 0.45); --bliss-own-receipt: #cbbb94; --bliss-own-read: #7cc4f5; }
+  .dark [data-chat-accent="slate"] { --bliss-own-bg: #2f383c; --bliss-own-fg: #f3f5f0; --bliss-own-muted: #abb6ba; --bliss-own-border: #3c474c; --bliss-own-inset: rgb(255 255 255 / .1); --bliss-own-hover: rgb(255 255 255 / .18); --bliss-own-control: rgb(255 255 255 / .18); --bliss-own-wave: #bfd0d8; --bliss-own-wave-muted: rgb(191 208 216 / 0.45); --bliss-own-receipt: #abb6ba; --bliss-own-read: #7cc4f5; }
 }
 @layer components {
+  /* A floating piece: the tab bar, the chat's header and the message box, as on the phone. */
+  .bliss-island { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); box-shadow: var(--bliss-drop); }
+  .bliss-round.bliss-round { flex: none; width: 3rem; height: 3rem; border-radius: 999px; }
+  .bliss-send.bliss-send { background: linear-gradient(135deg, var(--bliss-bright), var(--bliss-deep)); color: var(--bliss-on); transition: transform .15s; }
+  .bliss-send.bliss-send:active { transform: scale(.94); }
+  .bliss-main-button { background: #15181a; color: #fff; border: 3px solid hsl(var(--card)); box-shadow: 0 0 0 2px var(--bliss-deep); transition: transform .15s; }
+  .dark .bliss-main-button { background: linear-gradient(135deg, var(--bliss-bright), var(--bliss-deep)); color: var(--bliss-on); }
+  .bliss-main-button:active { transform: scale(.95); }
+  .bliss-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 3.5rem; height: 3.5rem; border-radius: 1.25rem; color: hsl(var(--muted-foreground)); font-size: .6875rem; font-weight: 500; line-height: 1; transition: color .15s, background-color .15s; }
+  .bliss-tab:hover { color: hsl(var(--foreground)); background: hsl(var(--muted)); }
+  .bliss-tab:focus-visible { outline: 2px solid var(--bliss-focus); outline-offset: -2px; }
+  .bliss-tab[aria-current], .bliss-tab[aria-pressed="true"] { color: hsl(var(--foreground)); font-weight: 700; }
+  .bliss-tab[aria-current]::after { content: ""; width: 5px; height: 5px; border-radius: 99px; background: var(--bliss-chat-selected-marker); }
+  .bliss-avatar { background: var(--tint); color: var(--tint-ink); }
+  .dark .bliss-avatar { background: color-mix(in srgb, var(--tint-ink) 52%, #191d1b); color: var(--tint); }
+  .bliss-group { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 1.5rem; overflow: hidden; }
+  .bliss-group > * + * { border-top: 1px solid hsl(var(--border)); }
   .bliss-own-bubble {
     background: var(--bliss-own-bg);
     color: var(--bliss-own-fg);
@@ -385,7 +388,7 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
   .bliss-selected-chat.bliss-selected-chat:hover {
     background: var(--bliss-chat-selected);
     color: var(--bliss-chat-selected-fg);
-    box-shadow: inset 3px 0 var(--bliss-chat-selected-marker);
+    box-shadow: inset 0 0 0 1px hsl(var(--border)), var(--bliss-drop);
   }
   .bliss-selected-chat-text { color: var(--bliss-chat-selected-fg); }
   .bliss-selected-chat-muted { color: var(--bliss-chat-selected-muted); }
@@ -426,10 +429,10 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
     --bliss-danger-solid: #a52229;
     --bliss-danger-solid-hover: #891b23;
     --bliss-danger-solid-text: #fff;
-    --bliss-selected: #e1f2ed;
-    --bliss-selected-text: #075c50;
-    --bliss-focus: #087568;
-    --bliss-control-border: #849a97;
+    --bliss-selected: rgb(var(--teal-100));
+    --bliss-selected-text: rgb(var(--teal-800));
+    --bliss-focus: rgb(var(--teal-700));
+    --bliss-control-border: #868f8a;
   }
   .dark {
     --bliss-danger-text: #ffb4b5;
@@ -437,10 +440,10 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
     --bliss-danger-solid: #aa303d;
     --bliss-danger-solid-hover: #952633;
     --bliss-danger-solid-text: #fff;
-    --bliss-selected: #203f3d;
-    --bliss-selected-text: #b7eee1;
-    --bliss-focus: #81dcca;
-    --bliss-control-border: #78918e;
+    --bliss-selected: color-mix(in srgb, var(--bliss-deep) 28%, #191d1b);
+    --bliss-selected-text: color-mix(in srgb, var(--bliss-bright) 75%, #fff);
+    --bliss-focus: var(--bliss-bright);
+    --bliss-control-border: #7b857f;
   }
 }
 
@@ -543,13 +546,12 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
   }
   .bliss-panel-header {
     background: hsl(var(--background));
-    border-bottom: 1px solid hsl(var(--border));
     color: hsl(var(--foreground));
   }
-  .bliss-settings-switch.bliss-settings-switch[data-state="checked"] { background: #087568; }
-  .bliss-settings-switch.bliss-settings-switch[data-state="unchecked"] { background: #657d7b; }
-  .dark .bliss-settings-switch.bliss-settings-switch[data-state="checked"] { background: #81dcca; }
-  .dark .bliss-settings-switch.bliss-settings-switch[data-state="unchecked"] { background: #78918e; }
+  .bliss-settings-switch.bliss-settings-switch[data-state="checked"] { background: rgb(var(--teal-600)); }
+  .bliss-settings-switch.bliss-settings-switch[data-state="unchecked"] { background: #7b857f; }
+  .dark .bliss-settings-switch.bliss-settings-switch[data-state="checked"] { background: var(--bliss-bright); }
+  .dark .bliss-settings-switch.bliss-settings-switch[data-state="unchecked"] { background: #66706a; }
 }
 
 /* The message owning an open menu or reaction picker remains visually anchored.
@@ -658,20 +660,6 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
     .fx-rainbow, .fx-fire, .fx-ice, .fx-gold, .fx-glitch[data-message-content], .fx-glitch [data-message-content], .fx-wobble[data-message-content], .fx-wobble [data-message-content], .fx-typewriter[data-message-content]::after, .fx-typewriter [data-message-content]::after { animation: none; }
   }
 
-/* Theme-aware app mark; light uses saturated accent, dark uses a lighter tile
-   with a dark glyph for contrast. The underlying accent palette is shared. */
-.bliss-brand-mark {
-  --bliss-brand-start: rgb(var(--teal-700));
-  --bliss-brand-end: rgb(var(--teal-800));
-  --bliss-brand-glyph: #fff;
-}
-.dark .bliss-brand-mark {
-  --bliss-brand-start: rgb(var(--teal-300));
-  --bliss-brand-end: rgb(var(--teal-400));
-  --bliss-brand-glyph: rgb(var(--teal-950));
-}
-
-
 /* Keep the grid cheap: only the selected style sample can animate. */
 [data-fx-sample]:not([data-fx-selected]),
 [data-fx-sample]:not([data-fx-selected]) [data-message-content],
@@ -680,10 +668,7 @@ textarea[data-bliss-composer] { font-size: calc(1rem * var(--bliss-text-scale, 1
 }
 
 /* The composer remains visibly focused without a boxed text input. */
-.bliss-composer-field:has(textarea:focus-visible) {
-  background-color: hsl(var(--muted));
-  box-shadow: inset 0 -2px 0 var(--bliss-focus);
-}
+.bliss-composer-field:has(textarea:focus-visible) { border-color: var(--bliss-focus); }
 [data-keyboard-open="true"] [data-chat-composer] {
   padding-top: .375rem;
   padding-bottom: .25rem;

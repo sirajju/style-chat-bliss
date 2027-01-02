@@ -81,21 +81,21 @@ export const ProfileContent = ({ startEditing = false }: { startEditing?: boolea
     setError('');
   };
   return (
-    <form ref={readyFocus} tabIndex={-1} aria-label="Your profile" className="bliss-profile-form mx-auto w-full max-w-3xl space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]" data-editing={!!draft}
+    <form ref={readyFocus} tabIndex={-1} aria-label="Your profile" className="bliss-profile-form mx-auto w-full max-w-2xl space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]" data-editing={!!draft}
       onSubmit={event => { event.preventDefault(); if (!invalid) void save(); }}>
-      <div className={`bliss-profile-identity flex flex-wrap items-center gap-5 border-b border-border pb-4 ${draft ? "justify-center" : ""}`}>
-        <div className={draft ? "w-full max-w-sm" : "shrink-0"}><ProfilePhoto key={draft ? 'edit' : 'view'} src={photo ?? saved.avatar}
+      <div className={`bliss-profile-identity flex flex-wrap items-center gap-5 pb-2 ${draft ? "justify-center" : ""}`}>
+        <div className={draft ? "w-full max-w-sm" : "shrink-0"}><ProfilePhoto name={saved.name} key={draft ? 'edit' : 'view'} src={photo ?? saved.avatar}
           editing={!!draft} disabled={saving} onChange={setPhoto} onBusy={setCropping} /></div>
         {!draft && (
           <div className="min-w-[10rem] flex-1 space-y-3">
             <h2 className="break-words text-2xl font-semibold tracking-tight">{saved.name}</h2>
-            <Button type="button" variant="outline" className="rounded-lg" onClick={() => { setEditing(true); setError(''); }}>
+            <Button type="button" variant="outline" onClick={() => { setEditing(true); setError(''); }}>
               <Edit />Edit profile
             </Button>
           </div>
         )}
       </div>
-      <div className="bliss-profile-fields divide-y divide-border">
+      <div className="bliss-profile-fields bliss-group">
         {fields.map(({ key, label, max, icon: Icon }) => {
           if (!draft && key === 'name') return null;
           const id = 'profile-' + key;
@@ -107,7 +107,7 @@ export const ProfileContent = ({ startEditing = false }: { startEditing?: boolea
               setDraft({ ...profile, [key]: event.target.value }),
           };
           return (
-            <div key={key} className="flex min-w-0 gap-4 py-3">
+            <div key={key} className="flex min-w-0 gap-4 px-4 py-3">
               <Icon size={18} className="mt-0.5 shrink-0 text-teal-700 dark:text-teal-300" />
               <div className="min-w-0 flex-1 space-y-1.5">
                 <label htmlFor={editable ? id : undefined} className="block text-sm font-medium text-muted-foreground">{label}</label>
@@ -127,7 +127,7 @@ export const ProfileContent = ({ startEditing = false }: { startEditing?: boolea
         <div className="bliss-profile-footer sticky bottom-0 flex flex-wrap justify-end gap-3 border-t border-border bg-background py-3">
           <Button type="button" variant="outline" disabled={saving || cropping} onClick={cancel}>Cancel</Button>
           <Button type="submit" disabled={saving || cropping || invalid || !draft.name.trim()}
-            className="min-w-[9rem] bg-teal-700 text-white hover:bg-teal-800">{saving ? 'Saving…' : 'Save changes'}</Button>
+            className="min-w-[9rem]">{saving ? 'Saving…' : 'Save changes'}</Button>
         </div>
       )}
     </form>

@@ -34,7 +34,7 @@ export function InstallBliss() {
   if (installed || matchMedia("(display-mode: standalone)").matches)
     return null;
   return (
-    <div className="mx-4 my-3 rounded-xl bg-muted p-4 flex gap-3 items-start">
+    <div className="bliss-group p-4 flex gap-3 items-start [&>*]:!border-0">
       <Download className="mt-1 shrink-0 text-primary" size={19} />
       <div>
         <p className="font-semibold">Install Bliss</p>

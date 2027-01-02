@@ -99,8 +99,8 @@ export function NotificationAsk({ account, onEnabled }: { account: string | null
         </DialogDescription>
         <div className="mt-2 flex flex-col gap-2">
           {blocked
-            ? <Button onClick={() => window.location.reload()} className="bg-emerald-600 text-white hover:bg-emerald-700">I've allowed them, reload</Button>
-            : <Button onClick={turnOn} disabled={busy} className="bg-emerald-600 text-white hover:bg-emerald-700">{busy ? "Turning on…" : "Turn on"}</Button>}
+            ? <Button onClick={() => window.location.reload()}>I've allowed them, reload</Button>
+            : <Button onClick={turnOn} disabled={busy}>{busy ? "Turning on…" : "Turn on"}</Button>}
           <Button variant="ghost" onClick={later} disabled={busy}>Not now</Button>
         </div>
       </DialogContent>

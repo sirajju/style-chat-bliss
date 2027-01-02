@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Bell, Camera, Check, KeyRound, LifeBuoy, Lock, MessageSquarePlus, MoreVertical, Search, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAxios } from "@/hooks/use-axios";
 import { recoveryKey } from "@/lib/e2ee-client";
-import { BlissMark } from "./BlissLogo";
 import type { ActivePanel } from "@/pages/Index";
 import { SETTINGS_SECTION_KEY } from "@/lib/settings-section";
+
+// The drawings are sizeable and only a wide, empty pane needs them.
+const WelcomeFriend = lazy(() => import("./WelcomeFriend"));
 
 const DISMISSED_KEY = "bliss:welcome-checklist-dismissed";
 
@@ -55,24 +57,24 @@ export function WelcomePane({ chatCount, onPanelChange, preview = false }: { cha
   const dismiss = () => { localStorage.setItem(DISMISSED_KEY, "1"); setDismissed(true); };
 
   return (
-    <section className="flex min-h-0 flex-1 overflow-y-auto bg-gradient-to-br from-emerald-50/70 via-background to-teal-50/60 px-5 dark:from-emerald-950/20 dark:via-background dark:to-teal-950/20" aria-label="Welcome">
+    <section className="flex min-h-0 flex-1 overflow-y-auto px-5" aria-label="Welcome">
       <div className="m-auto w-full max-w-lg py-10">
         <div className="text-center">
-          <BlissMark className="mx-auto h-16 w-16 drop-shadow-lg" />
-          <h1 className="mt-5 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting()}{name ? `, ${name}` : ""}</h1>
+          <Suspense fallback={<div className="h-28" />}><WelcomeFriend /></Suspense>
+          <h1 className="mt-4 text-3xl font-bold tracking-tight">{greeting()}{name ? `, ${name}` : ""}</h1>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
             {chatCount > 0 ? "Pick a conversation on the left, or start a new one." : "Welcome to Bliss. Let's get you talking to someone."}
           </p>
-          <Button onClick={() => onPanelChange("new-chat")} className="mt-5 gap-2 bg-emerald-600 text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-700">
+          <Button onClick={() => onPanelChange("new-chat")} className="mt-5 h-12 px-6">
             <Search className="h-4 w-4" aria-hidden="true" />{chatCount > 0 ? "New chat" : "Find a friend"}
           </Button>
         </div>
 
         {showChecklist && (
-          <div className="mt-8 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-sm backdrop-blur-sm sm:p-5">
+          <div className="bliss-island mt-8 rounded-[28px] p-4 sm:p-5">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
-                <h2 className="flex items-center gap-1.5 font-semibold"><Sparkles className="h-4 w-4 text-emerald-600" aria-hidden="true" />Get set up</h2>
+                <h2 className="text-lg font-bold tracking-tight">Get set up</h2>
                 <p className="text-xs text-muted-foreground">{doneCount} of {steps.length} done</p>
               </div>
               <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" aria-label="Hide checklist" onClick={dismiss}><X className="h-4 w-4" /></Button>
@@ -97,13 +99,13 @@ export function WelcomePane({ chatCount, onPanelChange, preview = false }: { cha
           </div>
         )}
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-border/60 bg-card/70 p-3.5 text-sm">
-            <p className="flex items-center gap-1.5 font-medium"><Lock className="h-4 w-4 text-emerald-600" aria-hidden="true" />Encrypt any chat</p>
+        <div className="bliss-group mt-4">
+          <div className="px-5 py-3.5 text-sm">
+            <p className="flex items-center gap-1.5 font-medium"><Lock className="h-4 w-4 text-teal-700 dark:text-teal-300" aria-hidden="true" />Encrypt any chat</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Open a chat, tap <MoreVertical className="inline h-3 w-3 -translate-y-px" aria-label="the menu button" /> and choose Encryption. Only you and them can read it.</p>
           </div>
-          <div className="rounded-xl border border-border/60 bg-card/70 p-3.5 text-sm">
-            <p className="flex items-center gap-1.5 font-medium"><Sparkles className="h-4 w-4 text-emerald-600" aria-hidden="true" />Make it yours</p>
+          <div className="px-5 py-3.5 text-sm">
+            <p className="flex items-center gap-1.5 font-medium"><Sparkles className="h-4 w-4 text-teal-700 dark:text-teal-300" aria-hidden="true" />Make it yours</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Pick a theme, accent colour and wallpaper in Settings › Theme.</p>
           </div>
         </div>

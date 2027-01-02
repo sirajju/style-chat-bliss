@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Trash2 } from 'lucide-react';
+import { Camera, Trash2, UserRound } from 'lucide-react';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 
 type Props = {
   src: string;
+  /** Whose photo: their initials stand in when there is none. */
+  name?: string;
   editing: boolean;
   disabled: boolean;
   onChange: (photo: string) => void;
@@ -13,7 +15,7 @@ type Props = {
 
 const center = { zoom: 1, horizontal: 50, vertical: 50 };
 
-export function ProfilePhoto({ src, editing, disabled, onChange, onBusy }: Props) {
+export function ProfilePhoto({ src, name, editing, disabled, onChange, onBusy }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [image, setImage] = useState<HTMLImageElement>();
@@ -103,7 +105,7 @@ export function ProfilePhoto({ src, editing, disabled, onChange, onBusy }: Props
         <>
           <Avatar className="h-28 w-28 ring-4 ring-card shadow-md sm:h-32 sm:w-32">
             <AvatarImage src={src} alt="Your profile photo" />
-            <AvatarFallback>Profile</AvatarFallback>
+            <AvatarFallback name={name} className="text-4xl">{name ? name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("") : <UserRound className="h-10 w-10" aria-hidden="true" />}</AvatarFallback>
           </Avatar>
           {editing && (
             <>

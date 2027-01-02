@@ -120,7 +120,7 @@ export function ScheduledMessages({ chat, open, onOpenChange }: {
     setError("");setSuccess("");
   };
   return <Dialog open={open} onOpenChange={v=>{if(!busy){if(!v){reset();setCancel(null);}onOpenChange(v);}}}>
-    <DialogContent className="flex w-[calc(100%-1.5rem)] max-w-xl max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0" closeClassName="grid h-10 w-10 place-items-center right-2 top-2" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}}>
+    <DialogContent className="flex w-[calc(100%-1.5rem)] max-w-xl max-h-[94dvh] flex-col gap-0 overflow-hidden rounded-[28px] p-0" closeClassName="grid h-10 w-10 place-items-center right-2 top-2" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}}>
       <DialogHeader className="shrink-0 border-b border-border px-4 py-4 pr-12 text-left sm:px-6">
         <div className="mb-1 grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarClock className="h-5 w-5"/></div>
         <DialogTitle>Scheduled messages</DialogTitle>

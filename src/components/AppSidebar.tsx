@@ -6,12 +6,11 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Chat, ActivePanel } from "@/pages/Index";
-import { StatusUpdates } from "./StatusUpdates";
 import { useState } from "react";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { SidebarHeader as CustomSidebarHeader } from "./SidebarHeader";
 import { ChatList } from "./ChatList";
-import { ArrowLeft, Archive, Plus, Bell } from "lucide-react";
+import { ArrowLeft, Archive, Bell } from "lucide-react";
 import type { PrefsChange } from "./ChatPrefsMenu";
 import { StarredMessages } from "./StarredMessages";
 import { ReminderListButton } from "./MessageReminders";
@@ -138,8 +137,8 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
 
   return (
     <Sidebar
-      collapsible={isMobile ? "none" : "offcanvas"}
-      className={isMobile ? (showList ? "w-full" : "hidden") : "border-r border-border"}
+      collapsible="none"
+      className={isMobile ? (showList ? "w-full" : "hidden") : "shrink-0"}
     >
       <SidebarHeader className="border-0 p-0">
         <CustomSidebarHeader
@@ -149,11 +148,9 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
           chatCount={canShowEmpty(chatLoad) || (chatLoad.hasSnapshot && (query ? filteredChats.length : chats.length) > 0) ? (query ? filteredChats.length : chats.length) : null}
           searching={!!query}
           chatLoad={chatLoad}
-          activePanel={activePanel}
-          onPanelChange={change}
           secondaryAction={onOpenReminders && (remindersDue === 0 || !!query || archiveView) ? (
             <button type="button" data-reminder-trigger aria-label={remindersDue ? `Reminders, ${remindersDue} due` : "Message reminders"} title="Message reminders" onClick={event=>onOpenReminders(event.currentTarget)}
-              className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+              className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
               <Bell className="h-5 w-5" aria-hidden="true"/>
               {remindersDue > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[var(--bliss-focus)]" aria-hidden="true"/>}
             </button>) : undefined}
@@ -162,14 +159,13 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
       </SidebarHeader>
       
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <SidebarContent className={`p-2 overscroll-contain ${activePanel === "chat" ? "pb-24" : ""}`}>
+      <SidebarContent className={`px-2 pb-28 pt-1 overscroll-contain md:pb-3`}>
         {onOpenStarred && !archiveView && !query && <RecoveryReminder active={activePanel === "chat"} onPanelChange={change} />}
-        {onOpenStarred && chatLoad.hasSnapshot && !archiveView && !query && <StatusUpdates chats={chats}/>}
         {chatLoad.hasSnapshot && chats.length > 0 && !archiveView && !query && (
-          <div role="group" aria-label="Filter chats" className="mb-1 flex gap-2 overflow-x-auto px-1 py-1">
+          <div role="group" aria-label="Filter chats" className="mb-2 flex shrink-0 gap-2 overflow-x-auto px-2 py-1">
             {CHAT_FILTERS.map(f => (
               <button key={f.id} type="button" aria-pressed={filter === f.id} data-chat-filter={f.id} onClick={() => setFilter(f.id)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${filter === f.id ? "bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]" : "bg-sidebar-accent text-muted-foreground hover:text-foreground"}`}>
+                className={`shrink-0 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring ${filter === f.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>
                 {f.id === "unread" && unreadChats > 0 ? `Unread ${unreadChats}` : f.label}
               </button>
             ))}
@@ -190,7 +186,7 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         )}
         {!archiveView && !query && archived.length > 0 && (
           <button type="button" onClick={() => setShowArchived(true)}
-            className="mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2">
+            className="mb-1 flex w-full items-center gap-3 rounded-2xl px-3 py-1.5 text-left hover:bg-sidebar-accent focus-visible:outline focus-visible:outline-2">
             <span className="grid h-12 w-12 shrink-0 place-items-center text-teal-700 dark:text-teal-400"><Archive className="h-5 w-5" /></span>
             <span className="flex-1 text-sm font-semibold">Archived</span>
             <span className={`text-xs font-semibold ${archivedUnread ? 'text-teal-700 dark:text-teal-400' : 'text-muted-foreground'}`}>{archivedUnread || archived.length}</span>
@@ -212,12 +208,6 @@ export function AppSidebar({ selectedChat, onChatSelect, activePanel, onPanelCha
         />
       </SidebarContent>
 
-      {activePanel === "chat" && <button type="button" aria-label="New conversation" title="New conversation or group"
-        data-new-conversation-fab
-        className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-10 grid h-14 w-14 place-items-center rounded-2xl bg-teal-700 text-white shadow-lg transition-colors hover:bg-teal-800 dark:bg-teal-300 dark:text-slate-950 dark:hover:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 dark:focus-visible:outline-teal-300"
-        onClick={() => change("new-chat")}>
-        <Plus className="h-6 w-6" aria-hidden="true" />
-      </button>}
       </div>
     </Sidebar>
   );
