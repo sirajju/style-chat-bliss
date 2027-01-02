@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- A voice message plays on with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
@@ -34,6 +37,7 @@
         <service android:name=".AlertRefreshJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <service android:name=".HistorySyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <service android:name=".OngoingCall" android:exported="false" android:foregroundServiceType="microphone"/>
+        <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".IncomingCallService" android:exported="false" android:foregroundServiceType="shortService"/>
         <service android:name=".BlissMessagingService" android:exported="false">
             <intent-filter>
@@ -68,21 +72,47 @@
             </intent-filter>
         </receiver>
         <service android:name=".BackgroundJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
-        <receiver android:name=".ChatsWidget" android:exported="false" android:label="Bliss chats">
+        <receiver android:name=".ChatsWidget" android:exported="false" android:label="@string/widget_chats">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/chats_widget"/>
         </receiver>
-        <receiver android:name=".FavouriteWidget" android:exported="false" android:label="Favourite person">
+        <receiver android:name=".FavouriteWidget" android:exported="false" android:label="@string/widget_favourite">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/favourite_widget"/>
         </receiver>
-        <receiver android:name=".ReminderWidget" android:exported="false" android:label="Next reminder">
+        <receiver android:name=".ReminderWidget" android:exported="false" android:label="@string/widget_reminder">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/reminder_widget"/>
         </receiver>
-        <receiver android:name=".SelfieWidget" android:exported="false" android:label="Selfie video">
+        <receiver android:name=".SelfieWidget" android:exported="false" android:label="@string/widget_selfie">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/selfie_widget"/>
         </receiver>
+        <receiver android:name=".CountdownWidget" android:exported="false" android:label="@string/widget_countdown">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/countdown_widget"/>
+        </receiver>
+        <receiver android:name=".PhotoWidget" android:exported="false" android:label="@string/widget_photo">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/photo_widget"/>
+        </receiver>
+        <receiver android:name=".CallsWidget" android:exported="false" android:label="@string/widget_calls">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/calls_widget"/>
+        </receiver>
+        <receiver android:name=".BuddyWidget" android:exported="false" android:label="@string/widget_buddy">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/buddy_widget"/>
+        </receiver>
+        <receiver android:name=".NoteWidget" android:exported="false" android:label="@string/widget_note">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/note_widget"/>
+        </receiver>
+        <receiver android:name=".VoiceWidget" android:exported="false" android:label="@string/widget_voice">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/voice_widget"/>
+        </receiver>
+        <activity android:name=".NoteActivity" android:exported="false" android:theme="@style/Theme.Bliss.Note" android:taskAffinity="" android:excludeFromRecents="true"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout" android:windowSoftInputMode="adjustResize|stateVisible"/>
     </application>
 </manifest>

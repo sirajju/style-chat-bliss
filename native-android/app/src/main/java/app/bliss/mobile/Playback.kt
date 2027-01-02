@@ -64,6 +64,7 @@ internal class Playing(private val player: MediaPlayer, private val resumed: () 
     }
     fun play() {
         if (released || !ready || !resumed()) return
+        VoicePlayer.hush()
         runCatching {
             if (position >= duration) { player.seekTo(0); position = 0 }
             player.start()

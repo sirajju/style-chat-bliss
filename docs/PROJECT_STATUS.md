@@ -312,7 +312,7 @@ Database migrations only ever add things, but an older binary won't know about t
   - A database trigger stamps the expiry time on every new message.
   - Expired messages vanish from screens on time and are erased by the janitor within a minute.
   - A chat notice announces each change.
-- **View once:** for one photo or video.
+- **View once:** for one photo or video. It opens only in the Android app: the web can send one but shows "Only available in the Android app", and the server refuses browsers (`VIEW_ONCE_APP_ONLY`) before the opening counts.
   - No thumbnail, size or original file name is stored.
   - The normal media and download routes refuse it.
   - It opens once, full screen, and is then marked "Opened".

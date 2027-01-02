@@ -643,7 +643,7 @@ async function mediaChecks(viewport, mode) {
   if(screenshotDir) await row(29).screenshot({path:screenshotDir+`/media-dark-photo-${viewport.width}-${mode}.png`});
   assert.equal(await row(30).locator("[data-media-timestamp]").count(),0);
   assert.equal(await row(31).locator("[data-media-timestamp]").count(),0);
-  assert.ok(await row(30).getByRole("button",{name:"Open view once photo"}).count(),"View once stays a private placeholder");
+  assert.ok(await row(30).getByText("Only available in the Android app").count(),"View once stays a private placeholder");
   const inline = id => row(id).locator("[data-message-time]");
   const inlineLayout = async (id, sameLine = false, detail = false) => {
     await row(id).scrollIntoViewIfNeeded();
@@ -713,8 +713,8 @@ async function mediaChecks(viewport, mode) {
   await row(37).getByRole("button",{name:"Play",exact:true}).waitFor();
   await inlineLayout(37,true);
   await inlineLayout(30,true); await inlineLayout(44,true);
-  assert.ok(await row(44).getByRole("button",{name:"View once video you sent"}).isDisabled());
-  assert.ok(await row(30).getByRole("button",{name:"Open view once photo"}).isEnabled());
+  assert.ok(await row(44).getByText("View once video").count());
+  assert.equal(await row(30).getByRole("button",{name:/view once/i}).count(),0,"the web never opens view once");
   assert.ok(await row(38).getByRole("button",{name:"Copy"}).count());
   assert.ok(await row(39).getByRole("link",{name:"Open in Maps"}).count());
   assert.equal(await row(39).locator("[data-media-timestamp]").count(),1);

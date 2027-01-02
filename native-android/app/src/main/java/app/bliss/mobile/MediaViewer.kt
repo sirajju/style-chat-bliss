@@ -90,21 +90,25 @@ private fun Modifier.gallerySwipe(enabled: () -> Boolean, drag: (Offset) -> Unit
 }
 
 /** Where the picture lies: between the floating pieces, or over the whole screen once they are gone. [full] is how far that is. */
-private class Stage(val size: Size, val top: Float, val bottom: Float, val side: Float, val full: Float) {
+private class Stage(val size: Size, val top: Float, val bottom: Float, val side: Float, val full: Float, val frame: MediaFrame? = null, val caption: String = "") {
     fun fit(ratio: Float): Size {
         val w = size.width - 2 * side * (1 - full)
         val h = (size.height - (top + bottom) * (1 - full)).coerceAtLeast(1f)
+        // A frame keeps a little air around it, also once the picture is alone.
+        if (frame != null) return frame.fit(Size(size.width - side * 2, h - side * full), ratio)
         return if (w / h > ratio) Size(h * ratio, h) else Size(w, w / ratio)
     }
     val middle get() = (top - bottom) / 2 * (1 - full)
 }
 
 @Composable
-private fun StageCard(stage: Stage, ratio: Float, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+private fun StageCard(stage: Stage, ratio: Float, modifier: Modifier = Modifier, alive: Boolean = true, content: @Composable BoxScope.() -> Unit) {
     val fit = stage.fit(ratio)
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(Modifier.offset { IntOffset(0, stage.middle.toInt()) }.then(modifier).size(with(density) { fit.width.toDp() }, with(density) { fit.height.toDp() })
+        if (stage.frame != null) Framed(stage.frame, ratio, Modifier.offset { IntOffset(0, stage.middle.toInt()) }.then(modifier).size(with(density) { fit.width.toDp() }, with(density) { fit.height.toDp() }),
+            stage.caption, alive) { Box(Modifier.fillMaxSize(), Alignment.Center, content = content) }
+        else Box(Modifier.offset { IntOffset(0, stage.middle.toInt()) }.then(modifier).size(with(density) { fit.width.toDp() }, with(density) { fit.height.toDp() })
             .clip(RoundedCornerShape(28.dp * (1 - stage.full))), contentAlignment = Alignment.Center, content = content)
     }
 }
@@ -174,7 +178,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                 if (pulledAway(far.x, far.y, 110.dp.value * density.density)) leave()
                 else if (step == 0 || !going(step)) scope.launch { pull.animateTo(Offset.Zero, spring(dampingRatio = .8f, stiffness = 500f)) }
             })
-            val stage = with(density) { Stage(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), (top + 76.dp).toPx(), below + 10.dp.toPx(), 14.dp.toPx(), full) }
+            val stage = with(density) { Stage(Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), (top + 76.dp).toPx(), below + 10.dp.toPx(), 14.dp.toPx(), full, file.frame, entry.text) }
             val film = preview.playback?.takeIf { file.video && preview.bitmap == null }
             val playing = film?.let { rememberPlaying(it) }
             // Once it plays, the controls step aside by themselves.
@@ -184,7 +188,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                 playing != null && !playing.failed -> Box(Modifier.fillMaxSize().pointerInput(playing) {
                     detectTapGestures(onTap = { alone = !alone }, onDoubleTap = { playing.seek(playing.position + if (it.x < size.width / 2) -10_000 else 10_000) })
                 }) {
-                    StageCard(stage, playing.ratio, Modifier.graphicsLayer { translationX = pull.value.x; translationY = pull.value.y }) {
+                    StageCard(stage, playing.ratio, Modifier.graphicsLayer { translationX = pull.value.x; translationY = pull.value.y }, playing.on) {
                         Box(Modifier.fillMaxSize().background(viewerField))
                         Picture(playing, Modifier.fillMaxSize())
                         if (!playing.ready) CircularProgressIndicator(Modifier.size(32.dp), color = Look.lime1, strokeWidth = 3.dp)
@@ -216,7 +220,7 @@ internal fun MediaViewer(entry: Entry, preview: Preview, gallery: List<Entry>, b
                 }
                 Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { below = it.height }.graphicsLayer { alpha = 1 - full; translationY = 40.dp.toPx() * full }
                     .padding(start = 12.dp, end = 12.dp, bottom = bottom + 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (entry.text.isNotBlank()) Text(entry.text, Modifier.island().padding(horizontal = 18.dp, vertical = 12.dp),
+                    if (entry.text.isNotBlank() && !file.frame.writes(entry.text)) Text(entry.text, Modifier.island().padding(horizontal = 18.dp, vertical = 12.dp),
                         style = webType.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     if (playing?.ready == true && !playing.failed) PlayerIsland(playing.on, playing.position, playing.duration, playing::toggle, playing::seek)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

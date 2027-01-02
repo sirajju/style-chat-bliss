@@ -65,12 +65,11 @@ internal fun AppearancePage(model: BlissModel, textSize: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     if (remember { Widgets.canAdd(context) }) {
         SettingsCard("Home screen widgets") {
-            listOf(Triple(ChatsWidget::class.java, "Chats", "Four chats in a row"), Triple(FavouriteWidget::class.java, "Favourite person", "The last message, and buttons to write or call"),
-                Triple(ReminderWidget::class.java, "Next reminder", "When, what and from whom"), Triple(SelfieWidget::class.java, "Selfie video", "One tap and you are filming")).forEach { (kind, name, what) ->
-                SettingLink(null, name, what, true) { if (!Widgets.add(context, kind)) context.say("Your home screen can't add widgets from here.") }
+            widgetKinds.forEach { kind ->
+                SettingLink(null, kind.name, kind.about, true) { if (!Widgets.add(context, kind.receiver)) context.say("Your home screen can't add widgets from here.") }
             }
         }
-        CardNote("With the app lock on they show no names and no messages. To pick the favourite person, use Add to home screen in the menu of their chat.")
+        CardNote("With the app lock on they show no names, messages or photos. To pick who a widget is for, use Add to home screen in the menu of their chat.")
     }
     SettingsCard {
         SettingSwitch("Pure black", "A black page in the dark look", Look.pureBlack, true, change = model::setPureBlack)

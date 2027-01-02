@@ -124,6 +124,7 @@ class IncomingCallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        VoicePlayer.hush()
         if (intent?.action == ACTION_DECLINE) {
             val declined = Ringing.from(intent) ?: call
             // Silence at once; tell the server in the background.

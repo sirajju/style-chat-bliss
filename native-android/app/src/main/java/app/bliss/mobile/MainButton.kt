@@ -292,6 +292,8 @@ private fun VoiceChoice(icon: Int, text: String, enabled: Boolean, click: () -> 
         Text(text, color = ink, style = webType.labelLarge.webLine())
     }
 
+private const val UNSENT = "unsent"
+
 /** After recording with the main button: listen, tick one or more chats, send. */
 @Composable
 internal fun SendVoiceTo(clip: VoiceClip, s: Screen, model: BlissModel, back: () -> Unit) {
@@ -299,8 +301,14 @@ internal fun SendVoiceTo(clip: VoiceClip, s: Screen, model: BlissModel, back: ()
     var query by remember { mutableStateOf("") }
     var picked by remember(clip) { mutableStateOf(emptyList<String>()) }
     var leaving by remember { mutableStateOf(false) }
-    // The player starts by itself once it has the sound, so it only gets it when Play is pressed.
-    var heard by remember(clip) { mutableStateOf(false) }
+    // Listening to it ends with this page, or when Bliss leaves the screen.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(clip, lifecycle) {
+        fun mine() = VoicePlayer.now?.id == UNSENT
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE && mine()) VoicePlayer.pause() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); if (mine()) VoicePlayer.stop() }
+    }
     val people = s.chats.filter { !it.blocked && !it.official }.map { it.namedFor(s.account) }
     val chosen = picked.mapNotNull { id -> people.find { it.id == id } }
     FullPage("Send voice to", { leaving = true }) {
@@ -309,7 +317,7 @@ internal fun SendVoiceTo(clip: VoiceClip, s: Screen, model: BlissModel, back: ()
                 // Only describes the sound for the player (length and bars); the real one is sealed when it is sent.
                 val about = remember(clip) { MediaInfo.seal("voice-preview.m4a", "audio/mp4", ByteArray(1), duration = clip.duration, waveform = clip.waveform).first }
                 Box(Modifier.weight(1f)) {
-                    VoiceNote(about, if (heard) clip.bytes else null, true, accentInk, subtle, { heard = true })
+                    VoiceNote(about, UNSENT, true, accentInk, subtle, { VoicePlayer.begin(context, Tune(UNSENT, "", "You", "Voice message", clip.duration), clip.bytes.copyOf()) })
                 }
                 Tool(R.drawable.ic_trash2, "Discard", size = 18, box = 44) { leaving = true }
             }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Filled in by MoreWidgets.kt: three people to call. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/scene" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"/>
+    <LinearLayout android:id="@+id/chats" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
+        <LinearLayout android:id="@+id/chat1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="horizontal" android:gravity="center" android:background="?android:attr/selectableItemBackground" android:visibility="gone">
+            <ImageView android:id="@+id/face1" android:layout_width="52dp" android:layout_height="52dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textStyle="bold" android:paddingStart="2dp" android:paddingEnd="2dp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/chat2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="horizontal" android:gravity="center" android:background="?android:attr/selectableItemBackground" android:visibility="gone">
+            <ImageView android:id="@+id/face2" android:layout_width="52dp" android:layout_height="52dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textStyle="bold" android:paddingStart="2dp" android:paddingEnd="2dp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/chat3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="horizontal" android:gravity="center" android:background="?android:attr/selectableItemBackground" android:visibility="gone">
+            <ImageView android:id="@+id/face3" android:layout_width="52dp" android:layout_height="52dp" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/name3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textSize="14sp" android:textStyle="bold" android:paddingStart="2dp" android:paddingEnd="2dp"/>
+        </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center"
+        android:gravity="center" android:padding="14dp" android:textSize="14sp" android:textStyle="bold" android:visibility="gone"/>
+</FrameLayout>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="56dp" android:minHeight="56dp" android:targetCellWidth="1" android:targetCellHeight="1"
+    android:minResizeWidth="48dp" android:minResizeHeight="48dp" android:resizeMode="horizontal|vertical"
+    android:initialLayout="@layout/selfie_widget" android:previewImage="@drawable/widget_voice" android:description="@string/widget_voice_about"
+    android:widgetCategory="home_screen" android:updatePeriodMillis="0"/>

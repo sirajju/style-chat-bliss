@@ -29,6 +29,14 @@ func TestSharedStyle(t *testing.T) {
 	if body := request(t, s, "GET", "/chats/ab/messages", "b", "", 200).Body.String(); !strings.Contains(body, "set a chat style for everyone here.") {
 		t.Fatalf("no notice: %s", body)
 	}
+	for _, bad := range []string{"Cats.", "<b>Cats</b>", " Cats", "https://x", strings.Repeat("a", 25)} {
+		request(t, s, "PUT", path, "b", `{"style":160,"name":"`+bad+`"}`, 400)
+	}
+	request(t, s, "PUT", path, "b", `{"style":157,"name":"Deep sea"}`, 200)
+	if body := request(t, s, "GET", "/chats/ab/messages", "a", "", 200).Body.String(); !strings.Contains(body, " set the Deep sea theme for everyone here.") {
+		t.Fatalf("the notice does not name the theme: %s", body)
+	}
+	request(t, s, "PUT", path, "a", `{"style":151}`, 200)
 	request(t, s, "PUT", "/chats/ab/disappearing", "a", `{"seconds":86400}`, 200)
 	if chatField(t, s, "a", "ab", "sharedStyle") != 151.0 {
 		t.Fatal("the timer dropped the style")

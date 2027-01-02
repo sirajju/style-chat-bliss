@@ -58,7 +58,8 @@ class HandEffectsTest {
         assertEquals(HandEffect.Rain, seen("Thumb_Down", "Thumb_Down"))
         assertEquals(HandEffect.Balloons, seen("Victory"))
         assertEquals(HandEffect.Confetti, seen("Victory", "Victory"))
-        assertEquals(HandEffect.Lasers, seen("ILoveYou"))
+        assertEquals(HandEffect.Love, seen("ILoveYou"))
+        assertEquals(HandEffect.Lasers, seen("ILoveYou", "ILoveYou"))
         assertNull(seen("Thumb_Up", "Thumb_Down"))
         assertNull(seen("Open_Palm", "Closed_Fist"))
         assertNull(seen())
@@ -109,6 +110,21 @@ class HandEffectsTest {
             "82 102,73 99,67 93,63 88,61 83,69 82,63 83,61 89,62 94,73 82,65 84,64 91,65 96,77 82,69 85,68 92,69 97,80 84,73 86,72 91,73 95"))
             assertNull(effectOf(listOf(hand(none))))
         hearts.flatMap { listOf(it.first, it.second) }.forEach { assertNull("half a heart", effectOf(listOf(it))) }
+    }
+
+    /** Drawn by hand, not from a photo: thumb, first and little finger out. The horns are the same with the thumb laid over. */
+    private fun sign(degrees: Double, thumb: String = "35 150,18 138") =
+        hand("100 200,75 185,55 165,$thumb,75 112,70 80,67 60,65 42,100 110,100 85,100 110,100 125,120 115,121 92,120 115,119 130,140 125,148 102,152 88,156 74").let { hand ->
+            val (s, c) = Math.sin(Math.toRadians(degrees)).toFloat() to Math.cos(Math.toRadians(degrees)).toFloat()
+            HandPose("None", hand.points.map { (x, y) -> (x - 100) * c - (y - 200) * s to (x - 100) * s + (y - 200) * c })
+        }
+
+    @Test fun `the I love you sign, with one hand and with two`() {
+        for (turn in listOf(-35.0, -15.0, 0.0, 15.0, 35.0)) assertEquals("$turn", HandEffect.Love, effectOf(listOf(sign(turn))))
+        assertEquals(HandEffect.Lasers, effectOf(listOf(sign(-10.0), sign(10.0).let { HandPose("None", it.points.map { (x, y) -> 400 - x to y }) })))
+        assertNull("the horns", effectOf(listOf(sign(0.0, "80 130,97 112"))))
+        val (one, two) = HandEffect.Love to HandEffect.Lasers
+        assertEquals("the second hand in time", listOf(two), HandGate().watch(0, one, one, two, two, two, two, two, two).map { it.second })
     }
 
     @Test fun `only the expected recogniser file is kept`() {

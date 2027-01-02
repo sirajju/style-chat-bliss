@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
@@ -145,6 +146,71 @@ private val papers = listOf("Plain", "Dots", "Orbit", "Weave", "Doodle") + solid
     AppStyle.drawn.flatMap { listOf(it.name, it.name + " scene") }
 private val firstDrawn = 5 + solids.size + gradients.size
 internal val maxDesign = papers.size * tones.size - 1
+
+/** What the message in the chat calls a design: "Cats" with or without its scene, "Deep sea". */
+internal fun themeName(design: Int) = papers.getOrElse(design / tones.size) { papers[0] }.removeSuffix(" scene")
+
+/** A message about the chat's theme. [name]: null when sharing stopped or an older Bliss didn't say which. */
+internal data class ThemeNotice(val name: String?, val stopped: Boolean = false)
+private val themeSet = Regex(" set the (.{1,24}) theme for everyone here\\.$")
+internal fun themeNotice(text: String): ThemeNotice? = themeSet.find(text)?.let { ThemeNotice(it.groupValues[1]) }
+    ?: if (text.endsWith(" set a chat style for everyone here.")) ThemeNotice(null) else if (text.endsWith(" stopped sharing a chat style.")) ThemeNotice(null, true) else null
+
+/** One's own choice for a chat, noted on this phone only: -1 is the usual look. */
+internal const val OWN_THEME = "theme-own"
+internal fun ownThemeRow(saved: String?): Entry? {
+    val (design, at) = saved?.split('|')?.takeIf { it.size == 2 } ?: return null
+    val number = design.toIntOrNull()?.takeIf { it in -1..maxDesign } ?: return null
+    return Entry(OWN_THEME, "You set a theme for yourself", true, at.toLongOrNull() ?: return null, true, notice = "$OWN_THEME:$number")
+}
+internal val Entry.aboutTheme get() = system && !deleted && (id == OWN_THEME || themeNotice(text) != null)
+
+/** Says who changed the theme, with a small picture of it. */
+@Composable
+internal fun ThemeNote(entry: Entry, group: Boolean, change: (() -> Unit)?) {
+    val own = entry.notice?.removePrefix("$OWN_THEME:")?.toIntOrNull()?.takeIf { entry.id == OWN_THEME }
+    val told = themeNotice(entry.text)
+    val who = if (entry.own) "You" else entry.author.ifBlank { entry.text.substringBefore(" set ").substringBefore(" stopped ") }.trim().substringBefore(' ')
+    val place = if (own != null) (if (own < 0) usualDesign() else own) / tones.size else told?.name?.let { papers.indexOf(it) }?.takeIf { it >= 0 }
+    val title = when {
+        own == -1 -> "You set the usual look"
+        own != null -> "You set the ${themeName(own)} theme"
+        told?.stopped == true -> "$who stopped sharing a theme"
+        told?.name != null -> "$who set the ${told.name} theme"
+        else -> "$who set a theme"
+    }
+    val all = if (group) "For everyone here" else "For both of you"
+    val detail = if (own != null) "Only you see this" else if (told?.stopped == true) "Everyone has their own again" else if (entry.own) all else "$all, or keep your own"
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = RoundedCornerShape(22.dp), color = webCard, border = androidx.compose.foundation.BorderStroke(1.dp, edge)) {
+            Row(Modifier.padding(start = 8.dp, end = if (change == null) 16.dp else 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (place != null) ThemePicture(place)
+                else Box(Modifier.size(42.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_palette, size = 18, color = MaterialTheme.colorScheme.onSurface) }
+                Column(Modifier.weight(1f, fill = false)) {
+                    Text(title, style = webType.bodyMedium.webLine(), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                    Text(detail, Modifier.padding(top = 1.dp), style = webType.bodySmall.webLine(), color = subtle, maxLines = 2)
+                }
+                if (change != null) TextButton(change, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Change", color = accentInk) }
+            }
+        }
+    }
+}
+
+/** A wallpaper at the size of a thumb: a cartoon one by its character. */
+@Composable
+private fun ThemePicture(paper: Int) {
+    val dark = night
+    val shape = RoundedCornerShape(14.dp)
+    val drawn = if (paper >= firstDrawn) AppStyle.drawn[(paper - firstDrawn) / 2] else null
+    Box(Modifier.size(42.dp).clip(shape).background(drawn?.sky(dark) ?: MaterialTheme.colorScheme.background).border(1.dp, edge, shape)) {
+        if (drawn == null) Paper(paper, Color(bubble(0).wave))
+        else Canvas(Modifier.fillMaxSize()) {
+            val look = BuddyLook(drawn.look)
+            val one = size.height * .8f / look.tall.coerceAtLeast(56f)
+            translate(center.x + look.shift * one * .4f, size.height * .95f) { scale(one, one, Offset.Zero) { drawBuddy(look, Stance(), Mood.Plain, Wear.None, 0f) } }
+        }
+    }
+}
 
 /** What a chat without a choice of its own shows: the style's wallpaper, or nothing. */
 internal fun usualDesign(style: AppStyle = Look.style, wall: StyleWall = Look.wall): Int {
@@ -374,6 +440,9 @@ internal val bubblePixels: Int get() = (268 * android.content.res.Resources.getS
  * A chat photo as its bubble shows it: the centre at 1.2:1, decoded just large enough to fill 268 dp on this
  * screen. Decoding the whole photo at a fixed small size left tall screenshots blocky once stretched to the bubble.
  */
+/** In a bubble a very long or very wide picture is cut a little. */
+internal fun framedRatio(picture: Bitmap) = (picture.width.toFloat() / picture.height.coerceAtLeast(1)).coerceIn(.62f, 1.9f)
+
 internal fun bubblePhoto(bytes: ByteArray, ratio: Float = 1.2f): Bitmap {
     val width = bubblePixels
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -529,6 +598,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         return false
     }
     val shape = look?.shape ?: androidx.compose.ui.graphics.RectangleShape
+    val around = file.frame.takeIf { !tile }
     @Composable fun Waiting(size: String?, click: (() -> Unit)?, label: String, middle: @Composable BoxScope.() -> Unit) =
         Box(Modifier.width(if (sticker) 132.dp else PICTURE_BUBBLE - 8.dp).aspectRatio(if (sticker) 1f else 1.2f).clip(shape).background(LocalBubble.current.tile)
             .then(if (click != null && interactive) Modifier.combinedClickable(onClickLabel = label, onClick = click, onLongClickLabel = "Select message", onLongClick = select) else Modifier),
@@ -554,7 +624,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
                     val plain = model.mediaBytes(model.callApi().also { it.control = control }, chat, entry)
                     try {
                         if (sticker) noteSticker(model, entry.id, plain)
-                        if (file.image) (if (file.kind != null) scaledPhoto(plain, 384) else bubblePhoto(plain))
+                        if (file.image) (if (file.kind != null) scaledPhoto(plain, 384) else if (file.frame != null) scaledPhoto(plain, 720) else bubblePhoto(plain))
                         else if (android.os.Build.VERSION.SDK_INT < 27) null
                         else {
                             val retriever = android.media.MediaMetadataRetriever()
@@ -623,7 +693,7 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
         onClickLabel = if (gif) "Open GIF" else if (file.video) "Play video" else "View photo", onClick = open,
         onLongClickLabel = "Select message", onLongClick = select
     ) else Modifier
-    Box(frame.clip(if (sticker) androidx.compose.ui.graphics.RectangleShape else shape).then(gesture)) {
+    val content: @Composable BoxScope.() -> Unit = {
         val animation = moving
         if (animation != null) AnimatedStickerView(animation, "Sticker", Modifier.fillMaxSize())
         else Image(bitmap.asImageBitmap(), if (sticker) "Sticker" else "Preview", Modifier.fillMaxSize(),
@@ -644,6 +714,10 @@ internal fun mediaThumbnail(model: BlissModel, chat: Chat, entry: Entry, cache: 
             look.stamp?.let { StampChip(it, Modifier.align(Alignment.BottomEnd)) }
         }
     }
+    if (around != null) Box(Modifier.width(width).padding(vertical = 6.dp, horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Framed(around, framedRatio(bitmap), Modifier.heightIn(max = 320.dp).then(gesture), entry.text, picture = content)
+    }
+    else Box(frame.clip(if (sticker) androidx.compose.ui.graphics.RectangleShape else shape).then(gesture), content = content)
     return true
 }
 

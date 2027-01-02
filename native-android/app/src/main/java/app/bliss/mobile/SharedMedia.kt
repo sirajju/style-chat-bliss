@@ -102,7 +102,7 @@ internal fun SharedMediaPage(chat: Chat, member: String?, entries: List<Entry>, 
                         rows.forEach { entry ->
                             val file = checkNotNull(entry.media)
                             val audio = file.playable
-                            val playing = s.preview?.takeIf { it.id == entry.id }?.playback
+                            val playing = audio && (VoicePlayer.now?.id == entry.id || VoicePlayer.loading == entry.id)
                             SharedRow(if (audio) R.drawable.ic_headphones else R.drawable.ic_filetext, file.name,
                                 Formatter.formatFileSize(context, file.size.toLong()) + " · " + sharedBy(entry, chat),
                                 Modifier.combinedClickable(enabled = !s.busy, onLongClickLabel = "Show in chat", onLongClick = { show(entry) }) {
@@ -110,8 +110,8 @@ internal fun SharedMediaPage(chat: Chat, member: String?, entries: List<Entry>, 
                                 }) {
                                 Tool(R.drawable.ic_download, "Download ${file.name}", !s.busy, 18, 44) { save(entry) }
                             }
-                            if (audio && playing != null) Box(Modifier.padding(start = 66.dp, end = 14.dp, bottom = 10.dp)) {
-                                InlinePlayer(playing, false, model::closePreview)
+                            if (playing) Box(Modifier.padding(start = 66.dp, end = 14.dp, bottom = 10.dp)) {
+                                VoiceNote(file, entry.id, true, accentInk, subtle, { model.openMedia(chat.id, entry.id) })
                             }
                         }
                     }

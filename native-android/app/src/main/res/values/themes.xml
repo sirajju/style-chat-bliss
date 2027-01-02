@@ -5,4 +5,11 @@
         <item name="android:windowBackground">#FFFFFFFF</item>
         <item name="android:colorBackground">#FFFFFFFF</item>
     </style>
+    <!-- The note to yourself, over the home screen. -->
+    <style name="Theme.Bliss.Note">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+    </style>
 </resources>
