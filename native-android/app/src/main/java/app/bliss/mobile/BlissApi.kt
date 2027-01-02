@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.buffer
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
@@ -440,8 +440,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         return chats().single { it.id == id && !it.group && it.self == (email == null) }
     }
 
-    internal fun send(chat: Chat, envelope: JSONObject, reply: String?, blob: String? = null, info: MediaInfo? = null): String {
+    internal fun send(chat: Chat, envelope: JSONObject, reply: String?, blob: String? = null, info: MediaInfo? = null,
+                      /** Have the server refuse it (DEVICES_CHANGED) unless it is for every device of now. */ allDevices: Boolean = false,
+                      /** Sending again with the same one never makes a second message. */ once: String? = null): String {
         val body = JSONObject().put("e2ee", envelope)
+        if (allDevices) body.put("allDevices", true)
+        if (once != null) body.put("clientId", once)
         require(info == null || blob != null)
         require(info?.once != true || !chat.self && !chat.group)
         if (blob != null) body.put("media", JSONObject().put("file", blob).apply {
@@ -835,11 +839,10 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         request("account/reset", JSONObject().put("password", password).put("confirm", "RESET"))
     }
 
-    // Invalidation only. Never allow a stream to mutate a later login's cookie jar.
-    // Each value is the number of "reset" events seen on this stream, so a conflated reset is never lost.
-    internal fun changes(): Flow<Int> = callbackFlow {
-        var resets = 0
-        val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(0); close(); return@callbackFlow }
+    // Never allow a stream to mutate a later login's cookie jar.
+    // Every event is kept and in order: a message is shown from here, so none may be folded into the next.
+    internal fun changes(): Flow<Live> = callbackFlow {
+        val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(Live.Change); close(); return@callbackFlow }
         val stream = client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
             .readTimeout(50, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
         val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").build())
@@ -849,13 +852,15 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             override fun onResponse(call: Call, response: Response) {
                 try {
                     response.use {
-                        if (!it.isSuccessful) { trySend(resets); return }
+                        if (!it.isSuccessful) { trySend(Live.Change); return }
                         val source = it.body?.source() ?: return
+                        var name = ""
                         while (!call.isCanceled() && !source.exhausted()) {
-                            val line = source.readUtf8LineStrict(65536)
-                            if (line.startsWith("event:")) {
-                                if (line.removePrefix("event:").trim() == "reset") resets++
-                                trySend(resets)
+                            val line = source.readUtf8LineStrict(262144)
+                            if (line.startsWith("event:")) name = line.removePrefix("event:").trim()
+                            else if (line.startsWith("data:") && name.isNotEmpty()) {
+                                trySend(liveFrom(name, line.removePrefix("data:").trim()))
+                                name = ""
                             }
                         }
                     }
@@ -865,5 +870,28 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             }
         })
         awaitClose { call.cancel() }
-    }.conflate().flowOn(Dispatchers.IO)
+    }.buffer(kotlinx.coroutines.channels.Channel.UNLIMITED).flowOn(Dispatchers.IO)
+}
+
+/** What the server says while Bliss is open. */
+internal sealed interface Live {
+    /** Something is different: ask for it. */
+    data object Change : Live
+    /** The account was reset. */
+    data object Reset : Live
+    /** A message, new or changed, as the chat's history would give it. Still encrypted. */
+    class Message(val chat: String, val op: String, val row: JSONObject) : Live
+}
+
+internal fun liveFrom(name: String, data: String): Live = when (name) {
+    "reset" -> Live.Reset
+    "message" -> runCatching { JSONObject(data).let { Live.Message(it.getString("chat"), it.getString("op"), it.getJSONObject("message")) } }.getOrDefault(Live.Change)
+    else -> Live.Change
+}
+
+/** A new message from someone else that this phone can show as it is; null when the chat has to be asked for. */
+internal fun Live.Message.opened(decrypt: (JSONObject) -> Content): Entry? {
+    if (op != "new" || row.optBoolean("isOwn") || !row.isNull("system")) return null
+    return runCatching { historyFrom(org.json.JSONArray().put(row).toString(), decrypt).single() }.getOrNull()
+        ?.takeIf { (it.readable || it.once != null) && it.id.toLongOrNull() != null }
 }

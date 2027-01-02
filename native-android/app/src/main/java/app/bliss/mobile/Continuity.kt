@@ -24,8 +24,12 @@ internal fun List<Entry>.place(row: Entry): List<Entry> {
     return if (at == size) this + row else take(at) + row + drop(at)
 }
 
+/** The server refused a message, unsent, because it wasn't for the devices of now. */
+internal val ApiFailure.staleDevices get() = reason == "DEVICES_CHANGED" || reason == "INVALID_ENVELOPE" ||
+    reason == "INVALID_JSON" // an older server than the one that gave the list
+
 /**
- * What went out from this phone lately, in the order the server took it. An answer that was asked for before a message
+ * What went out from this phone lately, or was pushed to it, in the order the server took it. An answer that was asked for before a message
  * went out doesn't know that message; without this it would take it off the screen until the next one.
  */
 internal class SentRows {

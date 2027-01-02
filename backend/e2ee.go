@@ -119,6 +119,17 @@ func checkEnvelope(ctx context.Context, q rowQuerier, chat, uid string, raw json
 	return buf.String(), nil
 }
 
+// coversDevices reports whether a checked envelope can be read on every current
+// device of everyone in the chat. A client that sends with a device list it kept
+// from before asks for this, so a phone linked since is never silently left out.
+func coversDevices(ctx context.Context, q rowQuerier, chat, env string) bool {
+	var e envelope
+	var active int
+	return json.Unmarshal([]byte(env), &e) == nil &&
+		q.QueryRowContext(ctx, `SELECT COUNT(*) FROM participants p JOIN user_devices dv ON dv.user_id=p.user_id WHERE p.chat_id=? AND dv.revoked=0`, chat).Scan(&active) == nil &&
+		active == len(e.K) // checkEnvelope: all different, and each one of these
+}
+
 func chatEncrypted(ctx context.Context, q rowQuerier, chat string) bool {
 	var one int
 	return q.QueryRowContext(ctx, "SELECT 1 FROM chat_e2ee WHERE chat_id=?", chat).Scan(&one) == nil
@@ -340,5 +351,5 @@ func (s *server) chatDevices(w http.ResponseWriter, r *http.Request, u user) {
 			devices = append(devices, map[string]any{"id": id, "userId": uid, "enc": enc, "sig": sig, "revoked": revoked != 0, "recovery": backup != 0})
 		}
 	}
-	send(w, 200, map[string]any{"encrypted": chatEncrypted(r.Context(), s.db, chat), "self": strings.HasPrefix(chat, "self-"), "members": members, "devices": devices})
+	send(w, 200, map[string]any{"encrypted": chatEncrypted(r.Context(), s.db, chat), "self": strings.HasPrefix(chat, "self-"), "members": members, "devices": devices, "checksDevices": true})
 }

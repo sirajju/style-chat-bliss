@@ -4,6 +4,7 @@ import okhttp3.Cookie
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import kotlinx.coroutines.flow.toList
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.Assert.*
@@ -837,5 +838,48 @@ class BlissApiTest {
             unapproved.publish("", StatusDraft("image/png", original), chats) { _, _ -> }
         }
         assertNull(server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun liveMessagesArriveInOrderAndCanBeReadAtOnce() = withServer { server, api, _ ->
+        server.enqueue(MockResponse().addHeader("Set-Cookie", cookie).setBody("""{"code":"LOGIN_SUCCESS"}"""))
+        api.authenticate(Page.Login, form, "")
+        fun message(id: String, own: Boolean = false) =
+            """{"chat":"ab","op":"new","id":"$id","message":{"id":"$id","text":"","timestamp":5,"isOwn":$own,"e2ee":{"v":1}}}"""
+        server.enqueue(MockResponse().addHeader("Content-Type", "text/event-stream").setBody(
+            "retry: 3000\nevent: change\ndata: {}\n\n: heartbeat\n\n" +
+            "event: message\ndata: ${message("7")}\n\nevent: message\ndata: ${message("8")}\n\nevent: message\ndata: broken\n\nevent: reset\ndata: {}\n\n"))
+        val seen = kotlinx.coroutines.runBlocking { api.changes().toList() }
+        assertEquals(listOf("change", "7", "8", "change", "reset"), seen.map {
+            when (it) { is Live.Message -> it.row.getString("id"); Live.Reset -> "reset"; Live.Change -> "change" } })
+        val live = seen[1] as Live.Message
+        assertEquals("Hello", live.opened { Content("Hello") }?.text)
+        assertEquals("7", live.opened { Content("Hello") }?.id)
+        // Not readable here, one's own, or only a change to an old message: the chat is asked for instead.
+        assertNull(live.opened { Content("Encrypted", readable = false) })
+        assertNull(live.opened { error("unknown device") })
+        assertNull((liveFrom("message", message("9", own = true)) as Live.Message).opened { Content("Mine") })
+        assertNull(Live.Message("ab", "edit", live.row).opened { Content("Hello") })
+    }
+
+    @Test fun aKeptDeviceListIsCheckedByTheServer() = withServer { server, api, _ ->
+        val chat = Chat("ab", "Bob", "", 0, 0, false, false, false)
+        server.enqueue(MockResponse().setBody("""{"id":"5"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"6"}"""))
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"DEVICES_CHANGED"}"""))
+        val envelope = org.json.JSONObject().put("v", 1)
+        api.send(chat, envelope, null, allDevices = true, once = "client-id-1")
+        val body = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertTrue(body.getBoolean("allDevices"))
+        assertEquals("client-id-1", body.getString("clientId"))
+        // An older server refuses fields it doesn't know, so they are only there when asked for.
+        api.send(chat, envelope, null)
+        val plain = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertFalse(plain.has("allDevices") || plain.has("clientId"))
+        val refused = assertThrows(ApiFailure::class.java) { api.send(chat, envelope, null, allDevices = true) }
+        assertTrue(refused.staleDevices)
+        assertFalse(ApiFailure(409, "OTHER").staleDevices)
+        val data = """{"members":[{"userId":"a","me":true},{"userId":"b","me":false}],"devices":[]"""
+        assertFalse(Directory("a", chat, org.json.JSONObject("$data}")).checked)
+        assertTrue(Directory("a", chat, org.json.JSONObject("$data,\"checksDevices\":true}")).checked)
     }
 }
