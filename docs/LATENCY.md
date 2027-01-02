@@ -29,13 +29,13 @@ The `colo=` line of `https://<address>/cdn-cgi/trace` names it.
 
 | From | To | Location |
 |---|---|---|
-| The server | `chat.sirajudheen.dev` | Kannur (CNN) |
+| The server | the normal address | Kannur (CNN) |
 | The tunnel | Cloudflare | Mumbai (BOM) |
-| A phone on the home Wi-Fi | `chat.sirajudheen.dev` | Kannur (CNN) |
-| A phone, connection not noted (probably mobile data) | `chat.sirajudheen.dev` | **Amsterdam (AMS)** |
+| A phone on the home Wi-Fi | the normal address | Kannur (CNN) |
+| A phone, connection not noted (probably mobile data) | the normal address | **Amsterdam (AMS)** |
 | A phone, connection not noted (probably mobile data) | `cloudflare-docs.pages.dev` | **Mumbai (BOM)** |
 | A phone, connection not noted | the forwarder on `workers.dev` | **Newark, US (EWR)**, at least once |
-| A PC on another connection | `chat.sirajudheen.dev` | Singapore (SIN) |
+| A PC on another connection | the normal address | Singapore (SIN) |
 | The same PC | `cloudflare-docs.pages.dev` | Chennai (MAA) |
 
 So the tunnel is already near, and the detour is on the visitor's side. It depends on the internet provider and on which Cloudflare address is used. Others in India [report the same](https://punits.dev/blog/cloudflare-latency-india), with Free and Pro sites answered from abroad; Cloudflare has not confirmed a rule. Neither the tunnel nor private DNS can choose the location.
@@ -63,7 +63,7 @@ Now:    phone -> Amsterdam -> Mumbai -> home server
 After:  phone -> Mumbai (forwarder) -> home server
 ```
 
-A very small program on a `workers.dev` address passes requests to `chat.sirajudheen.dev` and nowhere else. It has to keep that address: with our own domain on it, the old route would probably come back. Messages stay end-to-end encrypted, and Cloudflare sees no more than it does today.
+A very small program on a `workers.dev` address passes requests to the normal address and nowhere else. It has to keep that address: with our own domain on it, the old route would probably come back. Messages stay end-to-end encrypted, and Cloudflare sees no more than it does today.
 
 ### What the speed test showed
 

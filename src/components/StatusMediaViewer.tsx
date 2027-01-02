@@ -73,7 +73,7 @@ export function StatusMediaViewer({ name, created, media, caption, replyTarget }
         <span>View {video ? "video" : "photo"}</span>
       </Button>
     </DialogTrigger>
-    <DialogContent className="flex h-[min(88dvh,780px)] w-[calc(100%-1rem)] max-w-4xl flex-col gap-3 rounded-xl p-3 sm:p-4">
+    <DialogContent className="flex h-[min(88dvh,780px)] w-[calc(100%-1rem)] max-w-4xl flex-col gap-3 rounded-[28px] p-3 sm:p-4">
       <DialogHeader className="pr-8 text-left">
         <DialogTitle className="truncate">{name}</DialogTitle>
         <DialogDescription>Encrypted {video ? "video" : "photo"} status</DialogDescription>

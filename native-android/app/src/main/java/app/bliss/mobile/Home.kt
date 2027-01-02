@@ -148,9 +148,9 @@ internal fun ChatList(s: Screen, model: BlissModel) {
     val scope = rememberCoroutineScope()
     var button by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val mic = remember(model) { MicRig(context.applicationContext, context::say) { model.voiceTaken.value = it } }
-    // A chat opening over the list ends the recording; it waits here for when you come back.
-    DisposableEffect(mic) { onDispose { mic.end(true, quiet = true) } }
+    val mic = model.mic
+    // A chat opening over the list ends a held recording; it waits here for when you come back. A quick one goes on.
+    DisposableEffect(mic) { onDispose { if (!mic.quick) mic.end(true, quiet = true) } }
     val spoken by model.voiceTaken.collectAsStateWithLifecycle()
     spoken?.let { SendVoiceTo(it, s, model) { model.voiceTaken.value = null } }
     val pages = listOf("chats", "updates", "calls", "you")

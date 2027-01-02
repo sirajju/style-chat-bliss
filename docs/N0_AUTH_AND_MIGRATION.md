@@ -32,7 +32,7 @@
 - **Digital Asset Links (`GET /.well-known/assetlinks.json`)**:
   - Exposed at **root** in `backend/standalone.go` (not only under `/api/`).
   - Controlled by `BLISS_ANDROID_ASSETLINKS_SHA256` (comma-separated colon-hex SHA-256 fingerprints) and optional `BLISS_ANDROID_PACKAGE` (default `app.bliss.messenger`).
-  - **Live `.230` caveat**: `sirajju.tail7dc29c.ts.net` is currently **(tailnet only)** via `tailscale serve`. Google Play Services' remote Digital Asset Links verifier cannot fetch a tailnet-only host from the public internet; validate on-device Credential Manager behavior and document whether a public HTTPS domain (Funnel/tunnel) is required for production APKs.
+  - **Tailnet caveat**: an address served with `tailscale serve` is reachable on the tailnet only. Google Play Services' remote Digital Asset Links verifier cannot fetch a tailnet-only host from the public internet; validate on-device Credential Manager behavior and document whether a public HTTPS domain (Funnel/tunnel) is required for production APKs.
 - **API-level fallback**: Credential Manager requires API 28+ (`minSdk 23` keeps email/password fallback on API 23–27 and unsupported devices).
 
 ## 3. E2EE Interoperability Traps (Must Match in Kotlin N3)

@@ -14,7 +14,7 @@ Real-time conversations, calls, media and expressive messaging — in a native A
 ![Go](https://img.shields.io/badge/Server-Go-00ADD8)
 ![SQLite](https://img.shields.io/badge/Storage-SQLite-31708e)
 
-[Download a build](#quick-start) · [The Android app](#the-android-app) · [Features](#what-bliss-can-do) · [Development](#develop-locally) · [Roadmap](#project-status)
+[Download a build](#quick-start) · [The Android app](#the-android-app) · [The web app](#the-web-app) · [Features](#what-bliss-can-do) · [Development](#develop-locally) · [Roadmap](#project-status)
 
 <br><br>
 
@@ -36,7 +36,7 @@ Bliss is a personal messaging platform for people who want to run their own chat
 
 A native client written in Kotlin and Jetpack Compose. The screens here and in the film are drawn by the app itself, filled with made-up people and messages; the film stages the gestures and the call.
 
-**One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Before sending you can trim a video, drop its sound or make it view once. The space around a photo or video glows in its own colours; you can also pick hearts, a night sky or the scene of your chat's theme, and the other person sees it too. With hand effects switched on, a heart, a thumbs up or the "I love you" sign in front of the main camera or in a video call sets off an animation; the phone recognises the hands itself, without sending pictures anywhere.
+**One button for the camera, your voice and new chats.** Tap it for the camera, hold it for a quick video of yourself, swipe it up to record hands-free, or turn it sideways for voice messages and new chats. Voice can be swiped up too: it records while you go on using Bliss, with your sound moving round the button. Before sending you can trim a video, drop its sound or make it view once. The space around a photo or video glows in its own colours; you can also pick hearts, a night sky or the scene of your chat's theme, and the other person sees it too. A heart, a thumbs up or the "I love you" sign in front of the main camera or in a video call sets off an animation, unless you switch that off; the phone recognises the hands itself, without sending pictures anywhere.
 
 <img src="docs/images/app-create.webp" width="100%" alt="Trimming a video before sending it, the hand effects, swiping the button up to record, and the tour">
 
@@ -52,7 +52,15 @@ A native client written in Kotlin and Jetpack Compose. The screens here and in t
 
 **Something to look forward to.** Pin a countdown to a chat: everyone there sees the days go by. And in every style but Classic, the character on the tab bar follows you from page to page, brings new messages, falls asleep, and does a trick when you tap it.
 
-A short tour shows the gestures the first time, and again from Settings. The server can offer the app to its own users: see the [server configuration](https://github.com/sirajju/style-chat-bliss/blob/main/backend/README.md) and the [Android build and testing instructions](native-android/README.md).
+A short tour shows the gestures the first time, and again from Settings. The server can offer the app to its own users: see the [server configuration](backend/README.md) and the [Android build and testing instructions](native-android/README.md).
+
+## The web app
+
+The same look in the browser, on a computer and on a phone: the floating tab bar, the wallpaper behind everything in a chat, and the same colours and bubbles. Install it from the browser to open it like any other app.
+
+<img src="docs/images/web.webp" width="100%" alt="The web app: the chat list with a conversation beside it, light and dark">
+
+Camera gestures, hand effects, cartoon styles, widgets and opening view-once media are on Android only.
 
 ## What Bliss can do
 
@@ -61,7 +69,7 @@ A short tour shows the gestures the first time, and again from Settings. The ser
 | **Conversations** | Direct chats and basic groups, live updates, typing and presence, replies, edits, message reactions, bookmarks, private message reminders, search, archive, mute and pin |
 | **Express yourself** | Emoji packs, favourite/recent emoji, quick reactions, rich text and Markdown, decorative text styles, send effects, stickers and sticker reactions |
 | **Share more** | Images, video, voice notes, files, media previews and albums, download progress, contact and location cards |
-| **Make it yours** | Light, dark and system themes, accent colours, chat wallpapers, responsive layouts and an installable app shell |
+| **Make it yours** | Light, dark and system themes, six colours on the web and eight on Android, chat wallpapers, and a web app you can install |
 | **Call and reconnect** | Direct audio/video calls using WebRTC, call history, optional TURN relay and browser-dependent Web Push |
 | **Privacy controls** | Blocking, disappearing messages, view-once media (sent from anywhere, opened only in the Android app), encrypted direct-chat text and media flows, device verification and recovery keys |
 
@@ -94,7 +102,7 @@ For a trusted home network, stop the local instance and start LAN mode:
 
 Use the HTTPS address printed by the server, and verify its certificate fingerprint before trusting a self-signed LAN certificate. For continuous operation, use a dedicated unprivileged account, a systemd user service, a trusted HTTPS endpoint and access controls. Do not expose the LAN listener directly to the public internet without reviewing authentication, transport, registration, resource limits and backup configuration.
 
-See [server configuration](https://github.com/sirajju/style-chat-bliss/blob/main/backend/README.md) for service setup, HTTPS origins, email recovery, TURN, and backups.
+See [server configuration](backend/README.md) for service setup, HTTPS origins, email recovery, TURN, and backups.
 
 ### Updating an existing installation
 
@@ -109,12 +117,12 @@ flowchart LR
     Bliss --> UI["Embedded React UI"]
     Bliss --> DB[("SQLite · WAL")]
     Bliss --> Media["Media storage"]
-    Browser <-->|WebRTC audio / video| Peer["Peer browser"]
+    Browser <-->|WebRTC audio / video| Android
 ```
 
 | Layer | Technology |
 | --- | --- |
-| Frontend | React, TypeScript, Vite, Tailwind CSS, Radix/shadcn components |
+| Web app | React, TypeScript, Vite, Tailwind CSS, Radix components |
 | Android | Kotlin, Jetpack Compose, CameraX |
 | Backend | Go standard-library HTTP server; server-sent events for live updates |
 | Storage | SQLite through CGO; local media files |
@@ -123,10 +131,10 @@ flowchart LR
 
 ## Develop locally
 
-Clone the active branch, install **Node.js 24+**, **Go 1.23+** and a C compiler (SQLite requires CGO).
+Install **Node.js 24+**, **Go 1.23+** and a C compiler (SQLite requires CGO).
 
 ```bash
-git clone https://github.com/sirajju/style-chat-bliss.git
+git clone -b development https://github.com/sirajju/style-chat-bliss.git
 cd style-chat-bliss
 npm ci
 ```
@@ -144,7 +152,7 @@ In a separate terminal at the repository root:
 npm run dev
 ```
 
-Open `http://localhost:8080`. The insecure-cookie setting is strictly for development; never use it for a production server.
+Open `http://localhost:8080`. To look around without a server, open `http://localhost:8080/preview`. The insecure-cookie setting is strictly for development; never use it for a production server.
 
 ### Build and test
 
@@ -163,15 +171,16 @@ The executable is written to `backend/bliss`; the Ubuntu workflow runs the same 
 
 Self-hosting gives the operator control over deployment and backups; it does not automatically provide anonymity or guarantee encryption of every data type. Some direct-chat text and media flows use application-level end-to-end encryption, subject to device/recovery and feature constraints. Server-side metadata, non-encrypted content and backups still need protection. Web view-once cannot guarantee that a recipient never copies the content. Treat the project as under active development; use test accounts for sensitive feature validation, and review the security model before using it for high-risk conversations.
 
-Keep databases, media, TLS keys, SMTP/TURN credentials and backups outside version control. Use the [security and deployment notes](https://github.com/sirajju/style-chat-bliss/blob/main/backend/README.md) for configuration details and limitations.
+Keep databases, media, TLS keys, SMTP/TURN credentials and backups outside version control. Use the [security and deployment notes](backend/README.md) for configuration details and limitations.
 
 ## Project status
 
-- [Project status and phased roadmap](https://github.com/sirajju/style-chat-bliss/blob/main/docs/PROJECT_STATUS.md)
-- [Development priorities and verification notes](https://github.com/sirajju/style-chat-bliss/blob/main/docs/DEVELOPMENT.md)
-- [UI redesign brief](https://github.com/sirajju/style-chat-bliss/blob/main/docs/UI_REDESIGN.md)
-- [Native Android app: building and testing](native-android/README.md)
-- [Native Android migration roadmap](https://github.com/sirajju/style-chat-bliss/blob/main/docs/ANDROID.md)
+- [What works, what doesn't and what is next](docs/PROJECT_STATUS.md)
+- [Working on Bliss: folders, checks, releases](docs/DEVELOPMENT.md)
+- [How Bliss looks](docs/UI_REDESIGN.md)
+- [Building and testing the Android app](native-android/README.md)
+- [The Android app and the server: updates, alerts, passkeys](docs/ANDROID.md)
+- [Making messages faster on mobile data](docs/LATENCY.md)
 
 Bliss welcomes constructive bug reports and feature discussions through [Issues](https://github.com/sirajju/style-chat-bliss/issues). Include the commit, browser/OS, reproducible steps and sanitized screenshots. Keep messages, emails, keys and other private data out of reports.
 

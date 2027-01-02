@@ -18,7 +18,7 @@ import { clearNativePush } from "@/lib/android-push";
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import { 
-  ArrowLeft, 
+  X, 
   User, 
   Bell, 
   Shield, 
@@ -202,25 +202,25 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
   if (resetPage && !preview) return <ResetAccountPage onBack={() => setResetPage(false)} />;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-background min-w-0">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden min-w-0">
       {/* Header */}
-      <div className="bliss-panel-header shrink-0 px-4 py-3">
-        <div className="flex items-center space-x-3">
-          <Button variant="ghost" size="icon" className="rounded-lg text-muted-foreground" aria-label="Back" onClick={onBack}>
-            <ArrowLeft size={20} />
+      <div className="shrink-0 px-5 pb-2 pt-5 sm:px-8">
+        <div className="flex items-center gap-2">
+          <h1 className="flex-1 text-2xl font-bold tracking-tight">You</h1>
+          <Button variant="ghost" size="icon" className="text-muted-foreground" aria-label="Back" title="Back to chats" onClick={onBack}>
+            <X size={20} />
           </Button>
-          <h1 className="text-xl font-semibold">Settings</h1>
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain"><div className="mx-auto w-full max-w-3xl px-2 sm:px-5">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain"><div className="mx-auto w-full max-w-2xl space-y-3 px-3 pb-28 pt-2 sm:px-8 md:pb-8">
         {/* Profile Section */}
-        <div className="p-4 sm:p-6 border-b border-border">
+        <div className="bliss-group p-4">
           {profileSignedIn && !profile ? <ProfileLoadFeedback state={profileState} onRetry={retryProfile} compact /> : (
             <div className="flex items-center gap-4">
               <Avatar className="w-16 h-16 shrink-0">
                 <AvatarImage src={profile?.avatar} alt="Your profile photo" />
-                <AvatarFallback>{initials || <User size={24} />}</AvatarFallback>
+                <AvatarFallback name={profile?.name}>{initials || <User size={24} />}</AvatarFallback>
               </Avatar>
               <div className="flex-1 min-w-0">
                 {!profile ? <p className="text-muted-foreground">Sign in to view your profile.</p> : (
@@ -242,11 +242,8 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
 
         <InstallBliss/>
         {/* Quick Settings */}
-        <div className="p-4 border-b border-border">
-          <h3 className="text-sm font-semibold text-muted-foreground mb-3">
-            Quick Settings
-          </h3>
-          <div className="divide-y divide-border" >
+        <div className="bliss-group px-4 py-1">
+          <div className="divide-y divide-border">
             <div className="flex items-center justify-between gap-3 py-3">
               <div>
                 <p className="font-medium">Message alerts</p>
@@ -276,7 +273,7 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
           </div>
         </div>
 
-        <div className="p-4 border-b border-border">
+        <div className="bliss-group px-4 py-1">
           <div className="flex items-center justify-between gap-3 py-3">
             <div>
               <p className="font-medium">Show connection status</p>
@@ -288,13 +285,13 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
         </div>
 
         {/* Settings Sections */}
-        <div className="pb-6">
+        <div className="space-y-3">
           {settingSections.map((section, sectionIndex) => (
-            <div key={sectionIndex} className="p-4">
-              <h3 className="text-sm font-semibold text-muted-foreground mb-3">
+            <section key={sectionIndex} aria-label={section.title}>
+              <h3 className="px-4 pb-2 pt-3 text-sm font-semibold text-muted-foreground">
                 {section.title}
               </h3>
-              <div className="space-y-1">
+              <div className="bliss-group">
                 {section.items.map((item, itemIndex) => (
                   <button
                     key={itemIndex}
@@ -303,9 +300,9 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
                       else if (item.label === "Reset account") { if (preview) toast({ title: "Sign in to reset your account" }); else setResetPage(true); }
                       else { sectionTrigger.current = event.currentTarget; setSection(item.label); }
                     }}
-                    className="bliss-row-focus flex w-full items-center gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-accent"
+                    className="flex w-full items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--bliss-focus)]"
                   >
-                    <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${"danger" in item && item.danger ? "bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-300" : "bg-[var(--bliss-selected)] text-[var(--bliss-selected-text)]"}`}>
+                    <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-[14px] ${"danger" in item && item.danger ? "bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-300" : "bg-muted text-foreground"}`}>
                       <item.icon className="shrink-0" size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -316,18 +313,18 @@ export const SettingsPanel = ({ alerts, onBack, onPanelChange, quickReaction = D
                   </button>
                 ))}
               </div>
-            </div>
+            </section>
           ))}
         </div>
 
         {/* Logout Button */}
-        <div className="p-4 border-t border-border">
+        <div className="pt-2">
           <Button 
-            variant="destructive" 
-            className="bliss-danger-button w-full py-3"
+            variant="outline" 
+            className="bliss-danger-row h-12 w-full"
             disabled={loggingOut} onClick={() => void signOut()}
           >
-            Sign Out
+            Sign out
           </Button>
         </div>
       </div></div>

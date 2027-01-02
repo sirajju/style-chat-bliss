@@ -1304,8 +1304,8 @@ private fun ChatPage(s: Screen, model: BlissModel, bars: ChatBars) {
                 else if (expressions && (ready || s.opening)) ExpressionPanel(chat, model, expressionTab,
                     // Searching GIFs or stickers: a shorter panel above the keyboard keeps results in view.
                     if (expressionTab == 0) (if (searching) EMOJI_SEARCH else panelHeight) else if (keyboardOpen > 200) minOf(panelHeight, 260.dp) else panelHeight, { expressionTab = it },
-                    insert = { model.editDraft(draft.text + it, draft.reply); activity.edited(true) },
-                    backspace = { model.editDraft(dropLastGrapheme(draft.text), draft.reply) },
+                    insert = { model.changeDraft { text -> text + it }; activity.edited(true) },
+                    backspace = { model.changeDraft(::dropLastGrapheme) },
                     attached = {}, typing = searching)
             }
         }

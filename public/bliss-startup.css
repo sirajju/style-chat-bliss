@@ -1,29 +1,29 @@
 /* The static HTML and React loader share these colors and measurements so a
    cold reload never swaps from a light card to the dark chat shell. */
 :root {
-  --bliss-start-bg: hsl(0 0% 100%);
-  --bliss-start-fg: hsl(222.2 84% 4.9%);
-  --bliss-start-muted: #52646a;
-  --bliss-start-track: #dbe9e7;
-  --bliss-start-accent: #087568;
+  --bliss-start-bg: #f4f6f4;
+  --bliss-start-fg: #15181a;
+  --bliss-start-muted: #5f686d;
+  --bliss-start-track: #e2e6e1;
+  --bliss-start-accent: #8ba033;
   color-scheme: light;
   background-color: var(--bliss-start-bg);
 }
 :root.dark {
-  --bliss-start-bg: hsl(194 24% 8%);
-  --bliss-start-fg: hsl(168 17% 93%);
-  --bliss-start-muted: #b5c6c6;
-  --bliss-start-track: #294244;
-  --bliss-start-accent: #66d6bd;
+  --bliss-start-bg: #0f1211;
+  --bliss-start-fg: #eff3ee;
+  --bliss-start-muted: #a0a9a3;
+  --bliss-start-track: #2b312e;
+  --bliss-start-accent: #cfe14f;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not(.light):not(.dark) {
-    --bliss-start-bg: hsl(194 24% 8%);
-    --bliss-start-fg: hsl(168 17% 93%);
-    --bliss-start-muted: #b5c6c6;
-    --bliss-start-track: #294244;
-    --bliss-start-accent: #66d6bd;
+    --bliss-start-bg: #0f1211;
+    --bliss-start-fg: #eff3ee;
+    --bliss-start-muted: #a0a9a3;
+    --bliss-start-track: #2b312e;
+    --bliss-start-accent: #cfe14f;
     color-scheme: dark;
   }
 }

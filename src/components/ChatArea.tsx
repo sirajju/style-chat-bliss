@@ -3,6 +3,7 @@ import { preparePhoto } from "@/lib/photo-quality";
 import type { BeginOutgoing, OutgoingMessage } from "@/lib/outgoing";
 import { jumpToMessage } from "./StarredMessages";
 import { PackedEmojiText } from "@/components/emoji/PackedEmoji";
+import { ChatWallpaper } from "@/components/appearance/ChatWallpaper";
 import {ReportDialog} from "./MessageReports";
 
 import type { ChatDraft } from "@/lib/chat-drafts";
@@ -440,7 +441,8 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
   }
 
   return (
-    <div ref={root} data-chat-accent={chatAccent || undefined} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+    <div ref={root} data-chat-accent={chatAccent || undefined} data-bliss-switch-blocked={selection || edit || download ? true : undefined} className="relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+      <ChatWallpaper chatId={preview ? undefined : selectedChat.id} />
       {reported && <ReportDialog chat={selectedChat} message={reported} close={() => setReported(null)} />}
       {!preview && <EncryptionDialog chat={selectedChat} open={securityOpen} onOpenChange={setSecurityOpen} />}
       {onSendCard && <ShareLocationDialog open={share === "location"} onOpenChange={o => { if (!o) setShare(null); }} onSend={onSendCard} />}
@@ -450,7 +452,7 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       {!preview && !selectedChat.self && <ContactInfo chat={selectedChat} userId={contact?.userId} open={!!contact} onOpenChange={open => { if (!open) setContact(null); }}
         messages={messages} onOpenMedia={id => { previewFocus.current = root.current?.querySelector<HTMLElement>('[title="Contact info"]') ?? null; setPreviewId(id); }} onOpenChat={id => onOpenChat?.(id)} onVerify={() => setSecurityOpen(true)} />}
       {selection ? (
-        <div className="flex shrink-0 items-center gap-2 border-b bg-card px-3 py-3">
+        <div className="bliss-island relative z-[1] mx-2 mt-2 flex h-14 shrink-0 items-center gap-2 rounded-full px-2 sm:mx-4 sm:mt-4">
           <Button variant="ghost" size="icon" aria-label="Cancel selection" onClick={() => setSelection(null)}><X size={20}/></Button>
           <span className="flex-1 text-sm font-semibold" aria-live="polite">{selected.length} selected</span>
           <Button variant="ghost" size="icon" aria-label="Forward selected" title="Forward" disabled={busy || !selected.length} onClick={() => beginForward(selected)}><Forward size={20}/></Button>
@@ -465,10 +467,10 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         confirmTrigger.current = root.current?.querySelector<HTMLButtonElement>("[data-chat-options-trigger]") ?? null;
         setConfirm("clear");
       }} previewMessages={preview || selectedChat.encrypted ? messages : undefined} onBack={onBack} selectedChat={selectedChat} typing={peerTyping} typingLabel={peerActivity === "recording" ? "Recording audio…" : "Typing…"} onVerify={preview ? undefined : () => setSecurityOpen(true)} onContactInfo={preview || selectedChat.self ? undefined : () => setContact({})} onViewMember={preview ? undefined : userId => setContact({ userId })} />}
-      {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="shrink-0 flex items-center gap-2 border-b border-emerald-100 dark:border-emerald-900 bg-emerald-50/80 dark:bg-emerald-950/30 px-4 py-2 text-sm"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
+      {messages.filter(m => m.pinned).slice(-1).map(m => <div key={m.id} className="bliss-island relative z-[1] mx-2 mt-1 flex shrink-0 items-center gap-2 rounded-full py-1 pl-4 pr-1.5 text-sm sm:mx-4"><Pin className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"/><span className="flex-1 min-w-0 truncate"><span className="font-semibold text-emerald-600 dark:text-emerald-400">Pinned · </span><PackedEmojiText text={m.text} /></span> <Button variant="ghost" size="sm" onClick={() => handlePinMessage(m.id)}>Unpin</Button></div>)}
       
       <Dialog open={!!confirm} onOpenChange={open => { if (!open && !busy) setConfirm(null); }}>
-        <DialogContent data-bliss-dialog-purpose="chat-confirm" className="max-w-sm w-[calc(100%-1.5rem)] rounded-xl" onCloseAutoFocus={event => {
+        <DialogContent data-bliss-dialog-purpose="chat-confirm" className="max-w-sm w-[calc(100%-1.5rem)] rounded-[28px]" onCloseAutoFocus={event => {
           // A delayed focus callback from a previous close must not steal focus
           // from a rapidly reopened confirmation.
           if (document.querySelector('[data-bliss-dialog-purpose="chat-confirm"][data-state="open"]')) { event.preventDefault(); return; }
@@ -525,8 +527,8 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
       />
 
       {draft?.replyId && (
-        <div data-reply-preview className="flex shrink-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
-          <div className="min-w-0 flex-1 rounded-sm border-l-4 border-emerald-500 bg-emerald-50 px-3 py-2 dark:bg-emerald-950/40">
+        <div data-reply-preview className="bliss-island relative z-[1] mx-2 flex shrink-0 items-center gap-2 rounded-3xl p-1.5 sm:mx-4">
+          <div className="min-w-0 flex-1 rounded-[18px] bg-muted px-4 py-2">
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
               {reply ? (reply.isOwn ? "You" : reply.author || selectedChat.name) : historyLoad.pending && !historyLoad.hasSnapshot ? "Loading original message…" : !historyLoad.hasSnapshot || historyLoad.failed ? "Couldn’t load original message" : "Original message unavailable"}
             </p>
@@ -540,11 +542,11 @@ export function ChatArea({ quickReaction = DEFAULT_QUICK_REACTION, onLoadEarlier
         </div>
       )}
       {selectedChat.official ? (
-        <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm text-muted-foreground backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid="official-chat-footer">
+        <div className="bliss-island relative mx-2 mb-[max(.75rem,env(safe-area-inset-bottom))] shrink-0 rounded-3xl px-4 py-4 text-center text-sm text-muted-foreground sm:mx-4 sm:mb-4" data-testid="official-chat-footer">
           {OFFICIAL_CHAT_NOTE}
         </div>
       ) : selectedChat.blocked ? (
-        <div className="shrink-0 border-t border-gray-200/50 bg-white/70 px-4 py-4 text-center text-sm backdrop-blur-sm dark:border-border dark:bg-background/70 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div className="bliss-island relative mx-2 mb-[max(.75rem,env(safe-area-inset-bottom))] shrink-0 rounded-3xl px-4 py-4 text-center text-sm sm:mx-4 sm:mb-4">
           <p className="text-muted-foreground">You blocked {selectedChat.name}.</p>
           <Button variant="link" className="h-auto p-0 font-semibold text-emerald-700 dark:text-emerald-400" onClick={() => void unblock()}>Unblock to send messages</Button>
         </div>

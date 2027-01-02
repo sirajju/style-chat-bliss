@@ -100,7 +100,7 @@ export function MessageReminders({ view, onViewChange, controller, chats, onOpen
     } finally {openingRef.current=false;setOpening(false);}
   };
   return <Dialog open={opened} onOpenChange={open=>{if(!open)dismiss();}}>
-    <DialogContent className="flex max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl p-0"
+    <DialogContent className="flex max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-[28px] p-0"
       closeClassName="grid h-10 w-10 place-items-center right-2 top-2"
       onOpenAutoFocus={e=>{e.preventDefault();heading.current?.focus();}}
       onCloseAutoFocus={e=>{e.preventDefault();onRestoreFocus();}}

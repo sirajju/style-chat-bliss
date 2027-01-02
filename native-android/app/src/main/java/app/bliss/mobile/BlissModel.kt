@@ -103,6 +103,8 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** Taken for My status and waiting for the Updates screen to open it. */
     internal val statusShot = MutableStateFlow<Shot?>(null)
     /** Filming without holding the button; it goes on from screen to screen. */
+    /** The voice recorder behind the main button. Like the quick video it belongs to the whole app. */
+    internal val mic = MicRig(app, app::say) { voiceTaken.value = it }
     internal val freeClip = FreeClip(app) { shot, status -> if (status) statusShot.value = shot else captured.value = shot }
     internal fun requestCall(chat: Chat, video: Boolean? = null, home: Boolean = false) {
         callTarget.value = CallRequest(chat, video, home)
@@ -783,7 +785,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
     /** What a restart would lose: a call, something being sent, words or photos not sent yet, a half-finished sign-up. */
     private val holding: () -> Boolean = {
         state.value.busy || callOnScreen.value || VoicePlayer.on || sendingMedia.value || uploads.value.isNotEmpty() || transfers.active.value != null || pendingStickers.value.isNotEmpty() ||
-            pendingTexts.value.isNotEmpty() || freeClip.on || captured.value != null || statusShot.value != null || voiceTaken.value != null || pending != null || challenge.isNotEmpty() ||
+            pendingTexts.value.isNotEmpty() || freeClip.on || mic.recording || captured.value != null || statusShot.value != null || voiceTaken.value != null || pending != null || challenge.isNotEmpty() ||
             drafts.value.values.any { it.text.isNotBlank() || it.file != null || it.card != null }
     }
 
@@ -1218,20 +1220,28 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("pure-black", on).apply()
     }
 
-    /** Hand effects in the main button's camera and video calls: off until switched on, here or in the camera itself. */
+    /** Hand effects in the main button's camera and video calls: on until switched off, in Settings or in the camera itself. */
     internal val handModel = HandModelStore(app.noBackupFilesDir)
-    internal val handEffects = MutableStateFlow(prefs.getBoolean("hand-effects", false))
+    internal val handEffects = MutableStateFlow(prefs.getBoolean("hand-effects", true))
     /** The recogniser's file when the effects are on and it is here; null means a plain camera. */
     internal fun handModelNow() = handModel.file.takeIf { handsAble && handEffects.value && handModel.state.value == HandModel.Ready }
+    /** Switched by the person, not just on by default: only then does it say when this phone can't do it. */
+    internal val handsChosen get() = prefs.contains("hand-effects")
+    /** Gets the recogniser if it is wanted and not here yet. With [anyNetwork] also on mobile data: when a camera is opened. */
+    internal fun prepareHands(anyNetwork: Boolean) {
+        if (!handsAble || !handEffects.value || handModel.state.value == HandModel.Ready) return
+        val metered = runCatching { getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered }.getOrNull() ?: true
+        if (metered && !anyNetwork) return
+        viewModelScope.launch(Dispatchers.IO) { handModel.fetch() }
+    }
     internal fun setHandEffects(on: Boolean) {
         handEffects.value = on
         prefs.edit().putBoolean("hand-effects", on).apply()
-        if (on) viewModelScope.launch(Dispatchers.IO) { handModel.fetch() }
+        prepareHands(anyNetwork = true)
     }
 
     init {
-        // Closed while the recogniser was still coming: carry on.
-        if (handEffects.value && handModel.state.value != HandModel.Ready) setHandEffects(true)
+        prepareHands(anyNetwork = false)
         Look.paint = paints.find { it.name == prefs.getString("paint", null) } ?: paints.first()
         Look.pureBlack = prefs.getBoolean("pure-black", false)
         Look.style = AppStyle.named(prefs.getString("style", null))
@@ -2566,6 +2576,12 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         drafts.update { it + (chat.id to (it[chat.id] ?: Draft()).copy(text = text, reply = reply)) }
     }
 
+    /** Changes the newest text, not the last one drawn: two quick taps in the emoji panel both count. */
+    internal fun changeDraft(change: (String) -> String) {
+        val draft = state.value.selected?.let { drafts.value[it.id] } ?: Draft()
+        editDraft(change(draft.text), draft.reply)
+    }
+
     fun stageCard(chatId: String, card: MessageCard?) {
         if (state.value.busy || state.value.selected?.id != chatId) return
         drafts.update { map ->
@@ -3645,6 +3661,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         preloaded = null
         previews.clear()
         pendingAlert.value = null
+        mic.end(false)
         voiceTaken.value = null
         uploads.value.forEach { it.job.cancel() }
         uploads.value = emptyList()

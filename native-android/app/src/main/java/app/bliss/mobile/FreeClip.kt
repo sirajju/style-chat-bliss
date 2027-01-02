@@ -86,30 +86,39 @@ internal class FreeClip(context: Context, private val done: (Shot, Boolean) -> U
     }
 }
 
-/** Over every screen: the light around the edges while filming, and a stop button where the main button isn't. */
+/** Over every screen: the light around the edges while filming, and a stop button where the main button isn't. Also runs the quick voice recording. */
 @Composable
 internal fun BoxScope.FreeClipHost(s: Screen, model: BlissModel) {
     val free = model.freeClip
+    val mic = model.mic
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
     val calling by model.callOnScreen.collectAsStateWithLifecycle()
-    LaunchedEffect(calling) { if (calling) free.stop() }
+    LaunchedEffect(calling) { if (calling) { free.stop(); if (mic.quickly) mic.end(true, quiet = true) } }
+    LaunchedEffect(mic.capture) { while (mic.quickly) { mic.tick(); kotlinx.coroutines.delay(100) } }
+    LaunchedEffect(s.account == null) { if (s.account == null && mic.quickly) mic.end(false) }
     DisposableEffect(owner) {
-        val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) { free.pull = 0f; free.stop() } }
+        val watch = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) { free.pull = 0f; free.stop(); if (mic.quickly) mic.end(true, quiet = true) } }
         owner.lifecycle.addObserver(watch)
         onDispose { owner.lifecycle.removeObserver(watch) }
     }
-    DisposableEffect(free.on) { view.keepScreenOn = free.on; onDispose { view.keepScreenOn = false } }
+    DisposableEffect(free.on || mic.quickly) { view.keepScreenOn = free.on || mic.quickly; onDispose { view.keepScreenOn = false } }
     FilmingLight(free.on, { free.pull }, Modifier.matchParentSize())
     val home = s.page == Page.Chats || s.page == Page.Calls || s.page == Page.Updates
     AnimatedVisibility(free.on && !home, Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 10.dp),
         enter = scaleIn(spring(dampingRatio = .6f, stiffness = 500f)), exit = scaleOut()) { StopFilming(free::stop) }
+    AnimatedVisibility(mic.quickly && !home, Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 18.dp),
+        enter = scaleIn(spring(dampingRatio = .6f, stiffness = 500f)), exit = scaleOut()) {
+        Box(contentAlignment = Alignment.Center) { VoiceRing(mic.levels, mic.quickly, 52.dp); StopFilming { mic.end(true) } }
+    }
     // At home the list asks who gets it; from anywhere else it is asked here.
     val shot by model.captured.collectAsStateWithLifecycle()
     if (!home && s.account != null) shot?.let {
         SendTo(it, s, model, status = { model.statusShot.value = it; model.captured.value = null; model.navigate(Page.Updates) }) { model.captured.value = null; it.discard() }
     }
+    val spoken by model.voiceTaken.collectAsStateWithLifecycle()
+    if (!home && !calling && mic.quick && s.account != null) spoken?.let { SendVoiceTo(it, s, model) { model.voiceTaken.value = null } }
 }
 
 @Composable

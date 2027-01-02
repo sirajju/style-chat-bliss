@@ -1,622 +1,71 @@
-# Development roadmap
+# Working on Bliss
 
-> Current state of the project, every phase and the pending work: see [PROJECT_STATUS.md](PROJECT_STATUS.md). The notes below predate the phased roadmap.
+## What is where
 
-Work exclusively on development; main is the original design reference. Preserve emerald/teal/cyan gradients, typography, avatar treatments, existing layout and branding. Improve unfinished components using existing shadcn primitives; no generic redesign or misleading success states.
+| Folder | What |
+|---|---|
+| `src/` | Web app: React, TypeScript, Tailwind |
+| `backend/` | Server: Go with SQLite. [Settings and hosting](../backend/README.md) |
+| `native-android/` | Android app: Kotlin, Jetpack Compose. [Building and testing](../native-android/README.md) |
+| `forwarder/` | Optional Cloudflare forwarder. [Guide](../forwarder/README.md) |
+| `shared/` | Design values, artwork and encryption test data that more than one part uses |
+| `tests/` | Tests for the web app, the forwarder and the shared data |
+| `ops/`, `scripts/` | Backups, deployment, generators |
 
-## Current priority queue
+## Run it
 
-> **Binding Android direction — December 20, 2026 (user correction):** Build the actual native Kotlin/Jetpack Compose Android application now. **Native Android is the active development priority; N0 performance measurements are paused and are no longer a prerequisite to implement native screens.** This supersedes `226dfc4` and the previous “continue existing-client feature work” direction. The current app in `android/` is Capacitor maintenance-only; the N0 `native-prototype/` project stays isolated. New Android feature work belongs in the production-intent `native-android/` project. Use shared Option 3A specs and platform-native crypto, not Rust/JNI or WebView as production dependencies. Existing React web/PWA and Go backend remain supported.
+You need Node.js 24, Go 1.23 or later and a C compiler (SQLite needs one).
 
-> **Next implementation** — Continue web UI alignment in secondary screens. Follow the [visual checklist](../native-android/README.md#visual-acceptance-still-pending) during device acceptance. Preserve encryption and cross-client compatibility. Keep deployment and replacement of the signed app separate. See [the Android plan](ANDROID.md).
+```sh
+npm ci
+cd backend
+CGO_ENABLED=1 BLISS_ORIGIN=http://localhost:8080 BLISS_DEV_INSECURE_COOKIE=1 go run .
+```
 
-### Existing web/backlog priorities (secondary while native migration is active)
+In a second terminal, in the main folder:
 
-Follow the [December 19 P1 → P2 → P3 priority queue](PROJECT_STATUS.md#priority-queue--december-19-2026) one feature at a time, with the manual QA stabilization queue first. QA-01–QA-06 and QA-08 are implemented but pending isolated browser/physical acceptance (QA-03 also needs Go verification). Per user direction, defer QA-07 group/contact creation work and all group-related feature work until explicitly resumed; keep its findings in the backlog. P1.3 double-tap reactions is implemented and pending browser/physical acceptance. P1.4 recent and favourite emojis is implemented and pending browser/physical acceptance. P1.5 quick chat switcher is implemented and pending browser/physical acceptance. P1.6 encrypted offline direct-text queue is implemented behind a default-off release gate and pending Go/browser/two-device acceptance. P1.7 private message reminders is implemented with CI/browser/physical acceptance pending; the December 20 chat-shell polish pass is implemented (see below); P1.8 private self-chat is implemented and awaits CI/browser/two-device acceptance; P2.1 encrypted media status is implemented; P2.2 encrypted video streaming is implemented behind an experimental default-off write switch; next independent feature: P2.3 custom sticker packs; P1.1 remains gated. The requested media-download progress and scroll-date follow-up is implemented below; [native-first Android plan](ANDROID.md) supersedes the old shared-UI plan. Scheduled messages remain gated pending Go and two-device verification; keep cross-cutting security/performance tasks in the roadmap, groups on hold, and do not deploy automatically.
+```sh
+npm run dev
+```
 
-## Phase 8 follow-up — live QA
-- Based on user-authored PR #24 at development `d0e0d7d`; see [implementation and remaining acceptance](PROJECT_STATUS.md#phase-8-follow-up--live-messaging-qa).
-- Keep local optimistic sends and server-confirmed history separate. No fabricated delivery/read receipts, no automatic retry of ambiguous writes, no change to existing encryption, privacy, view-once, scheduled-send or destructive-action contracts.
-- Before release: run the updated browser fixtures and physical-device/two-account acceptance with a verified server build, including a buffered/slow event-stream connection.
+- `http://localhost:8080` is the app. Register two accounts in two browser profiles to chat with yourself.
+- `http://localhost:8080/preview` shows the app with made-up chats and needs no server. It exists only in development.
+- On Windows: [the backend guide](../backend/README.md#windows-powershell).
 
-## QA-05 profile preparation
-- Own Profile and Settings summary share account/panel-scoped loading, retry and validated GET response handling. The theme-aware skeletons mirror the existing identity/fields; no stored private profile data or fake empty state is rendered.
-- See [QA-05 implementation and verification](PROJECT_STATUS.md#qa-05-profile-preparation-and-recovery--december-19-2026). Browser fixture `BLISS_UI_PART=profile-loading` and physical acceptance remain open.
+`BLISS_DEV_INSECURE_COOKIE` is for your own computer only.
 
-## QA-06 contact and media continuity
-- Decoded photo/poster continuity, first-frame video/GIF preparation, themed thumbnail loading/error/no-preview states and full-width contact email; see [implementation and verification](PROJECT_STATUS.md#qa-06-contact-and-media-continuity--december-19-2026).
-- Frontend tests and production build passed; isolated browser fixture `BLISS_UI_PART=media-loading` could not start (missing Chromium binary). Actual paint, keyboard, contrast, touch targets and physical media acceptance remain open. QA-07 is deferred by user request.
+## Check it
 
-## QA-08 jump-to-latest layout
-- Place the control in a compact normal-flow row outside history and above the composer; it consumes space only when reading older messages, never overlays bubbles or timestamps. Account for the measured row height and fractional zoom thresholds, preserve bottom following and history offsets, and transfer disappearing button focus to the scrollable history rather than opening the mobile keyboard. See [QA-08 verification](PROJECT_STATUS.md#qa-08-jump-to-latest-layout--december-19-2026).
-- Browser fixture `BLISS_UI_PART=jump-lane` is blocked by missing Chromium binary; real Brave split-window 175% zoom and keyboard/touch acceptance remain pending. P1.3 is implemented below; group QA stays deferred.
+```sh
+npx tsc --noEmit -p tsconfig.app.json
+npx eslint src tests
+node --test tests/*.test.mjs
+(cd backend && go vet ./... && go test ./...)
+(cd native-android && ./gradlew testDebugUnitTest assembleDebug)
+```
 
-## P1.3 double-tap reactions
-- Settings → Reactions sets an account/device-local Unicode favourite (default heart) and enables/disables the touch shortcut. The favourite leads the existing direct-chat picker for keyboard/mouse use. Double-tap applies only to eligible text bubbles in direct chats; native mouse text selection, links, media, replies, swipes, long presses, restricted messages and group behavior stay unchanged.
-- Same existing optimistic reaction path, server endpoint and removal/replacement contract. One history-level gesture recognizer cancels on movement, multi-touch, selection, scrolling and overlays; skip another shortcut on the same message while a reaction request is pending. See [P1.3 checks](PROJECT_STATUS.md#p13-double-tap-reactions--december-19-2026). 
-- Browser fixture `BLISS_UI_PART=quick-reactions` could not launch (missing Chromium); test on physical touch, desktop and two accounts before release. P1.4 is implemented below; no automatic deployment.
+- `eslint` reports some older problems. Don't add new ones.
+- On Windows two tests fail for reasons that have nothing to do with the code: "N0 generated design tokens stay in sync" (line endings) and "makeZip writes an archive other tools can read".
+- `tests/ui-redesign.browser.mjs` drives a real browser and isn't part of the automatic checks: see [UI_REDESIGN.md](UI_REDESIGN.md#checking-it-in-a-browser).
 
-## P1.4 recent and favourite emojis
-- Composer picker has Recent, Favourites and All collections; explicit edit mode toggles favourites without insertion. Recents record only accepted picker insertions, capped at 32 with newest first; Clear recent does not alter favourites, reaction shortcut preferences, draft text or messages. Up to 256 favourites, validated Unicode emoji only, account/device-local (separate preview), in-memory fallback and same-account storage event updates.
-- Preserve the 239-item bundled catalogue and all packs; case-insensitive multi-word and category search plus literal single Unicode emoji paste with native glyph fallback. Keep exact graphemes in the composer, no server or group-specific changes. See [P1.4 implementation and verification](PROJECT_STATUS.md#p14-recent-and-favourite-emojis--december-19-2026).
-- Isolated browser fixture `BLISS_UI_PART=emoji-history` cannot start (missing Chromium); actual touch focus, keyboard navigation, viewport fit and browser account/reload acceptance stay open. P1.5 is implemented below; group work stays deferred.
+## Branches and releases
 
-## Current pass
-- Constrain app shell to dynamic viewport; independent scrolling, fixed header/composer, safe-area padding, mobile overflow handling.
-- Improve reply and pinned-message presentation; extend existing theme tokens.
-- Source changes only; browser/build verification pending.
+`development` is for work and deploys nothing. **A push to `main` goes live.** The [release workflow](../.github/workflows/release.yml) then:
 
-## Next
-1. Test original screens at 360, 390, 768 and 1440 px, keyboard open, long conversations, long names, dark/light and accessibility. Fix actual regressions; do not assert test success without logs.
-2. Complete message reply metadata, reactions, bookmarks, editing indicators, search, attachments, scroll anchoring, pagination, typing, presence, settings subsections and call flows with matching visual design.
-3. Replace static/fake data with authenticated API integration. Keep local demo explicitly isolated from real sessions.
-4. Backend: Go standard library HTTP server, SQLite durable storage, bounded queues, event streaming/WebSocket only when justified, no Redis or separate broker initially. Use secure password hashing, session cookies, CSRF/origin controls, authorization, rate limits and input validation. Never invent existing auth contract; inspect Login/Register/use-axios.
-5. Real calls use browser WebRTC and authenticated signaling; TURN optional. No server-side video transcoding.
-6. Add integration tests, resource measurements (RSS, CPU, storage, throughput), docs and deployment instructions. No unmeasured performance claims.
-7. Keep each work iteration to one coherent commit where possible; maintain evidence and outstanding checks. Never merge to main automatically.
+1. runs the web and server tests, and for a new app version the Android tests;
+2. builds the server, and for a new app version the signed APKs;
+3. publishes the APKs on GitHub, if the version is new;
+4. backs up the running server, replaces it, checks that it answers and goes back if it doesn't;
+5. offers the new app version to phones.
 
-## Message UX follow-up
-- Structured reply metadata, edited/pinned/bookmark markers, grouped spacing, searchable forward picker, scroll-to-latest control, mobile drawer dismissal, original sidebar dark palette refinements.
-- Development-only /preview route renders actual Index without authentication; never enabled in production. Demo state is in-memory and not server-backed.
-- Local execution blocked by unavailable GitHub DNS/dependency installation; build/browser tests remain pending.
+Nothing is published or deployed unless everything before it passed. Step 4 runs on the server's own runner (`scripts/install-runner.sh`) and only while the repository variable `BLISS_DEPLOY` is `on`.
 
-## Go backend first pass
-Added backend HTTP + SQLite schema, registration/login/session/logout, direct chat creation, member-only message history/send/edit/delete, bounded auth concurrency and HTTP limits. Frontend registration and logout now use real endpoints; Axios error handling and Vite proxy wired. Chat data still mock pending authenticated Index integration. No email verification, production rate limits, realtime, call signaling or attachment storage yet. Build/tests not executed in connector environment; go.sum pending go mod tidy. See backend/README.md.
+**To release the app,** raise `versionCode` and `versionName` in `native-android/app/build.gradle.kts`, merge to `main` and push. Without a new `versionName` only the server and the web app are updated.
 
-## Authenticated chat integration
-Real routes load server conversations and message history, create direct chats by email, send/edit/delete/forward with server acknowledgements, preserve failed composer drafts, and store reply references in SQLite. Preview stays local. Added five-second visible-tab polling as temporary synchronization; SSE/WebSocket, pins/bookmarks, pagination UI, session expiry UX and full integration tests remain pending. Maintenance timer is opt-in. Source-only changes; build and runtime verification pending.
+## House rules
 
-## Realtime invalidation transport
-Added authenticated SSE with coalesced per-user notifications on committed chat/message changes, 512 total / four per-user streams, one pending event per stream, 20-second heartbeat, 10-minute reconnect, session revalidation and per-write deadlines. React uses EventSource with disconnected polling fallback and visible-tab refresh. Single-process only; no broker. No delivery/read receipts yet. Verification: local Go 1.23.2 exists, but git ls-remote failed with "Could not resolve host: github.com"; dependencies unavailable locally. Added event hub unit test, not executed. Next: compile and run tests, fix session expiry UI, add persistent pins/bookmarks and signaling. Reverse proxy must disable SSE buffering.
-
-## Persistent message flags — 2026-12-10
-Shared conversation pins and private per-user bookmarks now use SQLite tables, authenticated membership checks, idempotent PUT and scoped SSE invalidations. Existing UI sends explicit desired state and refreshes after acknowledgement. Fixed invalid Go string escapes in reply-history SQL. Reviewed latest four commits and source. Local Go 1.23.2 available; git ls-remote again failed `Could not resolve host: github.com`, SQLite dependency not cached. No full build or browser tests run. Next: integration tests for flags and authorization, session expiry handling, then delivery receipts and signaling.
-
-## Session expiry and route guard — 2026-12-10
-Replaced stale boolean guard with route-scoped session states, cancellation/sequence checks, protected API 401 expiry notification, foreground session revalidation, retry UI for unavailable server and banned-route loop prevention. Login credential failures do not trigger global expiry. Public login remains accessible during outages. No new dependencies. Verification: reviewed latest commits and actual frontend/backend auth contracts; local Node v22.16.0 and TypeScript 5.8.3 available, but git ls-remote failed with Could not resolve host: github.com. Full build and browser tests not run. Next: integration tests for session expiry and authorization, delivery/read receipts, signaling; verify session guard under network interruption and tab visibility changes.
-
-## Persistent read receipts — 2026-12-10
-Added monotonic per-user chat receipt cursors, unread counts, membership and incoming-message validation, and sender status projection. Visible selected chat acknowledges latest incoming message; no acknowledgements from hidden tabs or settings. Read implies delivered; independent background delivery acknowledgements remain pending. No new dependencies. Reviewed latest four commits and source; changes not compiled or runtime tested in this connector run. Next: integration tests, independent delivery acknowledgements, signaling and resource measurements.
-
-## Independent delivery receipts — 2026-12-10
-Chat list now exposes the latest unacknowledged incoming cursor; foreground clients acknowledge receipt of conversation metadata independently of opening a chat. Read receipts remain separate. Acknowledgements are sequential and bounded by the 200-chat list; existing monotonic SQL prevents redundant notifications. Delivery means client received chat metadata, not necessarily every message body. Reviewed latest four commits and actual receipt, SSE and Index source. Source changes only; no compilation or browser verification in this run. Next: authorization integration tests, reduce receipt round trips with batch endpoint, WebRTC signaling.
-
-## Batched delivery acknowledgements — 2026-12-10
-Replaced up to 200 sequential delivery requests with one bounded authenticated PUT /receipts/delivery. Uses a single SQLite transaction, membership and incoming-message checks, monotonic cursor updates, and post-commit notifications only for changed chats. Stale/unauthorized entries are ignored; database errors roll back the batch. Read cursor is unchanged. Reviewed latest four commits, receipt SQL, route registration and frontend refresh source. Source review only; compilation and runtime tests not executed in this run. Next: integration tests for batch authorization, rollback and monotonicity, then WebRTC signaling. Delivery remains metadata-based.
-
-## Authorization and receipt regression suite — 2026-12-10
-Added HTTP-handler integration tests using isolated in-memory SQLite fixtures for unauthorized chat access, sender-only mutation, cross-chat flag rejection, private bookmarks/shared pins, expired/revoked sessions, batch receipt authorization, monotonic delivery/read cursors and atomic rollback via injected SQLite trigger. Reviewed latest four commits and actual route/schema/receipt/flag/event source. Tests added but not executed in this connector run; no runtime verification claimed. Next: execute Go tests and frontend build when dependencies available; WebRTC signaling and resource benchmarks.
-
-## WebRTC signaling foundation — 2026-12-10
-Added authenticated direct-call creation, incoming-call discovery, participant-only signal retrieval and offer/answer/ICE exchange, accept/decline/end transitions, SSE invalidation and bounded ephemeral call state (256 retained calls, one active per user, 128 signals and 256 KiB payload per call, expiry). Added HTTP authorization/state regression test. Reviewed latest four commits, actual server/event/fixture and ChatHeader/VideoCall source. Browser call page remains a preview and is not wired to signaling yet; no media connection claimed. Source review only; compilation/tests not executed in this connector run. Next: wire incoming call UI and RTCPeerConnection, remove simulated connected state, add ICE configuration and test two clients; execute pending tests.
-
-## Browser call integration — 2026-12-10
-Connected chat header to authenticated call creation, incoming discovery, real media capture and RTCPeerConnection offer/answer/ICE handling. Connected status follows peer connection state, not a timer. Local tracks are stopped on teardown. Optional VITE_STUN_URL; default host candidates only, no TURN. Temporary 1-second call polling and 5-second incoming discovery; next replace with SSE invalidations, handle navigation/reload termination, improve incoming identity and media failure recovery, test two clients. Reviewed latest four commits and actual signaling/header/Index/auth source. Source-only verification; no build or two-client media tests executed in this run.
-
-## Event-driven call synchronization — 2026-12-10
-Incoming discovery and active signaling now subscribe to authenticated SSE change/open events, coalesce invalidations during requests, and retain disconnected polling fallback. Active calls reconcile every 15 seconds for silent expiry and stop fetching after terminal state. Uses existing generic invalidations (unrelated chat changes can trigger call fetches); separate incoming subscription consumes one additional stream. Reviewed latest four commits and actual Index, VideoCall and calls.go contracts. Source inspection only; no compilation/browser/media test executed in this run. Next: share SSE subscription across chat and incoming discovery, add call lifecycle cleanup and caller identity, test reconnect and two-client media, then attachments and benchmarks.
-
-## Shared chat event stream — 2026-12-10
-Index now owns one authenticated EventSource for chat refresh and incoming call discovery. Both consumers detach their own listeners; chat selection no longer reconnects the transport. Both reconcile on open and retain disconnected polling. Preview creates no stream. Active call route retains its own stream. Reviewed four commits and Index source; checked replacement invariants (one constructor, two consumers). No build/browser tests executed in this run. Next: verify reconnect and navigation, call lifecycle cleanup, caller identity and attachments.
-
-## Call identity and lifecycle follow-up — 2026-12-10
-Call creation stores authenticated participant display names; call screen chooses the other participant's server-provided name rather than relying on query text. Explicit end is idempotent while ended state is retained. Browser route cleanup and non-persisted pagehide attempt authenticated keepalive end after observed active state; delayed cleanup avoids React StrictMode immediate teardown. Browser unload delivery is best effort, not guaranteed; accepted call expiry remains two hours. Added Windows PowerShell startup and two-account smoke test instructions; corrected stale backend README claims. Reviewed latest four commits and actual VideoCall/calls/Index source. No build or runtime tests executed in this connector run. Next: verify lifecycle with two clients, improve server-side disconnect expiry and ICE recovery, then attachments.
-## Abandoned call expiry — 2026-12-10
-Accepted calls now track each participant's authenticated call-detail reads and valid signaling independently. Lazy pruning releases both busy slots after either participant is inactive for 90 seconds; two-hour absolute cap retained. Existing 15-second browser reconciliation provides heartbeat without new requests. Added deterministic expiry and keepalive tests; long background suspension can expire a call, and no proactive expiry notification is emitted. Reviewed latest four commits and actual calls.go, calls_test.go, VideoCall.tsx and user schema. Local Go 1.23.2 available; git ls-remote failed with Could not resolve host: github.com. Tests added but not executed; no build/browser verification. Added CMD setup correction. Next: signaling retry and ICE recovery, attachment persistence, run full regression suite.
-
-## Bounded signaling retries — 2026-12-10
-Offer, answer and ICE transmissions retry network/5xx failures up to three attempts with 5-second request timeout and short backoff. Server deduplicates byte-identical signals by participant and kind before applying retained signal limits. Queue failures propagate to negotiation and expose a terminal signaling error rather than silently continuing; user must end and retry after exhaustion. Added duplicate-offer assertion to existing authorization test. Reviewed latest four commits, roadmap, calls.go, calls_test.go, VideoCall and Axios response contract. Source replacement checks passed; no compilation or runtime tests executed in this connector run. Deduplication is exact-byte only; no automatic ICE restart or recovery after retry exhaustion. Next: execute regression suite, test dropped acknowledgements with two browsers, implement ICE recovery and attachments.
-
-## Bounded caller ICE restart — 2026-12-10
-Caller initiates at most two ICE restart offers per call after failure or five seconds of disconnection, serialized through existing tick and signaling queue. Waits for an answer and stable signaling before another restart; callee uses existing offer/answer path. Clears recovery timer on reconnect and teardown. Existing 15-second reconciliation is fallback. No new dependencies or server contract changes. Reviewed latest four commits and exact-head VideoCall/calls source; checked all replacement anchors. No build or runtime tests executed in this connector run. Limitations: no TURN, no callee-triggered restart, no answer timeout, retained signal cap still applies; two-client testing required, including candidate generation ordering. Next: verify recovery and implement persistent attachments.
-
-## Persistent attachment backend — 2026-12-10
-Added atomic SQLite attachment/message creation, member-only downloads, history metadata, 2 MiB per-file and 32 MiB per-sender retained-data quotas, forced download headers and deleted-message access denial. Reviewed latest four commits and exact-head main.go, integration fixture, Index and composer. Added authorization/download regression test; source replacement anchors checked, compilation and runtime tests not executed. Chose small SQLite BLOBs to avoid separate storage infrastructure; deleted bytes still count toward quota, concurrent request memory is not globally bounded yet. Frontend remains unwired. Next: bound concurrent uploads/downloads, reclaim deleted data, connect composer and message download UI, run tests.
-
-## Attachment resource bounds and reclamation — 2026-12-10
-Added a process-wide four-transfer nonblocking limit shared by uploads and downloads, returning 429 when saturated. SQLite trigger atomically removes attachment rows on message soft deletion; startup schema also removes previously deleted attachments. Freed SQLite pages can be reused, but file size need not shrink. Corrected invalid Go quote escapes in attachment history SQL. Added regression assertions for reclamation and saturation. Reviewed latest four commits and exact-head backend source; replacement anchors checked. No compilation or runtime tests executed in this connector run. Next: connect composer and authenticated downloads, run regression suite and measure transfer memory.
-
-
-## Frontend attachment integration — 2026-12-11
-Connected existing picker to raw authenticated upload, 2 MiB client validation, progress/cancel controls and attachment download cards using credentialed blob requests. Preview does not simulate uploads. Existing SSE/history refresh supplies committed messages. Cancellation cannot guarantee rollback after server commit. No media previews or attachment forwarding yet. Exact-head source and replacement anchors inspected; build/browser tests not executed. Next: verify two-client upload/download, cancellation, refresh and quota errors; improve attachment forwarding and previews.
-
-
-## Attachment forwarding — 2026-12-11
-Forward picker now retrieves actual attachment bytes through the authenticated source endpoint and uploads to the selected destination using existing membership and quota enforcement. Validates byte length and 2 MiB limit, prevents duplicate in-flight clicks, reports failures and closes only on server acknowledgement. Preview does not fake attachment forwarding. Reviewed latest four development commits, exact-head ChatArea, Index and Axios contracts, and checked replacement anchors. No build or runtime tests executed. Client-mediated forwarding consumes download/upload bandwidth and sender quota; ambiguous network failures can still leave a committed copy. Next: two-client verification, safe media previews and transfer lifecycle tests.
-
-
-## On-demand image previews — 2026-12-11
-Added one conversation-scoped accessible preview dialog using the authenticated attachment download route; no automatic fetch, abort on close/unmount, revoke object URL, and retain original download. Byte signatures and dimensions gate static PNG/JPEG (2 MiB encoded, 4096 pixels per side, 8 megapixels; reject APNG chunks); browser still validates decode, not a complete image-format verifier. Filename extension only controls button visibility. No SVG/HTML, video, audio, or automatic thumbnails. Reviewed latest four commits and exact-head tree, ChatArea, MessagesArea, MessageBubble, Axios and attachment backend. All nine pure header test cases passed in the connector JavaScript runtime using the identical helper function body; repository Node test file added for repeatability (node --test tests/attachment-preview.test.mjs). Local Node v22.16.0 and TypeScript 5.8.3 available; git ls-remote failed with Could not resolve host: github.com; npm cache empty. Full build, browser, and Go integration tests not run. Next: run full build and two-client authorization/cancel/preview tests, add media support only with bounded resource handling, then presence/typing and settings.
-
-
-## Voice recording — 2026-12-11
-Replaced microphone placeholder with MediaRecorder audio capture, explicit stop/review/send/discard, bounded 60-second timer, 2 MiB retained encoded data cap and early stop at 85% of quota. Uses browser-supported Opus/WebM, Ogg or MP4 recording; existing authenticated attachment upload and cancellation path; failed uploads retain recording for retry. Cancelling, changing chat or unmounting stops tracks, releases object URL and ignores stale microphone permission results. Preview disables recording. No automatic sends or new dependencies. Reviewed latest four commits and exact-head composer, preview and attachment contract; checked replacement anchors. Local node v22.16.0 and tsc 5.8.3 available; git ls-remote failed with Could not resolve host: github.com; npm cache listing empty. No full build or browser microphone test run. Browser suspension can delay timer, browser encoder may allocate a larger chunk before the retained cap check. Received voice attachments are downloadable; recipient audio preview not yet implemented. Next: authenticated recipient audio playback, two-client recording/upload/cancel smoke test, presence/typing and settings.
-
-
-## Recipient audio playback — 2026-12-11
-Extended the single on-demand authenticated attachment dialog with native audio controls, no autoplay, same 2 MiB encoded size check, cancellation and object URL cleanup. Identifies bounded WebM EBML header, Ogg Opus first page, and common MP4 recording containers; does not prove audio-only tracks or validate all codec structures, browser decoder handles playback and failures. MP4/WebM video files may expose audio tracks only; video rendering remains pending. Corrected mobile dialog width calculation. Latest four commits, roadmap, exact-head preview, bubble, raster helper and voice recorder inspected. Nine synthetic container checks passed in connector JS runtime; added equivalent repeatable Node tests. Local node v22.16.0 / tsc 5.8.3; git ls-remote failed Could not resolve host: github.com; npm cache listing empty. No frontend build, actual recording playback or browser integration test performed. Next: exercise real recordings in Chrome/Firefox/Safari, improve voice/media recognition and UI, then presence/typing and profile/settings.
-
-## Track-aware media previews — 2026-12-12
-Added authenticated native inline video playback for MP4/WebM and track-aware audio selection using MP4 hdlr and WebM TrackType metadata. Preserves 2 MiB download cap, no autoplay, cancellation and original download. Video dimensions checked on metadata load (not a pre-decode allocation guarantee); unsupported/unknown tracks fall back to download. Parser intentionally supports ordinary bounded boxes and WebM tracks, not every valid container variant. Reviewed four latest development commits and exact-head preview/bubble/helper. Ten synthetic track and truncation/size cases passed in connector JavaScript runtime; repeatable Node test added. Full frontend build, Go tests and browser playback not run in this run. Next: actual two-client media tests and typing/presence.
-
-## Ephemeral typing API — 2026-12-12
-Added authenticated member-only GET/PUT /chats/{chat}/typing, peer-only reads, six-second expiry, explicit stop and a 1024-entry process cap with lazy reclamation. No durable writes or generic SSE invalidations (avoids refreshing message history for each keystroke). Frontend integration remains pending; use selected-chat polling and throttled writes. Added deterministic expiry/isolation/cap test. Reviewed development head, roadmap, main.go, events.go and Index refresh contract; replacement anchors checked. Tests/build not executed in this connector run. Next: wire composer and header, add HTTP authorization tests and execute regression suite.
-
-
-## Conversation typing UI — 2026-12-12
-Connected composer edits and emoji insertion to the authenticated typing API; stop on send, blur, idle, hidden tab and unmount. Selected conversation polls every two seconds while visible, with one read and one serialized write in flight; active writes throttled to two seconds after acknowledgement. Preview makes no typing requests. Header announces typing and avoids an invented last-seen label for real sessions. Reviewed exact-head typing API, Index, ChatArea, ChatHeader, composer and Axios source; checked unique replacement anchors. No build or browser tests executed in this connector run. Stop is best effort; server TTL remains fallback. Next: run two-client typing tests and HTTP authorization regression, then implement real presence.
-
-
-## Typing HTTP regression coverage — 2026-12-12
-Added route-level regression coverage using the existing isolated SQLite fixture: unauthenticated and revoked sessions, nonmember reads/writes, missing/null typing values, peer-only visibility, cross-chat isolation and stop ownership. Reviewed latest four development commits, roadmap, typing implementation, routes and fixture. Local Go 1.23.2 available; git ls-remote failed with Could not resolve host: github.com. New tests not executed; no frontend build or browser verification. Next: run Go regression suite and two-client typing smoke test, implement bounded real presence with explicit freshness semantics.
-
-
-## Connected presence API — 2026-12-12
-Added member-only GET /chats/{chat}/presence with peer connected status derived from existing bounded SSE subscriptions, no additional retained state or database writes. Multiple streams keep presence connected until the last closes; disconnected sockets may remain visible until heartbeat/write failure or session revalidation. This is transport presence, not human activity or last seen. Added HTTP authorization and multi-stream regression coverage. Inspected exact-head routes, event hub and SQLite fixture; route anchor and release contract checked. Tests and build not executed; frontend integration pending. Next: wire selected-chat status with explicit unknown state and test two clients, including reconnect and logout.
-
-## Frontend connection presence — 2026-12-13
-Chat header now reads authenticated selected-chat presence every five seconds while visible, distinguishes connected/disconnected/unknown, removes sample status from real contact information and retains typing priority and original styling. Aborts requests on hide or conversation change; ignores stale responses and isolates polling from call-button loading. Presence describes SSE transport, not human activity. Reviewed recent commit listing, roadmap, exact-head header, ChatArea, typing and Axios contracts; unique replacement anchors checked. Local Node 22.16.0 and TypeScript 5.8.3 available; git ls-remote failed with Could not resolve host: github.com. No full build, browser or Go tests executed. Next: two-client presence/reconnect/logout smoke tests, then profile/settings persistence.
-
-## Persistent profile — 2026-12-13
-Added authenticated GET/PUT /profile with additive SQLite table, atomic name and private profile updates, byte limits and immutable sign-in email. Active ProfileContent now loads and saves real data, retains edits on failure, removes fabricated statistics/security claims and disables unsupported photo editing. Preview does not call API. Existing peer name updates on next chat refresh; no immediate peer invalidation. Reviewed development head, recent repository commit listing (not branch-specific), roadmap, active Index panels, Axios and backend routes/schema. Local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 and Node 22.16.0 available. Source anchors checked; no build, Go integration or browser tests executed. Next: profile authorization/persistence tests, settings summary and actual privacy controls; two-client presence verification remains pending.
-
-## Profile regression coverage — 2026-12-13
-Added HTTP tests for default and saved profile data, trimming, peer isolation, immutable email, rejected user ID injection, field validation, session identity refresh, logout and atomic rollback using a SQLite trigger. Reviewed latest four development commits, exact-head profile handler, routes and fixture. Local Go 1.23.2 available; git ls-remote failed with `Could not resolve host: github.com`. Tests added but not executed; no build/browser verification. Next: execute regression suite, replace simulated settings summary and implement server-enforced privacy controls.
-
-
-## Connection visibility privacy — 2026-12-13
-Added authenticated GET/PUT /privacy, additive SQLite user_privacy table and server-side masking of peer connection status (null, not false) when visibility is disabled. Existing accounts default to visible to preserve behavior. SettingsPanel loads and saves the preference with explicit failure feedback; preview does not call the API. Existing ChatHeader treats null as unavailable. Typing and read receipts remain separate and unchanged. Reviewed exact-head main.go, presence.go, profile.go, SettingsPanel, ChatHeader, Axios and App routes; unique replacement anchors checked. No build, Go tests or browser tests executed in this connector run. Next: HTTP regression coverage for default, persistence, authorization, hidden peer and re-enable; two-client smoke test; then read receipt privacy.
-
-## Connection privacy regression coverage — 2026-12-13
-Added HTTP regression coverage for default visibility, authenticated reads/writes, persisted SQLite preference, account isolation, invalid payloads, nonmember denial, hidden connected peer, re-enable, disconnect and revoked session. Inspected exact-head privacy/presence handlers, schema, decoder and integration fixture. Local Go 1.23.2 available; git ls-remote failed with Could not resolve host: github.com. Tests added but not executed; no build/browser verification. Next: run regression suite and implement read receipt privacy while preserving private unread cursors.
-
-## Read receipt privacy backend — 2026-12-15
-Added authenticated GET/PUT /privacy/read-receipts, default enabled, additive private read cursor and atomic receipt updates. Existing public cursor remains compatible with old databases; hidden reads clear private unread counts without advancing public read status. Re-enabling alone does not publish the private cursor; subsequent visible cumulative reads can imply earlier reads. Existing presence contract unchanged. Reviewed development head and actual schema, receipt handler and roadmap; unique source replacement anchors checked. No Go compilation, integration or browser tests executed. Next: regression tests for hidden reads, re-enable and restart; wire settings toggle and verify frontend receipt behavior.
-
-
-## Read receipt privacy regression coverage — 2026-12-15
-Added HTTP regression tests for default preference, account isolation, invalid payloads, authorization, private unread counts, monotonic cursors, sender-visible history, re-enable semantics, revoked sessions and transactional rollback. Reviewed exact-head receipt handler, message history, integration fixture and roadmap. Tests authored but not executed; no build or browser verification. Next: file-backed reopen regression and frontend settings integration, then execute full suite.
-
-## Read receipt settings integration — 2026-12-15
-Connected the existing Quick Settings row to authenticated GET/PUT /privacy/read-receipts using the enabled boolean contract verified in backend HTTP tests. Server-confirmed state, loading, retry after ambiguous save failure, accessible switch and preview isolation; existing theme retained. Reviewed development head c96c031, roadmap, SettingsPanel, Axios and backend regression source; unique replacement anchors checked. No build or runtime tests executed. Next: file-backed reopen regression, full Go/frontend tests and two-client privacy verification.
-
-## File-backed read privacy restart coverage — 2026-12-15
-Added a production-schema WAL SQLite close/reopen HTTP regression for persisted sessions, disabled read receipts and independent private/public/delivery cursors. Reviewed development head c83add8, roadmap, main.go, receipts.go and prior regression diff. Test authored, not executed; no build or browser verification. Next: execute Go suite and two-client privacy verification.
-
-## Search cursor validation — 2026-12-15
-Reviewed development head 35de515, search handler and regression tests. Reject noncanonical around cursors (leading zero or plus sign) as invalid rather than querying and returning a misleading not-found result; added HTTP assertions for those and mixed search modes. Source replacement anchors checked; Go tests and browser build not executed. Next: run search regression suite, verify search UI and bound expensive history scans.
-
-
-## Pending report quota — 2026-12-15
-Reviewed development head b25ed57 and actual report handlers, owner CLI and regression tests. Added an indexed per-reporter cap of 100 pending reports, enforced inside the insertion statement; existing duplicate reports remain idempotent and resolving reports frees capacity. Quota rejection uses the existing generic 404 to avoid exposing message eligibility. Added regression coverage for cap, release and duplicate retry. Source anchors checked; Go compilation and runtime tests not executed. Next: run moderation regression suite, improve quota feedback and review global retention bounds.
-
-## Global pending report quota — 2026-12-15
-Reviewed development head 638557e, roadmap and report handler/tests. Added atomic global cap of 10,000 pending reports, with bounded count scan and duplicate retry exemption. Added HTTP regression for saturation, capacity release and retry. Existing backlog is retained; new reports rejected until capacity returns. Generic 404 retained to avoid changing eligibility disclosure. Source anchor checked; Go tests and browser build not executed. Next: run moderation suite and assess quota feedback and abuse resistance.
-
-
-## Authorized report quota feedback — 2026-12-16
-Reviewed development head cb25337, report handler and regression tests. Report insertion and eligibility fallback now share a SQLite transaction; eligible quota rejection returns 429 REPORT_QUEUE_FULL, while nonmembers, authors and stale message snapshots retain 404. Commit failures return 500. Updated quota regression expectations and added saturated-queue privacy assertions. Unique replacement anchors checked; Go compilation, runtime tests and frontend build not executed. Next: run moderation suite, surface quota feedback in the actual report UI and assess queue abuse resistance.
-
-
-## Report dialog quota feedback — 2026-12-16
-Reviewed development head b8a65c5, roadmap, MessageReports, Axios response contract and report handler. Distinguishes pending queue capacity from request throttling, retains selected reason on failure, adds synchronous in-flight guard and submission label; existing dialog styling retained. Unique source replacement anchors checked. Local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 and Node 22.16.0 available. No full build, Go tests or browser tests executed. Next: execute moderation suite and browser smoke tests, assess queue abuse resistance.
-
-
-## Conversation report quota — 2026-12-16
-Reviewed development head ea116c9, roadmap, report SQL, schema and integration fixture. Added a 500 pending-report cap per conversation within the existing atomic insert, preserving duplicate retries and authorization-safe 429 feedback. Adjusted global quota fixture to use another conversation and added saturation, isolation, release and duplicate regression cases. Existing backlog is not deleted. Source replacement anchors checked; compilation, Go tests and browser tests not executed. Next: run moderation suite, measure quota query cost and assess fair review scheduling.
-
-
-## Bounded reporter quota scan — 2026-12-16
-Reviewed development head e793a36, roadmap, report SQL and regression tests. Bound the indexed per-reporter count to 100 rows, preserving quota semantics even for oversized legacy backlogs. Local Python SQLite synthetic benchmark (10,000 rows for one reporter, covering reporter index, 1,000 queries): full count 303.30 ms total; capped count 5.47 ms total; EXPLAIN confirmed covering index in both. This is an isolated SQL microbenchmark, not Go integration or production latency. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Existing quota regression tests reviewed but not executed; no frontend build/browser tests. Next: execute full moderation suite and benchmark conversation quota and review scheduling.
-
-
-## Ordered moderation index — 2026-12-16
-Reviewed development head 9e6c74c, roadmap, report handlers and main schema. Replace the date-only index with (created,id), creating the replacement before dropping the old index, to support deterministic oldest-first review without sorting timestamp ties. Local Python SQLite synthetic owner-query benchmark: 10,000 reports sharing a timestamp, 100 executions of the 50-row query (reduced projection): 438.18 ms before, 6.35 ms after; identical result rows, EXPLAIN removed temporary B-tree for ordering. Not a production or Go benchmark; group query not measured. Local git ls-remote failed: Could not resolve host: github.com. Go tests and browser build not run. Next: execute moderation suite, verify migration/reopen and group query performance, assess fair review scheduling.
-
-## Separate moderation query paths — 2026-12-16
-Reviewed development head e98c5cd, roadmap and reports.go. Removed the owner-or-group SQL predicate in pendingReports by selecting explicit owner and group query forms; group authorization remains inside SQL, with unchanged ordering and limit. Local Python SQLite fixture compared old/new result rows for five cases: owner (3 rows), group admin (1 row), nonadmin, wrong chat and unknown reviewer (0 rows each); all matched, including exclusion of deleted messages and reviewer-authored messages for group review. This is a synthetic SQL equivalence check, not a Go integration test or performance benchmark. Local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 available. Source and roadmap committed separately via contents API. Next: measure query plans on production schema, run migration/reopen and moderation integration tests; browser verification remains pending.
-
-## Moderation index migration regression — 2026-12-16
-Reviewed development head b84fbee, report schema, main schema and existing report HTTP tests. Added TestReportSchemaMigration in reports_test.go (64d0e5b): seeds a report through HTTP, recreates the legacy index, applies the actual report schema twice, checks replacement index column order and legacy index removal, and compares the pending report before/after. This is an in-process migration regression, not a file-backed restart test. Commit confirmed by contents API; local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 available. New Go test not executed; no browser/build verification. Separate documentation commit because commit metadata lacks base tree SHA; skip-ci markers requested to avoid redundant runs. Next: execute Go moderation suite, add file-backed reopen coverage and measure group query plans.
-
-
-## File-backed moderation restart coverage — 2026-12-16
-Reviewed development head 3b0569b, roadmap, main.go production SQLite initialization, reports.go and reports_test.go. Added TestReportRestart (7d0bf1d), using a temporary WAL database, production schema and foreign keys: seed legacy index and pending report, close/reopen, check exact report contents, dismiss, close/reopen again and check dismissal persisted without deleting the message. Source commit confirmed by contents API. Go test not executed; no build/browser verification. Reference paths backend/db.go and backend/main_test.go returned 404; actual initialization in main.go was available. Separate roadmap commit because fetched commit metadata lacks tree SHA. Next: execute Go moderation tests and measure group query plans.
-
-## Sparse group moderation benchmark — 2026-12-17
-Reviewed development head c0ada98, roadmap, reports.go, reports_test.go, groups.go and main.go schema. Added BenchmarkPendingGroupReports (ccaaf2d), using production schema and pendingReports with 10,000 reports, 50 in the target group at the end of deterministic ordering. Checks exact boundary IDs and nonadmin exclusion before timing; reports allocations. Source reread from development confirmed. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Benchmark and Go tests not executed; no measured performance or browser verification claimed. Separate roadmap commit because commit metadata lacks base tree SHA. Next: run `go test ./...` and `go test -run '^$' -bench BenchmarkPendingGroupReports -benchmem` from backend, inspect group EXPLAIN QUERY PLAN before changing indexes.
-
-## Uncorrelated group review authorization — 2026-12-17
-Reviewed development head 2d3a316, roadmap, reports.go, reports_bench_test.go, main.go and groups.go. Group review authorization now uses the bound chat parameter rather than the message row, preserving the SQL authorization check and allowing a scalar rather than correlated subquery (fc90f5b). Local Python SQLite 3.46.1 synthetic sparse-group fixture with matching relevant indexes and 10,000 reports: original plan used a correlated scalar subquery; experimental variant (also using CROSS JOIN, not shipped) used a scalar subquery, with identical 50 admin results and empty nonadmin results. 200 executions took 16.45 vs 13.00 ms; this timing is not attributable solely to the shipped change. Source reread confirmed. Local git ls-remote failed with Could not resolve host: github.com; Go 1.23.2 available, sqlite3 Go module not cached. Go tests/build/browser not executed. Separate roadmap commit because fetched commit metadata lacks tree SHA. Next: measure exact shipped query and dense-history case, execute Go regression suite when dependencies available.
-
-
-## Dense-history moderation benchmark — 2026-12-17
-Reviewed head 88873b1, roadmap, reports.go, reports_bench_test.go and production main.go/groups.go schema. Extended benchmark with sparse and dense-history subtests (f999860), adding 100,000 unreported target-group messages while preserving exact report ordering and nonadmin exclusion assertions. Source reread confirmed. Local Python SQLite 3.46.1 reduced schema with relevant indexes, exact shipped SELECT versus prior correlated SELECT, 200 executions each: sparse 0.074 vs 0.059 ms; dense 43.836 vs 21.521 ms per execution. Both variants returned identical boundary IDs and excluded nonadmins in both fixtures. EXPLAIN confirms scalar instead of correlated subquery; both still scan target message history and sort. Synthetic timings are not Go benchmarks. Local git ls-remote failed DNS; Go 1.23.2 present, mattn module directory absent. Go tests and browser/build not executed. Separate roadmap commit because head metadata lacks tree SHA. Next: evaluate report-first join against both fixtures before changing production query, then execute Go suite.
-
-
-## Report-first group review — 2026-12-17
-Reviewed development head 42442be, roadmap, reports.go and existing sparse/dense benchmark. Group-only review now forces reports before messages using CROSS JOIN (9b718a9), leaving owner query and authorization unchanged. Local Python SQLite 3.46.1 reduced schema, 10,000 reports, 50 target reports, 100 executions each: sparse 0.130 to 1.917 ms/query; dense with 100,000 extra unreported messages 31.579 to 1.832 ms/query. Both returned identical 50 rows and excluded nonadmins. EXPLAIN confirms ordered report index scan, message primary-key lookups and no temporary sort. Accepted sparse-case regression to bound work by report backlog rather than unbounded chat history; synthetic timings only. Source reread confirmed. Local git ls-remote failed DNS (Could not resolve host: github.com); Go 1.23.2 available; Go suite and browser/build not run. Separate roadmap commit because head metadata lacks tree SHA. Next: benchmark conversation quota scan, evaluate indexed per-chat report lookup if sparse latency matters, run Go suite when dependencies accessible.
-
-## Report-first conversation quota — 2026-12-17
-Reviewed development head ac9c8a6, roadmap and reports.go. Forced the conversation quota subquery to scan pending reports before message primary-key lookups (c3ad49d), retaining the atomic insert, 500 cap, duplicate exemption and eligibility checks. Local Python SQLite 3.46.1 reduced-schema benchmark with 110,000 messages and 10,000 reports, 100 executions per variant: dense target with 50 reports 13.496 to 0.879 ms/query; saturated other chat 0.110 to 0.047 ms; absent chat 0.002 to 0.859 ms. Counts identical (50, 500, 0); EXPLAIN confirms report covering-index scan instead of message-history scan. Synthetic fixture only; absent/small chat tradeoff accepted to bound work by pending backlog. Source reread confirmed. Local git ls-remote failed DNS (Could not resolve host: github.com); Go 1.23.2 available. Go suite, build and browser tests not executed. Separate roadmap commit because fetched head metadata lacks tree SHA. Next: evaluate per-chat indexed report lookup with migration and consistency tests; run full regression suite when dependencies accessible.
-
-
-## Repeatable conversation quota benchmark — 2026-12-18
-Reviewed development head 97c3559, roadmap, reports.go and reports_bench_test.go. Added BenchmarkConversationReportQuota (ec4d22e), using production schema and the current quota SQL with a prepared statement, sparse and dense histories, 10,000 reports, and assertions for target (50), saturated (500) and absent (0) conversations. Source reread confirmed. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Benchmark not executed; no Go suite, frontend build or browser tests run. No production behavior changed. Separate roadmap commit because fetched head metadata lacks tree SHA. Next: run go test -run '^$' -bench BenchmarkConversationReportQuota -benchmem from backend, then evaluate indexed per-chat lookup and migration consistency.
-
-
-## Shared quota benchmark SQL — 2026-12-18
-Reviewed development head db2df99, roadmap, reports.go and reports_bench_test.go. Extracted the existing conversation quota SELECT into a shared constant (f5c5e36) and used it in the benchmark (df76800), binding the chat at parameter 5 with four unused nil arguments. Production SQL and quota semantics unchanged. Both source files reread and checked for shared constant usage. Local Python SQLite reduced fixture verified parameter binding and counts (1 for matching chat, 0 for absent); not a Go driver test. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Go benchmark, regression suite, build and browser tests not executed. Separate contents API commits because fetched head metadata lacks tree SHA. Next: execute Go benchmark and evaluate indexed per-chat retrieval with migration consistency coverage.
-
-
-## Account-hidden report eligibility — 2026-12-19
-Reviewed development head a3fddcd, its bulk-clear and attachment authorization diff, PROJECT_STATUS.md, reports.go and reports_test.go. Report insertion and quota eligibility fallback now exclude messages hidden by the requesting account (1cf42f5); existing reports are retained. Added TestHiddenMessageReport (d82e83e), covering rejection, no inserted report and restored eligibility after removing the hidden marker in the fixture. Local Python SQLite reduced-schema predicate check passed two assertions (visible and hidden). Go 1.23.2 available; git ls-remote failed with Could not resolve host: github.com. Go integration tests, build and browser tests not executed. Separate contents commits because head metadata lacks base tree SHA. Next: audit remaining message-specific endpoints for account-hidden visibility and run full regression suite, including bulk clear; indexed report lookup remains pending.
-
-
-## Account-hidden receipt eligibility — 2026-12-19
-Reviewed development head f529924, roadmap, reactions.go and receipts.go. Receipt validation now excludes account-hidden messages and runs inside the same transaction as cursor updates (c63a6ad), preserving the existing INVALID_RECEIPT response. Source reread confirmed. Local Python SQLite reduced-schema check passed three assertions: visible target, hidden target rejected, other account unaffected. Local git ls-remote failed: Could not resolve host: github.com. Go integration tests, frontend build and browser tests not run. Separate roadmap commit because fetched head metadata lacks tree SHA. Next: add HTTP regression coverage for hidden receipts and inspect remaining message mutation endpoints; run full suite when dependencies are available.
-
-
-## Hidden receipt HTTP regression — 2026-12-19
-Reviewed development head 7bea76a, roadmap, receipts.go, main.go routes/schema and reports_test.go fixture usage. Added TestHiddenMessageReceipt (889e533) with independent delivery/read cases, HTTP 400 INVALID_RECEIPT, unchanged public/private/delivery cursors, and successful visible-target retry. Remote source reread confirmed test presence. Local git ls-remote failed: Could not resolve host: github.com; Go 1.23.2 available. Tests authored but not executed; no build or browser verification. Separate roadmap commit because fetched head metadata lacks tree SHA. Next: audit batchDelivery for equivalent visibility enforcement and run full Go suite when checkout is available.
-
-## Interaction-quality pass — 2026-12-19
-
-Reviewed development 1ff3d21 and main, and kept the changes frontend-only: robust composer focus/persistent emoji picker, layered Escape, decoded shared-media viewer with loading/error states, active-message highlighting and larger reaction glyphs, and responsive appearance controls with live preview. Scheduled messages are now on the roadmap, not implemented. See the current interaction-quality entry in PROJECT_STATUS.md for acceptance coverage. Vite production build and all 19 frontend unit tests passed; no live-account tests, deployment or backend edits.
-
-## P1.1 — scheduled messages (experimental source) — 2026-12-19
-
-Replaced the product list with all P1–P3 features in PROJECT_STATUS.md and retained the cross-cutting security backlog. Added gated encrypted direct-text scheduling API, persistent owner-only queue, revision-checked edit/cancel, exact device-set validation, atomic delivery and explicit review states. The responsive UI opens from the chat menu only when the server advertises support. Default-off flag `BLISS_EXPERIMENTAL_SCHEDULED`; not enabled, deployed, nor tested against live data. Frontend tests and reduced SQLite checks passed; actual Go tests cannot run in this workspace (Go toolchain unavailable), so enabling the experiment or creating an update package is blocked until compilation, integration and isolated two-device checks. Next: get a Go-capable test environment, verify P1.1, then continue P1.2 swipe-to-reply and the remaining priority queue.
-
-
-## P1.2 — Swipe to reply — 2026-12-19
-
-Implemented touch-only horizontal swipe on eligible individual message bubbles (either direction). A 12 CSS px intent threshold and 54 CSS px release threshold protect scrolling and short drags; the bounded reply cue respects reduced motion. Cancel on reversal, vertical/mixed intent, lost capture or additional touch; retain long-press selection, native interactive controls, ordinary media taps and keyboard/menu reply. The existing reply callback preserves the draft and restores focus to the composer. Exclude blocked chats, selection mode, deleted/system/error/view-once messages and grouped albums; individual album items retain the media viewer reply pathway. No server/API, privacy or destructive-action changes.
-
-Verification: TypeScript, targeted ESLint, 23 frontend unit tests and production Vite build passed. Earlier isolated Chromium touch checks passed at 390×640 light and 320×568 dark for threshold/cancellation, scrolling, focus/draft/reply payload, long press, media taps and keyboard fallback; the subsequent blocked/album checks passed at 390×640 light. The final complete browser suite and 320×568 blocked/album rerun could not be repeated because this resumed environment lacks the Chromium binary. Physical Android/iOS touch and virtual keyboard acceptance still pending; no live data or deployment. P1.1 remains experimental/default-off until the Go and two-device acceptance checks are completed. Next independent slice: P1.3 double-tap reactions.
-
-## Manual Brave LAN QA triage — 2026-12-19
-
-User reported manual QA on the running .230 build; deployed revision, measured CSS viewport and browser version remain unknown. Audited development `52e7707` using 25 source/test/doc file hashes verified against its Git tree. Added QA-01–QA-08 with source checks, acceptance and ordering in PROJECT_STATUS.md. Initial list/history emptiness, exit-animation content changes, immediate attachment upload, terminal call navigation, startup theme/loader, plain profile loading, constrained email/header, group/contact input duplication and absolute jump-control positioning have matching source mechanisms; media placeholder behavior is partly addressed by prior decoded-image work and needs a targeted retest. Existing fixture tests cover some behavior but not the reported transitional frames/zoom or actual peer audio. Recorded user-reported passes, one-run call issue, pending manual/security tests and retained test artifacts on LAN. No application source edits, runtime repro, live requests, deployment, new build or data cleanup. Next: complete QA-01 through QA-04 in documented order before continuing P1.3; follow with QA-05–QA-08 and keep the existing gated scheduled-message and physical-device verification requirements.
-
-
-## QA-01 — chat/history loading and retry — 2026-12-19
-
-Read the latest QA roadmap and development head `92e6803`. Added `src/lib/chat-load-state.ts` and `ChatLoadFeedback.tsx` with explicit first-load, confirmed snapshot, error/stale and retry handling. Threaded states through Index, SidebarHeader, AppSidebar, ChatList, ChatArea, MessagesArea and the existing chat menu. Genuine empty state and welcome only follow a successful load; stale cache is retained on ordinary network/decryption failures, while current 403/404 history access denial drops that cache and exits the conversation. Latest-resource tokens and existing generation checks reject late or superseded history/list results. List and selected history are fetched independently; receipt visibility checks remain in place and no backend or encryption protocol changed. Before known history, selection/Clear chat cannot imply an empty chat or act on unknown messages. Retry feedback remains visible during cached-history refresh failures and preserves the composer draft.
-
-Verification: 28/28 frontend unit and static-render tests, TypeScript, changed-file ESLint, Vite production build and browser fixture syntax passed. The static checks render actual ChatList, ChatArea and MessagesArea in light/dark theme inputs; they do not run browser effects. Added `BLISS_UI_PART=loading` Chromium fixture for 1024×576 light and 390×640 dark. Tried to launch it; Chromium launcher exists but the executable `/usr/lib/chromium/chromium` is missing, so browser scenarios, full regression and known-build manual QA remain pending. No live data, deployment or update package. Next: independent QA-02 dialog close-content stability, then QA-03 and QA-04, while keeping QA-01 acceptance open.
-
-
-## QA-01 startup continuity + QA-02 dialog closure — 2026-12-19
-
-Reviewed development `53afbcd` and the manual Brave QA record. User requested a preparation loader to avoid false empty-state flashes on reload. Added a Bliss-branded static and React startup screen with same-origin `bliss-startup.css/js`, saved/system theme applied before paint, safe storage fallback, reduced-motion indeterminate progress and revisioned offline precache. Initial session and first decrypted chat-list fetch share it; error/retry and cached refresh remain in the existing shell. Reuse Protected's authenticated account ID for E2EE startup and bound list-preview preparation to 45 seconds after fetch to recover via the existing retry UI if it stalls; no plaintext fallback or protocol changes. Profile skeleton remains QA-05.
-
-For QA-02, removed shared Dialog exit animations and added immediate hidden/noninteractive closed content and overlay CSS after auditing consumers. Controlled Clear chat, Settings and New Group/Contact cannot visibly fall through to reset content on close. Motion-safe entrance retained; preserved original clear confirmation scope/boundary, selection and busy lock, and existing contact/group creation semantics. Return focus to the initiating control for cancellation, with a guard against stale focus callbacks when a dialog is reopened. Independent sheet/viewer/popover/AlertDialog primitives unchanged.
-
-Verification: 33/33 frontend tests, TypeScript, changed-file ESLint, Vite build, syntax checks, compiled CSS hide rule and startup public/precache asset integrity verified. Source palette contrast checks passed; no rendered-color measurement. Updated isolated loading/browser checks and added dialog close-frame/mutation/focus tests in light/dark, reduced motion and desktop/mobile-size fixtures; browser launch failed because `/usr/lib/chromium/chromium` is absent. Browser regression and manual Brave/physical-device acceptance still pending. Source only; no LAN server/data, deployment or update script. Next independent stabilization slice QA-03 media preview/caption and explicit send, followed by QA-04 call termination.
-
-## QA-03 — media preview, captions and explicit send — 2026-12-19
-
-Reviewed development `12d1a38`, QA-03 in PROJECT_STATUS, composer/ChatArea, E2EE sender/decryption, attachment HTTP transaction, history, media rendering and forwarding. Visual selection and paste now stage in an attachment confirmation dialog with local object URLs, recipient, individual caption, add/reorder/remove, explicit Send/Cancel, bounded progress and stop. Existing text/reply drafts, nonvisual document/audio sends, view-once single-item/no-thumbnail/no-caption semantics and 30 × 25 MiB limits preserved. Local attachment draft is not persisted across chat navigation. Successful acknowledgements remove the sent item, rejected items remain retryable, and unknown final commit outcomes are explicitly blocked from blind retry. Captions (2,048 UTF-8 bytes) travel in the same signed E2EE envelope or a validated base64url header for the existing authorized plain route; never in a URL or separate message. Plain mode is rechecked inside the transaction, known E2EE chats cannot downgrade. No new schema; legacy fallback label collision is documented in PROJECT_STATUS. Captioned media has its own bubble, retains one media timestamp, viewer caption and forwarding.
-
-Verification: 39 frontend tests, TypeScript, changed-file ESLint (one existing hook warning), Vite build and fixture syntax passed. Tests use real WebCrypto with mocked transport/key lookup and real static component rendering. Added Go HTTP tests for caption validation/storage, access restriction and a transition to required encryption after upload starts. Go compiler unavailable; Go tests not executed. Added isolated Chromium attachment-preview fixture for both themes; missing Chromium binary blocks browser run. Physical-device and two-account media, keyboard/layout/contrast and complete security acceptance still pending. No live data or deployment. Next QA-04 auto-return after terminal call state.
-
-## Media transfer progress and scrolling dates — 2026-12-19
-
-Measure actual received bytes when opening a full photo, loading encrypted media and explicitly saving attachments. A reusable transfer state displays determinate percentage only for known totals, indeterminate transfer/buffering otherwise, and separates decryption/preparation from network transfer. Explicit saves are cancelable, retry via the existing action and stop on chat unmount. Native progressive video and lazy thumbnail URLs remain native. Stream bounds, ordinary view-once access prevention and existing one-time endpoint are preserved. Date separators and a scroll-only floating pill use actual message timestamps and the local calendar; no albums span day boundaries. The pill is non-interactive, recalculates from intersecting rows, and hides when idle. New Android roadmap in [ANDROID.md](ANDROID.md) scopes shared source, platform bridge, attested device capability and a future opt-in, native-only view-once policy. No web block yet.
-
-Verification: 45/45 frontend tests, TypeScript, changed-file ESLint (no errors; four existing hook warnings), Vite production build and browser fixture syntax passed. Tests cover local-day labels including DST, intersection boundaries, real component date/album rendering, measured streamed bytes, missing/compressed lengths, bounded reads, transfer errors, real E2EE decryption and refusal of ordinary view-once downloads. Added isolated `BLISS_UI_PART=date-download` for 1024×576 light and 390×640 dark browser fixtures, with scroll/fade, preview progress, cancel/save and no one-time requests. Browser launch attempted but blocked by absent `/usr/lib/chromium/chromium`; rendered and keyboard/physical-device acceptance remain pending. No backend changes, no live data or deployment.
-
-## QA-04 — Call terminal lifecycle and conversation return — 2026-12-19
-
-Audited development `8cda9bb` and the existing `backend/calls.go` contract: ringing/accepted/ended, participant-only GET, idempotent end, separate decline/history outcome, 404 expiry, and SSE invalidation plus reconciliation. No API, call history, storage, encryption, privacy or media transport changes. Replaced the call page's shared mutable asynchronous flags with a per-call controller. Its GET polling is independent of permission/relay/SDP work; terminal observation closes the event stream, cancels polling/restarts/retries, closes peer, stops/clears local and remote tracks, and ignores late callbacks (including permission resolving after hangup). Query-only navigation is keyed by call ID; old lifecycle callbacks cannot close or navigate the new screen. Existing accept/decline/end and ICE offer/answer/retry contracts remain. Transient GET failures retain reconnect state; a failed permission or unrecovered connection (45s initial media connection, 30s disconnected recovery window after peer setup) initiates end, not pretend success. A local close stops media immediately; a failed/ambiguous acknowledgement retains an explicit Retry/Return state while polling can still confirm end. Confirmed end/expiry returns after 2.2s (5s for a failure detail) or immediate focused Return to chat; the route is replaced, and a server-confirmed conversation ID resolves only within the current account's settled chat list. No ID or inaccessible chat falls back to list; pending handoff is consumed. Existing leave fallback uses one best-effort idempotent end; explicit close in flight is not duplicated, unresolved failure may use one fallback. Browser exit cannot guarantee delivery; server expiry remains the safety net.
-
-Verification: 63/63 frontend tests, including 18 deterministic production-controller tests with mock media tracks, peer, transport and clock; TypeScript, changed-file ESLint (three pre-existing Index hook warnings), Vite build and browser fixture syntax passed. Tests cover both roles, remote/local end, decline/accept and SDP, expiry, missing call, pending permission/relay, stop on navigation, timers, stale callbacks, loss/retry, transient network, recovery and bounded signaling. Added loopback/mock-only `BLISS_UI_PART=calls` for actual React desktop light / mobile dark call UI, auto-return, immediate keyboard return, pending permission, stopped tracks and conversation handoff. Browser launch blocked by missing `/usr/lib/chromium/chromium`; live two-account audio/video, real device permissions, keyboard/layout/focus, call history and known-build end-to-end acceptance are still pending. No LAN data, deployment or update script. Next: QA-05 profile loading/error/retry, then QA-06 identity/media/hit areas.
-
-
-## P1.5 quick chat switcher
-- Ctrl/Cmd+K in the chat workspace, a sidebar search-adjacent button, and the existing chat-options menu open the same accessible search dialog. Search matches names from the current authorized snapshot only, with accent/whitespace folding, ranking, archived/pinned/current/blocked/unread cues, keyboard arrows/Enter and layered Escape/focus restoration. Opening uses the normal chat selection/read-receipt path and retains text/reply drafts; archive state is unchanged.
-- No shortcut while another overlay, message selection, edit, recording, transfer or destructive mutation is active. Settings/profile/new-chat panels are excluded so unsaved forms are not interrupted. Existing group conversations may be navigated, but no group-specific feature was added.
-- See [P1.5 verification](PROJECT_STATUS.md#p15-quick-chat-switcher--december-19-2026). Browser fixture `BLISS_UI_PART=quick-switcher` cannot start (missing Chromium); verify real keyboard/focus, contrast, small viewport, touch and screen reader before release. P1.6 is implemented behind a release gate below.
-
-
-## P1.6 — experimental offline send queue
-- **Do not enable on the production/LAN server yet.** New server capability `GET /outbox/capability` is versioned and disabled unless `BLISS_EXPERIMENTAL_OUTBOX=1`. Enable only on an isolated verified build after the Go integration suite passes; then run browser and two-account/device/network-loss acceptance. A frontend built against an older server does not route ordinary online messages to a missing endpoint.
-- Initial scope is authenticated, already-encrypted direct-chat composer text (including existing decorative formatting and valid reply ID). The encrypted local IndexedDB queue supports verified delivery, retry, cancellation, ordered per-chat draining and foreground reconnect. Keep the existing login boundary; offline reload does not unlock chat history or send from a service worker. Groups, forwarding, attachments/voice/stickers/cards/view-once and unencrypted messages retain their existing send path; known-offline composer sends outside this scope retain their draft.
-- New messages use one opaque operation UUID, account-scoped non-extractable AES-GCM key, fresh recipient envelopes and a transactional server outcome ledger. The server retains only operation/outcome metadata, not extra ciphertext; reuse the same operation on lost ACK and cancellation. Never POST plaintext to the queue endpoint or silently fall back to the old endpoint after an ambiguous response. Existing message deletion, archive, receipt, encryption and media semantics are unchanged.
-- See [P1.6 implementation and release gates](PROJECT_STATUS.md#p16-offline-send-queue--december-19-2026), including host/compiler/browser blockers. Next P1.7; group work remains deferred.
-
-
-## P1.7 message reminders
-- Account-private server references with UTC due times, local date/time controls, edit/cancel/snooze, and explicit browser-notification opt-in while the authenticated app is open. No copied message content, closed-app Push, or groups. Deleted/hidden/disappearing/view-once/system messages are ineligible; hide/tombstone triggers clean up reminders. Read the [implementation and acceptance notes](PROJECT_STATUS.md#p17-message-reminders--december-20-2026). Next P1.8 message yourself; retain the prior release gates and pending manual QA.
-
-
-## December 20 chat-shell polish (follow-up to QA-08)
-- Keep the latest-message action in its reserved, non-overlapping history lane; remove the opaque full-width surface and show only the compact pill. The composer is borderless with a visible inset keyboard-focus cue. The visual viewport hook handles Android content-resizing and overlay keyboards on touch browsers without treating zoom as keyboard movement or changing send/focus semantics.
-- Sidebar: own profile avatar/initials and Settings in the top row, theme mode exclusively in Settings (other appearance features unchanged), existing starred/quick-switch/reminders actions retained, floating plus opens the existing New Chat panel (including the group entry, with group feature development still deferred). Slightly wider desktop rail, scroll clearance below last item. Contact subtitle opens the same direct-contact sheet as its name; encryption details remain separate.
-- Status: show a ring and active-contact count when authorized peer statuses exist. Refresh on visible mount/open/reconnect and every 30 seconds while visible; ignore own and expired records. No unread/read receipt or new status audience semantics, no background decryption or persistent status cache.
-- Emoji: Unicode Emoji 17.0 catalogue of 3,944 fully-qualified sequences; preserve 239 existing Twemoji/Noto designs and ship 3,705 additional Noto fallback sprites in 15 lazy-loaded WebP sheets (~3.97 MB total). System remains device-rendered; packed message/picker/reaction rendering preserves the Unicode payload, including ZWJ, flags and skin tones. Category select and paginated groups avoid 3,944 DOM tiles. Source provenance/licenses are in public/emoji-licenses/modern-sources.txt. No CDN, runtime Node, WhatsApp proprietary assets or external font installation.
-- Local verification: 124/124 Node tests, TypeScript, production Vite build; new tests verify keyboard resize classification, peer status counting, all sprite slots and actual Vite resolver for all 3,944 entries, history/search, and exact text preservation. `BLISS_UI_PART=polish` plus updated preview, emoji-history and jump-lane browser fixtures are pending: local Chromium wrapper cannot launch because `/usr/lib/chromium/chromium` is absent. Physical Android/iOS keyboard and both-theme browser checks remain acceptance gates. CI must succeed at the exact commit before deployment. Do not deploy or touch live data during development. P1.8 self-chat remains next after this refinement.
-
-
-## P1.8 Message yourself
-- Open New conversation → Message yourself. A sole account-owned encrypted chat (no synthetic contact or group) supports private notes, links and files; existing clear/archive/pin/star/reminder actions retain their account scope.
-- Mandatory encrypted envelopes for all current owner devices; reject plaintext, non-owner and incomplete recipient sets. Use current recovery and device-change semantics; self-chat is not part of the experimental offline direct-text queue. No peer-only features or fabricated read receipts.
-- See [P1.8 verification and remaining acceptance](PROJECT_STATUS.md#p18-message-yourself--december-20-2026). Local frontend tests, TS and build pass; Go CI and isolated browser/two-device QA are required. No live deployment.
-
-
-## P2.1 Encrypted media status and chat identity polish
-- Text, photo or video status with local preview/caption, explicit audience, one active status per account and 24-hour expiry. Bounded full-file E2EE upload, per-recipient signed envelope, authorized ciphertext retrieval and disk cleanup on replacement/deletion/expiry.
-- Accent-aware FAB and self-chat profile name + YOU pill, with search aliases. Existing direct/group chat semantics unchanged.
-- See [P2.1 implementation and remaining acceptance](PROJECT_STATUS.md#p21-encrypted-photovideo-status--december-20-2026). CI, isolated browser and physical-device QA gates apply. P2.2 independent authenticated range streaming is next; group work remains deferred.
-
-
-## P2.2 Progressive encrypted video
-- Versioned 512 KiB authenticated chunks for ordinary chat/status video. Native byte range playback with page-owned keys and an ephemeral service worker relay; safe whole-file fallback. View-once and original encrypted file format unchanged.
-- Settings → Quick Settings → Progressive encrypted video (experimental), default off and scoped to the signed-in account/browser. Enable only when recipients run updated Bliss. No local tests/build per user request; CI and manual acceptance remain required.
-- See [P2.2 implementation and outstanding acceptance](PROJECT_STATUS.md#p22-progressive-encrypted-video--december-20-2026). Continue P2.3 custom sticker packs next, groups deferred.
-
-
-## Android API connectivity and authentication
-- Root cause of the generic Android login failure: no CORS for the Capacitor origin `https://localhost` (preflight 403, POST `CROSS_SITE_REQUEST`), `SameSite=Strict` cookies unusable cross-site, inconsistent API base, and WebView debugging forced off. On the test phone there was also a network cause: Tailscale was off, so the server name resolved to the LAN IP, where port 443 is closed.
-- Fix: opt-in `BLISS_APP_ORIGINS` (exact-origin credentialed CORS, `SameSite=None; Secure; HttpOnly` cookies only for listed app origins; browser CSRF rules unchanged), a single `src/lib/api-base.ts`, an Android server field on Login/Register, specific error messages, redacted debug diagnostics, third-party cookies for the app's own WebView, and debug-only remote debugging. Details, server config and the Windows build commands are in [ANDROID.md](ANDROID.md#connecting-the-android-app-to-a-server-december-20-2026).
-
-
-## Android mobile-first entry and layout
-- Baseline e014876533ca4fee0cbdc81e5df3eb5d6fcaadb9. P1–P3 roadmap features have source implementations; current focus is mobile UX and the A1 physical-device release gate, before A2/A3 trust changes. Native/mobile launch skips desktop marketing, auth forms fit narrow screens and native system insets/keyboard resizing are explicit. See [Android QA](ANDROID.md#mobile-first-launch-and-viewport-pass-december-20-2026). No deployment or server data changes. Native APK workflow/manual phone acceptance still pending.
-
-
-## A1 native Android Back navigation
-- Continue mobile quality before device trust or native-only view-once. Android system Back unwinds app state, preserves the session at the root and does not bypass locks or end active calls. See [ANDROID.md](ANDROID.md#a1-native-back-navigation-december-20-2026) for behavior and outstanding physical tests. Native APK rebuild required; Ubuntu CI alone is not an Android acceptance test.
-
-
-## A1 native Android background alerts
-- Optional, session-bound FCM HTTP v1 transport with expiring/coalesced generic alert jobs, existing mute/archive/block checks, native Android notification channels, runtime permission, Settings opt-in, token reconciliation, logout/server-switch cleanup and call refresh on resume. Browser Web Push remains independent. No plaintext, identity or encryption keys sent to Google.
-- Both the APK and Go server need operator-supplied Firebase configuration; neither is enabled by default. No local tests/build or deployment requested. See [configuration and acceptance](ANDROID.md#a1-optional-native-background-notifications-december-20-2026). Next A1 increment: native camera/gallery/share handling and physical-device QA before A2/A3 trust changes; groups remain deferred.
-
-
-## A1 native camera/gallery integration
-- Native system gallery, full-size photo capture, bounded private transient staging, consented preview/caption flow and status support without changing server chat/privacy/encryption semantics. Old APK/browser input path preserved. See [Android implementation and outstanding QA](ANDROID.md#a1-native-camera-and-gallery-december-20-2026).
-- Also fix the previous Ubuntu CI startup panic in FCM registration-token validation: Go regexp rejects repeat bounds above 1000; retain 20–4096 byte validation separately from the character whitelist.
-- No local tests/build per request. Next: native Android share-to-Bliss and file/download integration. Android-only view-once trust remains pending; group work deferred.
-
-
-## A1 Android share-to-Bliss
-- Native share intent inbox, authenticated review/recipient choice, bounded transient file import, and explicit normal draft/attachment preview instead of auto-send. Text/links and single/multiple attachments supported; existing chat authorization and encryption paths unchanged. See [Android implementation and manual acceptance](ANDROID.md#a1-android-share-to-bliss-december-20-2026).
-- Previous camera/gallery commit bebb6de had successful Ubuntu CI; Android physical builds/QA remain outstanding. No local tests/build in this increment.
-- Next A1: native document picker and Android save/download handling. A2 hardware-backed trust and A3 native-only view-once still pending; group work remains deferred.
-
-
-## A1 native document and download/save integration
-- Native system Files document/audio picker plus explicit attachment preview, native system save dialog for ordinary message/media downloads and existing export consumers, bounded sequential chunks and real saving progress, cancellation/partial-destination cleanup, account boundary invalidation. No new backend dependencies or changes to existing E2EE/view-once authorization; web fallback retained.
-- Prior Android share-to-Bliss commit 5104639 passed Ubuntu CI. No local tests/build or deployment this increment; Android APK and physical acceptance pending. See [configuration and acceptance](ANDROID.md#a1-native-document-picker-and-user-selected-saves-december-20-2026).
-- Next: A2 native biometric authentication/app-lock integration, then hardware-backed device trust and A3 native-only secure view-once. Group work remains deferred.
-
-
-## A2 native biometric app lock
-- Native AndroidX strong-biometric prompt with per-use Android Keystore signature, locally scoped opt-in, current PIN confirmation for enrollment/removal, PIN fallback and existing lockout semantics. No server-side trust assertion, no E2EE changes. Lock-overlay focus isolation and resume timeout checks; forgotten PIN cannot erase gate on failed logout.
-- Previous A1 file-management commit 93624f1 passed Ubuntu CI. No local tests/build or deployment requested. See [Android implementation and acceptance](ANDROID.md#a2-optional-native-biometric-app-lock-december-20-2026).
-- Next: A2 hardware-backed device identity and server verification design/implementation (fresh challenge, verified attestation chain, session/device binding and revocation), before A3 Android-only view-once. Group work remains deferred.
-
-
-## A2 device identity — enrollment and possession proof
-- Added a session-bound, expiring challenge and transactionally consumed P-256 proof, bounded Android enrollment records, per-enrollment native Keystore keys, and Settings enrollment/list/revoke UI. Existing linked E2EE devices remain separate; no device receives hardware trust or new media authorization. Explicitly fail closed on the view-once gate.
-- See [protocol, limitations and acceptance](ANDROID.md#a2-android-device-key-enrollment-december-20-2026). No local tests/build/deployment requested.
-- Next: A2 independent server-side attestation verification (root rotation, chain/revocation, app signing and verified boot security policy), then fresh per-session/E2EE-device proof, before A3 protected Android-only view-once. Group work remains deferred.
-
-
-## Mobile UX regression and selection controls (December 20, 2026)
-- Replaced Capacitor automatic native margins with one Android system-bar/cutout/IME inset owner; native content resizes above the software keyboard. The web viewport fallback now retains its keyboard baseline while focus moves to the picker and sizes the native chat shell from the actual viewport.
-- Native status/navigation bars follow the resolved neutral app background (white/light or #0c1318/dark), independent of the global accent, including system theme and activity resume. API 23–25 keeps navigation dark for legible icons. Android 15+ uses tinted inset backgrounds; older supported devices use their native bars. Mobile chat entry and contact details slide in with reduced-motion support; contact close stays immediate to prevent stale profile flash.
-- Compact safe-area-aware bottom toast (preserved actions/close); reminders show a full sidebar row only when due, otherwise an accessible icon; emoji browse/category and pack controls collapse into one row, with settings preview; notification sounds use a compact selector plus audition. Per-chat bubble palette reflects actual light/dark bubble tokens and explicitly follows global theme when Default is selected.
-- Physical device acceptance still required: Gboard/other IMEs, Android 23–35+, portrait/landscape, gesture/three-button navigation, keyboard focus after send and emoji interactions, system theme switches and rotation, short viewport/picker scrolling, and all six bubble colours with inherited and explicit selection. No backend authorization, reminder schedules, toast semantics, or live data changes.
-
-
-## A2 Android attestation certificate preflight — December 20, 2026
-- Added isolated Go certificate/revocation/key-description preflight with bounded DER inputs, independently supplied trust anchors, explicit snapshot freshness, ordered verified chain and serial checks, P-256 key binding, challenge binding and hardware security level checks. Synthetic tests cover successful paths and rejection cases. This is not a complete attestation verifier or an authorization path; Android enrollment and protected media gates are unchanged. See [Android roadmap](ANDROID.md#a2-attestation-certificate-preflight).
-- Next independent slice: integrate a reviewed full off-device Android attestation verifier (Google recommends its Kotlin verification library), trust material refresh/rotation, complete authorization-list/app signing/boot policy, then connect enrollment/session proof and native-only media only after independent acceptance. No benchmark work until resumed.
-
-
-## A2 Android trust material cache — December 20, 2026
-- Previous attestation-preflight commit `bad36e9` passed Ubuntu CI. Added independent fixed-endpoint Google root/status retrieval, explicit SHA-256 certificate pins, bounded HTTPS downloads with redirects disabled, fresh atomic in-memory snapshots, upstream Date/Age/max-age checks, and a refresh backoff. Root removals and overlapping pins support explicit operator rotation; unpinned roots never grant trust. Reject duplicate revocation JSON keys instead of accepting overwritten status records. Added offline synthetic regression tests for pinning, rotation, expiry, backoff and revoked certificates.
-- No runtime caller is registered; no root pins are selected or installed for the operator, and no automatic network refresh occurs. Full off-device verification, app signing and boot policy, fresh session/E2EE-device binding and device acceptance remain required. Continue independent A2 policy/parser and verifier integration; benchmark collection remains paused. No live deployment.
-
-
-## A2 Android app identity and boot authorization policy — December 20, 2026
-- Previous pinned-root/revocation cache commit `378a924` passed Ubuntu CI. Added a conservative, isolated A2 authorization-list policy in `backend/android_attestation_policy.go`, consuming only certificate-preflight output. It requires the production package, an independently configured approved release signing certificate and minimum version, hardware-generated EC P-256 sign-only/SHA-256 key, hardware locked verified boot and explicit minimum OS, OS patch, vendor patch and boot patch levels. Optional StrongBox-only policy; reject unknown/duplicate/misplaced tags, shared UIDs, multiple signers, invalid calendar dates, old/future patch levels, unique identifiers and malformed DER.
-- Synthetic negative tests and a signed synthetic chain test exercise these checks. No production policy defaults or signer hashes were selected, and the policy is not wired into authorization. Existing enrollment and view-once gates stay unchanged. Next: independent full-verifier review and capture a bounded native evidence path, then session-bound possession proof and safe device lifecycle. Benchmark work remains paused. No live deployment.
-
-
-## A2 opt-in Android certificate evidence transport — December 20, 2026
-- Previous app-signing and boot-policy commit `5f69041` passed Ubuntu CI. Extended the existing native enrollment alias to return its bounded public certificate chain only on an explicit separate enrollment action. The server advertises optional `certificateEvidenceAvailable` only when `BLISS_ANDROID_EVIDENCE_PREFLIGHT=1`; the default is key-only and old clients remain supported. The existing 64 KiB JSON request bound is unchanged (8 certificates, 16 KiB each, 40 KiB total DER). No raw evidence persisted or logged by the new handler.
-- Server checks canonical base64, bounds, chain order and signatures between presented certificates, leaf SPKI and original challenge, no unique device identifier tags. No trust anchor/policy verification is invoked and every accepted enrollment remains untrusted; the transient response says `received_unverified`. Added HTTP tests for opt-in, rejected evidence without consuming the challenge, cross-account isolation, replay and key-only compatibility, and synthetic rejection tests. Next: complete independently reviewed off-device verifier integration and explicit per-session possession challenge, with protected native-only media still disabled. No manual benchmark, deployment or live-data access.
-
-## A2 opt-in Android policy diagnostic — December 20, 2026
-- Prior evidence transport commit `753f11d` passed Ubuntu and both N0 build workflows. Wired the independent trust cache and restrictive policy behind explicit diagnostic and evidence opt-ins, with required operator pins and patch/version minimums. No defaults, live feed calls on startup, or trust promotion. Invalid explicit configuration fails before database initialization.
-- Verify bounded evidence outside SQLite's transaction; recheck the session, challenge identity, expiry and device quota before consumption. Single in-flight diagnostic, eight-second timeout, generic rejection without evidence retention or raw logs. Transient successful result remains explicitly unverified. UI clarifies success/failure. Synthetic tests exercise concrete policy/cache, opt-in, failure, replay prevention, transaction recheck and key-only compatibility. See [configuration](ANDROID.md#a2-optional-off-device-policy-diagnostic).
-- Next: fresh session-bound possession challenge independent of enrollment, and complete verifier review. Real-device QA, native-only media authorization, benchmarks and live deployment remain deferred.
-
-## A3 session-bound key-possession diagnostic — December 20, 2026
-- Previous A2 policy diagnostic commit `da1ed7d` passed Ubuntu executable CI. Added a separate opt-in session proof protocol, schema, fixed typed Keystore signature bridge and explicit Android Settings action. Uses existing enrollment key without rotation or export, 120-second maximum nonce expiry, per-account bounded challenge records and atomic single-attempt consumption; verifies current session, owner, active enrollment and stored public key. No trust promotion, login token, persisted signature or protected-media access.
-- Regression tests cover opt-in discovery, cross-account and same-user cross-session isolation, wrong key/device, replay, enrollment/session transcript separation, expiry, revocation, logout cascade and challenge cap. Device/CI acceptance pending for this commit. See [Android A3 protocol](ANDROID.md#a3-session-bound-key-possession-diagnostic).
-- Next: review E2EE device identity integration and design explicit, server/origin-bound enrollment pairing proof before any trust elevation; complete full verifier review and real-device acceptance. No benchmark run, group implementation, deployment or live-data access.
-
-## A4 E2EE key-pairing diagnostic — December 20, 2026
-- Prior A3 commit `c2ac0e3` passed all three CI workflows. Added opt-in dual-signature pairing against an explicit HTTPS origin: native enrollment key and current E2EE signing key sign a fixed, domain-separated transcript covering both IDs, nonce, origin and exact key fingerprints. No recovery device, private key export, key rotation, permanent link or trust elevation.
-- Added short-lived session-bound challenge schema, atomic consumption, current-key recheck, owner/device/revocation protections, bounded records and cleanup; Android bridge checks local SPKI hash and E2EE client confirms its current local signing identity and selected server. Settings exposes a separate diagnostic action. Regression tests cover both signatures, wrong keys/origin, replay, account/session isolation, changed keys, recovery exclusion, revocation and logout. See [A4 protocol](ANDROID.md#a4-e2ee-key-pairing-diagnostic).
-- Next: a reviewed origin-bound pairing and revocation lifecycle design and full attestation acceptance before any durable trusted mapping or native-only media authorization. Device QA remains pending; benchmarks paused, no group changes or live deployment.
-
-## A6 device revocation lifecycle — December 20, 2026
-- Prior A4 commit `bde3a61` passed Ubuntu and both Android build workflows. Added indexed atomic invalidation of affected pending Android enrollment/session/pairing challenges on key or account changes, device retirement, E2EE unlink and session expiry reduction/logout. Preserved separate revocation semantics and historical E2EE keys; periodic enrollment nonce cleanup. No durable trusted identity or access grant.
-- Added stable retired-enrollment pages, server-computed expiry, read-only owner-scoped status, bounded native local alias presence checks, explicit server-confirmed retired-key cleanup and reliable feedback after server revocation. Older clients degrade gracefully. No automatic bulk key deletion.
-- Regression coverage: multi-device isolation, normal activity, atomic rollback, E2EE/native separation, same-account session cleanup, pagination ties, malformed cursor and cross-account access. A4 stale-key test now expects an expired/invalidated challenge rather than signature mismatch. See [lifecycle](ANDROID.md#a6-diagnostic-device-lifecycle-and-retired-key-cleanup). Next: independently review full Android verifier/origin and request-binding acceptance before any native-only view-once access. No live deployment or benchmark rerun.
-
-## User-approved native-first correction — December 20, 2026
-- Replaced the conflicting N0 full-rewrite prohibition and legacy feature priority with the explicit user instruction to build the real Kotlin/Compose Android client. N0 measurements are incomplete and paused; no benchmark pass or physical/security acceptance is claimed.
-- A2–A6 work through `4827576` is reusable backend/protocol and legacy-reference work, not a native app implementation. Native app is still at the isolated prototype stage; do not market the existing Capacitor APK as native. Next: implement N1 in a separate real native Gradle project (planned `native-android/`), not another Capacitor phase. This entry is documentation-only; no APK, application code, deployment or data changed.
-
-## N14 — Native contact and one-time location cards
-
-Implemented in `native-android/` on development after N13 (`aab386c`). The composer stages a reviewed contact or one foreground location fix and sends it through the existing device checks and encrypted envelope. The native client renders both encrypted and older server-stored cards. No server protocol change. See [device checks](../native-android/README.md#n14-contact-and-location-cards).
-
-Cloud verification used JDK 17, Android platform 35 and Build Tools 35.0.0. A clean Gradle debug build and all 48 unit tests passed with no skips. The Go backend's TestCards passed. APK signature and version 0.14-n14 verified. Physical permission flows, narrow-screen layout and Android/web message exchange remain unverified. No production cutover or deployment.
-
-## N15 — Native encrypted status updates
-
-Built on N14 (`30000fb`) in `native-android/`. The chat list’s More menu opens a 24-hour status composer and viewer using the existing Go endpoints. One encrypted upload is shared through distinct signed status envelopes for approved direct chats. The client checks the author, signed media ID, type and size before loading media. The final replacement request is never automatically retried.
-
-Cloud verification used a clean JDK 17 / Android 35 Gradle build. All 53 Android unit tests, 183 Node tests and four targeted Go tests matching Status or Updates passed. Shared synthetic fixtures verify web-to-native and native-to-web status decryption. Mock HTTPS tests cover upload, audience wrapping, fetch, deletion and cancellation. The debug APK version is 0.15-n15 and its signing certificate matches the local N14 build.
-
-Physical phone UI, codec playback, app lock, rotation, real account exchange and live expiry checks remain pending. See [device checks](../native-android/README.md#n15-encrypted-status-updates). No server deployment or production cutover.
-
-## N16 — Chat exports and private archives
-
-Built on N15 (`38b92a3`) in `native-android/`. The conversation menu exports one chat and the chat list offers an all-chat backup. Both create plaintext Bliss v1 ZIPs through the document picker. Import stores one read-only archive per origin and account under noBackupFilesDir. The native store uses a fresh 16-byte salt, PBKDF2-HMAC-SHA256 with 600,000 iterations and Tink streaming AES-GCM-HKDF with account-bound associated data. The interoperable format is the original ZIP. Device-local encrypted stores are platform-specific. The import validates ZIP structure, CRCs and chat manifests before atomic replacement. No archive path is extracted to the filesystem.
-
-Verification on JDK 17 and Android SDK 35: clean debug build, 59/59 Android JVM tests and 3/3 web ZIP tests passed. The native reader opened a web makeZip fixture. The web readArchive function read a JVM-generated backup with two case-colliding chat names and two byte-identical 700,000-byte attachments. APK version 0.16-n16 and signing certificate continuity with the local N15 APK verified. Physical-device picker, rotation, app lock, maximum-size backup and live multi-account checks remain pending. See [N16 device checks](../native-android/README.md#n16-chat-exports-and-private-archive). No live deployment or data migration.
-
-## N17 — Message alerts
-
-Built on N16 (`03243f1`) in `native-android/`. The client uses the existing generic push payload and authenticated chat list to group recent unread conversations locally. Per-chat Default, Quiet and Off controls apply to this session on this phone. Single-use, expiring notification actions check the session and incoming message ID after unlock. Direct-chat Reply prepares a quote for manual sending and preserves existing drafts. No server, encryption protocol or deployment changes.
-
-A clean JDK 17 and Android SDK 35 debug build passed all 65 Android JVM tests. Both Go checks passed (`TestIncomingAlertCursor` and `TestPushScope`). Verified APK version 0.17-n17 and the same debug signing certificate as N16. The local build has no Firebase configuration. Live push, Android grouping, cold-start unlock and device interaction checks remain pending. See [N17 device checks](../native-android/README.md#n17-message-alerts).
-
-## N18 — Call recovery and routing
-
-Built on N17 (`9f9b974`) in `native-android/`. Active calls tolerate temporary polling failures and the caller can initiate two WebRTC ICE restarts per outage using existing signaling. Independent deadlines bound setup, disconnected media and lost status polling. The ongoing notification reflects recovery while retaining mute and hangup controls. Android 12+ shows live communication device changes. Generic call wakes check the authenticated session and current ringing state before posting.
-
-Clean debug build on JDK 17 and SDK 35 passed 72 Android JVM tests. Five Go call and push checks and 18 web call-session tests passed. Verified version 0.18-n18 and signing certificate continuity with the local N17 APK. No Firebase configuration in the local APK. Physical device, cross-client, TURN, background audio and live push acceptance remain pending. See [N18 device checks](../native-android/README.md#n18-call-recovery-and-routing). No server changes or deployment.
-
-## N19 — Offline search and delivery recovery
-
-Built on N18 (`5fe9726`) in `native-android/`. Independent foreground outbox delays preserve per-chat ordering and cancellation priority. A network change clears retry delays. The outbox shows wait reasons and checks uncertain submissions against server receipts. The existing opt-in offline history supports local name and text search. Ordinary encrypted attachments can resume once in memory with a matching ETag and exact byte range before full authentication. Uploads and process restarts cannot resume. Server capabilities and deployment remain unchanged.
-
-Clean JDK 17 and SDK 35 build passed all 81 Android JVM tests, including a broken HTTPS socket, rejected ranges and ambiguous delivery outcomes. Eight Go media and outbox checks, ten web outbox tests and three SQLite ledger tests passed. Verified APK version 0.19-n19 and signing continuity with N18. Physical network switching, app lock and multi-account acceptance remain pending. See [N19 device checks](../native-android/README.md#n19-offline-search-and-delivery-recovery).
-
-## N20 — Attachment controls and storage
-
-Built on N19 (`c88bbe2`) in `native-android/`. Transfer cancellation targets one attachment and its range retry. Manual upload retry requires an unchanged draft and repeats recipient checks. Cancellation ends before message submission. The media browser adds an all-media filter, filename and caption search controls, and size sorting while preserving the original forwarding order. Storage settings show the current account's archive size and allow confirmed removal of selected offline copies.
-
-Clean debug build on JDK 17 and Android SDK 35 passed 90 Android JVM tests. Eleven Go media, attachment and view-once checks and 18 web media and attachment tests passed. Verified APK 0.20-n20 and debug signing continuity with N19. Physical picker, cancellation, rotation, storage and multi-account acceptance remain pending. See [N20 device checks](../native-android/README.md#n20-attachment-controls-and-storage). No new permissions, server changes or deployment.
-
-## N21 — Cross-chat search
-
-Built on N20 (`f2d70c0`) in `native-android/`. An explicit foreground search reads authenticated history in batches and matches words on the phone. Search supports sender, local date and archive filters. Results contain bounded excerpts, live in memory and are checked again when opening a message. The client uses the existing conversation loader's limit of 1,000 recent messages per chat. No persistent index, server changes, new permissions or deployment.
-
-Clean debug build on JDK 17 and SDK 35 passed 99 Android JVM tests, including HTTPS request checks, cancellation, result ordering, visibility and local date boundaries. Four Go history, search, encryption and expiry checks and two web local-search tests passed. Verified version 0.21-n21 and debug signing continuity with N20. Physical app lock, cross-account and cross-device checks remain pending. See [N21 device checks](../native-android/README.md#n21-cross-chat-search).
-
-## N22 — Mobile web UI alignment
-
-Built on N21 (`6b31824`) on development. Reworked access, conversations, the composer, chat and attachment menus, starred messages, profile, settings and calls in Compose using the mobile web components. Registration preserves separate first and last names through verification. The APK uses the original Bliss paths and Lucide vectors. No server, PWA or Capacitor changes.
-
-Clean JDK 17 / SDK 35 debug build passed 104 JVM tests. All 17 selected Node checks passed across native artwork, chat dates, chat polish, mobile entry, switching and self chat. Verified the v2 signature and matching N21 certificate for Bliss Dev 0.22-n22 (22). No Firebase configuration or Android device was available. The [screen comparison checklist](../native-android/README.md#visual-acceptance-still-pending) tracks outstanding visual and device verification. This build does not establish full parity.
-
-## N23 — Conversation UI integration
-
-Combines the N22 line (`420cf72`) and development’s independent conversation work (`eab5d30`). Both descend from N13. N22 supplies the core screen layouts, Lucide artwork, composer, contact and location cards, and transfer controls. N23 adds in-chat search highlighting, reading-position preservation, a floating date, a latest-message button, inline media previews and the mobile web selection toolbar. The status photo preview now loads through a file-scoped Compose effect.
-
-Keep per-message effects, secondary dialogs, group administration, backup, updates, offline history and device settings on the remaining visual checklist. Confirm physical-device behavior before release.
-
-## N24 — Group settings and moderation
-
-Started from the merged N23 development commit (`11381a1`). The Android group header now opens a scrollable settings dialog with inline admin fields, photos, reports, member actions and leave controls. The new group dialog follows the mobile web form. Android keeps role confirmation, last-admin protection, the native photo limit and an accurate warning about encrypted history. See the [device checklist](../native-android/README.md#n24-group-settings-and-moderation).
-
-The signed-in Chromium fixture now waits for the Block confirmation and for the preceding menu to unmount before reopening it. It checks both admin and member views against mock data. The fixture and 390×640 and 1024×576 light/dark web previews passed. All 26 selected Node tests and five Go group, photo and report checks passed.
-
-A clean JDK 17 and SDK 35 build passed 115 Android JVM tests, including membership, invitation capacity, stale role checks and HTTPS group and moderation requests. Android lint reported zero errors and seven warnings. Verified the Bliss Dev 0.24-n24 debug signature against the N22 signing certificate. No Android device was attached. Native screenshots, keyboard behavior and multi-account device acceptance remain pending.
-
-## N25 — Signed-in Android redesign
-
-Continues N24 on `android/n25-signed-in-ui`. The reference is the mobile React UI, including signed-in chat list, thread and contact captures at 390×844 using fixture data. See the [screen checklist and known differences](../native-android/README.md#n25-signed-in-ui). Login and registration are unchanged.
-
-- Reworked chat rows, presence, status count, header actions, date labels, receipts, message controls, composer, contact details, shared items, alerts and message info. Shared counts use loaded history. Visible direct rows refresh presence while resumed.
-- Added 16 text styles and 14 send effects. The client reads the web identifiers from plain history or the optional encrypted text payload field `x`. Android text sends and scheduling carry the optional metadata. Key agreement and envelope algorithms are unchanged.
-- Regenerate Lucide icons and the doodle from the web sources with `node scripts/native-ui-icons.cjs`. The wallpaper picker keeps existing local choices and adds web solids, gradients, bubble swatches and dimming.
-- Updated quick settings, call history, expression tabs, starred messages, status publishing, offline reading and ZIP export. Android permissions, file access and archive protection still use native controls.
-
-The group browser fixture now waits for the opening animation before measuring the dialog. The signed-in fixture and light/dark web previews at 390×640 and 1024×576 passed. All 32 selected Node checks passed, including comparisons of icons, wallpaper geometry, colours and effect identifiers with the web sources.
-
-The JDK 17 and Android SDK 35 build passed 118 JVM tests. Android lint reported zero errors and eight warnings, including the 240 dp vector tile size and unused resources. Verified the 0.25-n25 debug APK signature against N24. No Android phone or emulator was attached. Side-by-side rendering at 320, 360 and 390 logical pixels, keyboard and scroll behavior, live device interoperability and accessibility remain unverified. Do not treat the web previews as Android acceptance.
-
-## N26 — Rendered Android and web comparison
-
-Started from N25 (`6a41e1c`). Added the [touch-mode web reference workflow](../native-android/README.md#n26-rendered-comparison). The isolated Android test application used a copy of the Compose sources with fixture data, a ready composer, online contact, mocked profile, no live API traffic and window captures via PixelCopy. The capture harness was local to the workspace. It is absent from the normal app and the repository. The test ran on a software-emulated Android 14 x86_64 device at 160 dpi with width-constrained layouts. Emulator performance during startup is unsuitable for latency measurements.
-
-The first render showed the date chip below its message because a reversed lazy item emitted multiple siblings. A column now keeps the date above its bubble. The timestamp and receipt are measured together and move to a trailing line when needed. Other changes align the header, group names, action order, composer, list timestamps, status row and contact fields. Contact copy actions give feedback. Notification previews use the existing Android test channels.
-
-Compared 18 pairs across the chat list, direct conversation and contact sheet at widths 320, 360 and 390 with a height of 844 in both themes. The first outgoing bubble and the first avatar start at the same heights. The composer aligns at 360 and 390. Remaining differences include native font metrics, a 24 px shorter empty composer at 320, the second avatar 2 px lower, contact separators 1–2 px apart, an extra divider below location and platform notification controls. Android dialog captures include a 24 px bottom inset. The fixture does not exercise keyboard interaction, live data, other screens or physical-device behavior.
-
-The signed-in Chromium fixture and 32 selected Node tests passed. The final Android build passed 119 JVM tests, with zero lint errors and seven warnings. The 0.26-n26 debug APK matches the N25 signing certificate. No deployment or changes to authentication.
-
-## N27 — Signed-in Android panels
-
-Based on N26 (`9af342f`) on `android/n27-secondary-screens`. The [panel comparison workflow](../native-android/README.md#n27-signed-in-panels) adds web captures for profile, editing, settings, call history, status and group administration. The browser fixture uses a local call history and an empty updates response. It checks the saved profile, visible save action, settings, two redial actions, disabled empty status submission and group report before capture.
-
-The native client keeps the launching view mounted behind calls and status. Status audience selection appears after starting a draft. Redial eligibility and sharing checks remain in place. Call rows label outgoing missed calls as unanswered. Profile editing keeps the save row visible, uses a multiline About field and shares the photo controls with groups. The settings header and toggle rows follow the web spacing. Group creation and administration use the shared dialog and larger input text. The chat list has tighter row spacing, the empty composer uses wider placeholder lettering and contact fields have one separator between phone and location.
-
-The authenticated Chromium fixture, 36 panel reference captures and 32 selected Node tests passed. The 0.27-n27 debug build passed 120 JVM tests and lint with zero errors and seven warnings. The APK signature matches N26. No server deployment, authentication or cryptographic changes.
-
-On Android 14 at 160 dpi, a separate local fixture captured 18 Compose views across light and dark themes using PixelCopy. All 18 web and Android image pairs loaded in the local overlay report. It used the N26 chat data and web references at 320 × 844. At this width the empty composer now wraps onto three lines with its top at the web position. The second avatar and horizontal contact dividers align in the light sample. Text metrics, icon spacing, search placeholder clipping and native notification settings still differ. The contact capture has a bottom system inset.
-
-The six additional panels use 390 × 844. For group, status and call captures the harness substitutes a plain dark backdrop for the dialog window. This isolates the panel content and leaves window placement, dismissal, keyboard and live navigation for device testing. Profile field dividers match the light reference, but the save row sits 20 pixels lower. Call history retains a filter and refresh row. Platform settings, Android photo limits, group warnings, disabled actions and the extra status refresh control differ from web. No exact-match or physical-device sign-off.
-
-## N28 — Chat actions, attachments and archives
-
-Based on N27 (`7fcab3c`) on `android/n28-chat-actions`. The [Android guide](../native-android/README.md#n28-chat-actions-and-archives) includes the updated paths and the `android-actions` Chromium workflow. No login, server, web runtime or cryptographic changes.
-
-- Chat options now use compact sections and a responsive width. More tools keeps the additional native commands accessible. Explicit Select messages mode shows full-row selection targets and keeps the composer visible. The single-message shortcut retains its extra actions. Delete confirmation shows the count and scope, with the existing eligibility limit for deletion across accounts.
-- Attach file follows the web order and keeps a Camera row. The View once picker is separate from the normal picker. It validates the target conversation, caption and document type before staging the draft. Invalid choices fail without silently attaching a normal file.
-- Backup and export use a dialog with media details, the unencrypted ZIP warning, progress and cancellation. The Android document picker, passphrase prompts, destination confirmation and read-only imported archive remain separate. Offline copies use the list header, search styling and timed message bubbles while retaining saved dates and stale-copy warnings. No offline data format or eligibility changes.
-- The profile save row has a larger bottom inset. Call history moves filtering and refresh into an overflow menu.
-
-The authenticated Chromium fixture, 43 selected Node tests and 42 web captures passed. The latter comprise seven views at widths 320, 360 and 390 in light and dark mode. The native 0.28-n28 build passed 123 JVM tests including three new chat-action tests. Lint reported zero errors and seven warnings. The debug APK signature matches N27.
-
-The Android 14 visual fixture uses isolated sample data and PixelCopy at 390 × 844, 160 dpi. It renders menu content inside the activity and replaces dialog windows with a plain backdrop. The previous web conversation, call and profile captures are reused because those web components did not change. The online list and chat are styling references for the Android-only offline views. The comparison cannot verify actual popup placement, live interactions, system pickers, keyboard or hardware behavior. No deployment or physical-device sign-off.
-
-Review findings at 390 × 844 in the light fixture include a matching selection highlight and composer position, a profile save row aligned after the 20 dp inset change, and a call-history height within a few pixels of web. Native text metrics and wrapping differ. Camera and More tools add menu rows. The separate import workflow shortens the backup dialog. The first offline reader capture lacked the default doodle. The final reader restores it and shares the live conversation date label and timestamp layout.
-
-All 20 light and dark comparison pairs loaded in the local overlay report, including the two recaptured offline reader views.
-
-## N29 — Message interactions
-
-Based on N28 (`3064d5c`) on `android/n29-message-interactions`. The [Android guide](../native-android/README.md#n29-message-interactions) has device checks and the `android-interactions` Chromium capture command. Authentication, the web runtime, server and encryption protocol are unchanged.
-
-- The message ellipsis opens actions beside the bubble. The existing selection toolbar remains available. Reply and forward previews share a quoted-text layout. The forwarding dialog uses search, initials and a target list while retaining direct confirmation, group member review and selection checks. A view-once flag by itself excludes a message from forwarding.
-- Copy Text, Android Share and Save Message for text require readable, non-expiring text outside view-once content. Saving rechecks availability after the document picker returns. The full-screen viewer has a sender header, position, download and actions. File downloads still use the existing transfer path.
-- The reaction picker uses six quick emoji, 48 additional emoji and saved stickers. A reaction from the current account can be removed from the bubble. The client loads sticker reactions through the existing authenticated endpoint with validated keys. Built-in web sticker art and favourite customization remain separate work.
-- Voice recording moves below the composer with an inline timer, Stop and Discard. Android keeps the five-minute limit and stages a playable draft. Visual attachment drafts open a single-file review dialog with caption byte validation, view-once rules and an explicit send action. The web app has a 60-second recording timer, batch ordering and a playable video draft.
-- The authenticated browser fixture and 52 selected Node tests passed. The web reference run produced 48 captures across eight states at three widths and two themes using a simulated microphone and sample PNG. The final Android build passed 128 JVM tests. Lint reported zero errors and five warnings. The 0.29-n29 debug APK signature matches N28.
-
-The isolated Android fixture draws menu content inside the activity, uses a plain background for dialogs, supplies sample message data and renders a simulated recording timer. These checks leave real popup placement, permissions, audio and gallery playback, live sending and physical-device acceptance open. No deployment.
-
-Reviewed 14 Android 14 fixture captures alongside Chromium at 390 × 844 across both themes. The outgoing text menu matched the 224-unit width, labels and order. Android showed a slightly taller menu, a different Share icon, a darker menu surface in dark mode and no highlighted message row in the fixture. The quick picker matched the four-column order. The expanded fixture displayed more rows than the web popover above the first message. Reply and forward previews followed the web layout with differences in text metrics and search focus. Recording controls and the single-file attachment footer still differ. The comparison report passed image decoding, dimensions and overlay checks for all pairs. Exact visual parity remains open.
-
-## N30 — Attachment review and conversation controls
-
-Based on N29 (`5a70970`) on `android/n30-attachment-review`. See the [Android test checklist](../native-android/README.md#n30-attachment-review). The login flow, web runtime, server and message format are unchanged.
-
-- Photos & Videos accepts up to 30 supported files. The review dialog shows the selected file, position and size, arrow controls, removal, an ordered strip, add button and a separate UTF-8 caption counter per item. Video playback uses the existing in-memory player. View once uses its dedicated single-file picker without captions.
-- Sending checks all captions first, then uses the existing recipient checks and upload path for each item. Each acknowledgement advances the in-memory draft immediately. Stopping cancels the active transfer where possible and prevents the next item starting. A pending send may still commit. An uncertain media acknowledgement blocks resending until the flagged item is removed. A failed batch may require refreshing the chat to see earlier successes.
-- Conversation menus use the web popover colors, Lucide Share2 and an open-row highlight. The reaction picker measures space above the trigger, caps the expanded emoji section at 192 dp and allows scrolling. Voice recording now stops at 60 seconds. The Android Stop control remains disabled through the first second.
-- The Chromium interaction test now checks adding a second photo, moving it earlier and removing it while preserving both captions. It passed at 320, 360 and 390 pixels in both themes, producing 54 web references. Fourteen selected Node tests passed. Android passed 135 JVM tests, including seven new attachment queue tests. Lint reported zero errors and four warnings. The 0.30-n30 debug APK signature matches N29.
-
-N30 has no new Android screen captures. Popup placement, keyboard and picker behavior, playback on device, live sending, cancellation and interrupted delivery still need Android acceptance. The web captures alone do not establish visual parity. No deployment.
-
-## N31 — Chat continuity
-
-Based on N30 (`03b9189`) on `android/n31-chat-continuity`. The [Android guide](../native-android/README.md#n31-chat-continuity) covers offline storage, data usage and device checks. This is a development APK. No server, protocol, web runtime or login changes.
-
-- Text, including replies, appears in the timeline immediately. The composer clears at submission and accepts the next draft. A clock precedes server acknowledgement. The returned ID gives a sent check and subsequent server receipts control delivery and read checks. Failed messages offer editing or dismissal. An ambiguous submission is never automatically reposted. The encrypted direct-chat outbox requires server support and a previously approved directory. Pending previews are in memory. Media uploads use inline progress and still serialize transfers.
-- Chat entry slides in from the right. Reopening uses recent rows and session-scoped avatar and thumbnail caches. A request ID prevents late history from overriding Back or a newer chat. The list preserves scroll position through Settings. Self chats display the account name with YOU. Jump to latest is a 44 dp floating control with an arrival count. Long jumps animate only the final stretch.
-- Offline storage remains opt-in. It saves eligible loaded messages and authenticated media ciphertext with session-bound metadata. It can reopen cached media without a network call. The offline reader supports filename search and separate exports. Previously exported Android Files documents are independent. History is bounded, read-only when starting offline and may be stale. The app does not mirror an entire account. Auto-preview downloads the full encrypted photo or video unless disabled. View-once files are excluded and supported video thumbnails require API 27+.
-- All 141 Android JVM tests passed. A full Gradle rerun completed with zero lint errors and four warnings. Verification includes JVM coverage of receipt transitions, self-name parsing, delayed navigation responses, expiration, file metadata round trips, account separation and excluded content. The 23 selected web checks cover scrolling, the outbox and attachment handling. The N31 signing certificate matches N30. Device animation smoothness, live receipt timing, queued delivery, storage eviction and airplane-mode playback remain unverified. No Android device was connected.
-
-## N32 — Offline history and conversation interactions
-
-Based on N31 (`9454878`) on `android/n32-offline-first`. See the [storage model and acceptance checklist](../native-android/README.md#n32-offline-history). Development build only. The server, web app, wire protocol and sign-in screens are unchanged.
-
-- A foreground sync saves eligible messages in encrypted SQLite records with per-chat checkpoints. A valid session opens the normal chat list from local storage. Settings, avatars, group rosters and direct contact profiles can reopen offline. The app keeps downloaded ciphertext and removes superseded files. The new defaults increase data and storage use. Privacy exclusions still apply.
-- Pending and acknowledged text use the same row layout and list key. Refresh retains unchanged rows and reserves thumbnail space. Tap or hold a bubble to reveal reaction and menu controls. Selecting a send effect previews it over the conversation. The contact sheet includes direct voice and video actions.
-- Call controls reserve space above system insets before video layout. Compact windows remove the large caller avatar. Four controls have a minimum 48 dp target with a horizontal fallback.
-- Linked and approved direct chats with a previously available server outbox can queue text from a saved public device directory after offline startup. Outbox delivery fetches the live directory and checks the fingerprint again. Group and self sends still require connectivity. Previously opened member profiles and eligible receipt details have local fallback.
-- All 146 Android JVM tests and 41 selected web tests passed. Android lint reported zero errors and four warnings. A separate host SQLite exercise used 601 synthetic rows to check paging, reopen, checkpoint retention, rollback, partial refresh and receipt cleanup. The N32 APK signature matches N31. The software emulator restarted its system service during boot. Android Keystore and database integration, airplane-mode startup, live calls, animation smoothness, physical layout and web parity still require device checks.
+- Keep keys, passwords, databases and private addresses out of the repository. It is public.
+- Use made-up people in pictures, samples and tests.
+- A change to encryption or to a message's format has to work in both apps. The shared test data is in `shared/protocol/crypto-test-vectors/`.
+- An older app must keep working with a newer server, and the other way round.
+- A fix comes with a test that fails without it, where that is possible.

@@ -222,16 +222,12 @@ export function StatusUpdates({ chats }: { chats: Chat[] }) {
       setFile(null);
     }}>
       <DialogTrigger asChild>
-        <Button className="h-11 w-full justify-start gap-3 rounded-xl px-3" variant="ghost">
-          <span className="relative grid h-7 w-7 shrink-0 place-items-center">
-            <CircleDashed className={`!h-6 !w-6 ${activeCount ? "text-[var(--bliss-focus)]" : "text-muted-foreground"}`} aria-hidden="true" />
-            {activeCount > 0 && <span aria-hidden="true" className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-[var(--bliss-focus)] ring-2 ring-background" />}
-          </span>
-          <span className="flex-1 text-left">Status updates</span>
-          {activeCount > 0 && <span data-status-indicator className="rounded-full bg-[var(--bliss-selected)] px-2 py-0.5 text-xs font-semibold text-[var(--bliss-selected-text)]">{activeCount} active</span>}
-        </Button>
+        <button type="button" className="bliss-tab" aria-label={activeCount ? `Status updates, ${activeCount} active` : "Status updates"}>
+          <CircleDashed className={`h-[22px] w-[22px] ${activeCount ? "text-[var(--bliss-focus)]" : ""}`} strokeWidth={activeCount ? 2.6 : 2} aria-hidden="true" />Updates
+          {activeCount > 0 && <span data-status-indicator aria-hidden="true" className="absolute right-3 top-1.5 h-2.5 w-2.5 rounded-full bg-[var(--bliss-focus)] ring-2 ring-card" />}
+        </button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] gap-4 overflow-y-auto rounded-xl p-4 sm:max-w-lg sm:p-6"
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1rem)] gap-4 overflow-y-auto rounded-[28px] p-4 sm:max-w-lg sm:p-6"
         onEscapeKeyDown={e => { if (mutation.current) e.preventDefault(); }} onPointerDownOutside={e => { if (mutation.current) e.preventDefault(); }}>
         <DialogHeader className="pr-6 text-left">
           <DialogTitle>Status updates</DialogTitle>

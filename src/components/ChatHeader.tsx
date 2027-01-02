@@ -124,27 +124,28 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
     finally{pending.current=false;}
   };
   return (
-    <div tabIndex={-1} data-bliss-chat-focus role="group" aria-label={`Conversation with ${selectedChat.name}`} className="shrink-0 border-b border-border bg-background px-2 py-2 sm:px-4 sm:py-3">
-      <div className="flex items-center justify-between">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <Button aria-label="Back to conversations" variant="ghost" size="icon" className="h-10 w-9 shrink-0 md:hidden" onClick={onBack}>
+    <div tabIndex={-1} data-bliss-chat-focus role="group" aria-label={`Conversation with ${selectedChat.name}`} className="relative z-[1] shrink-0 px-2 pb-1 pt-2 outline-none sm:px-4 sm:pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button aria-label="Back to conversations" variant="ghost" size="icon" className="bliss-island bliss-round md:hidden" onClick={onBack}>
             <ArrowLeft className="h-5 w-5" />
           </Button>
+          <div className="bliss-island flex min-w-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-4 sm:pr-6">
           <button type="button" aria-label={selectedChat.self ? "Your private chat" : "Contact information"}
             className="relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => !selectedChat.group && onContactInfo ? onContactInfo() : selectedChat.avatar ? setShowPhoto(true) : toast({title: selectedChat.name, description: preview ? statusText + " (sample data)" : statusText})}>
-            <Avatar className="h-11 w-11">
+            <Avatar className="h-[46px] w-[46px]">
               <AvatarImage src={selectedChat.avatar} alt={selectedChat.name} />
-              <AvatarFallback>
+              <AvatarFallback name={selectedChat.name}>
                 {selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}
               </AvatarFallback>
             </Avatar>
             {connected === true && (
-              <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-background rounded-full" />
+              <span className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-card rounded-full" />
             )}
           </button>
           <div className="min-w-0">
-            <h3 className="flex min-w-0 items-center gap-1.5 text-base font-semibold text-foreground">
+            <h3 className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold leading-5 text-foreground">
               {!selectedChat.group && onContactInfo
                 ? <button type="button" onClick={onContactInfo} className="truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Contact info">{selectedChat.name}</button>
                 : <span className="truncate">{selectedChat.name}</span>}
@@ -158,7 +159,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
                   className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 focus-visible:outline focus-visible:outline-2 dark:bg-amber-950/60 dark:text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Changed</button>
               )}
             </h3>
-            <div role="status" className={typing ? "flex min-w-0 items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400" : "flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground"}>
+            <div role="status" className={typing ? "flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-emerald-700 dark:text-emerald-400" : "flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] text-muted-foreground"}>
               {!selectedChat.group && onContactInfo ? <button type="button" onClick={onContactInfo}
                 className="block max-w-full truncate rounded text-left hover:underline focus-visible:outline focus-visible:outline-2" title="Open contact details">
                 {typing ? typingLabel : statusText}
@@ -166,8 +167,9 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
               {!typing && timerLabel(selectedChat.disappearing) && <span className="inline-flex shrink-0 items-center gap-1 align-middle" title="Disappearing messages">{statusText && <span aria-hidden="true">·</span>}<Timer className="h-3 w-3" aria-hidden="true" />{timerLabel(selectedChat.disappearing)}</span>}
             </div>
           </div>
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="bliss-island flex h-14 shrink-0 items-center rounded-full px-1 sm:gap-1 sm:px-1.5 [&_button]:rounded-full max-sm:[&_button]:w-9">
           <ConversationSearch chat={selectedChat} previewMessages={previewMessages} />
           {selectedChat.group ? <GroupSettings chat={selectedChat} onBack={onBack} onMember={onViewMember}/> : selectedChat.self ? null : <>
           <Button disabled={loading} aria-label="Audio call" onClick={() => call("audio")} variant="ghost" size="icon" className="h-10 w-10 rounded-lg hover:bg-accent">
@@ -185,7 +187,7 @@ export function ChatHeader({ onSelectMessages, onClear, historyAvailable = true,
           <DialogHeader><DialogTitle className="break-all">{selectedChat.name}</DialogTitle><DialogDescription>{statusText}</DialogDescription></DialogHeader>
           <Avatar className="mx-auto h-64 w-64 rounded-2xl">
             <AvatarImage src={selectedChat.avatar} alt={`Photo of ${selectedChat.name}`} className="object-cover" />
-            <AvatarFallback className="rounded-2xl text-4xl">{selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+            <AvatarFallback name={selectedChat.name} className="rounded-2xl text-4xl">{selectedChat.self ? <NotebookPen className="h-5 w-5" aria-hidden="true" /> : selectedChat.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
           </Avatar>
         </DialogContent>
       </Dialog>

@@ -96,7 +96,7 @@ export function ExportChatDialog({ chat, open, onOpenChange }: { chat: ExportTar
         )}
         <DialogFooter className="gap-2 sm:gap-0">
           {running && <Button variant="outline" onClick={cancel}>Cancel</Button>}
-          <Button className="bg-emerald-600 hover:bg-emerald-700" disabled={running} onClick={() => void start()}>
+          <Button disabled={running} onClick={() => void start()}>
             {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Export
           </Button>
         </DialogFooter>
@@ -133,7 +133,7 @@ export function ChatBackupSetting({ disabled = false }: { disabled?: boolean }) 
         </div>
       )}
       <div className="flex gap-2">
-        <Button className="bg-emerald-600 hover:bg-emerald-700" disabled={running || disabled} onClick={() => void start()}>
+        <Button disabled={running || disabled} onClick={() => void start()}>
           {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Download backup
         </Button>
         {running && <Button variant="outline" onClick={cancel}>Cancel</Button>}
