@@ -1,0 +1,29 @@
+:root { --ink: #15181a; --soft: #3a4043; --muted: #5f686d; --page: #f3f5ef; --card: #fff; --hair: #e2e6e1; --lime: #c9e265; --onink: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #eff3ee; --soft: #c9d0ca; --muted: #a0a9a3; --page: #0f1211; --card: #191d1b; --hair: #2b312e; --onink: #15181a; }
+}
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100svh; display: grid; align-items: center; padding: 24px 16px; background: var(--page); color: var(--ink); font: 400 16px/1.5 system-ui, sans-serif; }
+main { width: 100%; max-width: 440px; margin: 0 auto; display: grid; gap: 24px; }
+h1 { font-size: 30px; line-height: 1.15; font-weight: 750; letter-spacing: -.02em; text-wrap: balance; }
+#note { margin-top: 8px; color: var(--soft); }
+section { background: var(--card); border-radius: 28px; padding: 4px 22px; }
+.route { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 12px; padding: 18px 0; }
+.near { border-top: 1px solid var(--hair); }
+h2 { font-size: 17px; font-weight: 650; }
+output { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.route p { grid-column: 1 / -1; color: var(--muted); font-size: 14px; }
+progress { grid-column: 1 / -1; width: 100%; height: 12px; border: 0; border-radius: 6px; overflow: hidden; appearance: none; background: var(--hair); }
+progress::-webkit-progress-bar { background: var(--hair); }
+progress::-webkit-progress-value { background: var(--ink); border-radius: 6px; }
+progress::-moz-progress-bar { background: var(--ink); border-radius: 6px; }
+.near progress::-webkit-progress-value { background: var(--lime); }
+.near progress::-moz-progress-bar { background: var(--lime); }
+button { min-height: 56px; border: 0; border-radius: 28px; background: var(--ink); color: var(--onink); font: 650 17px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
+button:disabled { opacity: .65; cursor: default; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 0; text-align: right; font-weight: 400; }
+thead th, tbody th { color: var(--muted); }
+tbody th { text-align: left; }
+[hidden] { display: none; }

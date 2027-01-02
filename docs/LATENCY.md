@@ -2,12 +2,13 @@
 
 How long a message takes, why, what has been done about it, and the plan for a nearer route. Written January 2, 2027.
 
-**In short:** the server is fast. Time goes into how many trips a message needs, and into the road a phone takes to Cloudflare. Android 1.0.48 cuts the trips. A small forwarder on Cloudflare Pages could shorten the road for phones that are sent abroad. It is planned, not built.
+**In short:** the server is fast. Time goes into how many trips a message needs, and into the road a phone takes to Cloudflare. Android 1.0.48 cuts the trips. A small forwarder on Cloudflare Workers could shorten the road for phones that are sent abroad. It is written, with a speed test to show whether it helps, and the test is online. The app doesn't use it.
 
 | | State |
 |---|---|
 | Fewer trips per message (Android and server) | Released in 1.0.48. Not yet measured on real phones |
-| Forwarder on Cloudflare Pages | Planned |
+| Forwarder and speed test | Online for testing only, from [`forwarder/`](../forwarder/README.md) |
+| Server and app using the forwarder | Planned, only if the speed test shows it helps |
 | Relay server in Mumbai | Fallback, if the forwarder doesn't help |
 
 ## What was measured
@@ -54,19 +55,19 @@ A nearer location is not proof of a faster one. From that PC, Chennai and Singap
 
 **Estimate**, from the Singapore numbers: 1.2 to 1.3 s from tap to the other screen before, 0.2 to 0.3 s now.
 
-## Planned: a forwarder on Cloudflare Pages
+## A forwarder on Cloudflare Workers
 
 ```
 Now:    phone -> Amsterdam -> Mumbai -> home server
 After:  phone -> Mumbai (forwarder) -> home server
 ```
 
-A very small program on a `pages.dev` address passes requests to `chat.sirajudheen.dev` and nowhere else. It has to keep the `pages.dev` address: with our own domain on it, the old route would probably come back. Messages stay end-to-end encrypted, and Cloudflare sees no more than it does today.
+A very small program on a `workers.dev` address passes requests to `chat.sirajudheen.dev` and nowhere else. It has to keep that address: with our own domain on it, the old route would probably come back. Messages stay end-to-end encrypted, and Cloudflare sees no more than it does today.
 
 ### Steps
 
-1. **Forwarder.** One fixed destination, no storage, no logging of contents. Live events must pass through without being held back.
-2. **Speed test.** A page that times both routes side by side. **Stop here unless the forwarder is clearly faster on mobile data.** Steps 1 and 2 touch neither the live server nor the app.
+1. **Forwarder** (written). One fixed destination, no storage, no logging of contents. Live events must pass through without being held back.
+2. **Speed test** (written). A page that times both routes side by side. **Stop here unless the forwarder is clearly faster on mobile data.** Steps 1 and 2 touch neither the live server nor the app.
 3. **Server: the visitor's real address.** See below. This must be live before the app uses the forwarder.
 4. **Android.** Try both routes, use the faster one, and fall back to the normal address when the forwarder fails or its daily limit is reached. Sessions stay tied to `chat.sirajudheen.dev`, so nobody signs in again. Large photos and videos stay on the normal route at first.
 5. **Web.** Stays on the normal address for now.
@@ -79,7 +80,7 @@ The forwarder therefore sends the real address in a header of its own, together 
 
 ### Limits of the free plan
 
-[Cloudflare's limits page](https://developers.cloudflare.com/workers/platform/limits/) gives, per account: 100,000 requests a day (reset at midnight UTC), 10 ms of processor time per request, and request bodies up to 100 MB. To check before relying on it: that Pages Functions share exactly these numbers, how long a live connection may stay open, and how many requests Bliss makes in a day.
+[Cloudflare's limits page](https://developers.cloudflare.com/workers/platform/limits/) gives, per account: 100,000 requests a day (reset at midnight UTC), 10 ms of processor time per request, and request bodies up to 100 MB. It sets no limit on how long a connection may stay open. To check before relying on it: how many requests Bliss makes in a day.
 
 ### Risks
 
