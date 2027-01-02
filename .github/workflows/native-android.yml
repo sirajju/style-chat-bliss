@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
     paths: ['native-android/**', 'shared/protocol/crypto-test-vectors/**', 'shared/generated/BlissTokens.kt', '.github/workflows/native-android.yml']
+  # A new app version: "Bliss release" runs this and publishes only when it passes.
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
