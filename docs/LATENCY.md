@@ -2,14 +2,14 @@
 
 How long a message takes, why, what has been done about it, and the plan for a nearer route. Written January 2, 2027.
 
-**In short:** the server is fast. Time goes into how many trips a message needs, and into the road a phone takes to Cloudflare. Android 1.0.48 cuts the trips. A small forwarder on Cloudflare Workers could shorten the road for phones that are sent abroad. It is written, with a speed test to show whether it helps, and the test is online. The app doesn't use it.
+**In short:** the server is fast. Time goes into how many trips a message needs, and into the road a phone takes to Cloudflare. Android 1.0.48 cuts the trips. A small forwarder shortens the road: on mobile data it answered in less than half the time.
 
 | | State |
 |---|---|
-| Fewer trips per message (Android and server) | Released in 1.0.48. Not yet measured on real phones |
-| Forwarder and speed test | Online for testing only, from [`forwarder/`](../forwarder/README.md) |
-| Server and app using the forwarder | Planned, only if the speed test shows it helps |
-| Relay server in Mumbai | Fallback, if the forwarder doesn't help |
+| Fewer trips per message (Android and server) | Released in 1.0.48 |
+| [Forwarder and speed test](../forwarder/README.md) | Online on `workers.dev` for testing; `pages.dev` comes next |
+| Android and server using the forwarder | Written, not released. Off until `BLISS_NEAR_URL` is set |
+| Relay server in Mumbai | Fallback, if neither address proves steady |
 
 ## What was measured
 
@@ -34,6 +34,7 @@ The `colo=` line of `https://<address>/cdn-cgi/trace` names it.
 | A phone on the home Wi-Fi | `chat.sirajudheen.dev` | Kannur (CNN) |
 | A phone, connection not noted (probably mobile data) | `chat.sirajudheen.dev` | **Amsterdam (AMS)** |
 | A phone, connection not noted (probably mobile data) | `cloudflare-docs.pages.dev` | **Mumbai (BOM)** |
+| A phone, connection not noted | the forwarder on `workers.dev` | **Newark, US (EWR)**, at least once |
 | A PC on another connection | `chat.sirajudheen.dev` | Singapore (SIN) |
 | The same PC | `cloudflare-docs.pages.dev` | Chennai (MAA) |
 
@@ -64,19 +65,30 @@ After:  phone -> Mumbai (forwarder) -> home server
 
 A very small program on a `workers.dev` address passes requests to `chat.sirajudheen.dev` and nowhere else. It has to keep that address: with our own domain on it, the old route would probably come back. Messages stay end-to-end encrypted, and Cloudflare sees no more than it does today.
 
-### Steps
+### What the speed test showed
 
-1. **Forwarder** (written). One fixed destination, no storage, no logging of contents. Live events must pass through without being held back.
-2. **Speed test** (written). A page that times both routes side by side. **Stop here unless the forwarder is clearly faster on mobile data.** Steps 1 and 2 touch neither the live server nor the app.
-3. **Server: the visitor's real address.** See below. This must be live before the app uses the forwarder.
-4. **Android.** Try both routes, use the faster one, and fall back to the normal address when the forwarder fails or its daily limit is reached. Sessions stay tied to `chat.sirajudheen.dev`, so nobody signs in again. Large photos and videos stay on the normal route at first.
-5. **Web.** Stays on the normal address for now.
+From a phone, January 2, 2027, through `workers.dev`:
+
+| | Normal | Forwarder |
+|---|---|---|
+| Mobile data, usual request | 511 ms | **236 ms** |
+| Mobile data, 9 of 10 are under | **692 ms** | 853 ms |
+| Mobile data, first request | 1159 ms | 1183 ms |
+| Wi-Fi, usual request | about 60 ms | about 60 ms |
+
+Usually twice as fast, but with slower slow moments. The phone was also seen connecting to `workers.dev` in Newark, US, which may explain those. It reached a `pages.dev` address in Mumbai, so that is the next one to try.
+
+### How it is used
+
+- **The server names it.** With `BLISS_NEAR_URL` set, `GET /platform` carries the address. Nothing is built into the app, so other servers are not affected.
+- **The app measures.** When it opens, when the network changes and every 15 minutes it times both ways seven times. It changes over only for a clear gain: 40 ms, a quarter, and two thirds of the rounds.
+- **It falls back at once.** What the forwarder refuses or can't deliver goes the normal way. A request that may already have reached Bliss is not sent twice.
+- **Nobody signs in again.** The session stays tied to the server's own address.
+- **Only what has to be quick:** chats, live events, ticks and calls. Files, sign-in and account pages stay on the normal address, and so does the web app.
 
 ### The visitor's real address
 
-Sign-in limits count per visitor, using `CF-Connecting-IP` (`backend/clientip.go`). When a forwarder on another Cloudflare zone makes the request, Cloudflare [replaces that header](https://developers.cloudflare.com/fundamentals/reference/http-headers/) with one fixed address. Every visitor would then share one limit, and one person's wrong passwords could lock out everybody.
-
-The forwarder therefore sends the real address in a header of its own, together with a shared secret. Bliss believes that header only when the secret is right and the request came through the tunnel. The secret lives in the server's environment and in Cloudflare's encrypted settings, never in this repository.
+Sign-in limits count per visitor, using `CF-Connecting-IP` (`backend/clientip.go`). When a forwarder on another Cloudflare zone makes the request, Cloudflare [replaces that header](https://developers.cloudflare.com/fundamentals/reference/http-headers/) with one fixed address. Every visitor would then share one limit, and one person's wrong passwords could lock out everybody. The forwarder therefore refuses every page with such a limit, which also means it is no second door for guessing passwords.
 
 ### Limits of the free plan
 
