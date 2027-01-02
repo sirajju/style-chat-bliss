@@ -23,7 +23,7 @@ func(s *server) receipt(w http.ResponseWriter,r *http.Request,u user){
  if err!=nil{fail(w,500,"RECEIPT_FAILED");return}
  if err=logReceipt(r.Context(),tx,id,u.ID,"d",mid);err!=nil{fail(w,500,"RECEIPT_FAILED");return}
  if read>0{if err=logReceipt(r.Context(),tx,id,u.ID,"r",read);err!=nil{fail(w,500,"RECEIPT_FAILED");return}}
- n,err:=res.RowsAffected();if err!=nil{fail(w,500,"RECEIPT_FAILED");return};if tx.Commit()!=nil{fail(w,500,"RECEIPT_FAILED");return};if n>0{s.notifyChat(r.Context(),id)}else if x.Read{s.events.notify(u.ID)}
+ n,err:=res.RowsAffected();if err!=nil{fail(w,500,"RECEIPT_FAILED");return};if tx.Commit()!=nil{fail(w,500,"RECEIPT_FAILED");return};if n>0{s.publishReceipt(r.Context(),id,u.ID)}else if x.Read{s.events.notify(u.ID)}
  send(w,200,map[string]bool{"ok":true})
 }
 

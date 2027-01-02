@@ -158,6 +158,7 @@ ON CONFLICT(session) DO UPDATE SET token=excluded.token,binding=excluded.binding
 // session and alert kind, so a message cannot replace a pending incoming call.
 func(s *server) queueAndroidPush(chat,sender,kind,callID string,expires int64){
 	if s.fcm==nil{return}
+	defer s.androidPushBell.ring(kind=="call")
 	_,_=s.db.Exec(`INSERT INTO android_push_jobs(session,kind,generation,chat,call_id,expires)
 SELECT d.session,?,?,?,?,? FROM android_push_devices d JOIN sessions s ON s.hash=d.session
 JOIN participants p ON p.user_id=s.user_id WHERE p.chat_id=? AND s.user_id<>? AND s.expires>unixepoch()
@@ -167,10 +168,8 @@ ON CONFLICT(session,kind) DO UPDATE SET generation=excluded.generation,chat=excl
 }
 
 func(s *server) androidPushWorker(){
-	for {
-		// Messages and calls first: an update can wait for them.
-		if !s.sendNextAndroidPush() && !s.sendNextAndroidUpdate(){time.Sleep(2*time.Second)}
-	}
+	// Messages and calls first: an update can wait for them.
+	s.androidPushBell.serve(func()bool{return s.sendNextAndroidPush()||s.sendNextAndroidUpdate()})
 }
 
 // A release puts the new APK in place after this server has started, so the file is watched.
