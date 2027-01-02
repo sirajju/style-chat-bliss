@@ -82,6 +82,7 @@ func (s *server) pushSettings(w http.ResponseWriter, r *http.Request, u user) {
 
 // Coalesce pending notifications per device. No chat content leaves Bliss.
 func (s *server) queuePush(chat, sender string) {
+	defer s.webPushBell.ring(false)
 	s.queueAndroidPush(chat,sender,"message","",time.Now().Add(5*time.Minute).Unix())
 	_, _ = s.db.Exec(`UPDATE push_devices SET pending=?,retry=0,attempts=0 WHERE session IN
  (SELECT s.hash FROM sessions s JOIN participants p ON p.user_id=s.user_id WHERE p.chat_id=? AND s.user_id<>? AND s.expires>unixepoch()
@@ -89,11 +90,7 @@ func (s *server) queuePush(chat, sender string) {
 }
 func (s *server) pushWorker() {
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for {
-		if !s.sendNextPush(client) {
-			time.Sleep(2 * time.Second)
-		}
-	}
+	s.webPushBell.serve(func() bool { return s.sendNextPush(client) })
 }
 func (s *server) sendNextPush(client *http.Client) bool {
 	var sub webpush.Subscription

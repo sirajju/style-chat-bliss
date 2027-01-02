@@ -7,7 +7,8 @@ export interface OutboxDelivery {
   update: (job: StoredOutbox) => Promise<void>;
   remove: (id: string) => Promise<void>;
   api: Api;
-  prepare: (payload: OutboxPayload, interactive: boolean) => Promise<{ envelope: unknown; payload: OutboxPayload }>;
+  /** `kept`: made with the device list this browser had; the server may refuse it for that. `fresh` asks for a new list. */
+  prepare: (payload: OutboxPayload, interactive: boolean, fresh: boolean) => Promise<{ envelope: unknown; payload: OutboxPayload; kept?: boolean }>;
   active: () => boolean;
   now: () => number;
   settled: (job: StoredOutbox, outcome: OutboxOutcome) => void;
@@ -66,8 +67,9 @@ export async function deliverOutbox(job: StoredOutbox, deps: OutboxDelivery, int
   let payload: OutboxPayload;
   try {payload=await openOutbox(job,deps.key);}
   catch {await deps.update({...job,state:"failed",notice:"Unable to decrypt this local queue item"});return;}
+  const send=async(fresh:boolean):Promise<void>=>{
   let prepared: Awaited<ReturnType<OutboxDelivery["prepare"]>>;
-  try {prepared=await deps.prepare(payload,interactive);}
+  try {prepared=await deps.prepare(payload,interactive,fresh);}
   catch (error) {
     if(error instanceof OutboxReviewRequired)await deps.update({...job,state:"review",notice:error.message});
     else if(error instanceof OutboxTemporaryError)await defer("Waiting for current encryption keys");
@@ -83,7 +85,11 @@ export async function deliverOutbox(job: StoredOutbox, deps: OutboxDelivery, int
   const res=await call("POST",{e2ee:prepared.envelope,...(payload.replyId?{replyId:payload.replyId}:{})});
   const result=confirmedOutcome(res.status,res.data);
   if(result){await settle(result);return;}
+  // Refused before anything was stored: the devices changed since this browser last heard. Look again, once.
+  if(prepared.kept && !fresh && res.status===409 && code(res)==="DEVICE_REVIEW" && deps.active())return send(true);
   // A malformed success is also ambiguous; reuse the same operation ID.
   if(transientOutboxStatus(res.status)||res.status===200||res.status===201){await defer("Delivery unconfirmed — will check before retrying");return;}
   await deps.update({...job,state:code(res)==="DEVICE_REVIEW"?"review":"failed",notice:failedNotice(res)});
+  };
+  await send(false);
 }

@@ -111,12 +111,14 @@ internal object Reach {
 
 // All calls are serialized on the repository's IO dispatcher. Never follow a
 // redirect with a password, recovery code or session, even to another HTTPS host.
-class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
-               transport: OkHttpClient = OkHttpClient()) {
-    internal val near = NearRoute(origin, jar)
+class BlissApi internal constructor(val origin: HttpUrl, private val jar: SessionJar,
+               transport: OkHttpClient = OkHttpClient(), way: NearRoute.Way = NearRoute.Way()) {
+    internal val near = NearRoute(origin, jar, way)
     private val client = transport.newBuilder().cookieJar(jar)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(6, TimeUnit.SECONDS)
+        // A copy of a session brings its own, which must not use the session it was copied from.
+        .apply { interceptors().removeAll { it is NearRoute } }
         .addInterceptor { chain ->
             // Remember whether the server answers, so the app works from the phone while it doesn't.
             // A proxy in front (e.g. a tunnel) answers 502/504/52x while Bliss itself is down.
@@ -621,7 +623,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
             override fun read() = cookie
             override fun write(value: String) = Unit
             override fun clear() = Unit
-        }), client).also { it.readTicket = ticket }
+        }), client, near.way).also { it.readTicket = ticket }
     }
 
     private var readTicket: TransferTicket? = null
@@ -661,9 +663,12 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     }
 
     /** Tells senders their messages reached this phone (their second, grey tick), like WhatsApp. */
-    internal fun deliver(chats: List<Chat>) {
+    internal fun deliver(chats: List<Chat>) = confirm(chats.mapNotNull { c -> c.pendingDelivery?.let { c.id to it } })
+
+    /** Tells the server that messages up to these reached the phone: (chat, newest message). */
+    internal fun confirm(newest: List<Pair<String, String>>) {
         val receipts = org.json.JSONArray()
-        chats.mapNotNull { c -> c.pendingDelivery?.let { c.id to it } }.take(200).forEach { (chat, id) ->
+        newest.take(200).forEach { (chat, id) ->
             receipts.put(JSONObject().put("chatId", chat).put("messageId", id))
         }
         if (receipts.length() > 0) request("receipts/delivery", JSONObject().put("receipts", receipts), "PUT")
@@ -677,7 +682,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
     private val transfers by lazy {
         // Files always take the normal way.
         client.newBuilder().callTimeout(180, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS).apply { interceptors().remove(near) }.build()
+            .readTimeout(60, TimeUnit.SECONDS).apply { interceptors().removeAll { it is NearRoute } }.build()
     }
 
     internal var control: TransferControl? = null
@@ -866,7 +871,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
         val cookie = jar.loadForRequest(origin).singleOrNull() ?: run { trySend(Live.Change); close(); return@callbackFlow }
         val stream = client.newBuilder().cookieJar(CookieJar.NO_COOKIES)
             .readTimeout(50, TimeUnit.SECONDS).callTimeout(0, TimeUnit.SECONDS).build()
-        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").build())
+        val call = stream.newCall(Request.Builder().url(origin.newBuilder().addPathSegments("api/events").addQueryParameter("v", "2").addQueryParameter("ticks", "1").build())
             .header("Cookie", "${cookie.name}=${cookie.value}").header("Accept", "text/event-stream").build())
         val before = near.using
         var heard = false
@@ -895,7 +900,7 @@ class BlissApi(val origin: HttpUrl, private val jar: SessionJar,
                     // The foreground collector reconnects with backoff.
                 } finally {
                     // The server speaks first. Silence means the forwarder holds live events back.
-                    if (!heard && before != null && !call.isCanceled()) near.leave()
+                    if (!heard && before != null && !call.isCanceled()) { near.leave(); near.way.forget() }
                     close()
                 }
             }
@@ -912,12 +917,21 @@ internal sealed interface Live {
     data object Reset : Live
     /** A message, new or changed, as the chat's history would give it. Still encrypted. */
     class Message(val chat: String, val op: String, val row: JSONObject) : Live
+    /** How far one's own messages in a chat got: everyone has those up to [delivered], and read those up to [read]. */
+    data class Receipt(val chat: String, val delivered: Long, val read: Long) : Live
 }
 
 internal fun liveFrom(name: String, data: String): Live = when (name) {
     "reset" -> Live.Reset
     "message" -> runCatching { JSONObject(data).let { Live.Message(it.getString("chat"), it.getString("op"), it.getJSONObject("message")) } }.getOrDefault(Live.Change)
+    "receipt" -> runCatching { JSONObject(data).let { Live.Receipt(it.getString("chat"), it.getString("delivered").toLong(), it.getString("read").toLong()) } }.getOrDefault(Live.Change)
     else -> Live.Change
+}
+
+/** The chat and number of a new message from someone else: what this phone confirms as delivered. */
+internal fun Live.Message.toConfirm(): Pair<String, String>? {
+    if (op != "new" || row.optBoolean("isOwn") || !row.isNull("system")) return null
+    return row.optString("id").takeIf { (it.toLongOrNull() ?: 0L) > 0 }?.let { chat to it }
 }
 
 /** A new message from someone else that this phone can show as it is; null when the chat has to be asked for. */

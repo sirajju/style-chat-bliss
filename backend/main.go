@@ -21,7 +21,7 @@ import (
  "golang.org/x/crypto/bcrypt"
 )
 
-type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub; platform platformCache; admin adminSessions; fcm *fcmTransport; androidEvidenceVerifier androidEnrollmentEvidenceVerifier }
+type server struct { db *sql.DB; mediaDir string; secure bool; authSlots chan struct{}; events eventHub; calls callHub; typing typingHub; platform platformCache; admin adminSessions; fcm *fcmTransport; androidEvidenceVerifier androidEnrollmentEvidenceVerifier; webPushBell,androidPushBell pushBell }
 type user struct { ID string `json:"id"`; Name string `json:"name"`; Email string `json:"email"` }
 func token() string { b:=make([]byte,32); if _,err:=rand.Read(b);err!=nil{panic(err)};return hex.EncodeToString(b) }
 func digest(s string) string { h:=sha256.Sum256([]byte(s));return hex.EncodeToString(h[:]) }
@@ -179,7 +179,7 @@ func serve(start func(*http.Server,*server) error){
  if _,err:=parseAppOrigins();err!=nil{log.Fatal(err)}
  verifier,err:=newAndroidDiagnosticFromEnv();if err!=nil{log.Fatal("Android diagnostic configuration: ",err)}
  path:=os.Getenv("BLISS_DB");if path==""{path="bliss.db"};db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on&_secure_delete=on");if err!=nil{log.Fatal(err)};defer db.Close();db.SetMaxOpenConns(1);if err=schema(db);err!=nil{log.Fatal(err)}
- s:=&server{db:db,mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},max(2,runtime.NumCPU())),androidEvidenceVerifier:verifier}
+ s:=&server{db:db,webPushBell:newPushBell(),androidPushBell:newPushBell(),mediaDir:mediaDirFor(path),secure:os.Getenv("BLISS_DEV_INSECURE_COOKIE")!="1",authSlots:make(chan struct{},max(2,runtime.NumCPU())),androidEvidenceVerifier:verifier}
  if err:=s.migrateMedia(context.Background());err!=nil{log.Fatalf("media migration: %v",err)}
  if err:=s.ensureBlissPhoto(context.Background());err!=nil{log.Printf("bliss photo: %v",err)}
  fcm,err:=loadFCM(os.Getenv("BLISS_FCM_SERVICE_ACCOUNT_FILE"));if err!=nil{log.Fatal(err)};s.fcm=fcm

@@ -850,7 +850,7 @@ class BlissApiTest {
             "event: message\ndata: ${message("7")}\n\nevent: message\ndata: ${message("8")}\n\nevent: message\ndata: broken\n\nevent: reset\ndata: {}\n\n"))
         val seen = kotlinx.coroutines.runBlocking { api.changes().toList() }
         assertEquals(listOf("change", "7", "8", "change", "reset"), seen.map {
-            when (it) { is Live.Message -> it.row.getString("id"); Live.Reset -> "reset"; Live.Change -> "change" } })
+            when (it) { is Live.Message -> it.row.getString("id"); Live.Reset -> "reset"; Live.Change -> "change"; is Live.Receipt -> "receipt" } })
         val live = seen[1] as Live.Message
         assertEquals("Hello", live.opened { Content("Hello") }?.text)
         assertEquals("7", live.opened { Content("Hello") }?.id)
@@ -859,6 +859,17 @@ class BlissApiTest {
         assertNull(live.opened { error("unknown device") })
         assertNull((liveFrom("message", message("9", own = true)) as Live.Message).opened { Content("Mine") })
         assertNull(Live.Message("ab", "edit", live.row).opened { Content("Hello") })
+    }
+
+    @Test fun receiptsAndWhatToConfirmAreRead() {
+        assertEquals(Live.Receipt("ab", 12, 9), liveFrom("receipt", """{"chat":"ab","delivered":"12","read":"9"}"""))
+        assertEquals(Live.Change, liveFrom("receipt", """{"chat":"ab"}"""))
+        fun live(row: String, op: String = "new") = Live.Message("ab", op, org.json.JSONObject(row))
+        assertEquals("ab" to "7", live("""{"id":"7","isOwn":false}""").toConfirm())
+        assertNull(live("""{"id":"7","isOwn":true}""").toConfirm())
+        assertNull(live("""{"id":"7","isOwn":false}""", "edit").toConfirm())
+        assertNull(live("""{"id":"7","isOwn":false,"system":"timer"}""").toConfirm())
+        assertNull(live("""{"id":"x","isOwn":false}""").toConfirm())
     }
 
     @Test fun aKeptDeviceListIsCheckedByTheServer() = withServer { server, api, _ ->

@@ -24,6 +24,7 @@ type event struct {
 type subscriber struct {
 	wake  chan struct{}
 	typed bool // the client asked for typed events (/events?v=2)
+	ticks bool // and for receipts as events of their own (&ticks=1)
 	mu    sync.Mutex
 	queue []event
 	dirty bool // a coalesced "change" is due
@@ -32,7 +33,7 @@ type subscriber struct {
 func (c *subscriber) push(e *event) {
 	c.mu.Lock()
 	switch {
-	case e == nil || !c.typed:
+	case e == nil || !c.typed || e.name == "receipt" && !c.ticks:
 		c.dirty = true
 	case len(c.queue) >= maxQueued:
 		c.queue, c.dirty = nil, true
@@ -61,6 +62,10 @@ type eventHub struct {
 }
 
 func (h *eventHub) subscribe(id string, typed bool) (*subscriber, func(), bool) {
+	return h.join(id, &subscriber{wake: make(chan struct{}, 1), typed: typed})
+}
+
+func (h *eventHub) join(id string, c *subscriber) (*subscriber, func(), bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.total >= 512 || len(h.clients[id]) >= 4 {
@@ -72,7 +77,6 @@ func (h *eventHub) subscribe(id string, typed bool) (*subscriber, func(), bool) 
 	if h.clients[id] == nil {
 		h.clients[id] = make(map[*subscriber]struct{})
 	}
-	c := &subscriber{wake: make(chan struct{}, 1), typed: typed}
 	h.clients[id][c] = struct{}{}
 	h.total++
 	var once sync.Once
@@ -172,8 +176,40 @@ func (s *server) publishMessage(ctx context.Context, chat string, mid int64, op 
 	}
 }
 
+// publishReceipt tells a chat how far its messages got after reader confirmed some.
+// Each participant hears what it means for the messages they sent: the same lowest
+// mark over everyone else that loadMessages turns into a status. The reader gets a
+// plain "change": their unread count is what changed.
+func (s *server) publishReceipt(ctx context.Context, chat, reader string) {
+	for _, uid := range s.participants(ctx, chat) {
+		on, typed := s.events.listening(uid)
+		if !on {
+			continue
+		}
+		if uid == reader || !typed {
+			s.events.notify(uid)
+			continue
+		}
+		var delivered, read int64
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MIN(COALESCE(cr.delivered,0)),0),COALESCE(MIN(COALESCE(cr.read_id,0)),0)
+FROM participants p LEFT JOIN chat_receipts cr ON cr.user_id=p.user_id AND cr.chat_id=p.chat_id WHERE p.chat_id=? AND p.user_id<>?`, chat, uid).Scan(&delivered, &read); err != nil {
+			s.events.notify(uid)
+			continue
+		}
+		data, err := json.Marshal(map[string]string{"chat": chat, "delivered": strconv.FormatInt(delivered, 10), "read": strconv.FormatInt(read, 10)})
+		if err != nil {
+			s.events.notify(uid)
+			continue
+		}
+		s.events.publish(uid, event{"receipt", data})
+	}
+}
+
 func (s *server) stream(w http.ResponseWriter, r *http.Request, u user) {
-	c, release, ok := s.events.subscribe(u.ID, r.URL.Query().Get("v") == "2")
+	// An older client would ignore an event it doesn't know and miss the tick, so it has to ask for them.
+	// The version stays 2: an older server then still gives a newer client its messages.
+	query := r.URL.Query()
+	c, release, ok := s.events.join(u.ID, &subscriber{wake: make(chan struct{}, 1), typed: query.Get("v") == "2", ticks: query.Get("ticks") == "1"})
 	if !ok {
 		fail(w, 429, "STREAM_LIMIT")
 		return

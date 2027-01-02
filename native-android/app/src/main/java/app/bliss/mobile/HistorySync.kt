@@ -111,7 +111,7 @@ internal fun backgroundSession(context: Context): Pair<BlissApi, String>? {
         override fun read() = saved
         override fun write(value: String) = Unit
         override fun clear() = Unit
-    }))
+    }), way = RouteMemory.way(context, origin))
     return if (api.hasSession()) api to server else null
 }
 

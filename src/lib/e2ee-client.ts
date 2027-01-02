@@ -20,6 +20,8 @@ export interface ChatKeys {
   self?: boolean;
   members: { userId: string; name: string; me: boolean }[];
   devices: DeviceKey[];
+  /** The server refuses a message that leaves out a device of now, when asked to (allDevices). */
+  checksDevices?: boolean;
   fetched: number;
 }
 
@@ -48,6 +50,8 @@ class E2EEClient {
   private started = new Promise<void>(resolve => { this.resolveStarted = resolve; });
   private userId = "";
   private keys = new Map<string, Promise<ChatKeys | null>>();
+  /** The last list the server gave for each chat. Sending may start from it, because the server checks it again. */
+  private kept = new Map<string, ChatKeys>();
   private plain = new Map<string, { ok: boolean; text: string; payload?: Payload }>();
   private recovery: Promise<RecoveryKeys | null> = Promise.resolve(null);
 
@@ -56,6 +60,7 @@ class E2EEClient {
     if (this.device && this.userId === userId) return this.device;
     this.userId = userId;
     this.keys.clear();
+    this.kept.clear();
     this.plain.clear();
     this.recovery = e2eeSupported() ? loadRecovery(userId).then(r => r ? { deviceId: r.deviceId, enc: r.enc } : null, () => null) : Promise.resolve(null);
     this.device = (async () => {
@@ -112,9 +117,12 @@ class E2EEClient {
   chatKeys(chatId: string, force = false): Promise<ChatKeys | null> {
     const cached = this.keys.get(chatId);
     if (cached && !force) return cached.then(k => k && Date.now() - k.fetched < 60000 ? k : this.chatKeys(chatId, true));
-    const p = http.get("/chats/" + encodeURIComponent(chatId) + "/devices").then(r =>
-      r.status === 200 && Array.isArray(r.data?.devices) ? { ...r.data, fetched: Date.now() } as ChatKeys : null,
-    ).catch(() => null);
+    const owner = this.userId;
+    const p = http.get("/chats/" + encodeURIComponent(chatId) + "/devices").then(r => {
+      const keys = r.status === 200 && Array.isArray(r.data?.devices) ? { ...r.data, fetched: Date.now() } as ChatKeys : null;
+      if (owner === this.userId) { if (keys) this.kept.set(chatId, keys); else this.kept.delete(chatId); }
+      return keys;
+    }).catch(() => null);
     this.keys.set(chatId, p);
     return p;
   }
@@ -194,6 +202,27 @@ class E2EEClient {
     localStorage.setItem(key,current);
   }
 
+  /** The kept list, if it is exactly the devices this browser last approved for the chat. */
+  private keptKeys(chatId: string): ChatKeys | null {
+    const keys = this.kept.get(chatId);
+    if (!keys?.checksDevices || !keys.encrypted) return null;
+    try { return localStorage.getItem(this.deviceKey(chatId, keys)) === this.deviceList(keys) ? keys : null; }
+    catch { return null; }
+  }
+
+  forgetKept(chatId: string) { this.kept.delete(chatId); }
+
+  /** Encrypts without asking for the device list first. Null when that isn't possible: then use encrypt().
+   * Send it with allDevices, so the server refuses it if the devices have changed since. */
+  async encryptKept(chatId: string, payload: Payload): Promise<Envelope | null> {
+    const keys = this.keptKeys(chatId);
+    const me = keys && await this.me();
+    if (!keys || !me?.deviceId || !keys.devices.some(d => d.id === me.deviceId && !d.revoked)) return null;
+    // Anything to ask about is asked with a fresh list.
+    try { await this.checkRecipients(chatId, keys, false); } catch { return null; }
+    return encryptPayload(chatId, me, keys.devices, payload);
+  }
+
   /** Capture only the previously checked recipients, without a network call. */
   outboxRecipients(owner: string, chatId: string): string | null {
     if (owner !== this.userId) return null;
@@ -202,10 +231,14 @@ class E2EEClient {
   }
 
   /** Never fall back to plaintext or change recipients on unattended retry. */
-  async encryptOutbox(owner: string, chatId: string, payload: OutboxPayload, interactive: boolean) {
+  async encryptOutbox(owner: string, chatId: string, payload: OutboxPayload, interactive: boolean, fresh = false) {
     const me = await this.me();
     if (owner !== this.userId) throw new OutboxReviewRequired("Account changed");
-    const keys = await this.chatKeys(chatId, true);
+    // The list this message was written for can be used as it is: the server takes a queued message only when it
+    // is for exactly the devices of now. If it isn't, the caller comes back for a fresh one.
+    const kept = fresh || interactive ? null : this.keptKeys(chatId);
+    const known = !!kept && payload.recipients === this.deviceList(kept) && payload.device === me?.deviceId;
+    const keys = known ? kept : await this.chatKeys(chatId, true);
     if (!keys) throw new OutboxTemporaryError("Device list unavailable");
     if (owner !== this.userId || !keys.encrypted || keys.members.length !== 2 ||
         !keys.members.some(member=>member.me && member.userId===owner) ||
@@ -218,7 +251,7 @@ class E2EEClient {
     catch { throw new OutboxReviewRequired("Check the conversation encryption details before retrying"); }
     if(owner !== this.userId) throw new OutboxReviewRequired("Account changed");
     const envelope=await encryptPayload(chatId, me, keys.devices, {t:payload.text,...(payload.fx?{x:payload.fx}:{})});
-    return { envelope, payload: {...payload, recipients, device:me.deviceId} };
+    return { envelope, payload: {...payload, recipients, device:me.deviceId}, kept: known };
   }
 
   /** Whether a message sent now would be encrypted; throws if it must be but can't. */

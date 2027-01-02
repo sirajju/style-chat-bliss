@@ -441,7 +441,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val changed = active != previousNetwork
             previousNetwork = active
             if (changed) { Reach.answered(); probeWait = 8000L } // a new network: try the server again
-            if (changed) { service.near.leave(); nearAt = 0L } // and the way there is a different one
+            if (changed) { service.near.way.resume(); nearAt = 0L } // and the way there is a different one
             // The server isn't answering: work from the phone and check back, less and less often (battery).
             if (Reach.down && network != null && active != null && now >= probeAt) {
                 probeAt = now + probeWait
@@ -465,6 +465,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             val undelivered = state.value.chats.filter { c -> c.pendingDelivery != null && deliveredSent[c.id] != c.pendingDelivery }
             if (undelivered.isNotEmpty()) runCatching { service.deliver(undelivered) }
                 .onSuccess { undelivered.forEach { c -> deliveredSent[c.id] = c.pendingDelivery!! } }
+            if (wasOffline && service.near.using == null) service.near.way.resume()
             if (wasOffline) replayOps(force = true)
             else if (offlineOps.value.any { it.failure == null }) replayOps()
             if (wasOffline) backOnline()
@@ -923,7 +924,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     // Files go out beside a request: what was sent meanwhile stays, in the bubble it has.
                     val chat = result.selected?.id
                     if (chat == null || chat != current.selected?.id) result.copy(openingId = 0)
-                    else result.copy(openingId = 0, entries = result.entries.withSent(sentRows.since(mark, chat)),
+                    else result.copy(openingId = 0, entries = sentRows.over(result.entries, mark, chat),
                         bubbleKeys = result.bubbleKeys + current.bubbleKeys)
                 }
             }
@@ -938,7 +939,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         val origin = runCatching { serverOrigin(address) }.getOrNull()
             ?: return Screen(notice = "Enter an HTTPS address without a path, query or credentials.")
         val store = KeyStoreSession(getApplication<Application>(), origin, slot)
-        val service = BlissApi(origin, SessionJar(origin, store))
+        val service = BlissApi(origin, SessionJar(origin, store), way = RouteMemory.way(getApplication<Application>(), origin))
         service.control = transfers
         service.progress = { label, percent -> progress.value = label to percent }
         api = service
@@ -1885,7 +1886,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             cursor = next
         }
         val entries = reconcileRows(if (same) current.entries else emptyList(),
-            batches.asReversed().flatten().withSent(sentRows.since(mark, chat.id)))
+            sentRows.over(batches.asReversed().flatten(), mark, chat.id))
         if (entries !== current.entries || current.security == null || current.older != (batches.last().size == 100))
             rememberRows(service.sessionTag(), chat.namedFor(current.account), entries, batches.last().size < 100)
         if (chat.group) runCatching { offline.put(service.sessionTag(), "members:${chat.id}", LocalMembers(members)) }
@@ -2979,7 +2980,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
         state.update { current ->
             val chats = current.chats.map { if (it.id == chat.id) it.copy(timestamp = op.time, preview = "Encrypted message") else it }
             if (current.selected?.id != chat.id) current.copy(chats = chats)
-            else current.copy(chats = chats, entries = current.entries.acknowledge(item, id, chat.timer),
+            else current.copy(chats = chats, entries = sentRows.ticked(chat.id, current.entries.acknowledge(item, id, chat.timer)),
                 bubbleKeys = current.bubbleKeys + (id to item.id))
         }
         if (chat.timer == 0L) runCatching {
@@ -3078,13 +3079,13 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                                     if (row.id == chat.id) row.copy(timestamp = item.time, preview = "Encrypted message") else row
                                 }
                                 if (current.selected?.id != chat.id) current.copy(chats = chats)
-                                else current.copy(chats = chats, entries = current.entries.acknowledge(item, id, chat.timer),
+                                else current.copy(chats = chats, entries = sentRows.ticked(chat.id, current.entries.acknowledge(item, id, chat.timer)),
                                     bubbleKeys = current.bubbleKeys + (id to item.id))
                             }
                             pendingTexts.update { it - item }
                             // A lost event stream must not leave a sent message missing from the next visit.
                             if (chat.timer == 0L) {
-                                val warm = recentRows.get(chat.id).orEmpty().acknowledge(item, id)
+                                val warm = sentRows.ticked(chat.id, recentRows.get(chat.id).orEmpty().acknowledge(item, id))
                                 recentRows.put(chat.id, warm.takeLast(100))
                                 runCatching {
                                     val tag = service.sessionTag()
@@ -3351,9 +3352,9 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 if (row.cacheable || row.keepsake != null) offline.update(tag, chat, listOf(row), before = (serverId.toLong() + 1).toString(), complete = false)
                 if (!row.viewOnce) sealed?.let { bytes -> offline.save(tag, chat.id, row, bytes) }
             }
-            state.update { if (it.selected?.id != chat.id) it else it.copy(entries = it.entries.place(row)) }
+            state.update { if (it.selected?.id != chat.id) it else it.copy(entries = sentRows.ticked(chat.id, it.entries.place(row))) }
             // Leaving the chat and coming back shows it too.
-            recentRows.get(chat.id)?.let { warm -> recentRows.put(chat.id, warm.place(row).takeLast(100)) }
+            recentRows.get(chat.id)?.let { warm -> recentRows.put(chat.id, sentRows.ticked(chat.id, warm.place(row)).takeLast(100)) }
         }
         return null
     }
@@ -3588,19 +3589,50 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                     if (refreshLive(service, account)) missed = 0 else if (++missed < 4) stale.trySend(Unit) else missed = 0
                 }
             }
+            // The sender's second tick: as soon as a message is here. The delivery loop does what fails.
+            val arrived = kotlinx.coroutines.channels.Channel<Pair<String, String>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+            val confirming = launch(Dispatchers.IO) {
+                for (first in arrived) {
+                    val newest = hashMapOf(first)
+                    while (true) { val (chat, id) = arrived.tryReceive().getOrNull() ?: break; newest[chat] = id }
+                    if (current()) runCatching { service.confirm(newest.toList()) }.onSuccess { deliveredSent.putAll(newest) }
+                }
+            }
+            var settle: kotlinx.coroutines.Job? = null
             while (current()) {
                 val since = android.os.SystemClock.elapsedRealtime()
                 service.changes().collect { live ->
                     if (!current()) return@collect
                     // N58: the account was reset on another device (or this one): wipe local data and reload.
                     if (live is Live.Reset) { resetReload(service); return@collect }
-                    if (live is Live.Message) withContext(Dispatchers.IO) { showLive(service, live) }
+                    if (live is Live.Receipt) {
+                        showTicks(live)
+                        // That is all there is to it. A look at the rest, and saving it, can wait until it's quieter.
+                        if (settle?.isActive != true) settle = launch { delay(10_000); stale.trySend(Unit) }
+                        return@collect
+                    }
+                    if (live is Live.Message) {
+                        // An open chat says "read" by itself, which includes this.
+                        live.toConfirm()?.takeIf { it.first != state.value.selected?.id }?.let(arrived::trySend)
+                        withContext(Dispatchers.IO) { showLive(service, live) }
+                    }
                     stale.trySend(Unit)
                 }
                 // The server ends a stream every ten minutes: on to the next one at once. One that failed waits.
                 delay(if (android.os.SystemClock.elapsedRealtime() - since > 30_000) 200 else 4000)
             }
+            settle?.cancel()
+            confirming.cancel()
             catchUp.cancel()
+        }
+    }
+
+    /** How far one's messages got, without asking the server for anything. */
+    private fun showTicks(receipt: Live.Receipt) {
+        sentRows.tick(receipt)
+        recentRows.get(receipt.chat)?.let { rows -> rows.ticked(receipt).let { if (it !== rows) recentRows.put(receipt.chat, it) } }
+        state.update { s ->
+            if (s.selected?.id != receipt.chat) s else s.entries.ticked(receipt).let { if (it === s.entries) s else s.copy(entries = it) }
         }
     }
 

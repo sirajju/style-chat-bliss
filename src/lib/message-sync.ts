@@ -108,6 +108,28 @@ export function applyMessageEvent<T extends SyncedRow>(list: readonly T[], event
   return { list: upsertRows(list, [m]), put: m };
 }
 
+/** How far one's own messages in a chat got: everyone has those up to `delivered`, and read those up to `read`. */
+export type ReceiptEvent = { chat: string; delivered: string; read: string };
+
+export function parseReceipt(data: unknown): ReceiptEvent | null {
+  const x = data as Partial<ReceiptEvent> | null;
+  return x && typeof x === "object" && typeof x.chat === "string" && x.chat && [x.delivered, x.read].every(v => typeof v === "string" && /^\d+$/.test(v)) ? x as ReceiptEvent : null;
+}
+
+/** Moves the ticks of one's own messages on, never back. Returns `list` itself when nothing changes. */
+export function applyReceipt<T extends SyncedRow & { isOwn?: boolean; status?: string; deleted?: boolean }>(list: readonly T[], receipt: ReceiptEvent): { list: T[]; put: T[] } {
+  const put: T[] = [];
+  const next = list.map(m => {
+    if (!m.isOwn || m.deleted || (m.status !== "sent" && m.status !== "delivered") || !/^\d+$/.test(m.id)) return m;
+    const status = compareIds(m.id, receipt.read) <= 0 ? "read" : compareIds(m.id, receipt.delivered) <= 0 ? "delivered" : m.status;
+    if (status === m.status) return m;
+    const moved = { ...m, status };
+    put.push(moved);
+    return moved;
+  });
+  return put.length ? { list: next, put } : { list: list as T[], put };
+}
+
 /** Runs `work` over items with at most `limit` running at once. */
 export async function eachLimited<T>(items: readonly T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0;

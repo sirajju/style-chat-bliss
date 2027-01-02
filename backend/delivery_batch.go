@@ -31,6 +31,6 @@ func(s *server) batchDelivery(w http.ResponseWriter,r *http.Request,u user){
   if n>0{changed[entry.ChatID]=true}
  }
  if tx.Commit()!=nil{fail(w,500,"RECEIPT_FAILED");return}
- for id:=range changed{s.notifyChat(r.Context(),id)}
+ for id:=range changed{s.publishReceipt(r.Context(),id,u.ID)}
  send(w,200,map[string]bool{"ok":true})
 }

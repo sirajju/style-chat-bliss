@@ -34,7 +34,9 @@ internal val ApiFailure.staleDevices get() = reason == "DEVICES_CHANGED" || reas
  */
 internal class SentRows {
     private class Sent(val number: Long, val chat: String, val row: Entry)
+    private class Tick(val number: Long, val receipt: Live.Receipt)
     private val rows = ArrayDeque<Sent>()
+    private val ticks = HashMap<String, Tick>()
     private var count = 0L
 
     /** Take this before asking the server, and hand it to [since] with the answer. */
@@ -44,10 +46,28 @@ internal class SentRows {
         while (rows.size > 200) rows.removeFirst()
     }
     @Synchronized fun since(mark: Long, chat: String) = rows.filter { it.number > mark && it.chat == chat }.map { it.row }
-    @Synchronized fun clear() = rows.clear()
+    @Synchronized fun tick(receipt: Live.Receipt) { ticks[receipt.chat] = Tick(++count, receipt) }
+    /** An answer that was asked for at [mark], with what happened in the chat since: messages, and their ticks. */
+    @Synchronized fun over(answer: List<Entry>, mark: Long, chat: String): List<Entry> {
+        val all = answer.withSent(since(mark, chat))
+        return ticks[chat]?.takeIf { it.number > mark }?.let { all.ticked(it.receipt) } ?: all
+    }
+    /** With a message just put in: its tick can be quicker than the server's answer to sending it. */
+    @Synchronized fun ticked(chat: String, rows: List<Entry>) = ticks[chat]?.let { rows.ticked(it.receipt) } ?: rows
+    @Synchronized fun clear() { rows.clear(); ticks.clear() }
 }
 
 internal fun List<Entry>.withSent(sent: List<Entry>) = sent.fold(this) { rows, row -> rows.place(row) }
+
+/** Moves the ticks of one's own messages on, never back. The same list when nothing changes. */
+internal fun List<Entry>.ticked(receipt: Live.Receipt): List<Entry> {
+    fun next(row: Entry): String {
+        val id = row.id.toLongOrNull()
+        if (!row.own || row.deleted || id == null || row.status != "sent" && row.status != "delivered") return row.status
+        return laterStatus(row.status, if (id <= receipt.read) "read" else if (id <= receipt.delivered) "delivered" else "sent")
+    }
+    return if (none { next(it) != it.status }) this else map { row -> next(row).let { if (it == row.status) row else row.copy(status = it) } }
+}
 
 /** What a view-once message shows in the chat in place of its picture. */
 internal fun onceLabel(video: Boolean, opened: Boolean) =
