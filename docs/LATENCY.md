@@ -9,6 +9,7 @@ How long a message takes, why, what has been done about it, and the plan for a n
 | Fewer trips per message (Android and server) | Released in 1.0.48 |
 | [Forwarder and speed test](../forwarder/README.md) | Online on `pages.dev` |
 | Android and server using the forwarder | From 1.0.49, with `BLISS_NEAR_URL` set on the server |
+| Quicker ticks and notifications, the web app in one trip | From 1.0.51; not measured on a phone yet |
 | Relay server in Mumbai | Fallback, if neither address proves steady |
 
 ## What was measured
@@ -52,9 +53,26 @@ A nearer location is not proof of a faster one. From that PC, Chennai and Singap
 - **A text whose answer got lost is sent again by itself.** `clientId` makes the server recognise it, so it never becomes two messages.
 - **The live connection**, which the server ends every ten minutes, starts again after 0.2 s instead of 4 s.
 
-**Not faster yet:** sending from the web app, chats that aren't open, ticks and reactions (they wait for the refresh), and notifications while Bliss is closed (they go through Google).
-
 **Estimate**, from the Singapore numbers: 1.2 to 1.3 s from tap to the other screen before, 0.2 to 0.3 s now.
+
+## Done in 1.0.51: quicker ticks
+
+From sending to blue ticks, a message takes these steps:
+
+1. The sender's app encrypts it and sends it in one trip. One grey tick.
+2. The server stores it and pushes it to the other person's open app, or asks Google to wake a closed one.
+3. Their phone confirms that it arrived. Two grey ticks.
+4. They open the chat and their phone says "read", unless they turned read receipts off. Two blue ticks.
+
+What changed:
+
+- **Delivery is confirmed as soon as a message arrives.** A loop used to do it every 1 to 2.5 s. The loop stays for what fails.
+- **The server sends the tick itself.** It used to say only "something changed", and the sender's app asked for the chats, devices and messages again. Now a `receipt` event carries how far everyone else has received and read the chat, worked out the same way as the status in the message list, so groups and read receipts behave as before. Apps ask for it with `/events?v=2&ticks=1`; older apps still get "change".
+- **Notifications leave at once.** The sender of notifications used to look for work every 2 s. Now a new message wakes it. After sending it still rests for 2 s, so a quick row of messages stays one notification; a call doesn't wait for that.
+- **The web app sends in one trip** with the device list it has, checked by the server like Android's. If the devices changed, it fetches the new list and asks as before.
+- **The forwarder is used more:** see below.
+
+**Not faster yet:** reactions in a chat (they wait for the refresh), and the part of a notification that goes through Google.
 
 ## A forwarder on Cloudflare Workers
 
@@ -81,6 +99,7 @@ From a phone, January 2, 2027, usual (median) request:
 
 - **The server names it.** With `BLISS_NEAR_URL` set, `GET /platform` carries the address. Nothing is built into the app, so other servers are not affected.
 - **The app measures.** When it opens, when the network changes and every 15 minutes it times both ways seven times. It changes over only for a clear gain: 40 ms, a quarter, and two thirds of the rounds.
+- **It remembers.** The app keeps for a week on which networks the forwarder was faster, and starts with it there. Networks are stored on the phone only, as digests. A closed app that a notification wakes has no time to measure, so it uses what was remembered.
 - **It falls back at once.** What the forwarder refuses or can't deliver goes the normal way. A request that may already have reached Bliss is not sent twice.
 - **Nobody signs in again.** The session stays tied to the server's own address.
 - **Only what has to be quick:** chats, live events, ticks and calls. Files, sign-in and account pages stay on the normal address, and so does the web app.

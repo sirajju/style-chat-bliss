@@ -881,12 +881,7 @@ async function emojiChecks(viewport, mode) {
 async function outboxChecks(viewport, mode) {
   const user={id:"outbox-a",name:"Offline sender",email:"sender@example.invalid"};
   const peer={id:"outbox-b",name:"Offline contact"};
-  const gen=async name=>{
-    const pair=await crypto.subtle.generateKey({name,namedCurve:"P-256"},true,name==="ECDH"?["deriveBits"]:["sign","verify"]);
-    return Buffer.from(await crypto.subtle.exportKey("raw",pair.publicKey)).toString("base64url");
-  };
-  const peerDevice={id:"peer-device",userId:peer.id,enc:await gen("ECDH"),sig:await gen("ECDSA")};
-  const otherDevice={id:"second-device",userId:peer.id,enc:await gen("ECDH"),sig:await gen("ECDSA")};
+  const peerDevice=await outboxPeerDevice(peer.id), otherDevice=await outboxPeerDevice(peer.id,"second-device");
   const chat={id:"ob",name:peer.name,avatar:"",lastMessage:"Offline fixture",timestamp:1700000000,unreadCount:0,encrypted:true};
   let own,changed=false,hold=false,lose=true;
   const ledger=new Map(),history=[],requests=[];
@@ -1860,6 +1855,79 @@ async function outgoingChecks(viewport, mode) {
   } finally {await p.context().close();}
 }
 
+async function outboxPeerDevice(userId, id="peer-device") {
+  const gen=async name=>{
+    const pair=await crypto.subtle.generateKey({name,namedCurve:"P-256"},true,name==="ECDH"?["deriveBits"]:["sign","verify"]);
+    return Buffer.from(await crypto.subtle.exportKey("raw",pair.publicKey)).toString("base64url");
+  };
+  return {id,userId,enc:await gen("ECDH"),sig:await gen("ECDSA")};
+}
+
+// Ticks change from the event alone, and a message goes out without asking for the devices first.
+async function tickChecks(viewport, mode) {
+  const user={id:"ticks-a",name:"Local fixture",email:"test@example.invalid",avatar:""}, peer={id:"ticks-b",name:"Receipt fixture"};
+  const peerDevice=await outboxPeerDevice(peer.id), another=await outboxPeerDevice(peer.id,"another-device");
+  const rows=[{id:"9",text:"Older",timestamp:1700000000,isOwn:true,status:"delivered"},{id:"11",text:"Newest",timestamp:1700000100,isOwn:true,status:"sent"}];
+  const log=[];let own,changed=false;
+  const p=await page(viewport,async(r,path)=>{
+    const send=(body,status=200)=>r.fulfill({status,json:body}), method=r.request().method();
+    log.push(method+" "+path);
+    if(path==="/auth/get-session")return send(user);
+    if(path==="/chats")return send([{id:"t",name:peer.name,avatar:"",lastMessage:"Newest",timestamp:1700000000,unreadCount:0,encrypted:true}]);
+    if(path==="/devices"&&method==="POST"){own={...r.request().postDataJSON(),id:"own-device",userId:user.id};return send({id:own.id},201);}
+    if(path==="/chats/t/devices")return send({encrypted:true,checksDevices:true,members:[{userId:user.id,name:user.name,me:true},{userId:peer.id,name:peer.name,me:false}],devices:[...(own?[own]:[]),peerDevice,...(changed?[another]:[])]});
+    if(path==="/chats/t/messages"&&method==="POST"){
+      const body=r.request().postDataJSON();log.push({all:body.allDevices,keys:body.e2ee.k.length,text:"text" in body});
+      if(changed&&body.e2ee.k.length<3)return send({code:"DEVICES_CHANGED"},409);
+      const id=String(Number(rows.at(-1).id)+1);rows.push({id,text:"",e2ee:body.e2ee,timestamp:1700000200,isOwn:true,status:"sent"});return send({id},201);
+    }
+    if(path==="/chats/t/messages")return send(rows);
+    if(path==="/sync/messages"){
+      const after=Number(new URL(r.request().url()).searchParams.get("after"));
+      return send({messages:rows.filter(m=>Number(m.id)>after).map(m=>({...m,chat:"t"})),next:rows.at(-1).id,remaining:0,done:true});
+    }
+    if(path==="/outbox/capability")return send({enabled:false,version:1});
+    if(path==="/appearance")return send({theme:mode,accent:"violet",fontSize:"medium",wallpaper:{kind:"doodle",dim:30}});
+    if(path==="/calls"||path==="/appearance/wallpapers"||path==="/status")return send([]);
+    return send({},path.startsWith("/e2ee/")?503:200);
+  },{colorScheme:mode});
+  await p.addInitScript(()=>{
+    window.EventSource=class extends EventTarget {
+      static OPEN=1; readyState=1;
+      constructor(url){super();if(url.includes("v=2&ticks=1"))window.ticks=this;queueMicrotask(()=>this.dispatchEvent(new Event("open")));}
+      close(){this.readyState=2;}
+    };
+  });
+  const tick=(id,name)=>p.locator(`[data-message="${id}"] [data-receipt="${name}"]`).first().waitFor({state:"attached",timeout:4000});
+  const receipt=(delivered,read)=>p.evaluate(data=>window.ticks.dispatchEvent(new MessageEvent("receipt",{data:JSON.stringify(data)})),{chat:"t",delivered,read});
+  const quiet=async()=>{ // right after a look at the server, so the next one is seconds away
+    const n=log.filter(x=>x==="GET /chats/t/messages").length;
+    for(let i=0;i<120&&log.filter(x=>x==="GET /chats/t/messages").length===n;i++)await p.waitForTimeout(50);
+    await p.waitForTimeout(400);log.length=0;
+  };
+  try {
+    await p.goto(new URL("/chat",base).href);
+    await p.getByText(peer.name,{exact:true}).click();
+    await tick("9","delivered");await tick("11","sent");
+    await p.getByRole("button",{name:"Not now",exact:true}).click(); // the notification question
+    await p.waitForFunction(()=>!!localStorage.getItem("bliss-devices:ticks-a:t"));
+    await quiet();
+    await receipt("11","9");await tick("9","read");await tick("11","delivered");
+    assert.deepEqual(log.filter(x=>!x.endsWith("/typing")),[],"nothing is asked for a tick");
+    rows[0].status="read";rows[1].status="delivered";
+
+    const composer=p.locator("[data-bliss-composer]");
+    const say=async text=>{await composer.fill(text);log.length=0;await composer.press("Enter");await visibleMessageText(p,text);await p.locator("[data-outgoing]").waitFor({state:"hidden"});};
+    const sent=()=>log.filter(x=>typeof x==="object"||x==="GET /chats/t/devices"||x==="POST /chats/t/messages");
+    await say("One request");
+    assert.deepEqual(sent().slice(0,2),["POST /chats/t/messages",{all:true,keys:2,text:false}]);
+    changed=true;p.once("dialog",d=>d.accept());
+    await say("After a new phone");
+    assert.deepEqual(sent().slice(0,5),["POST /chats/t/messages",{all:true,keys:2,text:false},"GET /chats/t/devices","POST /chats/t/messages",{all:undefined,keys:3,text:false}]);
+    console.log(`Ticks QA: ${viewport.width}×${viewport.height} ${mode} — ticks from the event alone, one request to send, a new device is asked about`);
+  } finally {await p.context().close();}
+}
+
 async function quickSwitcherChecks(viewport, mode, touch=false) {
   const chats=[
     {id:"2",name:"Alex Miller",lastMessage:"Private preview phrase",timestamp:1700000000,unreadCount:0,avatar:"",encrypted:false},
@@ -2709,6 +2777,10 @@ try {
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "outgoing") {
     await outgoingChecks({width:390,height:640},"dark");
     await outgoingChecks({width:320,height:568},"light");
+  }
+  if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "ticks") {
+    await tickChecks({width:1024,height:576},"light");
+    await tickChecks({width:390,height:640},"dark");
   }
   if(!process.env.BLISS_UI_PART || process.env.BLISS_UI_PART === "profile-loading") {
     await profileLoadingChecks({width:1024,height:576},"light","no-preference");

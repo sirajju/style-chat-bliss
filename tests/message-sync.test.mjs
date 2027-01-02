@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {compareIds,mapServerRow,syncProgress,progressPercent,blocksCatchUp,groupByChat,upsertRows,removeRows,mergeNewestPage,expiredIds,applyMessageEvent,parseSyncPage,eachLimited,BLOCKING_CATCH_UP} from "../src/lib/message-sync.ts";
+import {compareIds,mapServerRow,syncProgress,progressPercent,blocksCatchUp,groupByChat,upsertRows,removeRows,mergeNewestPage,expiredIds,applyMessageEvent,parseSyncPage,applyReceipt,parseReceipt,eachLimited,BLOCKING_CATCH_UP} from "../src/lib/message-sync.ts";
 import {generateStoreKey,sealRow,openRow} from "../src/lib/message-store.ts";
 
 const row=(id,extra={})=>({id:String(id),text:"m"+id,timestamp:"",...extra});
@@ -12,6 +12,19 @@ test("ids compare as integers, not text",()=>{
   assert.ok(compareIds("100","99")>0);
   assert.equal(compareIds("42","42"),0);
   assert.deepEqual(["10","9","100","1"].sort(compareIds),["1","9","10","100"]);
+});
+
+test("receipts move one's own ticks on and never back",()=>{
+  const own=(id,status,extra={})=>row(id,{isOwn:true,status,...extra});
+  const list=[own(1,"read"),own(2,"delivered"),row(3,{isOwn:false}),own(9,"sent"),own(10,"sent"),own(8,"sent",{deleted:true}),own("local","sent")];
+  const {list:next,put}=applyReceipt(list,{chat:"c",delivered:"9",read:"2"});
+  assert.deepEqual(next.map(m=>m.status),["read","read",undefined,"delivered","sent","sent","sent"]);
+  assert.deepEqual(ids(put),["2","9"]);
+  assert.equal(list[1].status,"delivered","the given rows stay as they are");
+  assert.equal(applyReceipt(next,{chat:"c",delivered:"9",read:"2"}).list,next);
+  assert.equal(applyReceipt(next,{chat:"c",delivered:"1",read:"0"}).list,next);
+  assert.deepEqual(parseReceipt({chat:"c",delivered:"9",read:"0"}),{chat:"c",delivered:"9",read:"0"});
+  for(const bad of [null,{},{chat:"c",delivered:"9"},{chat:"c",delivered:"x",read:"0"},{chat:"",delivered:"1",read:"1"}])assert.equal(parseReceipt(bad),null);
 });
 
 test("server rows keep the raw send time and get a display label",()=>{

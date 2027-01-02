@@ -16,8 +16,10 @@ import { clearNativeShares, type NativeShareContent } from "@/lib/android-media-
 import { getAppLockConfig } from "@/lib/app-lock";
 import { AppLockGate } from "@/components/security/AppLockGate";
 import { e2ee } from "@/lib/e2ee-client";
+import type { Envelope } from "@/lib/e2ee";
+import { sendKept } from "@/lib/e2ee-send";
 import { beginLoad, createLatestRequests, failLoad, initialLoad, needsPreparation, readyLoad, withPreparationDeadline, type LoadState } from "@/lib/chat-load-state";
-import { SYNC_PAGE, applyMessageEvent, blocksCatchUp, compareIds, eachLimited, groupByChat, mapServerRow, mergeNewestPage, parseSyncPage, removeRows, syncProgress, timeLabel, upsertRows } from "@/lib/message-sync";
+import { SYNC_PAGE, applyMessageEvent, applyReceipt, blocksCatchUp, compareIds, eachLimited, groupByChat, mapServerRow, mergeNewestPage, parseReceipt, parseSyncPage, removeRows, syncProgress, timeLabel, upsertRows, type ReceiptEvent } from "@/lib/message-sync";
 import { forgetStoredChat, loadMessages, putMessages, removeMessages, type StoredRow } from "@/lib/message-store";
 import { Button } from "@/components/ui/button";
 
@@ -207,10 +209,12 @@ const Index = () => {
   const receiptSent = useRef<Record<string,string>>({});
   const visibleChat = useRef<string | null>(null);
   const eventStream = useRef<EventSource | null>(null);
+  // The newest receipt of each chat, numbered: a history answer asked for before it must not take its ticks back.
+  const receipts = useRef({ count: 0, chats: {} as Record<string, ReceiptEvent & { number: number }> });
   useEffect(() => {
     if (preview) return;
     const base = API_BASE;
-    const stream = new EventSource(withAccount(base + "/events?v=2"), { withCredentials: true });
+    const stream = new EventSource(withAccount(base + "/events?v=2&ticks=1"), { withCredentials: true });
     eventStream.current = stream;
     return () => { stream.close(); eventStream.current = null; };
   }, [preview]);
@@ -476,6 +480,7 @@ const Index = () => {
   const refreshMessages = useCallback(async (id: string, reach?: string) => {
     const version = generation.current;
     const heldNewest = historiesRef.current[id]?.at(-1)?.id;
+    const askedAt = receipts.current.count;
     const key = "history:" + id;
     const gate = requests.current;
     const token = gate.begin(key);
@@ -510,7 +515,9 @@ const Index = () => {
       pages.push(earlier.messages);
       page = earlier.messages;
     }
-    const loaded = pages.reverse().flat();
+    const ticks = receipts.current.chats[id];
+    const answer = pages.reverse().flat();
+    const loaded = ticks && ticks.number > askedAt ? applyReceipt(answer, ticks).list : answer;
     if (page.length < PAGE_SIZE && loaded.length) {
       setHistoryStart(previous => ({ ...previous, [id]: loaded[0].id }));
     }
@@ -714,6 +721,25 @@ const Index = () => {
       }
       void refreshChats();
     };
+    // Ticks alone need nothing from the server. In line with the messages, as they can be about the one before.
+    const onReceipt=(e:MessageEvent)=>{
+      if(stopped)return;
+      let receipt:ReceiptEvent|null=null;
+      try{receipt=parseReceipt(JSON.parse(e.data));}catch{/* unreadable: look at everything, below */}
+      if(!receipt){void tick();return;}
+      const d=receipt;
+      receipts.current.chats[d.chat]={...d,number:++receipts.current.count};
+      chain=chain.then(()=>{
+        if(stopped)return;
+        const {put}=applyReceipt(historiesRef.current[d.chat]??[],d);
+        // A message that came just before isn't in `put` yet, but it is in `prev`.
+        setHistories(prev=>{
+          const list=prev[d.chat]&&applyReceipt(prev[d.chat],d).list;
+          return !list||list===prev[d.chat]?prev:{...prev,[d.chat]:list};
+        });
+        if(put.length)void persist([[d.chat,put]]);
+      });
+    };
     const stream = eventStream.current;
     if (!stream) return;
     const keysChanged=()=>e2ee.invalidate();
@@ -721,6 +747,7 @@ const Index = () => {
     stream.addEventListener("change",tick);
     stream.addEventListener("open",tick);
     stream.addEventListener("message",onMessage as EventListener);
+    stream.addEventListener("receipt",onReceipt as EventListener);
     // Catch up on messages missed while the stream was down or the tab was hidden.
     const syncNow=()=>{void catchUpRef.current();};
     stream.addEventListener("change",syncNow);
@@ -732,7 +759,7 @@ const Index = () => {
     reconcile.current = () => { refreshPending.current=false; void tick(); };
     const timer=window.setInterval(()=>{if(!running && !document.hidden && (visibleChat.current || stream.readyState!==EventSource.OPEN || refreshPending.current)){reconcile.current();}if(!document.hidden&&stream.readyState!==EventSource.OPEN)syncNow();},5000);
     void tick();
-    return()=>{stopped=true;reconcile.current=()=>{};stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);stream.removeEventListener("change",syncNow);stream.removeEventListener("open",syncNow);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
+    return()=>{stopped=true;reconcile.current=()=>{};stream.removeEventListener("change",keysChanged);stream.removeEventListener("change",tick);stream.removeEventListener("open",tick);stream.removeEventListener("message",onMessage as EventListener);stream.removeEventListener("receipt",onReceipt as EventListener);stream.removeEventListener("change",syncNow);stream.removeEventListener("open",syncNow);document.removeEventListener("visibilitychange",visible);window.clearInterval(timer);generation.current++;};
   }, [preview,selectedChat?.id,activePanel,refreshChats,refreshMessages,fetch,decryptFor,persist]);
   const run = async (fn:()=>Promise<boolean>) => {
     if(mutation.current) return false;
@@ -874,13 +901,14 @@ const Index = () => {
     // Serialize sends per conversation, without making the composer read-only.
     const send = async () => {
       if (!alive.current) { finish({ status: 0, data: { code: "ABORTED_BEFORE_SEND" } }); return false; }
-      const post=async(force:boolean)=>{
-        const env=await e2ee.encrypt(id,{t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{}),...(forwarded?{fw:true}:{})},force);
+      const content={t:text,...(card?{c:card}:{}),...(fx?{x:fx}:{}),...(forwarded?{fw:true}:{})};
+      const post=async(force:boolean,kept?:Envelope)=>{
+        const env=kept??await e2ee.encrypt(id,content,force);
         if (!alive.current) return {status:0,data:{code:"ABORTED_BEFORE_SEND"}};
-        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env}:{text:plainText,...(plainCard?{card:plainCard}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
+        return fetch("/chats/"+encodeURIComponent(id)+"/messages",{method:"POST",data:{...(env?{e2ee:env,...(kept?{allDevices:true}:{})}:{text:plainText,...(plainCard?{card:plainCard}:{}),...(fx?{fx}:{})}),...(replyTo?{replyId:replyTo.id}:{})}});
       };
       let res;
-      try{res=await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
+      try{res=await sendKept(id,content,env=>post(false,env))??await post(false);if(res.status===400&&["E2EE_REQUIRED","INVALID_ENVELOPE"].includes(res.data?.code))res=await post(true);}
       catch{finish({status:400,data:{code:"E2EE_PREPARATION_FAILED"}});toast({title:"Message not sent",description:"Couldn't encrypt it on this browser. Reload and try again.",variant:"destructive"});return false;}
       finish(res);
       if(res.status!==201&&isReadOnlyChat(res.status,res.data)){toast({title:READ_ONLY_CHAT_MESSAGE,variant:"destructive"});return false;}
