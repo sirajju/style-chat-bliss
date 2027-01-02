@@ -41,9 +41,9 @@ internal data class OfflineOp(
 /** A queued attachment. Its bytes sit in a file encrypted with [key] (AES-GCM); the key lives only in the sealed list. */
 internal data class QueuedFile(val name: String, val mime: String, val size: Long, val once: Boolean, val kind: String?,
                                val recording: Boolean, val duration: Int?, val waveform: String?, val photo: Boolean,
-                               val key: String, val frame: String? = null) {
+                               val key: String, val backdrop: String? = null) {
     fun document(bytes: ByteArray?) = Document(null, name, mime, size, bytes, once, kind, recording, duration, waveform, photo,
-        frame = MediaFrame.named(frame))
+        backdrop = Backdrop.named(backdrop))
 }
 
 internal object OutboxCipher {

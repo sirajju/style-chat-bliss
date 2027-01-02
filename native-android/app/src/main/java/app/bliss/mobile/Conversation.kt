@@ -1474,7 +1474,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                                 // Your own file is already on this phone; the whole card still saves it.
                                 if (outgoing) null else { { CardRound("Save ${file.name}", !busy, click = { if (selecting) toggle() else save() }) { Glyph(R.drawable.ic_download, size = 19, color = it) } } })
                             else {
-                                val foot = entry.text.isBlank() || file.frame.writes(entry.text)
+                                val foot = entry.text.isBlank()
                                 val onPicture = stamp.takeIf { foot }
                                 if (picture) Box(Modifier.pictureEdge(foot).padding(bottom = if (foot) 0.dp else 7.dp)) { overlay = thumbnail(PictureLook(pictureShape(foot), onPicture), preview, toggle) }
                                 else overlay = thumbnail(PictureLook(androidx.compose.ui.graphics.RectangleShape, onPicture), preview, toggle)
@@ -1493,7 +1493,7 @@ private fun MessageRow(entry: Entry, model: BlissModel, grouped: Boolean, quoted
                             }
                         }
                         // Everything a picture without words has to say is on the picture.
-                        val footer = !stampInCard && !(overlay && (entry.text.isBlank() || file?.frame.writes(entry.text)))
+                        val footer = !stampInCard && !(overlay && entry.text.isBlank())
                         // Like the web: a preview card for the first link of a plain (not end-to-end encrypted) text.
                         val previewChat = model.screen.value.selected?.id
                         if (previewChat != null && remember(entry) { wantsPreview(entry) })
@@ -1767,7 +1767,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
     val waiting = if (queuedId != null) "Waiting" else if (percent != null && percent in 1..99) "$percent%" else "Sending"
     val left = if (draft.remaining.isNotEmpty() || draft.sentCount > 0) (if (draft.sentCount > 0) "${draft.sentCount} sent · " else "") + "${draft.remaining.size + 1} left" else null
     val picture = file != null && file.visual && !file.once
-    val written = draft.text.isNotBlank() && !file?.frame.writes(draft.text)
+    val written = draft.text.isNotBlank()
     val small = picture || draft.card is MessageCard.Place
     Box(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 2.dp), contentAlignment = Alignment.CenterEnd) {
         CompositionLocalProvider(LocalBubble provides bubbleTone(true, palette, if (small) 15.dp else 12.dp, if (small) 10.dp else 12.dp)) {
@@ -1785,12 +1785,7 @@ private fun SendingBubble(draft: Draft, palette: BlissTokens.BubblePalette, mode
                             (draft.card as? MessageCard.Event)?.let { EventBubble(it, null, false, null) }
                             PictureDisc(44.dp, Modifier.align(Alignment.Center).clip(CircleShape).clickable(onClickLabel = stopLabel, onClick = ::stop)) { Stopper(Color.White, 36) }
                         }
-                        picture && file?.frame != null && image != null -> Framed(file.frame, framedRatio(image), Modifier.heightIn(max = 320.dp), draft.text) {
-                            SmallPicture(image)
-                            PictureDisc(modifier = Modifier.align(Alignment.Center).clip(CircleShape).clickable(onClickLabel = stopLabel, onClick = ::stop)) { Stopper(Color.White, 46) }
-                            if (!written) PictureChip(Modifier.align(Alignment.BottomEnd)) { ChipText(left ?: waiting); Glyph(R.drawable.ic_clock, size = 14, color = Color.White) }
-                        }
-                        picture && file != null -> Box(Modifier.pictureEdge(!written).width(PICTURE_BUBBLE - 8.dp).aspectRatio(
+                        picture -> Box(Modifier.pictureEdge(!written).width(PICTURE_BUBBLE - 8.dp).aspectRatio(
                             // The same frame as the sent bubble, so nothing resizes when it goes out.
                             if (file.kind == "gif" && image != null && image.height > 0) (image.width.toFloat() / image.height).coerceIn(.6f, 1.8f) else 1.2f)
                             .clip(pictureShape(!written)).background(tone.tile), contentAlignment = Alignment.Center) {

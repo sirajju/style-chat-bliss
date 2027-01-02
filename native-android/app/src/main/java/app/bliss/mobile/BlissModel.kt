@@ -34,12 +34,12 @@ class Document(val uri: Uri?, val name: String, val mime: String, val size: Long
                     /** Trimmed or silenced in the send page; done to the video when it is sent. */
                     val cut: Cut? = null,
                     /** Chosen in the send page; goes along with the message. */
-                    internal val frame: MediaFrame? = null) {
+                    internal val backdrop: Backdrop = Backdrop.Glow) {
     val visual get() = mime in setOf("image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm", "video/quicktime")
 }
 /** The same file with other choices from the send page. */
-internal fun Document.edited(cut: Cut?, once: Boolean, frame: MediaFrame? = this.frame) = Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo,
-    cut?.takeIf { it.changes && mime.startsWith("video/") }, frame.takeIf { !once })
+internal fun Document.edited(cut: Cut?, once: Boolean, backdrop: Backdrop = this.backdrop) = Document(uri, name, mime, size, bytes, once, kind, recording, duration, waveform, photo,
+    cut?.takeIf { it.changes && mime.startsWith("video/") }, if (once) Backdrop.Glow else backdrop)
 internal fun Document.forViewOnce(chat: Chat, text: String): Document {
     if (chat.group || chat.self || !visual || kind != null || text.isNotBlank())
         throw MessagingError("Choose a supported photo or video without a caption in a direct chat.")
@@ -2757,14 +2757,14 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                         bytes = try { synchronized(editing) { editClip(getApplication(), whole, cut) } } finally { whole.fill(0) }
                     }
                     val id = newOpId()
-                    if (!doc.once && doc.mime.startsWith("image/")) runCatching { if (doc.kind == null && doc.frame == null) bubblePhoto(bytes) else scaledPhoto(bytes, if (doc.frame == null) 480 else 720) }.getOrNull()?.let { queuedPreviews.put(id, it) }
+                    if (!doc.once && doc.mime.startsWith("image/")) runCatching { if (doc.kind == null) bubblePhoto(bytes) else scaledPhoto(bytes, 480) }.getOrNull()?.let { queuedPreviews.put(id, it) }
                     val length = bytes.size.toLong()
                     val key = try { offline.putBlob(tag, id, bytes) } finally { bytes.fill(0) }
                         ?: throw MessagingError("Couldn't keep this file on the phone. Check storage.")
                     queued += OfflineOp(id, "file", chat.id, now, text = item.caption.trim(), reply = if (index == 0) draft.reply else null,
                         hd = draft.hd, file = QueuedFile(if (cut != null) editedName(doc.name) else doc.name, if (cut != null) "video/mp4" else doc.mime,
                             if (cut != null) length else doc.size ?: 0L, doc.once, doc.kind, doc.recording,
-                            doc.duration, doc.waveform, doc.photo, key, doc.frame?.id))
+                            doc.duration, doc.waveform, doc.photo, key, doc.backdrop.id))
                 }
                 offlineOps.update { it + queued }
                 persistOps()
@@ -3214,7 +3214,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
             }
             val hd = quality == PhotoQuality.HD && it.photo && it.kind == null && mime.startsWith("image/")
             // Keep a preview of what you sent, so your bubble shows it at once instead of downloading it back.
-            if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { if (it.kind == null && it.frame == null) bubblePhoto(plain) else scaledPhoto(plain, 720) }.getOrNull()
+            if (!it.once && it.mime.startsWith("image/")) localThumb = runCatching { if (it.kind == null) bubblePhoto(plain) else scaledPhoto(plain, 720) }.getOrNull()
             if (!it.once && it.mime.startsWith("video/") && android.os.Build.VERSION.SDK_INT >= 27) localThumb = runCatching {
                 val retriever = android.media.MediaMetadataRetriever()
                 try {
@@ -3224,7 +3224,7 @@ class BlissModel(app: Application) : AndroidViewModel(app) {
                 } finally { retriever.release() }
             }.getOrNull()
             if (!it.once && it.kind == "gif") sentGif = plain.clone()
-            try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd, it.frame) } finally { plain.fill(0) }
+            try { MediaInfo.seal(name, mime, plain, it.once, it.kind, it.duration, it.waveform, hd, it.backdrop) } finally { plain.fill(0) }
           }
             if (stopped()) throw TransferStopped()
             sealed = bytes

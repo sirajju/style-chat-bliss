@@ -116,10 +116,11 @@ internal fun rememberPlaying(bytes: ByteArray, ended: () -> Unit = {}): Playing 
 }
 
 @Composable
-internal fun Picture(playing: Playing, modifier: Modifier) = AndroidView(factory = { context ->
+internal fun Picture(playing: Playing, modifier: Modifier, /** With every new picture. */ seen: (TextureView) -> Unit = {}) = AndroidView(factory = { context ->
     // Drawn inside the page. A SurfaceView sits behind the window and kept its first, wide size when the
     // video turned out tall: squashed, with the chat showing through. View-once windows are secure themselves.
     TextureView(context).apply {
+        val view = this
         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             private var surface: Surface? = null
             override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
@@ -133,7 +134,7 @@ internal fun Picture(playing: Playing, modifier: Modifier) = AndroidView(factory
                 return true
             }
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
-            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = seen(view)
         }
     }
 }, modifier = modifier)

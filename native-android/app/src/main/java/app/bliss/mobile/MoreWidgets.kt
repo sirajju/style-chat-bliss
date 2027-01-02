@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
@@ -38,7 +37,7 @@ class NoteWidget : BlissWidget()
 class VoiceWidget : BlissWidget()
 
 internal class WidgetDays(val name: String, val left: Long, val action: String)
-internal class WidgetPhoto(val from: String, val picture: Bitmap?, val frame: MediaFrame?, val caption: String, val action: String)
+internal class WidgetPhoto(val from: String, val picture: Bitmap?, val action: String)
 /** [name]: null while the app lock hides it. */
 internal class WidgetVoice(val name: String?, val action: String)
 
@@ -70,7 +69,7 @@ internal fun readPhotos(app: Context, offline: OfflineCache, tag: String, home: 
     settle(app, home, id, token)?.let { chat ->
         val row = offline.messages(tag, chat.id).filter { it.forWidget() }.sortedByDescending { it.timestamp }.find { offline.saved(tag, chat.id, it) }
         val picture = row?.let { runCatching { offline.encrypted(tag, chat.id, it)?.let(checkNotNull(it.media)::open)?.let { plain -> try { scaledPhoto(plain, 400) } finally { plain.fill(0) } } }.getOrNull() }
-        id to WidgetPhoto(chat.name.trim().substringBefore(' '), picture, row?.media?.frame, row?.text.orEmpty(), openAction(chatToken(home.account.id, chat.id)))
+        id to WidgetPhoto(chat.name.trim().substringBefore(' '), picture, openAction(chatToken(home.account.id, chat.id)))
     }
 }.toMap()
 
@@ -78,7 +77,7 @@ private fun Context.sharp(most: Float = 2f) = resources.displayMetrics.density.c
 
 internal fun WidgetContent.countdown(app: Context, sheet: WidgetSheet, width: Int, height: Int, id: Int) {
     val item = days[id]
-    sheet.picture(R.id.scene, background(width, height, app.sharp()))
+    sheet.picture(R.id.scene, background(width, height, app.sharp(), lone = true))
     say(sheet, note ?: if (item == null) "Choose Countdown in the menu of a chat." else null, R.id.words)
     sheet.tap(R.id.scene, item?.action ?: Intent.ACTION_MAIN)
     if (item == null) return
@@ -89,33 +88,22 @@ internal fun WidgetContent.countdown(app: Context, sheet: WidgetSheet, width: In
     sheet.show(R.id.text, if (item.left == 0L) View.GONE else View.VISIBLE)
 }
 
-/** In its frame, or with round corners. */
-private fun DrawScope.photo(item: WidgetPhoto, image: Bitmap) {
-    val ratio = framedRatio(image)
-    fun DrawScope.part(hole: Rect, corner: Float) = clipPath(Path().apply { addRoundRect(RoundRect(hole, CornerRadius(corner))) }) {
+/** With round corners. A very long or very wide one is cut a little. */
+private fun DrawScope.photo(image: Bitmap) {
+    val ratio = (image.width.toFloat() / image.height.coerceAtLeast(1)).coerceIn(.62f, 1.9f)
+    val fit = if (size.width / size.height > ratio) Size(size.height * ratio, size.height) else Size(size.width, size.width / ratio)
+    val hole = Rect(Offset((size.width - fit.width) / 2, (size.height - fit.height) / 2), fit)
+    clipPath(Path().apply { addRoundRect(RoundRect(hole, CornerRadius(22 * density))) }) {
         val one = maxOf(hole.width / image.width, hole.height / image.height)
         val wide = image.width * one; val high = image.height * one
         drawImage(image.asImageBitmap(), dstOffset = IntOffset((hole.center.x - wide / 2).roundToInt(), (hole.center.y - high / 2).roundToInt()), dstSize = IntSize(wide.roundToInt(), high.roundToInt()))
-    }
-    val frame = item.frame
-    if (frame == null) {
-        val fit = if (size.width / size.height > ratio) Size(size.height * ratio, size.height) else Size(size.width, size.width / ratio)
-        part(Rect(Offset((size.width - fit.width) / 2, (size.height - fit.height) / 2), fit), 22 * density)
-    } else {
-        // Room around it for a tail or a heart.
-        val fit = frame.fit(Size(size.width * .9f, size.height * .94f), ratio)
-        inset((size.width - fit.width) / 2, (size.height - fit.height) / 2) {
-            frameBehind(frame)
-            part(frame.hole(size), frame.corner * size.width / 300f)
-            frameInFront(frame, item.caption)
-        }
     }
 }
 
 internal fun WidgetContent.latestPhoto(app: Context, sheet: WidgetSheet, width: Int, height: Int, id: Int) {
     val item = photos[id]
     val image = item?.picture
-    sheet.picture(R.id.scene, if (image == null) background(width, height, app.sharp()) else picture(width, height, app.sharp()) { photo(item, image) })
+    sheet.picture(R.id.scene, if (image == null) background(width, height, app.sharp()) else picture(width, height, app.sharp()) { photo(image) })
     say(sheet, note ?: if (item == null) "Open a chat's menu and choose Add to home screen." else if (image == null) "The next photo ${item.from} sends you shows here." else null)
     if (image != null) sheet.label(R.id.scene, "The newest photo from ${item.from}")
     sheet.tap(R.id.scene, item?.action ?: Intent.ACTION_MAIN)
@@ -200,6 +188,6 @@ internal fun WidgetContent.sample(): WidgetContent {
     }
     return WidgetContent(style, paint, dark, faces, null, mapOf(0 to WidgetPerson(WidgetFace("Maya", 2, null, Intent.ACTION_MAIN), "See you tomorrow!", Intent.ACTION_MAIN)),
         WidgetReminder("Mon 4 Jan, 9:00 am", "Did you book the tickets?", "Maya", Intent.ACTION_MAIN), Intent.ACTION_MAIN,
-        mapOf(0 to WidgetDays("Weekend trip", 12, Intent.ACTION_MAIN)), mapOf(0 to WidgetPhoto("Maya", view, MediaFrame.Lovely, "", Intent.ACTION_MAIN)),
+        mapOf(0 to WidgetDays("Weekend trip", 12, Intent.ACTION_MAIN)), mapOf(0 to WidgetPhoto("Maya", view, Intent.ACTION_MAIN)),
         mapOf(0 to WidgetVoice("Maya", Intent.ACTION_MAIN)), faces.take(3).map { WidgetFace(it.name, 0, null, Intent.ACTION_MAIN) }, 1)
 }

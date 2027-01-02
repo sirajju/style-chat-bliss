@@ -21,42 +21,49 @@ class FeaturesTest {
 
     private val bytes = ByteArray(40)
 
-    @Test fun framesTravelWithTheMessage() {
-        val framed = MediaInfo.seal("a.jpg", "image/jpeg", bytes, frame = MediaFrame.Cat).first
-        assertEquals(MediaFrame.Cat, MediaInfo.parse(framed.metadata()).frame)
-        assertFalse(MediaInfo.seal("a.jpg", "image/jpeg", bytes).first.metadata().has("fr"))
-        // A frame from a newer Bliss, or nonsense: the picture still shows.
-        for (odd in listOf<Any>("holo", 7, JSONObject())) assertNull(MediaInfo.parse(framed.metadata().put("fr", odd)).frame)
-        // Only around what stays and is a picture.
-        assertNull(MediaInfo.seal("a.jpg", "image/jpeg", bytes, once = true, frame = MediaFrame.Cat).first.frame)
-        assertNull(MediaInfo.seal("a.webp", "image/webp", bytes, kind = "sticker", frame = MediaFrame.Cat).first.frame)
-        assertNull(MediaInfo.seal("a.pdf", "application/pdf", bytes, frame = MediaFrame.Cat).first.frame)
-        assertEquals(MediaFrame.entries.size, MediaFrame.entries.map { it.id }.toSet().size)
+    @Test fun backgroundsTravelWithTheMessage() {
+        val sent = MediaInfo.seal("a.mp4", "video/mp4", bytes, backdrop = Backdrop.Hearts).first
+        assertEquals(Backdrop.Hearts, MediaInfo.parse(sent.metadata()).backdrop)
+        // The usual one needs no word.
+        val usual = MediaInfo.seal("a.jpg", "image/jpeg", bytes).first
+        assertFalse(usual.metadata().has("bg"))
+        assertEquals(Backdrop.Glow, MediaInfo.parse(usual.metadata()).backdrop)
+        // From a newer Bliss, or nonsense: the picture still shows. The same with a frame from 1.0.45.
+        for (odd in listOf<Any>("holo", 7, JSONObject())) assertEquals(Backdrop.Glow, MediaInfo.parse(sent.metadata().put("bg", odd)).backdrop)
+        assertEquals(Backdrop.Glow, MediaInfo.parse(usual.metadata().put("fr", "cats")).backdrop)
+        // Only for what stays and is a picture.
+        for ((mime, kind, once) in listOf(Triple("image/jpeg", null, true), Triple("image/webp", "sticker", false), Triple("application/pdf", null, false)))
+            assertEquals(mime, Backdrop.Glow, MediaInfo.seal("a", mime, bytes, once = once, kind = kind, backdrop = Backdrop.Sky).first.backdrop)
+        assertEquals(Backdrop.entries.size, Backdrop.entries.map { it.id }.toSet().size)
     }
 
-    @Test fun framesSurviveTheSendPageAndTheOutbox() {
-        val file = Document(null, "a.mp4", "video/mp4", 9, frame = MediaFrame.Film)
-        assertEquals(MediaFrame.Film, file.edited(Cut(1, 5), false).frame)
-        assertNull(file.edited(null, true).frame)
-        assertNull(file.edited(null, false, null).frame)
-        assertEquals(MediaFrame.Film, Document(null, "a.jpg", "image/jpeg", 9, frame = MediaFrame.Film).asPhoto().frame)
-        val queued = QueuedFile("a.jpg", "image/jpeg", 9, false, null, false, null, null, true, "k", "film")
-        assertEquals(MediaFrame.Film, queued.document(null).frame)
-        assertNull(queued.copy(frame = null).document(null).frame)
+    @Test fun backgroundsSurviveTheSendPageAndTheOutbox() {
+        val file = Document(null, "a.mp4", "video/mp4", 9, backdrop = Backdrop.Lights)
+        assertEquals(Backdrop.Lights, file.edited(Cut(1, 5), false).backdrop)
+        assertEquals(Backdrop.Glow, file.edited(null, true).backdrop)
+        assertEquals(Backdrop.Plain, file.edited(null, false, Backdrop.Plain).backdrop)
+        assertEquals(Backdrop.Sky, Document(null, "a.jpg", "image/jpeg", 9, backdrop = Backdrop.Sky).asPhoto().backdrop)
+        val queued = QueuedFile("a.jpg", "image/jpeg", 9, false, null, false, null, null, true, "k", "hearts")
+        assertEquals(Backdrop.Hearts, queued.document(null).backdrop)
+        assertEquals(Backdrop.Glow, queued.copy(backdrop = null).document(null).backdrop)
     }
 
-    @Test fun framesFitAndLeaveRoomForThePicture() {
-        for (frame in MediaFrame.entries) for (ratio in listOf(.5f, .72f, 1f, 1.9f)) for (room in listOf(Size(300f, 400f), Size(50f, 60f), Size(800f, 200f))) {
-            val fit = frame.fit(room, ratio)
-            assertTrue("$frame", fit.width <= room.width + .1f && fit.height <= room.height + .1f)
-            val hole = frame.hole(fit)
-            assertEquals("$frame $ratio", ratio, hole.width / hole.height, .01f)
-        }
-        assertTrue(MediaFrame.Instant.writes("Hi"))
-        assertFalse(MediaFrame.Instant.writes("x".repeat(41)))
-        assertFalse(MediaFrame.Instant.writes("two\nlines"))
-        assertFalse(MediaFrame.Cat.writes("Hi"))
-        assertFalse(null.writes("Hi"))
+    @Test fun onlyTheSceneOfTheChatIsOffered() {
+        fun scenes(theme: AppStyle, chosen: Backdrop = Backdrop.Glow) = Backdrop.offered(theme, chosen).filter { it.scene != null }
+        assertEquals(emptyList<Backdrop>(), scenes(AppStyle.Classic))
+        assertEquals(listOf(Backdrop.Cats), scenes(AppStyle.Cats))
+        assertEquals(listOf(Backdrop.Cats, Backdrop.Ocean), scenes(AppStyle.Cats, Backdrop.Ocean))
+        assertEquals(AppStyle.drawn, Backdrop.entries.mapNotNull { it.scene })
+        for (style in AppStyle.drawn) for (wall in listOf(StyleWall.Pattern, StyleWall.Scene)) assertEquals(style, themeScene(usualDesign(style, wall)))
+        assertNull(themeScene(-1)); assertNull(themeScene(0))
+    }
+
+    @Test fun theGlowIsSoftAndKeepsItsColours() {
+        val red = 0xFFB04030.toInt(); val blue = 0xFF3050B0.toInt()
+        val even = soften(IntArray(64) { red }, 8)
+        assertTrue(even[0] > 0xB0 && even[0] <= 255f && even[0] > even[1])
+        val halves = soften(IntArray(64) { if (it % 8 < 4) red else blue }, 8)
+        for (x in 1..7) assertTrue("no edge", halves[x * 3] <= halves[(x - 1) * 3] && halves[(x - 1) * 3] - halves[x * 3] < 60)
     }
 
     private fun told(id: String, text: String, at: Long) = Entry(id, text, false, at, true, notice = "style")

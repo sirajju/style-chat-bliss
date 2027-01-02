@@ -89,7 +89,7 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
                                     /** N58: a photo sent in HD; shown as a badge. Absent on older messages. */
                                     val hd: Boolean = false,
                                     /** What the sender put around it; the file itself has no frame. */
-                                    internal val frame: MediaFrame? = null) {
+                                    internal val backdrop: Backdrop = Backdrop.Glow) {
     init {
         require(!once || ((image || video) && kind == null && !chunked))
         require(kind == null || kind == "sticker" && image || kind == "gif" && (image || video))
@@ -108,7 +108,7 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
             waveform?.let { put("wf", it) }
             if (kind != null) put("kind", kind)
             if (hd) put("hd", true)
-            frame?.let { put("fr", it.id) }
+            if (backdrop != Backdrop.Glow) put("bg", backdrop.id)
         }
 
     private fun cipher(mode: Int, index: Int): Cipher {
@@ -136,15 +136,15 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
 
     companion object {
         /** Photos and videos that stay: no stickers, GIFs, files or view once. */
-        internal fun framable(mime: String, kind: String?, once: Boolean) = !once && kind == null && (mime in images || mime in videos)
+        internal fun backed(mime: String, kind: String?, once: Boolean) = !once && kind == null && (mime in images || mime in videos)
 
         internal fun seal(name: String, mime: String, plain: ByteArray, once: Boolean = false, kind: String? = null,
-                          duration: Int? = null, waveform: String? = null, hd: Boolean = false, frame: MediaFrame? = null): Pair<MediaInfo, ByteArray> {
+                          duration: Int? = null, waveform: String? = null, hd: Boolean = false, backdrop: Backdrop = Backdrop.Glow): Pair<MediaInfo, ByteArray> {
             require(plain.size in 1..MEDIA_LIMIT)
             val info = MediaInfo(safeName(name), mime.take(100), plain.size,
                 ByteArray(32).also(random::nextBytes), ByteArray(12).also(random::nextBytes), false, once, kind,
                 duration?.takeIf { it in 1..MAX_DURATION_MS }, waveform?.takeIf(::validWaveform), hd && mime.startsWith("image/"),
-                frame?.takeIf { framable(mime, kind, once) })
+                if (backed(mime, kind, once)) backdrop else Backdrop.Glow)
             return info to info.cipher(Cipher.ENCRYPT_MODE, 0).doFinal(plain)
         }
 
@@ -164,7 +164,7 @@ class MediaInfo private constructor(val name: String, val mime: String, val size
             val waveform = f.optString("wf").takeIf(::validWaveform)
             return MediaInfo(safeName(f.optString("n")), mime, size.toInt(), key, iv, chunked, once,
                 f.optString("kind").ifEmpty { null }, duration, waveform, f.optBoolean("hd") && mime in images,
-                MediaFrame.named(f.optString("fr"))?.takeIf { framable(mime, f.optString("kind").ifEmpty { null }, once) })
+                if (backed(mime, f.optString("kind").ifEmpty { null }, once)) Backdrop.named(f.optString("bg")) else Backdrop.Glow)
         }
     }
 }
